@@ -336,20 +336,31 @@ local combo
 for _, c in ipairs(combos) do
     for _, e in ipairs(c.entries or {}) do if e.label == "Mining" then combo = c end end
 end
-assert(#combo.entries == 2, "two books")
+-- (the first entry always the blank page)
+assert(#combo.entries == 3 and combo.entries[1].label == "(Blank page)", "the blank page, and two books")
 buttons[2].action()
 fields[2]:type("bronze")
 buttons[2].action()
 refresh()
-assert(#combo.entries == 1 and combo.entries[1].label == "Mining", "only Mining listed")
+assert(#combo.entries == 2 and combo.entries[2].label == "Mining", "only Mining listed")
 assert(shownText(booksPage.content):find("Copper and tin make <col=ff3333>bronze</col>.", 1, true), "shown, highlighted: " .. shownText(booksPage.content))
 fields[2]:type("nothing")
 buttons[2].action()
 refresh()
-assert(#combo.entries == 0 and shownText(booksPage.content):find('No books with "nothing"', 1, true), "no books")
+assert(#combo.entries == 1 and shownText(booksPage.content):find('No books with "nothing"', 1, true), "no books (the blank page still there)")
 fields[2]:type("")
 refresh()
-assert(#combo.entries == 2, "both again")
+assert(#combo.entries == 3, "both again")
+-- The blank page chosen: no book text on the page; it stays chosen as the page is drawn again.
+combo.options.onChange(combo, combo.entries[1].id, nil, ui.SelectionChangeEvent.SELECTED)
+refresh()
+assert(not shownText(booksPage.content):find("bronze", 1, true) and not shownText(booksPage.content):find("Mining", 1, true),
+    "nothing of a book shown: " .. shownText(booksPage.content))
+assert(combo.selected == combo.entries[1].id, "the blank page still chosen")
+-- A book chosen again: shown.
+combo.options.onChange(combo, combo.entries[2].id, nil, ui.SelectionChangeEvent.SELECTED)
+refresh()
+assert(shownText(booksPage.content) ~= "", "a book shown again")
 
 -- Kept when the windows are made again (and the box open).
 buttons[1].action()

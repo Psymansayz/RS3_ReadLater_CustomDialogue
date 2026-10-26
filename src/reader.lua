@@ -1957,6 +1957,9 @@ local function bookLabel(book, counts)
     return label .. (bookIncomplete(book) and " (incomplete)" or "")
 end
 
+-- The dropdown's first entry, always there: no book, the page left blank. Its key is no book's.
+Reader.BLANK_BOOK, Reader.BLANK_LABEL = "blank:", "(Blank page)" -- (book keys are titles, or obj:/loc: ids)
+
 local INCOMPLETE_TIP = "Not every page of this book has been read yet. Open it in game and flip through all of its "
     .. "pages to save the rest here."
 
@@ -1979,13 +1982,15 @@ local function renderBooks()
         end
         if match then listed[#listed + 1] = book end
     end
+    local blank = selectedBook == Reader.BLANK_BOOK
     local isListed = false
     for _, book in ipairs(listed) do isListed = isListed or History.bookKey(book) == selectedBook end
-    if not isListed and listed[1] ~= nil then
+    if not isListed and not blank and listed[1] ~= nil then
         selectedBook, isListed = History.bookKey(listed[1]), true
     end
     local counts = titleCounts()
-    local entries, selectedID = {}, nil
+    local blankID = bookEntryID(Reader.BLANK_BOOK)
+    local entries, selectedID = { { label = Reader.BLANK_LABEL, id = blankID } }, blank and blankID or nil
     for _, book in ipairs(listed) do
         local key = History.bookKey(book)
         local entryID = bookEntryID(key)
@@ -2000,13 +2005,21 @@ local function renderBooks()
         end)
         suppressBookCombo = false
         local shown = isListed and findBook(selectedBook) or nil
-        if titleCover.wanted and shown ~= nil then titleCover.show(bookLabel(shown, counts)) else titleCover.hide() end
+        if titleCover.wanted and blank then
+            titleCover.show(Reader.BLANK_LABEL)
+        elseif titleCover.wanted and shown ~= nil then
+            titleCover.show(bookLabel(shown, counts))
+        else
+            titleCover.hide()
+        end
     end
 
     local flow = bookFlow
     flow:Clear()
     local book = isListed and findBook(selectedBook) or nil
-    if book == nil and #History.books > 0 then
+    if blank then
+        -- (the blank page: nothing)
+    elseif book == nil and #History.books > 0 then
         noMatches(flow, search.books, "books")
     elseif book == nil then
         flow:Add("No books yet. Open a book in game and turn its pages; every page you see is saved here.",
