@@ -7,17 +7,31 @@
 --   * optionally invisible and click-through, all but their contents (the chat head panels).
 -- Windows are attached once created; Event.VarTransmit (wired in main.lua) updates them all.
 
+local GameSettings = require("src/game/game_settings")
+
 local WindowStyle = {}
 
 local windows = setmetatable({}, { __mode = "k" }) -- window -> { lock, alpha, ghost, saved }: applied states
 
--- The smallest a window can be made: its frame (PrettyUI's 1.2.0): its two 16-wide corners across, its
--- 32-high title bar and 8-high bottom border down, and at least 30 of contents (MIN_CONTENT): shrunk
--- to none (or nearly), the game's dialogue box laid under it would be too small, and the game keeps
--- making it again. (Left out, PrettyUI would use 220 by 140.)
+-- Debug hooks (set only in debug builds by src/debug/debug.lua): log(message).
+WindowStyle.debug = nil
+
+local function log(message)
+    if WindowStyle.debug then WindowStyle.debug.log(message) end
+end
+
+-- The smallest a window can be made: its frame (PrettyUI 1.2.0's): its two 16-wide corners across, its
+-- 32-high title bar and 8-high bottom border down, and at least 30 of contents (MIN_CONTENT). (Left out,
+-- PrettyUI would use 220 by 140.)
+-- Workaround: shrunk to none (or nearly), the game's dialogue box laid under it would be too small, and
+-- the game keeps making it again.
 WindowStyle.MIN_CONTENT = 30
 WindowStyle.MIN_WIDTH = 16 * 2
 WindowStyle.MIN_HEIGHT = 32 + 8 + WindowStyle.MIN_CONTENT
+
+-- How long a window shown with the game's dialogue box stays after the box goes (the current dialogue's
+-- window, the chat head panels), so it doesn't blink between one box and the next.
+WindowStyle.HIDE_DELAY = 0.15
 
 -- Set while the game uses its full-screen dialogue boxes: windows are made in the game area, below the
 -- game's own interfaces (so behind those boxes), not in the top plugin layer above them all.
@@ -38,8 +52,9 @@ function WindowStyle.parentLayer(key)
     return ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
 end
 
--- PrettyUI's title drag area and resize handles are the window's siblings, above it; they are raised
--- again after it, or the window would cover them and could no longer be dragged or resized.
+-- Raises a window above its siblings.
+-- Workaround: PrettyUI's title drag area and resize handles are the window's siblings, above it; they are
+-- raised again after it, or the window would cover them and could no longer be dragged or resized.
 function WindowStyle.bringToFront(window)
     pcall(function() window.root:MoveToFront() end)
     pcall(function() if window.titleDrag ~= nil then window.titleDrag:MoveToFront() end end)
@@ -56,10 +71,11 @@ local RESIZE_CURSORS = {
     ne = "TOPLEVEL_V2_SCALE_DIAG_2", sw = "TOPLEVEL_V2_SCALE_DIAG_2",
 }
 
--- Bigger corner resize areas. PrettyUI's handles straddle the window edge by RESIZE_BORDER with
--- 10x10 corners, and it re-places them every client logic tick, so the window's _Refresh is
--- replaced by a copy of PrettyUI 1.2.0's (src/core/resize.lua, unchanged in 1.2.1) that lays out
--- CORNER_SIZE corners and edges shortened to match. Handles are only moved when the layout changes.
+-- Bigger corner resize areas: CORNER_SIZE corners, edges shortened to match.
+-- Workaround: PrettyUI's handles straddle the window edge by RESIZE_BORDER with 10x10 corners, and it
+-- re-places them every client logic tick, so the window's _Refresh is replaced by a copy of PrettyUI
+-- 1.2.0's (src/core/resize.lua, unchanged in 1.2.1). Handles are only moved when the layout changes.
+-- Limitation: tied to PrettyUI's internals; on any error it falls back to PrettyUI's own layout.
 local RESIZE_BORDER = 5
 local CORNER_SIZE = 16
 local HANDLE_ORDER = { "n", "s", "e", "w", "nw", "ne", "sw", "se" }
@@ -148,18 +164,9 @@ local function cursorID(name)
     return ok and type(value) == "number" and value or nil
 end
 
--- The game's "lock interface" setting: a varbit (bit value 2) of TOPLEVEL_V2_SKINS_VARP, which is
--- the var that VarTransmit reports when the lock is toggled (seen: 25 unlocked, 27 locked).
--- Fails open (unlocked) if neither can be read.
-local LOCK_VAR = "TOPLEVEL_V2_CUSTOMIZATION_LOCK"
-local LOCK_BASE_VAR = "TOPLEVEL_V2_SKINS_VARP"
-local LOCK_BASE_BIT = 2
-
+-- The game's "lock interface" setting (src/game/game_settings.lua).
 local function isLayoutLocked()
-    local ok, value = pcall(function() return var.VarPlayer[LOCK_VAR].value end)
-    if ok and type(value) == "number" then return value ~= 0 end
-    local okBase, base = pcall(function() return var.VarPlayer[LOCK_BASE_VAR].value end)
-    return okBase and type(base) == "number" and (base & LOCK_BASE_BIT) ~= 0
+    return GameSettings.interfaceLocked()
 end
 
 local function setHandleCursor(handle, cursor)
@@ -170,11 +177,11 @@ local function setHandleCursor(handle, cursor)
     end)
 end
 
--- Locked: no resizing, no moving by the title bar, no cursors. Unlocked: both back on (resizing
--- only when the lock is released, since PrettyUI also turns it off during a title drag) and
--- resize cursors on the edges. Called when a window opens or is shown (Window:Show shows the
--- title drag layer again) and when the lock var changes. While locked the title drag is hidden,
--- so PrettyUI's re-enabling of resize after a title drag can't happen.
+-- Locked: no resizing, no moving by the title bar, no cursors. Unlocked: both back on and resize cursors
+-- on the edges. Called when a window opens or is shown and when the lock var changes.
+-- Workaround: PrettyUI turns resizing off during a title drag and back on after it, and Window:Show shows
+-- the title drag layer again; so while locked the title drag is hidden, and resizing is only turned back
+-- on when the lock is released.
 local function applyLayoutLock(window, state, force)
     local resize = window.resize
     if resize == nil or resize.handles == nil then return end
@@ -197,19 +204,13 @@ local function applyLayoutLock(window, state, force)
     end
 end
 
--- Background opacity follows the game's interface transparency setting
--- (var.VarPlayer.TOPLEVEL_V2_TRANSPARENCY, 0 = opaque .. 255 = most transparent), re-read when a
--- window opens and when the var changes (VarTransmit fires once the setting is applied). Only the
--- background fades; frame and contents stay solid, and the background never fades below
--- MIN_BACKGROUND_ALPHA so text stays readable.
-local TRANSPARENCY_VAR = "TOPLEVEL_V2_TRANSPARENCY"
+-- Background opacity follows the game's interface transparency setting, re-read when a window opens and
+-- when the setting changes. Only the background fades; frame and contents stay solid, and the background
+-- never fades below MIN_BACKGROUND_ALPHA so text stays readable.
 local MIN_BACKGROUND_ALPHA = 0.2
 
 local function backgroundAlpha()
-    local ok, value = pcall(function() return var.VarPlayer[TRANSPARENCY_VAR].value end)
-    if not ok or type(value) ~= "number" then return 1 end
-    value = math.max(0, math.min(255, value))
-    return 1 - (value / 255) * (1 - MIN_BACKGROUND_ALPHA)
+    return 1 - GameSettings.transparency() * (1 - MIN_BACKGROUND_ALPHA)
 end
 
 local function applyOpacity(window, state, force)
@@ -284,7 +285,6 @@ local function applyGhost(window, state, on)
     applyLayoutLock(window, state, true) -- no moving or resizing while invisible
 end
 
--- Makes an attached window invisible and click-through (all but its contents), or normal again.
 -- Fully opaque whatever the game's transparency setting (on), or following it again (off).
 function WindowStyle.setOpaque(window, on)
     local state = windows[window]
@@ -293,6 +293,7 @@ function WindowStyle.setOpaque(window, on)
     applyOpacity(window, state, true)
 end
 
+-- Makes an attached window invisible and click-through (all but its contents), or normal again.
 function WindowStyle.setGhost(window, on)
     local state = windows[window]
     if state ~= nil then applyGhost(window, state, on == true) end
@@ -329,8 +330,8 @@ function WindowStyle.detach(window)
     windows[window] = nil
 end
 
--- A window with no title bar has nothing to drag it by (PrettyUI windows move only by their title
--- bar), so its top border is a grip instead: it moves the window, and the top resize handle there is
+-- Workaround: a window with no title bar has nothing to drag it by (PrettyUI windows move only by their
+-- title bar), so its top border is a grip instead: it moves the window, and the top resize handle there is
 -- dropped (the corners, sides and bottom still resize). Over the top border only, between the corner
 -- handles, from just outside the window, with the move cursor. Off while the window is hidden, the
 -- interface locked, or the window invisible (ghost). While dragging it covers the whole screen, as
@@ -352,16 +353,35 @@ end
 
 function Grip:Update()
     if self.drag ~= nil then return end
-    pcall(function()
+    local ok, err = pcall(function()
         local state = windows[self.window]
         local off = self.window.root.hidden == true or (state ~= nil and (state.lock == true or state.ghost == true))
         if self.layer.hidden ~= off then self.layer.hidden = off end
-        if not off then self:_Place() end
+        if not off then
+            self:_Place()
+            -- Workaround: raised every frame, as PrettyUI raises its resize handles every tick: something
+            -- in the window's layer covered the grip (Your chat head panel's) while its corners still worked.
+            self.layer:MoveToFront()
+        end
+        if WindowStyle.debug and off ~= self.loggedOff then
+            self.loggedOff = off
+            local layer = self.layer
+            log(("move grip of %s %s (window hidden %s, locked %s, invisible %s); at %d,%d %dx%d"):format(
+                self.name, off and "off" or "on", tostring(self.window.root.hidden == true),
+                tostring(state ~= nil and state.lock == true), tostring(state ~= nil and state.ghost == true),
+                layer.x, layer.y, layer.width, layer.height))
+        end
     end)
+    if not ok and WindowStyle.debug and not self.loggedError then
+        self.loggedError = true
+        log("move grip of " .. self.name .. " not updated: " .. tostring(err))
+    end
 end
 
 function Grip:Stop()
     if self.drag == nil then return false end
+    log(("move grip of %s let go after %d holds; window at %d,%d"):format(self.name, self.drag.holds or 0,
+        self.window.root.x, self.window.root.y))
     self.drag = nil
     pcall(function() if self.window.dragBounds then self.window.dragBounds:RememberPosition() end end)
     pcall(function() self:_Place() end)
@@ -381,13 +401,17 @@ function Grip:Destroy()
     end)
 end
 
-function WindowStyle.addMoveGrip(window)
+-- name: what the window is, for the debug log.
+function WindowStyle.addMoveGrip(window, name)
     if window == nil or window.moveGrip ~= nil then return window and window.moveGrip end
     local parent = window.parent
     local layer = ui.Layer.new(parent)
     layer.clickthrough = false
     setHandleCursor(layer, cursorID("TOPLEVEL_V2_MOVE"))
-    local grip = setmetatable({ window = window, layer = layer }, Grip)
+    local grip = setmetatable({ window = window, layer = layer, name = name or "a window" }, Grip)
+    if WindowStyle.debug then
+        layer:Subscribe(ui.Hook.ONMOUSEOVER, function() log("mouse over the move grip of " .. grip.name) return false end)
+    end
     window.moveGrip = grip
     grips[grip] = true
     pcall(function()
@@ -396,6 +420,7 @@ function WindowStyle.addMoveGrip(window)
     end)
     layer:Subscribe(ui.Hook.ONCLICK, function(component, x, y)
         local raw = Mouse.GetPosition()
+        log("move grip of " .. grip.name .. " pressed" .. (raw == nil and " (no mouse position)" or ""))
         if raw == nil then return false end
         -- Screen pixels per interface unit, from where the press was (interface scale, display scaling).
         local at = component.xyGlobal
@@ -409,9 +434,17 @@ function WindowStyle.addMoveGrip(window)
     end)
     layer:Subscribe(ui.Hook.ONHOLD, function()
         local drag = grip.drag
-        if drag == nil then return false end
+        if drag == nil then
+            log("move grip of " .. grip.name .. " held, but no drag started")
+            return false
+        end
         local raw = Mouse.GetPosition()
         if raw == nil then return false end
+        drag.holds = (drag.holds or 0) + 1
+        if drag.holds <= 3 then
+            log(("move grip of %s held (%d): mouse %d,%d, window at %d,%d"):format(grip.name, drag.holds, raw.x, raw.y,
+                window.root.x, window.root.y))
+        end
         if not drag.expanded then
             drag.expanded = true
             layer:SetPos(0, 0)
@@ -423,6 +456,7 @@ function WindowStyle.addMoveGrip(window)
         local nextX = math.floor(math.max(0, math.min(drag.windowX + mx - drag.startX, parent.width - root.width)))
         local nextY = math.floor(math.max(0, math.min(drag.windowY + my - drag.startY, parent.height - root.height)))
         if root.x ~= nextX or root.y ~= nextY then
+            if drag.holds <= 3 then log(("move grip of %s: window moved to %d,%d"):format(grip.name, nextX, nextY)) end
             root:SetPos(nextX, nextY)
             pcall(function() window:_SyncOverlays(false) end) -- (the resize handles follow)
         end
@@ -439,17 +473,12 @@ function WindowStyle.tick()
     for grip in pairs(grips) do grip:Update() end
 end
 
--- Event.VarTransmit: the lock and transparency settings, for every attached window.
--- The game's "click-through chatbox" setting: bit value 16 of TOPLEVEL_V2_SKINS_VARP (seen in game: 9 <-> 25
--- as it was toggled, set while on). Nil if it can't be read. WindowStyle.onSkinsChanged, if set, is
--- called when that var changes.
-local CHATBOX_CLICKTHROUGH_BIT = 16
+-- The game's "click-through chatbox" setting, or nil if it can't be read. WindowStyle.onSkinsChanged, if
+-- set, is called when it may have changed.
 WindowStyle.onSkinsChanged = nil
 
 function WindowStyle.chatboxClickThrough()
-    local ok, base = pcall(function() return var.VarPlayer[LOCK_BASE_VAR].value end)
-    if not ok or type(base) ~= "number" then return nil end
-    return (math.tointeger(base) or math.floor(base)) & CHATBOX_CLICKTHROUGH_BIT ~= 0
+    return GameSettings.chatboxClickThrough()
 end
 
 -- A window's own parts letting clicks through to the game (or taking them again): its frame and
@@ -486,14 +515,16 @@ function WindowStyle.setClickThrough(window, on, extra)
     state.clickThrough = on == true
 end
 
+-- Event.VarTransmit: the lock and transparency settings, for every attached window.
 function WindowStyle.onVarTransmit(e)
     local ok, name = pcall(function() return e.var.configName end)
     if not ok then return end
-    if name == LOCK_BASE_VAR and WindowStyle.onSkinsChanged then pcall(WindowStyle.onSkinsChanged) end
+    local changed = GameSettings.changed(name)
+    if changed.chatbox and WindowStyle.onSkinsChanged then pcall(WindowStyle.onSkinsChanged) end
     if next(windows) == nil then return end
-    if name == LOCK_BASE_VAR or name == LOCK_VAR then
+    if changed.lock then
         for window, state in pairs(windows) do applyLayoutLock(window, state, false) end
-    elseif name == TRANSPARENCY_VAR then
+    elseif changed.transparency then
         for window, state in pairs(windows) do applyOpacity(window, state, false) end
     end
 end

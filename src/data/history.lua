@@ -30,7 +30,7 @@ History.conversations = {}
 History.books = {}
 
 local key = nil       -- the index's key, for the loaded character
-local nextID = 1      -- ids are small whole numbers (PersistentDB keeps numbers as 32-bit floats)
+local nextID = 1      -- small whole numbers: PersistentDB keeps numbers as 32-bit floats
 local changed = {}    -- conversation or book -> true: to be written
 local removed = {}    -- entry key -> true: to be deleted
 local indexChanged = false
@@ -38,6 +38,7 @@ local dirty = false
 local current = nil -- the conversation new lines go to (not always the newest: see addLine)
 local sinceChange = 0
 
+-- Workaround: the game's Lua has no os library, so in game lines and books have no time (nil).
 local function now()
     local ok, t = pcall(function() return os.time() end)
     return ok and t or nil
@@ -109,7 +110,7 @@ function History.load(characterName)
         History.books = loadList(stored.books, bookKey)
         return
     end
-    -- Saved before version 2 (all in one entry), or nothing saved yet: split up and saved now.
+    -- Migration: saved before version 2 (all in one entry), or nothing saved yet: split up and saved now.
     History.conversations = stored ~= nil and type(stored.conversations) == "table" and stored.conversations or {}
     History.books = stored ~= nil and type(stored.books) == "table" and stored.books or {}
     while #History.conversations > MAX_CONVERSATIONS do table.remove(History.conversations, 1) end

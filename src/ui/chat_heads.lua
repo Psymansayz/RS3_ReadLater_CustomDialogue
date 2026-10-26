@@ -1,16 +1,17 @@
 -- Chat head panels: two small floating windows, "NPC chat head" and "Your chat head", each shown only
 -- while that side is talking. Each copies the dialogue box's own chat heads (Capture.heads): the same
 -- heads (a box can show several, side by side), their animations as they change, and the box's
--- camera distance. The game's angle can't be copied (a model's rotation can't be read or set by
--- plugins), so each head is drawn in a model group instead, whose camera can be placed: it goes
--- round the head to see it from the game's angle, the head itself untouched (its animation too).
+-- camera distance.
 --
--- Nothing from the game is kept or passed across: on the server tick the heads are read into plain
--- numbers, and on the next frame the panels are built and updated from those. (Copying the game's
--- own engine objects onto these models crashed the game.)
+-- Workaround: a model's rotation can't be read or set by plugins, so each head is drawn in a model
+-- group whose camera goes round the head to see it from the game's angle (CAMERAS, matched by eye).
+-- Workaround: nothing from the game is kept or passed across (copying the game's engine objects onto
+-- these models crashed the game): on the server tick the heads are read into plain numbers
+-- (src/game/heads.lua), and on the next frame the panels are built and updated from those.
 
-local Settings = require("src/settings")
-local WindowStyle = require("src/window_style")
+local Settings = require("src/data/settings")
+local WindowStyle = require("src/ui/window_style")
+local Heads = require("src/game/heads")
 
 local ChatHeads = {}
 
@@ -19,29 +20,34 @@ ChatHeads.alwaysVisible = { npc = false, player = false } -- kind -> shown even 
 ChatHeads.onClosed = nil -- function(kind): a panel closed with its X
 ChatHeads.headsOnly = false -- the panels themselves invisible and click-through: only the heads show
 ChatHeads.followScreen = false -- the heads turned by where their panel is on screen, not by the game's angle
-ChatHeads.debug = false
+-- Set by main.lua: function() -> true while one of the game's dialogue boxes is on screen (checked every
+-- frame, so the heads go as soon as the box does, not on the next server tick).
+ChatHeads.boxOnScreen = nil
+-- Debug hooks (set only in debug builds by src/debug/debug.lua): log(message).
+ChatHeads.debug = nil
 
 local KINDS = {
     npc = { title = "NPC chat head", setting = "npcHeadWindow" },
     player = { title = "Your chat head", setting = "playerHeadWindow" },
 }
--- With the panels always shown, the heads are cleared this long after the dialogue ends, or at once
--- if it carries on in a box without them.
-local CLEAR_AFTER_SECONDS = 1.2
-local PLAYER_HEAD = 3 -- ui.ModelType value
+-- The heads go this long after the dialogue box does (as the current dialogue's window), or at once if
+-- the dialogue carries on in a box without them.
+local HIDE_DELAY = WindowStyle.HIDE_DELAY
+local PLAYER_HEAD = Heads.PLAYER_HEAD
 -- A head is drawn at the game's own size when its share of the panel is this big; it grows and
--- shrinks with the panel by moving the camera (the model's own scale is ignored by the game).
+-- shrinks with the panel by moving the camera (Workaround: the game ignores a model's own scale).
 local BASE_SIZE = 160
 
 local PrettyUI = nil
 local panels = {} -- kind -> { window, models = { model... }, orbits, shown, dismissed, keys, anims, title, layout }
 
 local function log(message)
-    if ChatHeads.debug then print("[read_later] chat heads: " .. message) end
+    if ChatHeads.debug then ChatHeads.debug.log(message) end
 end
 
--- Hidden when that side stops talking, maybe in the middle of being moved or resized: the drag is
--- ended first (as PrettyUI's own Close does), or its outlines would stay on screen.
+-- Hidden when that side stops talking.
+-- Workaround: it may be in the middle of being moved or resized: the drag is ended first (as PrettyUI's
+-- own Close does), or its outlines would stay on screen.
 local function hide(panel)
     if not panel.shown then return end
     panel.shown = false
@@ -107,25 +113,10 @@ local function create(kind)
     local inside = {}
     for _, name in ipairs({ "viewport", "content" }) do inside[#inside + 1] = panel.window[name] end
     WindowStyle.setClickThrough(panel.window, true, inside)
-    if noTitle then WindowStyle.addMoveGrip(panel.window) end
+    if noTitle then WindowStyle.addMoveGrip(panel.window, info.title) end
     WindowStyle.setGhost(panel.window, ChatHeads.headsOnly)
     panel.headsOnly = ChatHeads.headsOnly
     return panel
-end
-
--- A dialogue box head as plain values.
-local function snapshot(kind, head)
-    local native = head.component
-    local values = { speaker = head.speaker }
-    local ok = pcall(function()
-        values.modelType, values.id, values.anim = native.modelType, native.modelID1, native.animID
-        values.view, values.ortho = native.viewDistance, native.orthographic == true
-    end)
-    if not ok then return nil end
-    -- The player's own head: the local player (the box's id is an index). The player's panel can
-    -- also hold a second NPC (a box of two NPCs), which keeps its id.
-    if tonumber(values.modelType) == PLAYER_HEAD then values.id = -1 end
-    return values
 end
 
 local function contentSize(panel)
@@ -146,7 +137,6 @@ local CAMERAS = {
     npc = { yaw = 30, pitch = 10, size = 0.5, shift = -200, height = 100 },
     player = { yaw = 23, pitch = 5, size = 0.65, shift = 250, height = 200 },
 }
-ChatHeads.cameras = CAMERAS -- debug: tuned by eye
 local FOV = 30
 local PLAYER_TILT = 1.3 -- the player's head looks up and down this much more following the screen
 local DEFAULT_DISTANCE = 2150 -- the game's usual view distance for a chat head
@@ -181,7 +171,8 @@ local function placeCamera(slot)
     slot.group:UpdateCamera(slot.cameraID, camera) -- the group keeps its own copy
 end
 
--- The camera type: documented as ui.ModelCamera, but this client calls it ui.ModelCameraInfo.
+-- Workaround: the camera type is documented as ui.ModelCamera, but this client calls it
+-- ui.ModelCameraInfo.
 local function newCamera()
     local maker = ui.ModelCameraInfo or ui.ModelCamera
     return maker.new()
@@ -384,17 +375,15 @@ end
 
 local pending = nil  -- kind -> { values... } or false, from the last server tick, for the next frame
 local current = {}   -- kind -> the heads last applied (applied again as the panel is resized)
+local boxGoneFor = 0 -- seconds since a dialogue box was last on screen (ChatHeads.boxOnScreen)
 
--- Called every server tick with Capture.heads: only reads them (into plain values).
--- dialogueShowing: some dialogue box is up (the dialogue goes on, maybe without this side's heads).
+-- Called every server tick with Capture.heads: only reads them, into plain values (src/game/heads.lua),
+-- for the next frame. dialogueShowing: some dialogue box is up (the dialogue goes on, maybe without this
+-- side's heads).
 function ChatHeads.update(heads, dialogueShowing)
     pending = { dialogueShowing = dialogueShowing == true }
     for kind in pairs(KINDS) do
-        local list = {}
-        for _, head in ipairs(ChatHeads.enabled and heads[kind] or {}) do
-            local values = snapshot(kind, head)
-            if values then list[#list + 1] = values end
-        end
+        local list = ChatHeads.enabled and Heads.read(heads[kind]) or {}
         pending[kind] = #list > 0 and list or false
     end
 end
@@ -407,8 +396,6 @@ local function titleOf(heads, fallback)
     return #names > 0 and table.concat(names, ", ") or fallback
 end
 
--- Called every frame: opens, shows, hides and updates the panels from the last tick's reading, and
--- keeps the heads fitted to their panels as they are resized.
 -- Empties a panel kept up with nobody talking: no heads, the default title.
 local function clearHeads(panel, kind)
     layoutModels(panel, 0)
@@ -421,7 +408,17 @@ local function clearHeads(panel, kind)
     end
 end
 
+-- Called every frame: opens, shows, hides and updates the panels from the last tick's reading, and
+-- keeps the heads fitted to their panels as they are resized.
 function ChatHeads.tick(dt)
+    -- The dialogue box gone for HIDE_DELAY: nobody talking from now, without waiting for the server tick.
+    if ChatHeads.boxOnScreen ~= nil then
+        local ok, shown = pcall(ChatHeads.boxOnScreen)
+        boxGoneFor = (ok and shown) and 0 or boxGoneFor + (dt or 0)
+        if boxGoneFor >= HIDE_DELAY and pending == nil and next(current) ~= nil then
+            pending = { dialogueShowing = false, npc = false, player = false }
+        end
+    end
     -- "Only the heads" switched: the panels made invisible, or visible again.
     for _, panel in pairs(panels) do
         if panel.headsOnly ~= ChatHeads.headsOnly then
@@ -429,11 +426,11 @@ function ChatHeads.tick(dt)
             WindowStyle.setGhost(panel.window, ChatHeads.headsOnly)
         end
     end
-    -- Kept up with nobody talking: the last heads go after a few seconds.
+    -- Kept up with nobody talking: the last heads go after HIDE_DELAY.
     for kind, panel in pairs(panels) do
         if panel.idleFor ~= nil then
             panel.idleFor = panel.idleFor + (dt or 0)
-            if panel.idleFor >= CLEAR_AFTER_SECONDS then
+            if panel.idleFor >= HIDE_DELAY then
                 panel.idleFor = nil
                 clearHeads(panel, kind)
             end
@@ -447,7 +444,7 @@ function ChatHeads.tick(dt)
             local heads = now[kind]
             local panel = panels[kind]
             if not heads and always then
-                -- Nobody talking, but kept up (to arrange): the last heads stay a few seconds, then none.
+                -- Nobody talking, but kept up (to arrange): the last heads go after HIDE_DELAY.
                 if panel == nil then
                     panel = create(kind)
                     panels[kind] = panel
@@ -456,6 +453,9 @@ function ChatHeads.tick(dt)
                     if now.dialogueShowing and current[kind] ~= nil then
                         -- The dialogue goes on in a box without this side's heads: cleared at once.
                         panel.idleFor = nil
+                        clearHeads(panel, kind)
+                    elseif panel.talking and boxGoneFor >= HIDE_DELAY then
+                        panel.idleFor = nil -- the box already gone for HIDE_DELAY: cleared now
                         clearHeads(panel, kind)
                     elseif panel.talking then
                         panel.idleFor = 0 -- the dialogue ended: cleared in a moment
@@ -510,16 +510,6 @@ function ChatHeads.tick(dt)
     end
 end
 
--- Debug: the cameras were changed; moves them on screen now.
-function ChatHeads.refreshCameras()
-    for _, panel in pairs(panels) do
-        for _, slot in pairs(panel.orbits or {}) do
-            if slot.side ~= nil then pcall(placeCamera, slot) end
-        end
-    end
-end
-
--- Logout or shutdown.
 -- The panels made again (in the layer WindowStyle.parentLayer gives now), with the heads they had.
 function ChatHeads.rebuild()
     local heads = current
@@ -528,12 +518,27 @@ function ChatHeads.rebuild()
     for kind in pairs(KINDS) do pending[kind] = heads[kind] or false end
 end
 
+-- Logout or shutdown.
 function ChatHeads.destroy()
     pending, current = nil, {}
     for kind, panel in pairs(panels) do
         WindowStyle.detach(panel.window)
         pcall(function() panel.window:Destroy() end)
         panels[kind] = nil
+    end
+end
+
+-- Debug support (used only by src/debug/reader_debug.lua's camera sliders)
+
+-- The camera settings, tuned by eye against the game's own heads.
+ChatHeads.cameras = CAMERAS
+
+-- The cameras were changed: placed again on screen at once.
+function ChatHeads.refreshCameras()
+    for _, panel in pairs(panels) do
+        for _, slot in pairs(panel.orbits or {}) do
+            if slot.side ~= nil then pcall(placeCamera, slot) end
+        end
     end
 end
 
