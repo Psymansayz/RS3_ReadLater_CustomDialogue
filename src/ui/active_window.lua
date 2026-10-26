@@ -15,9 +15,9 @@ local ActiveWindow = {}
 
 -- The current dialogue's own window ("show the current dialogue in its own window")
 
--- Shown while one of the game's dialogue boxes is on screen (and a moment after, so it doesn't
--- blink between one box and the next), or always with "always show" on.
-local ACTIVE_HIDE_DELAY = 0.15
+-- Shown while one of the game's dialogue boxes is on screen (and WindowStyle.HIDE_DELAY after), or
+-- always with "always show" on.
+local ACTIVE_HIDE_DELAY = WindowStyle.HIDE_DELAY
 local ACTIVE_TITLE = "Dialogue" -- with nobody named speaking
 
 -- The conversation it shows: the one in progress, if it's from the game's dialogue boxes (a

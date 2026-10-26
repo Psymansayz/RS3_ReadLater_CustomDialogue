@@ -60,7 +60,7 @@ package.loaded["src/ui/window_style"] = {
     shown = function() end, refresh = function() end, setGhost = function() end,
     chatboxClickThrough = function() return CHATBOX_CLICK_THROUGH end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
-    MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
+    MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
 }
 
 local windows = {}

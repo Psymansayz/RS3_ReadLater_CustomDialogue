@@ -59,6 +59,7 @@ Reader.boxOnScreen = function()
     return ok and box or nil
 end
 Capture.onConversationChanged = function() Reader.dialogueChanged() end -- shows or hides its X
+ChatHeads.boxOnScreen = function() return Reader.boxOnScreen() ~= nil end
 
 Capture.chatIconKnown = function() return useCurrentCharacter() and History.chatIcon end
 Capture.onChatIconSeen = function() if useCurrentCharacter() then History.setChatIcon() end end

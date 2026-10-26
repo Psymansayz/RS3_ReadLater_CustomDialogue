@@ -90,15 +90,16 @@ H.update({}) H.tick()
 assert(windows[1].root.hidden == true, "stays closed while nobody talks")
 H.update({ npc = { { component = elen, speaker = "Elen" } } }) H.tick()
 assert(windows[1].root.hidden == false, "back when the NPC talks again")
--- After the talking stops the heads stay a few seconds, then go (the panels stay up).
+-- After the talking stops the heads stay a moment (as the current dialogue's window), then go (the
+-- panels stay up).
 H.update({ npc = { { component = elen, speaker = "Elen" } } }) H.tick(0.1)
-H.update({}) H.tick(0.1)
+H.update({}) H.tick(0.01)
 local function liveNPCModels() local n = 0 for _, mm in ipairs(models) do if not mm.destroyed and mm.set and mm.set[2] == 19785 then n = n + 1 end end return n end
 assert(liveNPCModels() >= 1 and windows[1].title == "Elen", "still there just after")
-H.tick(0.9)
-assert(liveNPCModels() >= 1, "still there after 1 s")
-H.tick(0.3)
-assert(liveNPCModels() == 0 and windows[1].title == "NPC chat head" and windows[1].root.hidden == false, "gone after 1.2 s, panel still up")
+H.tick(0.1)
+assert(liveNPCModels() >= 1, "still there after 0.1 s")
+H.tick(0.1)
+assert(liveNPCModels() == 0 and windows[1].title == "NPC chat head" and windows[1].root.hidden == false, "gone after 0.15 s, panel still up")
 H.update({ npc = { { component = elen, speaker = "Elen" } } }) H.tick(0.1)
 assert(liveNPCModels() == 1 and windows[1].title == "Elen", "back when the NPC talks again")
 -- The dialogue goes on in a box without the NPC (your line): the NPC's head goes at once.
@@ -107,6 +108,17 @@ assert(liveNPCModels() == 0 and windows[1].title == "NPC chat head", "cleared at
 H.alwaysVisible = { npc = false, player = false }
 H.update({}) H.tick()
 assert(windows[1].root.hidden == true and windows[2].root.hidden == true, "off again: hidden")
+-- The dialogue box gone (checked every frame): hidden after 0.15 s, without waiting for the server tick.
+local boxUp = true
+H.boxOnScreen = function() return boxUp end
+H.update({ npc = { { component = elen, speaker = "Elen" } } }) H.tick(0.01)
+assert(windows[1].root.hidden == false, "shown while the box is up")
+boxUp = false
+H.tick(0.1)
+assert(windows[1].root.hidden == false, "still shown 0.1 s after the box went")
+H.tick(0.1)
+assert(windows[1].root.hidden == true, "hidden 0.15 s after the box went, before the next server tick")
+H.boxOnScreen = nil
 -- Turned on again with nobody talking: the panels come up empty, not with the last heads (the bug:
 -- they stayed until the next dialogue).
 H.alwaysVisible = { npc = true, player = true }

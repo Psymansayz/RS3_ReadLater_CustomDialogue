@@ -22,6 +22,10 @@ WindowStyle.MIN_CONTENT = 30
 WindowStyle.MIN_WIDTH = 16 * 2
 WindowStyle.MIN_HEIGHT = 32 + 8 + WindowStyle.MIN_CONTENT
 
+-- How long a window shown with the game's dialogue box stays after the box goes (the current dialogue's
+-- window, the chat head panels), so it doesn't blink between one box and the next.
+WindowStyle.HIDE_DELAY = 0.15
+
 -- Set while the game uses its full-screen dialogue boxes: windows are made in the game area, below the
 -- game's own interfaces (so behind those boxes), not in the top plugin layer above them all.
 WindowStyle.behindGame = false

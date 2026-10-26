@@ -20,6 +20,9 @@ ChatHeads.alwaysVisible = { npc = false, player = false } -- kind -> shown even 
 ChatHeads.onClosed = nil -- function(kind): a panel closed with its X
 ChatHeads.headsOnly = false -- the panels themselves invisible and click-through: only the heads show
 ChatHeads.followScreen = false -- the heads turned by where their panel is on screen, not by the game's angle
+-- Set by main.lua: function() -> true while one of the game's dialogue boxes is on screen (checked every
+-- frame, so the heads go as soon as the box does, not on the next server tick).
+ChatHeads.boxOnScreen = nil
 -- Debug hooks (set only in debug builds by src/debug/debug.lua): log(message).
 ChatHeads.debug = nil
 
@@ -27,9 +30,9 @@ local KINDS = {
     npc = { title = "NPC chat head", setting = "npcHeadWindow" },
     player = { title = "Your chat head", setting = "playerHeadWindow" },
 }
--- With the panels always shown, the heads are cleared this long after the dialogue ends, or at once
--- if it carries on in a box without them.
-local CLEAR_AFTER_SECONDS = 1.2
+-- The heads go this long after the dialogue box does (as the current dialogue's window), or at once if
+-- the dialogue carries on in a box without them.
+local HIDE_DELAY = WindowStyle.HIDE_DELAY
 local PLAYER_HEAD = Heads.PLAYER_HEAD
 -- A head is drawn at the game's own size when its share of the panel is this big; it grows and
 -- shrinks with the panel by moving the camera (Workaround: the game ignores a model's own scale).
@@ -372,6 +375,7 @@ end
 
 local pending = nil  -- kind -> { values... } or false, from the last server tick, for the next frame
 local current = {}   -- kind -> the heads last applied (applied again as the panel is resized)
+local boxGoneFor = 0 -- seconds since a dialogue box was last on screen (ChatHeads.boxOnScreen)
 
 -- Called every server tick with Capture.heads: only reads them, into plain values (src/game/heads.lua),
 -- for the next frame. dialogueShowing: some dialogue box is up (the dialogue goes on, maybe without this
@@ -407,6 +411,14 @@ end
 -- Called every frame: opens, shows, hides and updates the panels from the last tick's reading, and
 -- keeps the heads fitted to their panels as they are resized.
 function ChatHeads.tick(dt)
+    -- The dialogue box gone for HIDE_DELAY: nobody talking from now, without waiting for the server tick.
+    if ChatHeads.boxOnScreen ~= nil then
+        local ok, shown = pcall(ChatHeads.boxOnScreen)
+        boxGoneFor = (ok and shown) and 0 or boxGoneFor + (dt or 0)
+        if boxGoneFor >= HIDE_DELAY and pending == nil and next(current) ~= nil then
+            pending = { dialogueShowing = false, npc = false, player = false }
+        end
+    end
     -- "Only the heads" switched: the panels made invisible, or visible again.
     for _, panel in pairs(panels) do
         if panel.headsOnly ~= ChatHeads.headsOnly then
@@ -414,11 +426,11 @@ function ChatHeads.tick(dt)
             WindowStyle.setGhost(panel.window, ChatHeads.headsOnly)
         end
     end
-    -- Kept up with nobody talking: the last heads go after a few seconds.
+    -- Kept up with nobody talking: the last heads go after HIDE_DELAY.
     for kind, panel in pairs(panels) do
         if panel.idleFor ~= nil then
             panel.idleFor = panel.idleFor + (dt or 0)
-            if panel.idleFor >= CLEAR_AFTER_SECONDS then
+            if panel.idleFor >= HIDE_DELAY then
                 panel.idleFor = nil
                 clearHeads(panel, kind)
             end
@@ -432,7 +444,7 @@ function ChatHeads.tick(dt)
             local heads = now[kind]
             local panel = panels[kind]
             if not heads and always then
-                -- Nobody talking, but kept up (to arrange): the last heads stay a few seconds, then none.
+                -- Nobody talking, but kept up (to arrange): the last heads go after HIDE_DELAY.
                 if panel == nil then
                     panel = create(kind)
                     panels[kind] = panel
@@ -441,6 +453,9 @@ function ChatHeads.tick(dt)
                     if now.dialogueShowing and current[kind] ~= nil then
                         -- The dialogue goes on in a box without this side's heads: cleared at once.
                         panel.idleFor = nil
+                        clearHeads(panel, kind)
+                    elseif panel.talking and boxGoneFor >= HIDE_DELAY then
+                        panel.idleFor = nil -- the box already gone for HIDE_DELAY: cleared now
                         clearHeads(panel, kind)
                     elseif panel.talking then
                         panel.idleFor = 0 -- the dialogue ended: cleared in a moment

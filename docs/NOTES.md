@@ -155,3 +155,16 @@ Plugins can't change the game's setting, because var properties are read-only.
 
 A second listener (with its own id) added to one of PrettyUI's own controls never fired. To react to a
 click on a PrettyUI control, lay a layer of our own over it instead.
+
+### Chat heads' shadow when turned (GitHub issue #2)
+
+Our chat heads are turned by moving the camera round them, because a plugin can't turn the model. The
+game turns the head itself, so its light stays in front of the face. Ours stays put, so a head looking
+left shows its shadowed side.
+
+Changing the model's light had no visible effect in game:
+- the light's direction, through `environment.sunDirection` and through `SetLighting`;
+- its strength, through `ambient` and `contrast`.
+
+The game reads back every value exactly as set, but the head looks the same. A head's light as made
+comes from (-50, 10, -50), with ambient 0.9 and contrast 1.4.
