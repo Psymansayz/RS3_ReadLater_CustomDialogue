@@ -202,6 +202,9 @@ end
 
 local Flow = {}
 Flow.__index = Flow
+-- The continue arrow's shape (addPanel): as wide as ratio of its height, lines lines of text tall at the
+-- most, gap in from the box's edge, space clear of the panel's top and bottom.
+Flow.ARROW = { ratio = 0.4, gap = 10, lines = 5, space = 8 }
 
 -- background: the colour behind the flow's text (0xRRGGBBAA), or nil for the window's own, which is dark.
 function Flow.new(page, top)
@@ -1139,7 +1142,7 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     local continueArrow = isOpen and inProgress and OptionButtons.enabled and Settings.values.hideContinueArrow ~= true
         and OptionButtons.continueShowing()
         and flow == select(2, liveTarget()) and (bare or conversation == History.currentConversation())
-    local ARROW_RATIO, ARROW_GAP, ARROW_LINES, ARROW_SPACE = 0.4, 10, 5, 8
+    local ARROW_RATIO, ARROW_GAP, ARROW_LINES, ARROW_SPACE = Flow.ARROW.ratio, Flow.ARROW.gap, Flow.ARROW.lines, Flow.ARROW.space
     local arrowEdge = bare and x + width + SCROLLBAR_RESERVE + PAD or x + width
     local arrowMost = math.floor(Flow.Measure("A", style.body, flow:Width()) * ARROW_LINES)
     local function arrowWidthFor(height) return math.max(8, math.floor(height * ARROW_RATIO)) end
@@ -1679,8 +1682,12 @@ local function placeHeader(w, height)
     size(w.leftBorder, WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
     size(w.rightBorder, WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
     pcall(function() w._scroll:SetSize(-WINDOW_BORDER * 2, -height - WINDOW_BORDER, 1.0, 1.0) end)
-    -- Never shorter than its title bar and bottom border (whatever the title bar's height now).
-    local minimum = math.max(WindowStyle.MIN_HEIGHT, height + WINDOW_BORDER + WindowStyle.MIN_CONTENT)
+    -- Never shorter than its title bar and bottom border (whatever the title bar's height now); with the
+    -- game's dialogue box laid under it, never shorter than that needs (Reader.minHeightFor), and no
+    -- more (a long title is cut short to fit instead: setActiveTitle).
+    local boxMinimum = Reader.minHeightFor("active", 0)
+    local minimum = boxMinimum > 0 and math.max(WindowStyle.MIN_HEIGHT, boxMinimum)
+        or math.max(WindowStyle.MIN_HEIGHT, height + WINDOW_BORDER + WindowStyle.MIN_CONTENT)
     pcall(function()
         w.minHeight = minimum
         if w.resize then w.resize.minHeight = minimum end
@@ -1694,6 +1701,46 @@ local function setActiveTitle(title, colour)
     if font.id ~= active.titleFont then
         active.titleFont = font.id
         pcall(function() active.window.titleText.font = font.id end)
+    end
+    -- With the game's dialogue box laid under it (its height kept down to what that needs, placeHeader),
+    -- a title too tall for the window as it is (leaving its bottom border and some room for the text) is
+    -- cut short, ending in "...", to the most of it that fits; in a window so narrow a line holds only a
+    -- few characters, to one line (the "..." left off if it doesn't fit).
+    if Reader.minHeightFor("active", 0) > 0 then
+        local okRoom, room = pcall(function()
+            return math.max(TITLE_BAR, active.window.root.height - WINDOW_BORDER - WindowStyle.MIN_CONTENT)
+        end)
+        if okRoom and headerHeight(title, font) > room then
+            local ends = {} -- (where each character ends, so a cut never splits one)
+            local okChars = pcall(function()
+                for at in utf8.codes(title) do ends[#ends + 1] = (utf8.offset(title, 2, at) or (#title + 1)) - 1 end
+            end)
+            if not okChars then
+                ends = {}
+                for at = 1, #title do ends[at] = at end
+            end
+            local function cut(count, dots)
+                return (title:sub(1, count > 0 and ends[count] or 0):gsub("%s+$", "")) .. (dots and "..." or "")
+            end
+            -- The most characters that fit in `height` (found by halves).
+            local function most(height, dots)
+                local low, high = 0, #ends
+                while low < high do
+                    local mid = (low + high + 1) // 2
+                    if headerHeight(cut(mid, dots), font) <= height then low = mid else high = mid - 1 end
+                end
+                return low
+            end
+            -- So narrow that a line holds only a few characters (the "..." alone could take a line): kept to
+            -- one line, the "..." left off if there's no room for it.
+            local oneLine = headerHeight("A", font)
+            if most(oneLine, false) < 6 then
+                local withDots = most(oneLine, true)
+                title = withDots > 0 and cut(withDots, true) or cut(most(oneLine, false), false)
+            else
+                title = cut(most(room, true), true)
+            end
+        end
     end
     local height = headerHeight(title, font)
     if height ~= active.header then
@@ -1709,6 +1756,7 @@ local function setActiveTitle(title, colour)
         active.titleColour = colour
         pcall(function() active.window.titleText.rgba = colour end)
     end
+    Reader.keepMinimum(active.window, Reader.dialogueMinWidth(), nil)
 end
 
 local function renderActive()
@@ -2803,10 +2851,11 @@ local function createSeparate(parent, tab)
         y = math.max(0, math.min(y, parent.height - height))
     end)
     local own = { tab = tab }
+    local minHeight = Reader.minHeightFor("separate:" .. tab.key, WindowStyle.MIN_HEIGHT)
     own.window = PrettyUI.Window.new(parent, {
         title = Settings.values.hideTitleBars ~= true and tab.label or nil,
-        x = x, y = y, width = width, height = height,
-        minWidth = WindowStyle.MIN_WIDTH, minHeight = WindowStyle.MIN_HEIGHT,
+        x = x, y = y, width = width, height = math.max(height, minHeight),
+        minWidth = WindowStyle.MIN_WIDTH, minHeight = minHeight,
         resizable = true,
         scrollable = true,
         onClose = function() own.closed = true end,
@@ -2844,9 +2893,9 @@ local function create()
         x = x,
         y = y,
         width = width,
-        height = math.max(height, readerMinHeight()),
+        height = math.max(height, Reader.minHeightFor("reader", readerMinHeight())),
         minWidth = WindowStyle.MIN_WIDTH,
-        minHeight = readerMinHeight(),
+        minHeight = Reader.minHeightFor("reader", readerMinHeight()),
         resizable = true,
         scrollable = false,
         onClose = function()
@@ -2918,6 +2967,73 @@ function Reader.show()
         return
     end
     sinceOpenAttempt = OPEN_RETRY
+end
+
+-- The smallest a window can be made: default, or, for the window the game's dialogue box is laid under
+-- ("replace native dialogue UI": the one the dialogue is picked in, by its key), DIALOGUE_BOX_HEIGHT from
+-- its top to its bottom border. Shorter than its own chat area, the game squeezes the box into it, its
+-- options' rows closing up (measured: a 40 header, 18 high buttons, 28 apart with room, closer as it
+-- shrinks); each option is matched to the button under the middle of its label, which holds while the
+-- rows are more than half a button apart. 113 leaves a five-option box's rows about 10 apart.
+function Reader.minHeightFor(key, default)
+    local DIALOGUE_BOX_HEIGHT = 113
+    if OptionButtons.enabled and key == Reader.targetKey() then
+        -- (the reader: as much again below its tab row, so the Dialogue tab has the room the box needs)
+        local tabs = key == "reader" and TABS_TOP + TAB_ROW or 0
+        return math.max(default, DIALOGUE_BOX_HEIGHT + WINDOW_BORDER + tabs)
+    end
+    return default
+end
+
+-- The narrowest a window showing the dialogue in progress can be: a character of its text (its size
+-- across) and, with the dialogue continued there, the continue arrow at its widest and its gap beside it
+-- (as it is with a scrollbar showing: addPanel), beside the room kept for a scrollbar, inside its borders
+-- and the page's and panel's padding.
+function Reader.dialogueMinWidth()
+    local arrowRoom = 0
+    if OptionButtons.enabled and Settings.values.hideContinueArrow ~= true then
+        local okLine, line = pcall(Flow.Measure, "A", Settings.font(false), 1000)
+        local tall = (okLine and line or 0) * Flow.ARROW.lines
+        arrowRoom = math.max(8, math.floor(tall * Flow.ARROW.ratio)) + Flow.ARROW.gap
+    end
+    return math.max(WindowStyle.MIN_WIDTH, (tonumber(Settings.values.size) or 0) + arrowRoom
+        + SCROLLBAR_RESERVE + PAD * 2 + PANEL_PAD * 2 + WINDOW_BORDER * 2)
+end
+
+-- A window's smallest size set (width, height; nil: left as it is), and it made at least that big if
+-- it's smaller (as when the setting calling for it was just turned on).
+function Reader.keepMinimum(w, minWidth, minHeight)
+    if w == nil then return end
+    pcall(function()
+        if minWidth ~= nil and w.minWidth ~= minWidth then
+            w.minWidth = minWidth
+            if w.resize then w.resize.minWidth = minWidth end
+        end
+        if minHeight ~= nil and w.minHeight ~= minHeight then
+            w.minHeight = minHeight
+            if w.resize then w.resize.minHeight = minHeight end
+        end
+        local width, height = w.root.width, w.root.height
+        if (minWidth ~= nil and width < minWidth) or (minHeight ~= nil and height < minHeight) then
+            w:SetSize(math.max(width, minWidth or 0), math.max(height, minHeight or 0))
+        end
+    end)
+end
+
+-- Every frame: with "replace native dialogue UI" on and the current dialogue's own window off, the window
+-- the dialogue is picked in (the reader, or the separate dialogue window) kept as big as the game's box
+-- laid under it and the dialogue need (Reader.minHeightFor, Reader.dialogueMinWidth); the other windows
+-- (and with the setting off) back to their own.
+function Reader.keepDialogueMinimums()
+    local onReader = OptionButtons.enabled and Reader.targetKey() == "reader"
+    Reader.keepMinimum(window, onReader and Reader.dialogueMinWidth() or WindowStyle.MIN_WIDTH,
+        Reader.minHeightFor("reader", readerMinHeight()))
+    local own = separate.dialogue
+    if own ~= nil then
+        local onOwn = OptionButtons.enabled and Reader.targetKey() == "separate:dialogue"
+        Reader.keepMinimum(own.window, onOwn and Reader.dialogueMinWidth() or WindowStyle.MIN_WIDTH,
+            Reader.minHeightFor("separate:dialogue", WindowStyle.MIN_HEIGHT))
+    end
 end
 
 -- The key of the window the dialogue is picked and continued in (liveTarget), as the windows are made
@@ -3125,6 +3241,7 @@ function Reader.tick(dt)
     if window ~= nil then tickSearch(dt) end
     if window ~= nil then NumberField.tick(dt) end -- arrows held down
     tickActive(dt)
+    Reader.keepDialogueMinimums()
     -- The continue arrows cut to the part of their page in view (as it scrolls).
     if dialogueFlow ~= nil then dialogueFlow:ClipChevron() end
     if active.flow ~= nil then active.flow:ClipChevron() end

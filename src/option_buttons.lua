@@ -797,6 +797,20 @@ function OptionButtons.placeAll(rects, bounds)
         end
         session.original = {}
         for _, container in ipairs(session.chain) do session.original[container] = globalRect(container) end
+        -- (debug: how much room the box takes as the game lays it out in the chat area as it is now, to
+        -- size the window it goes under: each option's button, from the chat area's top)
+        if OptionButtons.debug and not session.continue then
+            pcall(function()
+                local top = session.original[session.host]
+                local rows = {}
+                for index, button in pairs(session.buttons) do
+                    local r = globalRect(button)
+                    rows[#rows + 1] = ("%d: %d+%d"):format(index, r.y - top.y, r.height)
+                end
+                table.sort(rows)
+                log(("options box in a chat area %dx%d: buttons at %s"):format(top.width, top.height, table.concat(rows, ", ")))
+            end)
+        end
     end
     local host, chain, original = session.host, session.chain, session.original
 

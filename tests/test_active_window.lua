@@ -139,6 +139,27 @@ local w = windows[1]
 assert(w ~= nil and w.title == "Zezima", "titled with who is speaking (an options box: the player): " .. tostring(w.title))
 assert(w.titleText.rgba == Settings.values.playerColour, "the player's name colour in the title")
 assert(w.closeButton.hidden == true, "no close button")
+-- With the dialogue picked in it, never shorter than the game's dialogue box laid under it needs.
+assert(w.minHeight == 121, "room for the game's box: " .. tostring(w.minHeight))
+-- Never narrower than a character of its text and the continue arrow at its widest (5 lines of text tall,
+-- 0.4 across, and its 10 gap) beside the room for a scrollbar, inside its borders and padding (22 + 12 * 2
+-- + 8 * 2 + 8 * 2 = 78), following the text size.
+local sizeWas = Settings.values.size
+local arrowRoom = w.minWidth - sizeWas - 78
+assert(arrowRoom >= 18 and arrowRoom % 1 == 0, "room for the arrow too: " .. tostring(w.minWidth))
+Settings.set("size", sizeWas + 10)
+Reader.dialogueChanged()
+tick(0.3)
+assert(w.minWidth > sizeWas + 10 + 78 + arrowRoom, "follows the text size (the arrow with it): " .. tostring(w.minWidth))
+Settings.set("size", sizeWas)
+-- The continue arrow hidden: a character and a scrollbar.
+Settings.set("hideContinueArrow", true)
+Reader.dialogueChanged()
+tick(0.3)
+assert(w.minWidth == sizeWas + 78, "a character and a scrollbar wide: " .. tostring(w.minWidth))
+Settings.set("hideContinueArrow", false)
+Reader.dialogueChanged()
+tick(0.3)
 -- The title bar in three bands of copies of its pieces; PrettyUI's own hidden.
 local bands = Reader.titleBandsFor()
 assert(bands and bands.top and bands.middle and bands.bottom, "three bands")
@@ -251,6 +272,38 @@ assert(w.title == "Grand Exchange Tutor of the Western Kingdoms", "long name")
 assert(barHeight() == 78, "two lines: 34 * 2 + 2, and 8 = 78, got " .. tostring(barHeight()))
 assert(edgesFixed() and bands.middle.layer.height == 78 - 32, "two lines: edges still their own thickness")
 assert(w._scroll.root.y == 78, "text below the taller bar")
+-- A name too long for the window as it is (with the game's box under it, the window can be as short as the
+-- box needs, 121): cut short to what fits, ending in "...", the bar no taller than leaves room for the text.
+local longName = "Grand Exchange Tutor of the Western Kingdoms and of All Their Many Allies"
+History.addLine({ role = "npc", speaker = longName, text = "Welcome again." }, false)
+w.root.height = 121
+Reader.dialogueChanged()
+tick(0.3)
+assert(w.minHeight == 121, "no taller than the box needs: " .. tostring(w.minHeight))
+assert(w.title ~= longName and w.title:sub(-3) == "..." and longName:find(w.title:sub(1, -4), 1, true) == 1,
+    "cut short: " .. tostring(w.title))
+assert(barHeight() <= 121 - 8 - 30, "leaves room for the text: " .. tostring(barHeight()))
+-- So narrow a line holds only a few characters: one line, the "..." left off when it doesn't fit.
+local widthWas = w.root.width
+Settings.set("hideContinueArrow", true) -- (no room kept for it: as narrow as 98)
+w.root.width = 98 -- (98 - 48 = 50 across: 3 characters at 15 each)
+Reader.dialogueChanged()
+tick(0.3)
+assert(barHeight() == 44, "one line (44 at this name size): " .. tostring(barHeight()))
+assert(#w.title <= 3 and longName:find(w.title, 1, true) == 1, "as many characters as fit, no '...': " .. tostring(w.title))
+Settings.set("hideContinueArrow", false)
+w.root.width = widthWas
+Reader.dialogueChanged()
+tick(0.3)
+-- Made taller: all of it.
+w.root.height = 300
+Reader.dialogueChanged()
+tick(0.3)
+assert(w.title == longName, "all of it with room: " .. tostring(w.title))
+w.root.height = 200
+History.addLine({ role = "npc", speaker = "Grand Exchange Tutor of the Western Kingdoms", text = "Welcome." }, false)
+Reader.dialogueChanged()
+tick(0.3)
 -- Back to 16: back to 32.
 Settings.set("nameSize", 16)
 Reader.dialogueChanged()

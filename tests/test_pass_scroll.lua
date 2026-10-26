@@ -85,6 +85,7 @@ local function window(parent, o)
     w.SetScrollPosition = function() end
     w._SyncOverlays = function() end
     w.Destroy = function(self) self.destroyed = true end
+    w.SetSize = function(self, width, height) self.root.width, self.root.height = width, height end
     windows[#windows + 1] = w
     return w
 end
@@ -198,6 +199,19 @@ Settings.values.activeDialogueWindow = false
 assert(Reader.targetKey() == "separate:dialogue", "the separate dialogue window")
 Settings.values.separateDialogue = false
 assert(Reader.targetKey() == "reader", "the reader")
+-- Its smallest height: tall enough for the game's dialogue box laid under it (113, and its bottom border;
+-- in the reader, its tab row as well: 4 + 42), with "replace native dialogue UI" on; the others (and with
+-- it off) as they were.
+assert(Reader.minHeightFor("reader", 70) == 121 + 46, "the reader the box is under: room for it below its tabs")
+Settings.values.separateDialogue = true
+assert(Reader.minHeightFor("separate:dialogue", 70) == 121, "the separate dialogue window: no tab row")
+Settings.values.separateDialogue = false
+assert(Reader.minHeightFor("reader", 200) == 200, "never less than it was")
+assert(Reader.minHeightFor("separate:books", 70) == 70 and Reader.minHeightFor("active", 70) == 70, "the others as they were")
+local OB = package.loaded["src/option_buttons"]
+OB.enabled = false
+assert(Reader.minHeightFor("reader", 70) == 70, "replace off: as it was")
+OB.enabled = true
 Reader.lastChatConversation = function() return nil end
 
 -- The dialogue in progress, picked in the reader (no window of its own), on a page with a scrollbar:
@@ -255,4 +269,18 @@ Reader.dialogueChanged()
 for _ = 1, 5 do Reader.tick(0.2) end
 assert(optionLabel() and optionLabel().rgba ~= Settings.values.optionColour, "picked in its own window: dimmed in the reader")
 Settings.values.activeDialogueWindow = false
+-- With "replace native dialogue UI" on and the current dialogue's own window off, the reader (where the
+-- dialogue is picked) kept as big as the box and the dialogue need, made so if it was smaller; back to its
+-- own smallest with the setting off.
+OptionButtons.enabled = true
+Settings.values.activeDialogueWindow = false
+reader.root.width, reader.root.height = 60, 90
+Reader.tick(0.05)
+assert(reader.minHeight == 167 and reader.root.height == 167, "as tall as the box needs below its tabs: " .. tostring(reader.root.height))
+assert(reader.minWidth == Reader.dialogueMinWidth() and reader.root.width == reader.minWidth,
+    "as wide as a character, the continue arrow and a scrollbar: " .. tostring(reader.root.width))
+OptionButtons.enabled = false
+Reader.tick(0.05)
+assert(reader.minHeight < 167 and reader.minWidth < Reader.dialogueMinWidth() + 1, "the setting off: its own smallest")
+OptionButtons.enabled = true
 print("ok")
