@@ -19,6 +19,9 @@ Reader.onWatch = nil -- function(on)
 Reader.headCameras = nil
 Reader.onHeadCamera = nil
 
+-- The reader's tabs closed with its X (key -> true), left out of it until it's next opened.
+Reader.closedTabs = {}
+
 -- Set by main.lua: whether the newest conversation is still going (its X stays hidden until done).
 Reader.conversationInProgress = nil
 -- Set by main.lua: the saved conversation of the chatbox scene in progress (or the latest one), or nil.
@@ -179,7 +182,8 @@ local function liveTarget()
     if activeWindowOn() then return active.window, active.flow, active.shown == true end
     local own = separate.dialogue
     if own ~= nil then return own.window, dialogueFlow, wantOpen and own.closed ~= true end
-    return window, dialogueFlow, wantOpen and window ~= nil
+    -- (the Dialogue tab closed with the reader's X: not shown; the game's box comes back)
+    return window, dialogueFlow, wantOpen and window ~= nil and dialogueFlow ~= nil
 end
 
 local function bindWheel(component, page)
@@ -2919,17 +2923,27 @@ local function create()
         minHeight = Reader.minHeightFor("reader", readerMinHeight()),
         resizable = true,
         scrollable = false,
+        -- With more than one tab, only the tab shown is closed (until the reader's next opened: Reader.show):
+        -- the reader made again without it, on the next frame. The last one closes the reader.
         onClose = function()
+            if #tabKeys > 1 then
+                Reader.closedTabs[openTabKey] = true
+                for _, key in ipairs(tabKeys) do
+                    if not Reader.closedTabs[key] then openTabKey = key break end
+                end
+                layoutPending = true
+                return
+            end
             wantOpen = false
             Settings.set("windowOpen", false)
         end,
     })
 
-    -- The tabs in the reader; the others in windows of their own.
+    -- The tabs in the reader (not those closed with its X); the others in windows of their own.
     tabKeys, pages, separate, searchBars = {}, {}, {}, {}
     local entries, openIndex = {}, 1
     for _, tab in ipairs(TABS) do
-        if not (tab.setting and Settings.values[tab.setting] == true) then
+        if not (tab.setting and Settings.values[tab.setting] == true) and not Reader.closedTabs[tab.key] then
             -- (no hover cursor: PrettyUI's tabs would show its green "go to" arrow)
             tabKeys[#tabKeys + 1], entries[#entries + 1] = tab.key, { text = tab.label, hoverCursor = -1 }
             if tab.key == openTabKey then openIndex = #tabKeys end
@@ -2982,6 +2996,11 @@ end
 function Reader.show()
     wantOpen = true
     Settings.set("windowOpen", true)
+    -- (tabs closed with its X back: the reader made again with them)
+    if next(Reader.closedTabs) ~= nil then
+        Reader.closedTabs = {}
+        if window ~= nil then layoutPending = true end
+    end
     if window ~= nil then
         window:Show()
         WindowStyle.shown(window)

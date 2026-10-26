@@ -436,4 +436,30 @@ box = nil
 Reader.tick(0.05)
 assert(own.upArrow.rgba == 0xFFFFFFFF, "back to its own colour")
 Settings.values.separateDialogue = false
+-- The reader's X with more than one tab: only the tab shown closed (the reader made again without it);
+-- the last one closes the reader; opened again, all its tabs back.
+Settings.values.separateDialogue, Settings.values.separateBooks = false, false
+Reader.rebuild()
+for _ = 1, 5 do Reader.tick(0.2) end
+local function readerWindow()
+    for i = #windows, 1, -1 do if not windows[i].destroyed and windows[i].title == "Read Later" then return windows[i] end end
+end
+local function tabLabels()
+    local labels = {}
+    for _, value in ipairs(tabsMade[#tabsMade].values) do labels[#labels + 1] = value.text end
+    return table.concat(labels, ",")
+end
+assert(tabLabels() == "Dialogue,Books,Settings", "all three tabs: " .. tabLabels())
+tabsMade[#tabsMade].onChange(nil, 1) -- (the Dialogue tab shown)
+readerWindow().options.onClose()
+for _ = 1, 5 do Reader.tick(0.2) end
+assert(Reader.isOpen() and tabLabels() == "Books,Settings", "the Dialogue tab closed, the reader open: " .. tabLabels())
+readerWindow().options.onClose()
+for _ = 1, 5 do Reader.tick(0.2) end
+assert(Reader.isOpen() and tabLabels() == "Settings", "the Books tab closed: " .. tabLabels())
+readerWindow().options.onClose()
+assert(not Reader.isOpen(), "the last tab: the reader closed")
+Reader.show()
+for _ = 1, 5 do Reader.tick(0.2) end
+assert(Reader.isOpen() and tabLabels() == "Dialogue,Books,Settings", "opened again: all its tabs back: " .. tabLabels())
 print("ok")
