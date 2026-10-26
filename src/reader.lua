@@ -2927,7 +2927,12 @@ local function create()
         activeIndex = openIndex, -- (the tab it was on, if it's been made again)
         onChange = function(_, index)
             openTabKey = tabKeys[index]
-            if openTabKey == "dialogue" then pending.dialogue = true end
+            if openTabKey == "dialogue" then
+                -- (chosen while it flashed for the dialogue waiting: shown at the end where that is)
+                local flash = Reader.flash
+                if flash ~= nil and flash.kind == "tab" and flash.thing ~= nil then pendingView = { stick = true } end
+                pending.dialogue = true
+            end
             showTabSearch()
         end,
     })
@@ -3016,6 +3021,158 @@ function Reader.keepMinimum(w, minWidth, minHeight)
         local width, height = w.root.width, w.root.height
         if (minWidth ~= nil and width < minWidth) or (minHeight ~= nil and height < minHeight) then
             w:SetSize(math.max(width, minWidth or 0), math.max(height, minHeight or 0))
+        end
+    end)
+end
+
+-- The separate dialogue window's title bar and borders flash too (tinted gold, in turn) while the dialogue
+-- waiting in it is scrolled out of view (own: that window then, else nil), until the mouse goes over the
+-- window or it's clicked: noticed, they stop, and don't start again until the dialogue's been in view or
+-- the box has gone. A see-through layer of ours over the window notices that (hooks run on see-through
+-- layers; clicks still go through it to what's under it). windowFlash: { window, saved = { part ->
+-- rgba }, time, on, noticed, overlay }.
+function Reader.tickWindowFlash(dt, own)
+    local PARTS = { "titleLeft", "titleCentreLeft", "titleCentre", "titleCentreRight", "titleRight", "titleText",
+        "topLeft", "topBorder", "topRight", "leftBorder", "rightBorder", "bottomLeft", "bottomBorder", "bottomRight" }
+    local FLASH_EVERY, FLASH_COLOUR = 0.5, 0xFAD794FF
+    local wf = Reader.windowFlash or {}
+    Reader.windowFlash = wf
+    local window = own and own.window or nil
+    if window == nil then wf.noticed = nil end -- (the dialogue seen, or the box gone: may flash again)
+    local wanted = window ~= nil and not wf.noticed
+    if wf.window ~= nil and (not wanted or wf.window ~= window) then
+        for part, colour in pairs(wf.saved or {}) do pcall(function() part.rgba = colour end) end
+        if wf.overlay ~= nil then pcall(function() wf.overlay:Destroy() end) end
+        wf.window, wf.saved, wf.overlay, wf.on = nil, nil, nil, false
+    end
+    if not wanted then return end
+    if wf.window == nil then
+        wf.window, wf.saved, wf.time, wf.on = window, {}, 0, false
+        for _, name in ipairs(PARTS) do
+            local part = window[name]
+            if part ~= nil then pcall(function() wf.saved[part] = part.rgba end) end
+        end
+        pcall(function()
+            local overlay = ui.Layer.new(window.root)
+            overlay:SetPos(0, 0)
+            overlay:SetSize(0, 0, 1.0, 1.0)
+            overlay.clickthrough = true
+            local function noticed()
+                wf.noticed = true
+                return false
+            end
+            for _, hook in ipairs({ ui.Hook.ONMOUSEOVER, ui.Hook.ONMOUSEREPEAT, ui.Hook.ONCLICK }) do
+                overlay:Subscribe(hook, noticed)
+            end
+            if dialogueFlow ~= nil then bindWheel(overlay, dialogueFlow.page) end
+            wf.overlay = overlay
+        end)
+    end
+    pcall(function() wf.overlay:MoveToFront() end)
+    wf.time = wf.time + (dt or 0)
+    local on = math.floor(wf.time / FLASH_EVERY) % 2 == 0
+    if on == wf.on then return end
+    wf.on = on
+    for part, colour in pairs(wf.saved) do pcall(function() part.rgba = on and FLASH_COLOUR or colour end) end
+end
+
+-- Every frame: while the dialogue in progress is picked in the reader's Dialogue tab (or the separate
+-- dialogue window) and waits on the game's box, but can't be seen, what leads to it flashes, twice a
+-- second: the Dialogue tab (the chosen tab's look, its name in gold) with another tab chosen; the
+-- scrollbar's arrow towards it (tinted gold) with its panel scrolled out of view. flash: { thing, kind ("tab" or "arrow"), time, on, colour }.
+function Reader.tickDialogueFlash(dt)
+    local FLASH_EVERY, FLASH_COLOUR = 0.5, 0xFAD794FF
+    local flash = Reader.flash or {}
+    Reader.flash = flash
+    local thing, kind = nil, nil
+    local target, own = Reader.targetKey(), separate.dialogue
+    local open = wantOpen and (target == "reader" or (target == "separate:dialogue" and own ~= nil and own.closed ~= true))
+    if open and OptionButtons.enabled and dialogueFlow ~= nil and Reader.boxOnScreen ~= nil and Reader.boxOnScreen() ~= nil then
+        if target == "reader" and openTabKey ~= "dialogue" then
+            pcall(function()
+                for index, key in ipairs(tabKeys) do
+                    if key == "dialogue" then thing, kind = tabs.tabs[index], "tab" end
+                end
+            end)
+        else
+            local livePanel = dialogueFlow.livePanel
+            pcall(function()
+                if livePanel == nil then return end -- (nothing waiting in it)
+                local scroll, panel = dialogueFlow.page._scroll, livePanel.background
+                local top, bottom = scroll.scrollY or 0, (scroll.scrollY or 0) + scroll.height
+                local shown = math.min(bottom, panel.y + panel.height) - math.max(top, panel.y)
+                if shown >= math.min(panel.height, 20) then return end
+                thing, kind = panel.y < top and scroll.upArrow or scroll.downArrow, "arrow"
+            end)
+        end
+    end
+    -- (the separate dialogue window's frame too, while its dialogue is scrolled out of view)
+    Reader.tickWindowFlash(dt, kind == "arrow" and target == "separate:dialogue" and own or nil)
+    -- (stopped, or something else flashing now: the one flashing back to its own look)
+    if flash.thing ~= nil and flash.thing ~= thing then
+        if flash.catcher ~= nil then pcall(function() flash.catcher:Destroy() end) end
+        flash.catcher = nil
+        local was, wasKind, colour = flash.thing, flash.kind, flash.colour
+        pcall(function()
+            if wasKind == "tab" then
+                was.label.rgba = colour
+                tabs:_UpdateTab(was)
+            else
+                was.rgba = colour
+            end
+        end)
+        flash.thing, flash.on = nil, false
+    end
+    if thing == nil then return end
+    if flash.thing == nil then
+        flash.thing, flash.kind, flash.time, flash.on = thing, kind, 0, false
+        pcall(function() flash.colour = kind == "tab" and thing.label.rgba or thing.rgba end)
+        -- A flashing arrow clicked: scrolled straight to the waiting dialogue's panel (all of it in view, from
+        -- the side it was on), not by PrettyUI's step. A layer of our own over the arrow takes the click
+        -- (kept over it as it moves; gone with the flash).
+        if kind == "arrow" then
+            local up = false
+            pcall(function() up = thing == dialogueFlow.page._scroll.upArrow end)
+            pcall(function()
+                local catcher = ui.Layer.new(thing.parent)
+                catcher.clickthrough = false
+                bindWheel(catcher, dialogueFlow.page)
+                catcher:Subscribe(ui.Hook.ONCLICK, function()
+                    pcall(function()
+                        local scroll, panel = dialogueFlow.page._scroll, dialogueFlow.livePanel.background
+                        local position = up and panel.y or panel.y + panel.height - scroll.height
+                        dialogueFlow.follow = { position = math.max(0, math.floor(position)), frames = FOLLOW_FRAMES }
+                    end)
+                    return false
+                end)
+                flash.catcher = catcher
+            end)
+        end
+    end
+    if flash.catcher ~= nil then
+        pcall(function()
+            local catcher = flash.catcher
+            if catcher.x ~= thing.x or catcher.y ~= thing.y then catcher:SetPos(thing.x, thing.y) end
+            if catcher.width ~= thing.width or catcher.height ~= thing.height then catcher:SetSize(thing.width, thing.height) end
+            catcher:MoveToFront()
+        end)
+    end
+    flash.time = flash.time + (dt or 0)
+    local on = math.floor(flash.time / FLASH_EVERY) % 2 == 0
+    if on == flash.on then return end
+    flash.on = on
+    pcall(function()
+        if kind == "arrow" then
+            thing.rgba = on and FLASH_COLOUR or flash.colour
+        elseif on then
+            for part, sprite in pairs({ left = id.Sprite.RS3_PARENT_TAB_CURRENT_LEFT,
+                middle = id.Sprite.RS3_PARENT_TAB_CURRENT_TILE, right = id.Sprite.RS3_PARENT_TAB_CURRENT_RIGHT }) do
+                thing[part].spriteID = sprite
+            end
+            thing.label.rgba, thing.label.alpha = FLASH_COLOUR, 1
+        else
+            thing.label.rgba = flash.colour
+            tabs:_UpdateTab(thing)
         end
     end)
 end
@@ -3242,18 +3399,22 @@ function Reader.tick(dt)
     if window ~= nil then NumberField.tick(dt) end -- arrows held down
     tickActive(dt)
     Reader.keepDialogueMinimums()
+    Reader.tickDialogueFlash(dt)
     -- The continue arrows cut to the part of their page in view (as it scrolls).
     if dialogueFlow ~= nil then dialogueFlow:ClipChevron() end
     if active.flow ~= nil then active.flow:ClipChevron() end
 
     -- The game's dialogue box under the window (if the setting is on), then the option buttons in it.
     -- It goes within the window's border at the sides and bottom (it would show through the border's
-    -- artwork there), but from the window's very top: an options box keeps a header strip (about 40)
-    -- where it puts no buttons, which has to sit under the title bar, not over the first option.
+    -- artwork there), but from near the window's top: an options box keeps a header strip (about 40)
+    -- where it puts no buttons, which has to sit under the title bar, not over the first option. A few
+    -- below the very top (BOX_TOP_INSET): from the very top, its frame showed as a thin line above the
+    -- window's top border.
     local target, flow, shown = liveTarget()
     local okBounds, bounds = pcall(function()
         if not shown or target.root.hidden then return nil end
-        local inside, top = target._scroll.root, target.root.xyGlobal.y
+        local BOX_TOP_INSET = 4
+        local inside, top = target._scroll.root, target.root.xyGlobal.y + BOX_TOP_INSET
         local bottom = inside.xyGlobal.y + inside.height
         return { x = inside.xyGlobal.x, y = top, width = inside.width, height = bottom - top }
     end)

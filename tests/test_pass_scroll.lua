@@ -78,6 +78,8 @@ local function window(parent, o)
     w.closeButton = comp(w.root)
     w._scroll = { root = comp(w.root), viewport = comp(w.root), content = w.content, scrollY = 0, scrollHeight = 0, height = 100,
         Refresh = function() end, SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
+    w._scroll.upArrow, w._scroll.downArrow = comp(w._scroll.root), comp(w._scroll.root)
+    w._scroll.upArrow.rgba, w._scroll.downArrow.rgba = 0xFFFFFFFF, 0xFFFFFFFF
     w._scroll.root:SetPos(8, 32)
     w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
     w.Show = function(self) self.root.hidden = false end
@@ -99,7 +101,15 @@ local function control(kind)
 end
 local function page()
     local p = { root = comp(nil), content = comp(nil) }
-    p._scroll = { root = comp(p.root), viewport = comp(nil), content = p.content, scrollY = 0, scrollHeight = 0, height = 100, Refresh = function() end,
+    local scrollRoot = comp(p.root)
+    local upArrow, downArrow = comp(scrollRoot), comp(scrollRoot)
+    upArrow.rgba, downArrow.rgba = 0xFFFFFFFF, 0xFFFFFFFF
+    upArrow:SetPos(380, 0)
+    upArrow.width, upArrow.height = 16, 16
+    downArrow:SetPos(380, 84)
+    downArrow.width, downArrow.height = 16, 16
+    p._scroll = { root = scrollRoot, viewport = comp(nil), content = p.content, scrollY = 0, scrollHeight = 0, height = 100, Refresh = function() end,
+        upArrow = upArrow, downArrow = downArrow,
         SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
     p.SetContentHeight = function() end
     p.SetScrollPosition = function() end
@@ -178,7 +188,19 @@ local PrettyUI = { Window = { new = window },
       o.values = values
       tabsMade[#tabsMade + 1] = o
       tabsRoot = comp(nil)
-      return { GetPage = function(_, i) return pages[i] end, root = tabsRoot }
+      -- (each tab's label and artwork, as PrettyUI's; _UpdateTab draws it as chosen or not again)
+      local made = { GetPage = function(_, i) return pages[i] end, root = tabsRoot, tabs = {}, activeIndex = o.activeIndex }
+      for i in ipairs(values) do
+        made.tabs[i] = { index = i, label = { rgba = 0xE9E5DDFF, alpha = 1 }, left = {}, middle = {}, right = {} }
+      end
+      made._UpdateTab = function(self, tab)
+        local sprite = self.activeIndex == tab.index and "current" or "unselected"
+        tab.left.spriteID, tab.middle.spriteID, tab.right.spriteID = sprite, sprite, sprite
+        tab.updated = (tab.updated or 0) + 1
+      end
+      for _, tab in ipairs(made.tabs) do made:_UpdateTab(tab) end
+      lastTabs = made
+      return made
     end } }
 local Settings = require("src/settings")
 Settings.load()
@@ -283,4 +305,135 @@ OptionButtons.enabled = false
 Reader.tick(0.05)
 assert(reader.minHeight < 167 and reader.minWidth < Reader.dialogueMinWidth() + 1, "the setting off: its own smallest")
 OptionButtons.enabled = true
+-- While the dialogue picked in the Dialogue tab waits on the game's box out of sight, what leads to it
+-- flashes: the tab with another tab chosen; the scrollbar's arrow towards it with its panel scrolled away.
+-- Nothing while it can be seen, nor with no box up.
+local dialogueTab = lastTabs.tabs[1]
+local function choose(index)
+    lastTabs.activeIndex = index
+    tabsMade[#tabsMade].onChange(nil, index)
+    for _, tab in ipairs(lastTabs.tabs) do lastTabs:_UpdateTab(tab) end
+end
+local box = nil
+Reader.boxOnScreen = function() return box end
+Reader.conversationInProgress = function() return true end
+History.addLine({ role = "npc", speaker = "Hans", text = "Are you listening?" }, true)
+Reader.dialogueChanged()
+for _ = 1, 3 do Reader.tick(0.2) end
+choose(2) -- (Books)
+for _ = 1, 3 do Reader.tick(0.05) end
+assert(dialogueTab.label.rgba == 0xE9E5DDFF, "no box up: no flash")
+box = 1184
+Reader.tick(0.05)
+assert(dialogueTab.label.rgba == 0xFAD794FF and dialogueTab.left.spriteID ~= "unselected", "another tab chosen: flashes")
+Reader.tick(0.5)
+assert(dialogueTab.label.rgba == 0xE9E5DDFF and dialogueTab.left.spriteID == "unselected", "and back, in turn")
+Reader.tick(0.5)
+assert(dialogueTab.label.rgba == 0xFAD794FF, "and on again")
+-- Chosen while it flashes: shown at the end where the waiting dialogue is (the bottom, newest last).
+scroll.scrollY, scroll.scrollHeight, scroll.height = 0, 10000, 100 -- (left at the top of a long page)
+local scrolledTo = nil
+page.SetScrollPosition = function(_, position) scrolledTo = position end
+choose(1)
+for _ = 1, 3 do Reader.tick(0.2) end
+assert(scrolledTo == math.maxinteger, "scrolled to the bottom: " .. tostring(scrolledTo))
+page.SetScrollPosition = function() end
+scroll.scrollHeight = 0
+Reader.dialogueChanged()
+for _ = 1, 3 do Reader.tick(0.2) end
+scroll.scrollY, scroll.height = 0, 5000
+Reader.tick(0.05)
+assert(dialogueTab.label.rgba == 0xE9E5DDFF and dialogueTab.left.spriteID == "current", "its panel in view: no flash")
+scroll.scrollY, scroll.height = 100000, 50 -- (scrolled far below it)
+Reader.tick(0.05)
+assert(scroll.upArrow.rgba == 0xFAD794FF and scroll.downArrow.rgba == 0xFFFFFFFF, "scrolled below it: the up arrow flashes")
+assert(dialogueTab.label.rgba == 0xE9E5DDFF, "not the tab (it's chosen)")
+Reader.tick(0.5)
+assert(scroll.upArrow.rgba == 0xFFFFFFFF, "and back, in turn")
+-- The flashing arrow clicked (a layer of ours over it takes the click): scrolled straight up to the
+-- waiting dialogue's panel (its top in view).
+local catcher
+for _, c in ipairs(scroll.root.children) do
+    if not c.destroyed and c.clickthrough == false and c.hooks and c.hooks.ONCLICK then catcher = c end
+end
+assert(catcher ~= nil and catcher.x == 380 and catcher.y == 0 and catcher.width == 16, "a layer over the up arrow")
+local livePanel
+for _, c in ipairs(page.content.children) do
+    if not c.destroyed and c.fill == true and (livePanel == nil or c.y > livePanel.y) then livePanel = c end
+end
+local jumpedTo = nil
+page.SetScrollPosition = function(_, position) jumpedTo = position end
+catcher.hooks.ONCLICK(catcher)
+Reader.tick(0.05)
+assert(livePanel ~= nil and jumpedTo == math.floor(livePanel.y), ("to the panel's top: %s vs %s"):format(tostring(jumpedTo),
+    tostring(livePanel and livePanel.y)))
+page.SetScrollPosition = function() end
+scroll.scrollY, scroll.height = 0, 5000
+Reader.tick(0.05)
+assert(scroll.upArrow.rgba == 0xFFFFFFFF and dialogueTab.left.spriteID == "current", "back in view: nothing flashing")
+assert(catcher.destroyed == true, "the layer over it gone with the flash")
+scroll.scrollY, scroll.height = 0, 1 -- (only the page's very top in view: the conversation in progress below)
+Reader.tick(0.05)
+assert(scroll.downArrow.rgba == 0xFAD794FF and scroll.upArrow.rgba == 0xFFFFFFFF, "scrolled above it: the down arrow flashes")
+scroll.scrollY, scroll.height = 0, 5000
+Reader.tick(0.05)
+assert(scroll.downArrow.rgba == 0xFFFFFFFF, "back in view: back to its own colour")
+box = nil
+-- The Dialogue tab in a window of its own: its scrollbar's arrow towards the waiting dialogue flashes too,
+-- and a click there scrolls straight to it.
+Settings.values.separateDialogue = true
+Settings.values.activeDialogueWindow = false
+Reader.rebuild()
+for _ = 1, 5 do Reader.tick(0.2) end
+local dialogueWindow
+for i = #windows, 1, -1 do if not windows[i].destroyed and windows[i].title == "Dialogue" then dialogueWindow = windows[i] break end end
+assert(dialogueWindow ~= nil, "the separate dialogue window")
+local own = dialogueWindow._scroll
+dialogueWindow.leftBorder, dialogueWindow.titleLeft = { rgba = 0xFFFFFFFF }, { rgba = 0xFFFFFFFF }
+own.height = 5000 -- (all of it in view to start with)
+box = 1184
+History.addLine({ role = "npc", speaker = "Hans", text = "Still there?" }, true)
+Reader.dialogueChanged()
+for _ = 1, 3 do Reader.tick(0.2) end
+own.scrollY, own.height = 100000, 50 -- (scrolled far below it)
+Reader.tick(0.05)
+assert(own.upArrow.rgba == 0xFAD794FF, "its up arrow flashes")
+-- ... and the window's title bar and borders, until the mouse goes over the window.
+assert(dialogueWindow.leftBorder.rgba == 0xFAD794FF and dialogueWindow.titleLeft.rgba == 0xFAD794FF, "its frame flashes")
+Reader.tick(0.5)
+assert(dialogueWindow.leftBorder.rgba == 0xFFFFFFFF, "in turn")
+local overlay
+for _, c in ipairs(dialogueWindow.root.children) do
+    if not c.destroyed and c.clickthrough == true and c.hooks and c.hooks.ONMOUSEOVER then overlay = c end
+end
+assert(overlay ~= nil, "a see-through layer over the window notices the mouse")
+Reader.tick(0.5)
+assert(dialogueWindow.leftBorder.rgba == 0xFAD794FF, "flashing again")
+overlay.hooks.ONMOUSEOVER(overlay)
+Reader.tick(0.05)
+assert(dialogueWindow.leftBorder.rgba == 0xFFFFFFFF and dialogueWindow.titleLeft.rgba == 0xFFFFFFFF, "noticed: its own colours")
+assert(overlay.destroyed == true, "the layer gone")
+Reader.tick(0.5)
+Reader.tick(0.5)
+assert(dialogueWindow.leftBorder.rgba == 0xFFFFFFFF, "not again while still scrolled away")
+-- Seen, then scrolled away again: flashes again.
+own.scrollY, own.height = 0, 5000
+Reader.tick(0.05)
+own.scrollY, own.height = 100000, 50
+Reader.tick(0.05)
+assert(dialogueWindow.leftBorder.rgba == 0xFAD794FF, "scrolled away again: flashes again")
+local ownCatcher
+for _, c in ipairs(own.root.children) do
+    if not c.destroyed and c.clickthrough == false and c.hooks and c.hooks.ONCLICK then ownCatcher = c end
+end
+local ownJump = nil
+dialogueWindow.SetScrollPosition = function(_, position) ownJump = position end
+ownCatcher.hooks.ONCLICK(ownCatcher)
+Reader.tick(0.05)
+assert(type(ownJump) == "number" and ownJump < 100000, "a click there scrolls to it: " .. tostring(ownJump))
+own.scrollY, own.height = 0, 5000
+box = nil
+Reader.tick(0.05)
+assert(own.upArrow.rgba == 0xFFFFFFFF, "back to its own colour")
+Settings.values.separateDialogue = false
 print("ok")

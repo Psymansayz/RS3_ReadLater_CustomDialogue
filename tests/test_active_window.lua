@@ -179,10 +179,10 @@ assert(right.isFlippedHorizontally == true and right.width == 28 and right.x == 
 assert(centreRight.x == -28 - 64, "the middle meets it")
 assert(w.titleDrag.width == w.root.width, "drags by the whole bar")
 assert(w.root.hidden ~= true, "shown")
--- Under the window: inside its border at the sides and bottom (its scroll area's), from its very top
--- (an options box's header strip under the title bar).
+-- Under the window: inside its border at the sides and bottom (its scroll area's), from 4 below its top
+-- (an options box's header strip under the title bar; from the very top its frame showed above the window).
 local inside = w._scroll.root
-assert(type(covered) == "table" and covered.x == inside.xyGlobal.x and covered.y == 560 and covered.width == inside.width
+assert(type(covered) == "table" and covered.x == inside.xyGlobal.x and covered.y == 564 and covered.width == inside.width
     and covered.y + covered.height == inside.xyGlobal.y + inside.height,
     "the game's box goes under the new window: " .. (type(covered) == "table" and (covered.x .. "," .. covered.y .. " " .. covered.width .. "x" .. covered.height) or tostring(covered)))
 assert(covered.x == 308, "inside the left border")
