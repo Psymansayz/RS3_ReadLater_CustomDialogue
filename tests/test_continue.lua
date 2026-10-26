@@ -43,7 +43,7 @@ function ui.Interfaces:GetComponent(i, s)
   if i == 137 and s == 3 then return chatArea end
   return i == 1184 and statics[s] or nil
 end
-local B = require("src/option_buttons")
+local B = require("src/game/option_buttons")
 B.enabled = true
 local wheel = function() end
 B.onWheel = wheel

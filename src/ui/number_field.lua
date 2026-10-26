@@ -4,9 +4,6 @@
 
 local NumberField = {}
 
--- The game's input field shows a numeric field's non-digit content as 0 and can't be relied on to
--- filter, so the field takes any text and the digits are picked out of it.
-
 local DISABLED = Vector4.new(0.19, 0.18, 0.17, 1.0)
 local ZONE = Vector4.new(0.30, 0.24, 0.14, 1.0)
 local ZONE_HOVER = Vector4.new(0.45, 0.36, 0.20, 1.0)
@@ -129,6 +126,8 @@ end
 
 -- Turns a PrettyUI text field (already placed, o.width x o.height) into the number box.
 -- o: value, min, max, maxLength, onChange(number). Returns { getValue, setValue, refresh }.
+-- Workaround: the game's input field shows a numeric field's non-digit content as 0 and can't be relied
+-- on to filter, so the field takes any text and the digits are picked out of it.
 function NumberField.wrap(field, o)
     local self = {}
     local input = field.root

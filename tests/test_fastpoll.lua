@@ -5,7 +5,7 @@ local function label(text, y) return { type = LABEL, visibleGlobal = true, conte
 function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
 function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
 id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
-local C = require("src/capture")
+local C = require("src/game/capture")
 local got = {}
 C.onLine = function(line) got[#got + 1] = line.text end
 assert(C.pollFast() == false, "nothing asked: no fast reads")

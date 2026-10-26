@@ -8,7 +8,7 @@ function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
 function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
 id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
 Player = { GetEntity = function() return { displayName = "Mage\194\160Lady" } end }
-local C = require("src/capture")
+local C = require("src/game/capture")
 local got = {}
 C.onLine = function(line, startNew) got[#got + 1] = line; print(line.role, line.speaker, line.text, startNew) end
 local function talk()

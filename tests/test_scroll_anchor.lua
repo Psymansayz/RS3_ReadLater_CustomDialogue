@@ -41,7 +41,7 @@ PersistentDB = { GetStructuredData = function() return nil end, SetStructuredDat
 
 local covered = "unset"
 local placed = 0
-package.loaded["src/option_buttons"] = {
+package.loaded["src/game/option_buttons"] = {
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
@@ -50,10 +50,10 @@ package.loaded["src/option_buttons"] = {
     cover = function(bounds) covered = bounds end,
     clear = function() end,
 }
-package.loaded["src/number_field"] = { tick = function() end, wrap = function() end }
+package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function() end }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
-package.loaded["src/window_style"] = {
+package.loaded["src/ui/window_style"] = {
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end,
     shown = function() end, refresh = function() end, setGhost = function() end,
@@ -152,14 +152,14 @@ end
 local pages = { page(), page(), page() }
 local PrettyUI = { Window = { new = window }, Tooltip = { attach = function() return nil end },
     Tabs = { new = function() return { GetPage = function(_, i) return pages[i] end } end } }
-local Settings = require("src/settings")
+local Settings = require("src/data/settings")
 Settings.load()
 CHATBOX_CLICK_THROUGH = true -- the game's "click-through chatbox" on
-local History = require("src/history")
+local History = require("src/data/history")
 History.load("x")
 Settings.values.newestOnTop = true
 for i = 1, 6 do History.addLine({ role = "npc", speaker = "NPC " .. i, text = "Line " .. i .. "." }, true) end
-local Reader = require("src/reader")
+local Reader = require("src/ui/reader")
 Reader.init(PrettyUI)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end

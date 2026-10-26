@@ -7,7 +7,7 @@ PersistentDB = {
 id = { Font = {} }
 config = { Font = { FromID = function() return nil end } }
 
-local Settings = require("src/settings")
+local Settings = require("src/data/settings")
 Settings.load()
 local v = Settings.values
 

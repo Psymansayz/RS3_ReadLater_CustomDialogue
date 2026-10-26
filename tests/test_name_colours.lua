@@ -1,4 +1,4 @@
-local f = io.open("src/reader.lua") local src = f:read("a") f:close()
+local f = io.open("src/ui/reader_state.lua") local src = f:read("a") f:close()
 local a = src:find("local NAME_SATURATION", 1, true)
 local b = src:find("Reader.npcColour = npcColour", 1, true)
 Settings = { values = { npcNameColours = true, accentColour = 0x11223344 } }

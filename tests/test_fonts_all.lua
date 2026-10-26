@@ -17,7 +17,7 @@ config = { Font = { FromID = function(fontID)
     return { baseline = 0, GetStringHeightAndLineCount = function() return heights[fontID], 1 end }
 end } }
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
-local S = require("src/settings")
+local S = require("src/data/settings")
 S.load()
 
 local used = {}

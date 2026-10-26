@@ -11,7 +11,7 @@ ui = { Rectangle = { new = obj }, Layer = { new = obj }, Text = { new = obj }, M
   AlignMode = { CENTRE = 1 }, Hook = { ONMOUSEOVER = 1, ONMOUSELEAVE = 2, ONCLICK = 3, ONRELEASE = 4, ONDRAGCOMPLETE = 5, ONCONTENTCHANGED = 6 },
   TextContentVisibilityMode = { VISIBLE = 0 }, InputFieldFilterMode = { NUMERIC = 1, NONE = 0 } }
 id = { Font = {} }
-local N = require("src/number_field")
+local N = require("src/ui/number_field")
 local input = obj() input.x, input.y, input.text, input.parent = 10, 20, {}, obj()
 function input:Setup(_, filter, len) self.filter, self.len = filter, len end
 local hooks = {}

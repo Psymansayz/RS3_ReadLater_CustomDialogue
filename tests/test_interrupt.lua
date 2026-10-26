@@ -6,7 +6,7 @@ function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
 function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
 id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
 Player = { GetEntity = function() return { displayName = "Hero" } end }
-local C = require("src/capture")
+local C = require("src/game/capture")
 local got = {}
 C.onLine = function(line, startNew, separate) got[#got + 1] = (startNew and "NEW " or separate and "SEP " or "") .. line.text end
 local function speak(who, text) interfaces = { [1184] = { [4] = label(who, 0), [10] = label(text, 20) } }; C.poll() end

@@ -9,7 +9,7 @@ function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
 function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
 id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
 Player = { GetEntity = function() return { displayName = "Mage Lady" } end }
-local C = require("src/capture")
+local C = require("src/game/capture")
 local lines, made = {}, 0
 C.onLine = function(line) lines[#lines + 1] = line end
 C.onChoiceMade = function() made = made + 1 end
@@ -19,7 +19,7 @@ local function choice(opts)
   interfaces[1188] = t; C.poll()
 end
 local function close() interfaces[1188] = nil; C.poll() end
-local B = require("src/option_buttons")
+local B = require("src/game/option_buttons")
 B.enabled = true
 choice({ "Who are you?", "Where am I?", "Bye" })
 assert(#lines == 1, "captured once")

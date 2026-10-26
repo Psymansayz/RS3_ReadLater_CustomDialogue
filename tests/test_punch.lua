@@ -8,7 +8,7 @@ id = { Interface = setmetatable({}, { __index = function() return nil end, __pai
 local me = "Mage" .. string.char(194, 160) .. "Lady"
 Player = { GetEntity = function() return { displayName = me } end }
 NPCList = { ByName = function(n) return n == "Snotgut" and { {} } or {} end }
-local C = require("src/capture")
+local C = require("src/game/capture")
 local dialogue, chat, groups = {}, {}, {}
 C.onLine = function(line, startNew) dialogue[#dialogue + 1] = { line = line, startNew = startNew } end
 C.onChatLine = function(line, group)
@@ -39,8 +39,8 @@ C.onChatIconSeen = function() saved = true end
 C.onChatMessage({ chatType = 2, chatMessage = "typed", senderNameSimple = me, senderNameUnfiltered = me,
   senderNameFiltered = " Hardcore Ironwoman " .. me })
 assert(saved and #chat == 2, "typed chat: flag saved, line not taken")
-package.loaded["src/capture"] = nil
-C = require("src/capture")
+package.loaded["src/game/capture"] = nil
+C = require("src/game/capture")
 C.chatIconKnown = function() return saved end
 C.onChatLine = function(line, group) chat[#chat + 1] = line return group or {} end
 msg("Puuuunch!")

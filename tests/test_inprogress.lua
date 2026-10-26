@@ -5,7 +5,7 @@ local function label(text, y) return { type = LABEL, visibleGlobal = true, conte
 function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
 function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
 id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
-local C = require("src/capture")
+local C = require("src/game/capture")
 local changes, starts = 0, {}
 C.onLine = function(line, startNew) starts[#starts + 1] = startNew end
 C.onConversationChanged = function() changes = changes + 1 end

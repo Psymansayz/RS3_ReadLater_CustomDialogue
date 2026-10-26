@@ -228,7 +228,6 @@ local function RLWatch(on)
     end
 end
 
-
 -- Variables
 
 local VAR_GUESSES = { "TRANSPAR", "OPAC", "ALPHA", "FADE" }
@@ -364,7 +363,6 @@ function Probe.open(PrettyUI)
     end, { width = 120, inline = true, columnGap = 8 })
     return true
 end
-
 
 local function onServerLogic()
     if not watching then return end

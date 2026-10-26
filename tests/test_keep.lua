@@ -1,5 +1,5 @@
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
-local H = require("src/history")
+local H = require("src/data/history")
 H.load("x")
 local function line(t) return { role = "npc", speaker = "A", text = t } end
 for i = 1, 5 do H.addLine(line("c" .. i), true) end -- c5 is current
@@ -12,6 +12,6 @@ assert(not H.prune(2, isGoing), "nothing more")
 assert(H.prune(0, isGoing) and #H.conversations == 1 and H.conversations[1] == H.currentConversation(), "only the one going")
 going = false
 assert(H.prune(0, isGoing) and #H.conversations == 0 and H.currentConversation() == nil, "ended: deleted")
-local S = require("src/settings")
+local S = require("src/data/settings")
 assert(S.KEEP_MAX == 200, "at most 200")
 print("ok")

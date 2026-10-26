@@ -8,7 +8,7 @@ id = { Interface = setmetatable({}, { __index = function() return nil end, __pai
 local me = "Mage" .. string.char(194, 160) .. "Lady"
 Player = { GetEntity = function() return { displayName = me } end }
 NPCList = { ByName = function(n) return ({ snotgut = true, scrambles = true, bob = true })[n:lower()] and { {} } or {} end }
-local C = require("src/capture")
+local C = require("src/game/capture")
 local dialogue, chat = {}, {}
 C.onLine = function(line, startNew, separate) dialogue[#dialogue + 1] = { line = line, startNew = startNew } end
 local scene = { name = "scene" }

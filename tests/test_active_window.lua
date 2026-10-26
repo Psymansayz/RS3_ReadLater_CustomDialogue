@@ -48,7 +48,7 @@ PersistentDB = { GetStructuredData = function() return nil end, SetStructuredDat
 
 local covered = "unset"
 local placed = 0
-package.loaded["src/option_buttons"] = {
+package.loaded["src/game/option_buttons"] = {
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
@@ -57,10 +57,10 @@ package.loaded["src/option_buttons"] = {
     cover = function(bounds) covered = bounds end,
     clear = function() end,
 }
-package.loaded["src/number_field"] = { tick = function() end, wrap = function() end }
+package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function() end }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
-package.loaded["src/window_style"] = {
+package.loaded["src/ui/window_style"] = {
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end,
     shown = function() end, refresh = function() end, setGhost = function() end,
@@ -98,13 +98,13 @@ local function window(parent, o)
 end
 local PrettyUI = { Window = { new = window }, Tooltip = { attach = function() return nil end } }
 
-local Settings = require("src/settings")
+local Settings = require("src/data/settings")
 Settings.load()
 Settings.values.size, Settings.values.nameSize = 16, 16 -- (written when both defaulted to 16)
 Settings.values.npcNameColours = false -- (written when this defaulted to off)
-local History = require("src/history")
+local History = require("src/data/history")
 History.load("x")
-local Reader = require("src/reader")
+local Reader = require("src/ui/reader")
 Reader.init(PrettyUI)
 local box = nil
 Reader.boxOnScreen = function() return box end
@@ -364,13 +364,13 @@ tick(0.2)
 local before = #windows
 local behind = comp(nil)
 behind.width, behind.height = 1920, 1080
-package.loaded["src/window_style"].parentLayer = function() return behind end
+package.loaded["src/ui/window_style"].parentLayer = function() return behind end
 Reader.rebuild()
 tick(0.05)
 assert(#windows == before + 1 and windows[before].destroyed and windows[#windows].parent == behind,
   "rebuilt in the layer behind the dialogue")
 assert(windows[#windows].root.hidden ~= true, "and shown there")
-package.loaded["src/window_style"].parentLayer = function() return screen end
+package.loaded["src/ui/window_style"].parentLayer = function() return screen end
 Reader.rebuild()
 tick(0.05)
 assert(windows[#windows].parent == screen, "and back on top after")

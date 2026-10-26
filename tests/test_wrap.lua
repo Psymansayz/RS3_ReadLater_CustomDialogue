@@ -3,8 +3,8 @@ ui = { AlignMode = {} }
 id = { Font = {} } config = { Font = {} }
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
 local font = { size = 10, config = { GetStringWidth = function(_, text) return #text * 10 end } }
-package.loaded["src/settings"] = { values = {}, font = function() return font end, toColour = function(c) return c end }
-local src = io.open("src/reader.lua"):read("a")
+package.loaded["src/data/settings"] = { values = {}, font = function() return font end, toColour = function(c) return c end }
+local src = io.open("src/ui/flow.lua"):read("a")
 local a = src:find("local Flow = {}", 1, true)
 local b = src:find("function Flow:Add", 1, true)
 local chunk = load(src:sub(a, b - 1) .. " return Flow", "flow", "t", setmetatable({ PAD = 12, SCROLLBAR_RESERVE = 22 }, { __index = _G }))

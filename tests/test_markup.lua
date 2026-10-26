@@ -1,4 +1,4 @@
-local T = require("src/text_clean")
+local T = require("src/data/text_clean")
 assert(T.markup("Plain text.") == nil, "no colour: nil")
 local m = T.markup("Bring me <col=ff0000>three</col> bones<br>now.")
 assert(m == "Bring me <col=ff0000>three</col> bones now.", m)

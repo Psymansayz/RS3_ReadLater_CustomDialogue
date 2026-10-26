@@ -17,7 +17,7 @@ function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
 function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
 id = { Component = {}, Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
 Player = { GetEntity = function() return { displayName = "Mage Lady" } end }
-local C = require("src/capture")
+local C = require("src/game/capture")
 local lines, styles = {}, {}
 C.onLine = function(line) lines[#lines + 1] = line end
 C.onDialogueStyle = function(fullScreen) styles[#styles + 1] = fullScreen end

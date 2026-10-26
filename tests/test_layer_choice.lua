@@ -3,7 +3,7 @@
 -- UI" on. The game's full-screen dialogue boxes: all in the game area.
 id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top", TOPLEVEL_V2__GAME_AREA = "game" } }
 ui = { Interfaces = { GetComponent = function(_, c) return { name = c } end } }
-local WindowStyle = require("src/window_style")
+local WindowStyle = require("src/ui/window_style")
 
 assert(WindowStyle.parentLayer().name == "game", "no key: the game area")
 assert(WindowStyle.parentLayer("head:npc").name == "game", "nothing on top: the game area")

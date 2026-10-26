@@ -10,7 +10,7 @@ local nearby = { snotgut = true, scrambles = true, ["talent scout"] = true }
 NPCList = { ByName = function(n) return nearby[n:lower()] and { {} } or {} end }
 local clock = 1000
 os = nil -- not available to plugins
-local C = require("src/capture")
+local C = require("src/game/capture")
 local dialogue, chat, groups = {}, {}, {}
 C.onLine = function(line) dialogue[#dialogue + 1] = line end
 C.onChatLine = function(line, group)

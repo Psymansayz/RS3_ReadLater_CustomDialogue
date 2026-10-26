@@ -35,7 +35,7 @@ id = { Interface = setmetatable({}, { __index = function(_, k) return ({ MESSAGE
   return next, t, nil end }) }
 
 os = nil -- (the game's Lua has none)
-local C = require("src/capture")
+local C = require("src/game/capture")
 local got = {}
 C.onBookPage = function(title, number, paragraphs, more, source) got[#got + 1] = { title = title, number = number, paragraphs = paragraphs, more = more, source = source } end
 C.enabled = { dialogue = false, choices = false, books = true }

@@ -41,7 +41,7 @@ PersistentDB = { GetStructuredData = function() return nil end, SetStructuredDat
 
 local covered = "unset"
 local placed = 0
-package.loaded["src/option_buttons"] = {
+package.loaded["src/game/option_buttons"] = {
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
@@ -50,10 +50,10 @@ package.loaded["src/option_buttons"] = {
     cover = function(bounds) covered = bounds end,
     clear = function() end,
 }
-package.loaded["src/number_field"] = { tick = function() end, wrap = function() end }
+package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function() end }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
-package.loaded["src/window_style"] = {
+package.loaded["src/ui/window_style"] = {
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end,
     shown = function() end, refresh = function() end, setGhost = function() end,
@@ -202,14 +202,14 @@ local PrettyUI = { Window = { new = window },
       lastTabs = made
       return made
     end } }
-local Settings = require("src/settings")
+local Settings = require("src/data/settings")
 Settings.load()
 CHATBOX_CLICK_THROUGH = true -- the game's "click-through chatbox" on
-local History = require("src/history")
+local History = require("src/data/history")
 History.load("x")
 History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
 History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
-local Reader = require("src/reader")
+local Reader = require("src/ui/reader")
 Reader.init(PrettyUI)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
@@ -230,7 +230,7 @@ assert(Reader.minHeightFor("separate:dialogue", 70) == 121, "the separate dialog
 Settings.values.separateDialogue = false
 assert(Reader.minHeightFor("reader", 200) == 200, "never less than it was")
 assert(Reader.minHeightFor("separate:books", 70) == 70 and Reader.minHeightFor("active", 70) == 70, "the others as they were")
-local OB = package.loaded["src/option_buttons"]
+local OB = package.loaded["src/game/option_buttons"]
 OB.enabled = false
 assert(Reader.minHeightFor("reader", 70) == 70, "replace off: as it was")
 OB.enabled = true
@@ -239,7 +239,7 @@ Reader.lastChatConversation = function() return nil end
 -- The dialogue in progress, picked in the reader (no window of its own), on a page with a scrollbar:
 -- the clicks let through to the game's continue button under its panel stay let through, frame
 -- after frame (the page's "a scrollbar takes the mouse" mustn't take them back).
-local OptionButtons = package.loaded["src/option_buttons"]
+local OptionButtons = package.loaded["src/game/option_buttons"]
 OptionButtons.enabled = true
 Settings.values.activeDialogueWindow = false
 CONTINUE_PLACED = true

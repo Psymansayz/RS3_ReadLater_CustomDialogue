@@ -30,7 +30,7 @@ local mouse = { x = 0, y = 0 }
 Mouse = { GetPosition = function() return { x = mouse.x, y = mouse.y } end }
 
 ROOT = package.path:match("^(.-)/%?%.lua")
-local WindowStyle = require("src/window_style")
+local WindowStyle = require("src/ui/window_style")
 
 local fails = 0
 local function check(cond, msg)
@@ -90,9 +90,9 @@ WindowStyle.detach(window)
 check(layer.destroyed == true and window.moveGrip == nil and window.resize.moveByTop == nil, "removed on detach")
 
 -- The reader's tabs: no hover cursor (PrettyUI's green arrow).
-local src = io.open(ROOT .. "/src/reader.lua"):read("a")
+local src = io.open(ROOT .. "/src/ui/reader.lua"):read("a")
 check(src:find("{ text = tab.label, hoverCursor = -1 }", 1, true) ~= nil, "tabs without hover cursor")
 check(select(2, src:gsub("WindowStyle.addMoveGrip", "")) == 2, "reader and separate windows get grips")
-local heads = io.open(ROOT .. "/src/chat_heads.lua"):read("a")
+local heads = io.open(ROOT .. "/src/ui/chat_heads.lua"):read("a")
 check(heads:find("if noTitle then WindowStyle.addMoveGrip(panel.window) end", 1, true) ~= nil, "chat heads get grips")
 print(fails == 0 and "ALL OK" or ("FAILS: " .. fails))

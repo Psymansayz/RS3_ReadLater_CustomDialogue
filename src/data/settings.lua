@@ -1,5 +1,5 @@
--- Reader settings (font, colours, spacing, what to capture, window geometry), saved in PersistentDB.
--- Shared by every character on this PC.
+-- The plugin's settings (fonts, colours, spacing, what's captured, window places and sizes), saved in
+-- PersistentDB. Shared by every character on this PC.
 
 local Settings = {}
 
@@ -15,16 +15,9 @@ local function range(first, last)
     return sizes
 end
 
--- Each family maps a point size to an id.Font name: regular and bold are a pattern for its sizes
--- ("%d" the size) or a table of size -> name. Fonts only come in fixed sizes, so the size slider
--- picks the nearest size the family has; a size missing from one weight falls back to the other.
--- A family of fonts with no size in their names lists them in `named` (and `namedBold`): their sizes
--- are worked out in game from their line heights (see resolveNamed).
---
--- Every text font the game has (id.Font, checked in game: 225 fonts). Left out as not for text:
--- the critical hit and hitmark numbers (MUSEO_SANS_CRITICAL_HIT_*, MUSEO_SANS_15PT_BOLD_HITMARK),
--- LUNAR_ALPHABET(_LRG), TZHAAR_NUMBERS, CINZEL_18PT_BOLD_SYMBOL, and copies of fonts here for other
--- layouts (*_MULTILINE, MUSEO_SANS_15PT_HEAVY_ITALIC_OTHER, *_SERVER_TEXT_SPLIT).
+-- The font families offered. Each maps a point size to an id.Font name: `regular` and `bold` are a
+-- pattern for its sizes ("%d" the size) or a table of size -> name. Families of fonts with no size in their
+-- names list them in `named` (and `namedBold`); their sizes are worked out in game (resolveNamed).
 -- Ids are saved in the settings: never reuse or renumber one.
 Settings.FAMILIES = {
     { id = 1, label = "Noto Sans", regular = "NOTOSANS_%d", bold = "NOTOSANS_BOLD_%d", sizes = range(9, 50) },
@@ -57,62 +50,65 @@ Settings.FAMILIES = {
     { id = 22, label = "Scratched", named = { "LUC2_FONT_SCRATCH", "LUC2_FONT_SCRATCH_LARGE" } },
 }
 
--- nameFamily as saved by older versions for "same as text (bold)" (no longer offered: not every font has
--- a bold): read as the default (Cinzel).
+-- nameFamily as older versions saved "same as text (bold)", no longer offered: read as the default.
 Settings.SAME_FAMILY = 0
 
 local DEFAULTS = {
-    family = 1,                 -- the text's font: Noto Sans (the game's dialogue box text, NOTOSANS_12)
-    nameFamily = 7,             -- names and headings' font: Cinzel (the game's dialogue box speaker, CINZEL_12PT_BOLD)
+    family = 1,                 -- the text's font: Noto Sans (the game's dialogue box text)
+    nameFamily = 7,             -- names' and headings' font: Cinzel (the game's dialogue box speaker)
     size = 20,                  -- the text's size
-    nameSize = 18,              -- names and headings' size
+    nameSize = 18,              -- names' and headings' size
     paragraphGap = 3,
-    chatHeadPanels = true,      -- floating panels showing who is talking (src/chat_heads.lua)
-    chatHeadsAlwaysNpc = true,  -- ... the NPC's shown even when nobody is talking (off once its X closes it)
-    chatHeadsAlwaysPlayer = true, -- ... and yours
+    chatHeadPanels = true,      -- panels showing the heads of who is talking (src/ui/chat_heads.lua)
+    chatHeadsAlwaysNpc = true,  -- ... the NPC's shown even with nobody talking (off once its X closes it)
+    chatHeadsAlwaysPlayer = true, -- ... and the player's
     chatHeadsOnly = false,      -- ... the panels invisible and click-through: only the heads show
     chatHeadsFollow = true,     -- ... the heads turned by where their panel is on screen
-    gameColours = true,         -- lines the game colours keep their colours
-    welcomeDismissed = false,   -- the "nothing here yet" panel closed (not shown again)
-    hideTitleBars = false,      -- the reader and the chat head panels without title bars (not the current dialogue's)
-    hideContinueArrow = false,  -- no ">" beside the dialogue in progress while the game waits for a click to continue
-    readerClickThrough = false,       -- clicks go through the reader to the game, but on its panels and controls...
-    readerClickThroughChosen = false, -- ... as chosen here; until then, as the game's "click-through chatbox"
-    newestOnTop = false,        -- newest conversations (and lines) at the top instead of the bottom
-    centreNamesReader = false,  -- speakers' names centred in the reader's Dialogue tab
-    -- (No x, y until moved: the NPC's starts left of the reader, yours right of it, Settings.headRect.)
+    gameColours = true,         -- text the game colours keeps its colours
+    welcomeDismissed = false,   -- the "nothing here yet" panel closed for good
+    hideTitleBars = false,      -- the reader and the chat head panels without title bars
+    hideContinueArrow = false,  -- no continue arrow beside the dialogue waiting to be continued
+    readerClickThrough = false,       -- clicks go through the reader to the game (but its panels and controls)
+    readerClickThroughChosen = false, -- ... as chosen; until then, following the game's "click-through chatbox"
+    newestOnTop = false,        -- newest conversations (and lines) at the top
+    centreNamesReader = false,  -- speakers' names centred on the Dialogue tab
+    -- (no x, y until moved: they start beside the reader, Settings.headRect)
     npcHeadWindow = { width = 180, height = 200 },
     playerHeadWindow = { width = 180, height = 200 },
-    textColour = 0xFFFF00FF,   -- yellow
-    accentColour = 0xFF00FFFF,  -- NPC names, headings, book titles (magenta)
-    playerColour = 0xCC66FFFF,  -- your character's name (purple-magenta)
+    textColour = 0xFFFF00FF,
+    accentColour = 0xFF00FFFF,  -- NPC names, headings, book titles
+    playerColour = 0xCC66FFFF,  -- the player's name
     messageColour = 0xA9B7C6FF, -- "Game message" and "Narration" panel titles
-    optionColour = 0x0007FFFF,  -- options that can be picked now (the options box open in game; blue)
-    searchColour = 0xFF3333FF,  -- text matching a search, where it's shown (red)
-    activeBackground = 0xCCBA9AFF, -- the current dialogue's own window's background (the game's dialogue box)
-    activeTextColour = 0x000000FF, -- ... its text (black, as the game's dialogue box has it)
-    npcNameColours = true,      -- each NPC's name in a colour of its own (from its name)
+    optionColour = 0x0007FFFF,  -- options that can be picked now
+    searchColour = 0xFF3333FF,  -- search matches
+    activeBackground = 0xCCBA9AFF, -- the current dialogue window's background (the game's dialogue box's)
+    activeTextColour = 0x000000FF, -- ... its text (black, as the game's dialogue box)
+    npcNameColours = true,      -- each NPC's name in a colour of its own
     captureDialogue = true,
     captureBooks = true,
-    captureMessages = true,     -- game messages that aren't part of a conversation
-    captureNarration = true,    -- narration that isn't part of a conversation
-    captureChatbox = true,      -- NPC dialogue printed into the chatbox (needs the chatAccess permission)
-    conversationsKept = 200,    -- finished conversations kept (0 to 200); older ones deleted
-    gameFullScreenDialogue = false, -- the game's "use full screen dialogue boxes" is on (the last box seen was
-                                    -- a full-screen one); "replace native dialogue UI" can't be used meanwhile
-    pickOptionsInReader = true, -- "replace native dialogue UI": the game's dialogue box hidden under the
-                                 -- reader, its option buttons moved under the reader's options
-    activeDialogueWindow = true, -- the dialogue box on screen also shown in a window of its own (the speaker as its title),
-                                  -- which takes the reader's place over the game's dialogue box
-    activeWindowAlways = false,   -- ... shown even with no dialogue box up (to arrange it)
+    captureMessages = true,     -- game messages outside a conversation
+    captureNarration = true,    -- narration outside a conversation
+    captureChatbox = true,      -- NPC dialogue in the chatbox (needs the chatAccess permission)
+    conversationsKept = 200,    -- finished conversations kept (0 to 200)
+    gameFullScreenDialogue = false, -- the game's "use full screen dialogue boxes" is on, as last seen
+    pickOptionsInReader = true, -- "replace native dialogue UI"
+    activeDialogueWindow = true, -- "show the current dialogue in its own window"
+    activeWindowAlways = false,   -- ... shown even with no dialogue box up
     activeWindow = { x = 300, y = 560, width = 520, height = 200 },
     windowOpen = true,
     window = { width = 440, height = 520 }, -- (no x, y until moved: it starts in the middle of the screen)
-    separateDialogue = false,   -- the Dialogue tab a window of its own, not a tab of the reader
-    separateBooks = false,      -- ... and the Books tab
-    dialogueWindow = { x = 540, y = 80, width = 440, height = 520 }, -- where those windows are
+    separateDialogue = false,   -- the Dialogue tab in a window of its own
+    separateBooks = false,      -- the Books tab in a window of its own
+    dialogueWindow = { x = 540, y = 80, width = 440, height = 520 },
     booksWindow = { x = 1000, y = 80, width = 440, height = 520 },
 }
+
+-- Not settings, so kept by Settings.restoreDefaults: whether the reader is open, the game's dialogue style
+-- as last seen, the "nothing here yet" panel closed.
+local KEPT_ON_RESTORE = { windowOpen = true, gameFullScreenDialogue = true, welcomeDismissed = true }
+
+local COLOUR_KEYS = { "textColour", "accentColour", "playerColour", "messageColour", "optionColour", "searchColour",
+    "activeBackground", "activeTextColour" }
 
 Settings.values = {}
 
@@ -126,58 +122,46 @@ local function copy(value)
     return result
 end
 
-local COLOUR_KEYS = { "textColour", "accentColour", "playerColour", "messageColour", "optionColour", "searchColour",
-    "activeBackground", "activeTextColour" }
-
 -- 0xRRGGBBAA as a Lua integer, or nil.
 local function toColour(value)
     if type(value) ~= "number" then return nil end
     local n = math.tointeger(value) or math.tointeger(math.floor(value + 0.5))
     return n and (n & 0xFFFFFFFF) or nil
 end
+Settings.toColour = toColour
 
--- PersistentDB keeps numbers as 32-bit floats, which hold only 24 bits exactly: a stored
--- 0xE7D7B0FF comes back as 0xE7D7B100, its alpha gone, and draws transparent. Colours are
--- therefore stored as "RRGGBBAA" strings.
+-- Workarounds
+
+-- Workaround: PersistentDB keeps numbers as 32-bit floats, which hold only 24 bits exactly, so a stored
+-- 0xE7D7B0FF comes back as 0xE7D7B100: its alpha lost, and it draws transparent. Colours are saved as
+-- "RRGGBBAA" strings; one saved as a number by an older version is made opaque.
 local function storedColour(value)
     if type(value) == "string" then return toColour(tonumber(value, 16)) end
     local n = toColour(value)
     if n == nil then return nil end
-    -- Saved by an older version as a number: the alpha byte is lost, so make it opaque.
     return (n & 0xFFFFFF00) | 0xFF
 end
 
--- Where the reader starts: where it was left, or (never moved) in the middle of the screen, of
--- screenWidth x screenHeight. Returns x, y, width, height.
-function Settings.readerRect(screenWidth, screenHeight)
-    local g = Settings.values.window
-    local width, height = g.width, g.height
-    if type(screenWidth) ~= "number" or type(screenHeight) ~= "number" then
-        return g.x or 80, g.y or 80, width, height -- (no screen size to centre it on)
-    end
-    local x = g.x or math.floor((screenWidth - width) / 2)
-    local y = g.y or math.floor((screenHeight - height) / 2)
-    return x, y, width, height
+local function colourForSaving(colour)
+    return string.format("%08X", colour)
 end
 
--- Where a chat head panel starts (setting: npcHeadWindow or playerHeadWindow): where it was left, or
--- (never moved) beside the reader, half way down it: the NPC's to its left, yours to its right, kept on
--- the screen. Returns x, y, width, height.
-local HEAD_GAP = 8
-function Settings.headRect(setting, screenWidth, screenHeight)
-    local g = Settings.values[setting]
-    local width, height = g.width, g.height
-    if g.x ~= nil and g.y ~= nil then return g.x, g.y, width, height end
-    local rx, ry, rw, rh = Settings.readerRect(screenWidth, screenHeight)
-    local x = setting == "npcHeadWindow" and rx - HEAD_GAP - width or rx + rw + HEAD_GAP
-    local y = ry + math.floor((rh - height) / 2)
-    if type(screenWidth) == "number" and type(screenHeight) == "number" then
-        x = math.max(0, math.min(x, screenWidth - width))
-        y = math.max(0, math.min(y, screenHeight - height))
+-- Settings saved by older versions, read into today's (values: what's loaded, stored: what was saved).
+local function migrate(values, stored)
+    -- names had no size of their own: the text's
+    if stored.nameSize == nil and type(stored.size) == "number" then values.nameSize = stored.size end
+    -- "same as text (bold)", no longer offered: the default
+    if values.nameFamily == Settings.SAME_FAMILY then values.nameFamily = DEFAULTS.nameFamily end
+    -- "keepConversations": 0 to 99, or 100 and up for all
+    local old = tonumber(stored.keepConversations)
+    if stored.conversationsKept == nil and old ~= nil then
+        values.conversationsKept = old >= 100 and Settings.KEEP_MAX or math.max(0, math.floor(old))
     end
-    return math.max(0, x), math.max(0, y), width, height
 end
 
+-- Loading and saving
+
+-- What's saved, over the defaults (a saved value of the wrong type ignored).
 function Settings.load()
     local stored = nil
     pcall(function() stored = PersistentDB:GetStructuredData(KEY) end)
@@ -189,26 +173,14 @@ function Settings.load()
     for _, key in ipairs(COLOUR_KEYS) do
         Settings.values[key] = storedColour(stored[key]) or DEFAULTS[key]
     end
-    -- Saved before names had a size of their own: the text's.
-    if stored.nameSize == nil and type(stored.size) == "number" then Settings.values.nameSize = stored.size end
-    -- Saved as "same as text (bold)", no longer offered: the default.
-    if Settings.values.nameFamily == Settings.SAME_FAMILY then Settings.values.nameFamily = DEFAULTS.nameFamily end
-    -- "Replace native dialogue UI" on needs dialogue, game messages and narration captured.
+    migrate(Settings.values, stored)
+    -- "Replace native dialogue UI" needs dialogue, game messages and narration captured.
     if Settings.values.pickOptionsInReader == true then
         Settings.values.captureDialogue, Settings.values.captureMessages, Settings.values.captureNarration = true, true, true
     end
-    -- Saved before the limit was 200: "keepConversations", 0 to 99, or 100 and up for all.
-    local old = tonumber(stored.keepConversations)
-    if stored.conversationsKept == nil and old ~= nil then
-        Settings.values.conversationsKept = old >= 100 and Settings.KEEP_MAX or math.max(0, math.floor(old))
-    end
 end
 
--- Not settings, kept by Settings.restoreDefaults: whether the reader is open, the game's dialogue style as
--- last seen, the "nothing here yet" panel closed.
-local KEPT_ON_RESTORE = { windowOpen = true, gameFullScreenDialogue = true, welcomeDismissed = true }
-
--- Every setting back to its default (the windows' places and sizes too), saved at once.
+-- Every setting back to its default (windows' places and sizes too), saved at once.
 function Settings.restoreDefaults()
     local kept = {}
     for key in pairs(KEPT_ON_RESTORE) do kept[key] = Settings.values[key] end
@@ -222,14 +194,12 @@ end
 function Settings.save()
     dirty = false
     local data = copy(Settings.values)
-    for _, key in ipairs(COLOUR_KEYS) do data[key] = string.format("%08X", Settings.values[key]) end
+    for _, key in ipairs(COLOUR_KEYS) do data[key] = colourForSaving(Settings.values[key]) end
     local ok, err = pcall(function() PersistentDB:SetStructuredData(KEY, data) end)
     if not ok then print("[read_later] could not save settings: " .. tostring(err)) end
 end
 
-Settings.toColour = toColour
-
--- Records a change; the save happens a moment later so dragging a slider doesn't write every frame.
+-- A change, saved a moment later (so dragging a slider doesn't write every frame).
 function Settings.set(key, value)
     Settings.values[key] = value
     dirty = true
@@ -246,6 +216,41 @@ function Settings.flush()
     if dirty then Settings.save() end
 end
 
+-- Where windows start
+
+-- The reader: where it was left, or (never moved) in the middle of a screenWidth x screenHeight screen.
+-- Returns x, y, width, height.
+function Settings.readerRect(screenWidth, screenHeight)
+    local g = Settings.values.window
+    local width, height = g.width, g.height
+    if type(screenWidth) ~= "number" or type(screenHeight) ~= "number" then
+        return g.x or 80, g.y or 80, width, height
+    end
+    local x = g.x or math.floor((screenWidth - width) / 2)
+    local y = g.y or math.floor((screenHeight - height) / 2)
+    return x, y, width, height
+end
+
+-- A chat head panel (setting: npcHeadWindow or playerHeadWindow): where it was left, or (never moved)
+-- beside the reader, half way down it: the NPC's on its left, the player's on its right, on the screen.
+-- Returns x, y, width, height.
+local HEAD_GAP = 8
+function Settings.headRect(setting, screenWidth, screenHeight)
+    local g = Settings.values[setting]
+    local width, height = g.width, g.height
+    if g.x ~= nil and g.y ~= nil then return g.x, g.y, width, height end
+    local rx, ry, rw, rh = Settings.readerRect(screenWidth, screenHeight)
+    local x = setting == "npcHeadWindow" and rx - HEAD_GAP - width or rx + rw + HEAD_GAP
+    local y = ry + math.floor((rh - height) / 2)
+    if type(screenWidth) == "number" and type(screenHeight) == "number" then
+        x = math.max(0, math.min(x, screenWidth - width))
+        y = math.max(0, math.min(y, screenHeight - height))
+    end
+    return math.max(0, x), math.max(0, y), width, height
+end
+
+-- Fonts
+
 local function familyByID(familyID)
     for _, family in ipairs(Settings.FAMILIES) do
         if family.id == familyID then return family end
@@ -258,7 +263,7 @@ function Settings.family()
     return familyByID(Settings.values.family) or Settings.FAMILIES[1]
 end
 
--- The names and headings' font family (the text's, should its own not be found).
+-- The names' and headings' font family (the text's if its own isn't found).
 function Settings.nameFamily()
     return familyByID(Settings.values.nameFamily) or Settings.family()
 end
@@ -271,7 +276,7 @@ local function fontByName(name)
     return { id = fontID, config = fontConfig }
 end
 
--- Height of a line of text in a font (fontByName's), or nil.
+-- The height of a line of text in a font (fontByName's), or nil.
 local function lineHeight(font)
     if font == nil or font.config == nil then return nil end
     local ok, height = pcall(function()
@@ -280,9 +285,10 @@ local function lineHeight(font)
     return ok and type(height) == "number" and height > 0 and height or nil
 end
 
--- A family of named fonts gets its sizes, once: each font's line height against Noto Sans 16's
--- gives the size Noto would have at that height (so the size slider means the same in every
--- family). Fonts that can't be measured are given sizes from 10 up, in the order listed.
+-- Workaround: some of the game's fonts have no size in their names. A family of them gets sizes once, from
+-- each font's line height against Noto Sans 16's (the size Noto would have at that height, so the size
+-- slider means the same in every family). A font that can't be measured gets a size from 10 up, in the
+-- order listed.
 local REFERENCE_SIZE = 16
 local function resolveNamed(family)
     if family.sizes ~= nil then return end
@@ -293,7 +299,7 @@ local function resolveNamed(family)
             local height = lineHeight(fontByName(name))
             local size = (reference and height) and math.max(1, math.floor(REFERENCE_SIZE * height / reference + 0.5))
                 or 8 + index * 2
-            while into[size] do size = size + 1 end -- two the same height: still two sizes
+            while into[size] do size = size + 1 end -- (two the same height: still two sizes)
             into[size], sizes[size] = name, true
         end
     end
@@ -310,7 +316,7 @@ local function fontName(spec, size)
     return nil
 end
 
--- Sizes in the family ordered by distance from the wanted size, nearest first.
+-- A family's sizes, nearest the wanted size first.
 local function sizesByDistance(family, wanted)
     resolveNamed(family)
     local sizes = {}
@@ -325,10 +331,10 @@ end
 
 local fallbackFont = nil
 
--- { id, config, size } in family at the size nearest wanted (bold if asked). At each size, from the
--- nearest out, the weight asked for, else the other one; then Museo Sans 15.
+-- { id, config, size }: a font of the family at the size nearest `wanted`. At each size, from the nearest
+-- out, the weight asked for, else the other one; failing all, Museo Sans 15.
 local function fontIn(family, bold, wanted)
-    resolveNamed(family) -- (its weights too)
+    resolveNamed(family)
     local first, second = family.regular, family.bold
     if bold then first, second = family.bold, family.regular end
     for _, size in ipairs(sizesByDistance(family, wanted)) do
@@ -348,12 +354,12 @@ local function fontIn(family, bold, wanted)
     return fallbackFont
 end
 
--- The text's font at the current size (bold: an option under the mouse).
+-- The text's font (bold: for an option under the mouse).
 function Settings.font(bold)
     return fontIn(Settings.family(), bold, Settings.values.size)
 end
 
--- The font for names and headings: in bold where the family has one, at their size or `size`.
+-- The names' and headings' font: bold where the family has one, at their size (or `size`).
 function Settings.nameFont(size)
     return fontIn(Settings.nameFamily(), true, size or Settings.values.nameSize)
 end
@@ -377,9 +383,9 @@ function Settings.sizesOf(family)
     return sizes
 end
 
--- The size a size slider lands on: a size the family has. From `old`, a step of one (its + and -
--- buttons) goes on to the next size that way; anything else (a click on it, a drag) goes to the
--- nearest size, a tie going the way it moved.
+-- The size a size slider lands on (one the family has). A step of one from `old` (its + and - buttons)
+-- goes to the next size that way; anything else (a click, a drag) goes to the nearest size, a tie going the
+-- way it moved.
 function Settings.snapSize(family, value, old, dragging)
     local sizes = Settings.sizesOf(family)
     if #sizes == 0 then return value end

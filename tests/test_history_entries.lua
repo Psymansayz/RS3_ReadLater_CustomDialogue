@@ -19,7 +19,7 @@ store["history:Zez"] = {
     books = { { title = "Diary", pages = { { number = 1, paragraphs = { { text = "Day one." } } } } } },
     chatIcon = true,
 }
-local H = require("src/history")
+local H = require("src/data/history")
 H.load("Zez")
 assert(#H.conversations == 2 and #H.books == 1 and H.chatIcon, "old save loaded")
 assert(store["history:Zez"].version == 2, "index written")
@@ -103,23 +103,23 @@ assert(store["history:Other:c:1"] ~= nil, "the other character's kept")
 
 -- Settings: an old "keep" value carries over; 100 and up (infinity) becomes 200.
 local function settingsWith(old)
-    package.loaded["src/settings"] = nil
+    package.loaded["src/data/settings"] = nil
     store.settings = { keepConversations = old }
-    local S = require("src/settings")
+    local S = require("src/data/settings")
     S.load()
     return S.values.conversationsKept
 end
 assert(settingsWith(100) == 200 and settingsWith(150) == 200, "infinity: 200")
 assert(settingsWith(7) == 7 and settingsWith(0) == 0, "a number kept")
-package.loaded["src/settings"] = nil
+package.loaded["src/data/settings"] = nil
 store.settings = nil
-local S = require("src/settings")
+local S = require("src/data/settings")
 S.load()
 assert(S.values.conversationsKept == 200, "default 200")
 -- Names get their own size: saved before that, they take the text's.
-package.loaded["src/settings"] = nil
+package.loaded["src/data/settings"] = nil
 store.settings = { size = 22 }
-S = require("src/settings")
+S = require("src/data/settings")
 S.load()
 assert(S.values.nameSize == 22 and S.values.size == 22, "names start at the text's size")
 store.settings = { size = 22, nameSize = 14 }

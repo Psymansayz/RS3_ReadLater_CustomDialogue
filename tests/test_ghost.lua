@@ -2,7 +2,7 @@ var = { VarPlayer = setmetatable({}, { __index = function() return { value = 0 }
 config = { Cursor = setmetatable({}, { __index = function() return { id = 1 } end }) }
 ui = { Interfaces = { GetComponent = function() return {} end, GetInterface = function() return {} end } }
 id = { Component = {} }
-local W = require("src/window_style")
+local W = require("src/ui/window_style")
 local function c(t) return t or { hidden = false, clickthrough = false, MoveToFront = function() end } end
 local win = {}
 for _, name in ipairs({ "background", "leftBorder", "rightBorder", "bottomBorder", "bottomLeft", "bottomRight",

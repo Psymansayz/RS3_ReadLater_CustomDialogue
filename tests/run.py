@@ -1,5 +1,5 @@
 """Runs the plugin's offline tests: each test_*.lua in this folder, in a fresh Lua 5.4 (lupa), with the
-plugin's root on package.path (so require("src/reader") works) and TESTS_DIR set to this folder.
+plugin's root on package.path (so require("src/ui/reader") works) and TESTS_DIR set to this folder.
 
     python tests/run.py                  every test, then a summary
     python tests/run.py test_search.lua  just these

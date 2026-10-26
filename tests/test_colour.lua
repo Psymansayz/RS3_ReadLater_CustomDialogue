@@ -10,7 +10,7 @@ PersistentDB = {}
 function PersistentDB:GetStructuredData(k) return roundTrip(db.v or db.settings) end
 function PersistentDB:SetStructuredData(k, v) db.v = roundTrip(v) end
 id = { Font = {} } config = { Font = {} }
-local S = require("src/settings")
+local S = require("src/data/settings")
 S.load()
 for _, k in ipairs({ "textColour", "accentColour", "playerColour" }) do print("legacy", k, string.format("%08X", S.values[k])) end
 S.values.textColour = 0xE7D7B0FF

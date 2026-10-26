@@ -7,14 +7,17 @@
 --   * optionally invisible and click-through, all but their contents (the chat head panels).
 -- Windows are attached once created; Event.VarTransmit (wired in main.lua) updates them all.
 
+local GameSettings = require("src/game/game_settings")
+
 local WindowStyle = {}
 
 local windows = setmetatable({}, { __mode = "k" }) -- window -> { lock, alpha, ghost, saved }: applied states
 
--- The smallest a window can be made: its frame (PrettyUI's 1.2.0): its two 16-wide corners across, its
--- 32-high title bar and 8-high bottom border down, and at least 30 of contents (MIN_CONTENT): shrunk
--- to none (or nearly), the game's dialogue box laid under it would be too small, and the game keeps
--- making it again. (Left out, PrettyUI would use 220 by 140.)
+-- The smallest a window can be made: its frame (PrettyUI 1.2.0's): its two 16-wide corners across, its
+-- 32-high title bar and 8-high bottom border down, and at least 30 of contents (MIN_CONTENT). (Left out,
+-- PrettyUI would use 220 by 140.)
+-- Workaround: shrunk to none (or nearly), the game's dialogue box laid under it would be too small, and
+-- the game keeps making it again.
 WindowStyle.MIN_CONTENT = 30
 WindowStyle.MIN_WIDTH = 16 * 2
 WindowStyle.MIN_HEIGHT = 32 + 8 + WindowStyle.MIN_CONTENT
@@ -38,8 +41,9 @@ function WindowStyle.parentLayer(key)
     return ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
 end
 
--- PrettyUI's title drag area and resize handles are the window's siblings, above it; they are raised
--- again after it, or the window would cover them and could no longer be dragged or resized.
+-- Raises a window above its siblings.
+-- Workaround: PrettyUI's title drag area and resize handles are the window's siblings, above it; they are
+-- raised again after it, or the window would cover them and could no longer be dragged or resized.
 function WindowStyle.bringToFront(window)
     pcall(function() window.root:MoveToFront() end)
     pcall(function() if window.titleDrag ~= nil then window.titleDrag:MoveToFront() end end)
@@ -56,10 +60,11 @@ local RESIZE_CURSORS = {
     ne = "TOPLEVEL_V2_SCALE_DIAG_2", sw = "TOPLEVEL_V2_SCALE_DIAG_2",
 }
 
--- Bigger corner resize areas. PrettyUI's handles straddle the window edge by RESIZE_BORDER with
--- 10x10 corners, and it re-places them every client logic tick, so the window's _Refresh is
--- replaced by a copy of PrettyUI 1.2.0's (src/core/resize.lua, unchanged in 1.2.1) that lays out
--- CORNER_SIZE corners and edges shortened to match. Handles are only moved when the layout changes.
+-- Bigger corner resize areas: CORNER_SIZE corners, edges shortened to match.
+-- Workaround: PrettyUI's handles straddle the window edge by RESIZE_BORDER with 10x10 corners, and it
+-- re-places them every client logic tick, so the window's _Refresh is replaced by a copy of PrettyUI
+-- 1.2.0's (src/core/resize.lua, unchanged in 1.2.1). Handles are only moved when the layout changes.
+-- Limitation: tied to PrettyUI's internals; on any error it falls back to PrettyUI's own layout.
 local RESIZE_BORDER = 5
 local CORNER_SIZE = 16
 local HANDLE_ORDER = { "n", "s", "e", "w", "nw", "ne", "sw", "se" }
@@ -148,18 +153,9 @@ local function cursorID(name)
     return ok and type(value) == "number" and value or nil
 end
 
--- The game's "lock interface" setting: a varbit (bit value 2) of TOPLEVEL_V2_SKINS_VARP, which is
--- the var that VarTransmit reports when the lock is toggled (seen: 25 unlocked, 27 locked).
--- Fails open (unlocked) if neither can be read.
-local LOCK_VAR = "TOPLEVEL_V2_CUSTOMIZATION_LOCK"
-local LOCK_BASE_VAR = "TOPLEVEL_V2_SKINS_VARP"
-local LOCK_BASE_BIT = 2
-
+-- The game's "lock interface" setting (src/game/game_settings.lua).
 local function isLayoutLocked()
-    local ok, value = pcall(function() return var.VarPlayer[LOCK_VAR].value end)
-    if ok and type(value) == "number" then return value ~= 0 end
-    local okBase, base = pcall(function() return var.VarPlayer[LOCK_BASE_VAR].value end)
-    return okBase and type(base) == "number" and (base & LOCK_BASE_BIT) ~= 0
+    return GameSettings.interfaceLocked()
 end
 
 local function setHandleCursor(handle, cursor)
@@ -170,11 +166,11 @@ local function setHandleCursor(handle, cursor)
     end)
 end
 
--- Locked: no resizing, no moving by the title bar, no cursors. Unlocked: both back on (resizing
--- only when the lock is released, since PrettyUI also turns it off during a title drag) and
--- resize cursors on the edges. Called when a window opens or is shown (Window:Show shows the
--- title drag layer again) and when the lock var changes. While locked the title drag is hidden,
--- so PrettyUI's re-enabling of resize after a title drag can't happen.
+-- Locked: no resizing, no moving by the title bar, no cursors. Unlocked: both back on and resize cursors
+-- on the edges. Called when a window opens or is shown and when the lock var changes.
+-- Workaround: PrettyUI turns resizing off during a title drag and back on after it, and Window:Show shows
+-- the title drag layer again; so while locked the title drag is hidden, and resizing is only turned back
+-- on when the lock is released.
 local function applyLayoutLock(window, state, force)
     local resize = window.resize
     if resize == nil or resize.handles == nil then return end
@@ -197,19 +193,13 @@ local function applyLayoutLock(window, state, force)
     end
 end
 
--- Background opacity follows the game's interface transparency setting
--- (var.VarPlayer.TOPLEVEL_V2_TRANSPARENCY, 0 = opaque .. 255 = most transparent), re-read when a
--- window opens and when the var changes (VarTransmit fires once the setting is applied). Only the
--- background fades; frame and contents stay solid, and the background never fades below
--- MIN_BACKGROUND_ALPHA so text stays readable.
-local TRANSPARENCY_VAR = "TOPLEVEL_V2_TRANSPARENCY"
+-- Background opacity follows the game's interface transparency setting, re-read when a window opens and
+-- when the setting changes. Only the background fades; frame and contents stay solid, and the background
+-- never fades below MIN_BACKGROUND_ALPHA so text stays readable.
 local MIN_BACKGROUND_ALPHA = 0.2
 
 local function backgroundAlpha()
-    local ok, value = pcall(function() return var.VarPlayer[TRANSPARENCY_VAR].value end)
-    if not ok or type(value) ~= "number" then return 1 end
-    value = math.max(0, math.min(255, value))
-    return 1 - (value / 255) * (1 - MIN_BACKGROUND_ALPHA)
+    return 1 - GameSettings.transparency() * (1 - MIN_BACKGROUND_ALPHA)
 end
 
 local function applyOpacity(window, state, force)
@@ -284,7 +274,6 @@ local function applyGhost(window, state, on)
     applyLayoutLock(window, state, true) -- no moving or resizing while invisible
 end
 
--- Makes an attached window invisible and click-through (all but its contents), or normal again.
 -- Fully opaque whatever the game's transparency setting (on), or following it again (off).
 function WindowStyle.setOpaque(window, on)
     local state = windows[window]
@@ -293,6 +282,7 @@ function WindowStyle.setOpaque(window, on)
     applyOpacity(window, state, true)
 end
 
+-- Makes an attached window invisible and click-through (all but its contents), or normal again.
 function WindowStyle.setGhost(window, on)
     local state = windows[window]
     if state ~= nil then applyGhost(window, state, on == true) end
@@ -329,8 +319,8 @@ function WindowStyle.detach(window)
     windows[window] = nil
 end
 
--- A window with no title bar has nothing to drag it by (PrettyUI windows move only by their title
--- bar), so its top border is a grip instead: it moves the window, and the top resize handle there is
+-- Workaround: a window with no title bar has nothing to drag it by (PrettyUI windows move only by their
+-- title bar), so its top border is a grip instead: it moves the window, and the top resize handle there is
 -- dropped (the corners, sides and bottom still resize). Over the top border only, between the corner
 -- handles, from just outside the window, with the move cursor. Off while the window is hidden, the
 -- interface locked, or the window invisible (ghost). While dragging it covers the whole screen, as
@@ -439,17 +429,12 @@ function WindowStyle.tick()
     for grip in pairs(grips) do grip:Update() end
 end
 
--- Event.VarTransmit: the lock and transparency settings, for every attached window.
--- The game's "click-through chatbox" setting: bit value 16 of TOPLEVEL_V2_SKINS_VARP (seen in game: 9 <-> 25
--- as it was toggled, set while on). Nil if it can't be read. WindowStyle.onSkinsChanged, if set, is
--- called when that var changes.
-local CHATBOX_CLICKTHROUGH_BIT = 16
+-- The game's "click-through chatbox" setting, or nil if it can't be read. WindowStyle.onSkinsChanged, if
+-- set, is called when it may have changed.
 WindowStyle.onSkinsChanged = nil
 
 function WindowStyle.chatboxClickThrough()
-    local ok, base = pcall(function() return var.VarPlayer[LOCK_BASE_VAR].value end)
-    if not ok or type(base) ~= "number" then return nil end
-    return (math.tointeger(base) or math.floor(base)) & CHATBOX_CLICKTHROUGH_BIT ~= 0
+    return GameSettings.chatboxClickThrough()
 end
 
 -- A window's own parts letting clicks through to the game (or taking them again): its frame and
@@ -486,14 +471,16 @@ function WindowStyle.setClickThrough(window, on, extra)
     state.clickThrough = on == true
 end
 
+-- Event.VarTransmit: the lock and transparency settings, for every attached window.
 function WindowStyle.onVarTransmit(e)
     local ok, name = pcall(function() return e.var.configName end)
     if not ok then return end
-    if name == LOCK_BASE_VAR and WindowStyle.onSkinsChanged then pcall(WindowStyle.onSkinsChanged) end
+    local changed = GameSettings.changed(name)
+    if changed.chatbox and WindowStyle.onSkinsChanged then pcall(WindowStyle.onSkinsChanged) end
     if next(windows) == nil then return end
-    if name == LOCK_BASE_VAR or name == LOCK_VAR then
+    if changed.lock then
         for window, state in pairs(windows) do applyLayoutLock(window, state, false) end
-    elseif name == TRANSPARENCY_VAR then
+    elseif changed.transparency then
         for window, state in pairs(windows) do applyOpacity(window, state, false) end
     end
 end

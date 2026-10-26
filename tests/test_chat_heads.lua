@@ -24,9 +24,9 @@ local PrettyUI = { Window = { new = function(_, o)
   windows[#windows + 1] = w
   return w end } }
 Vector3 = { new = function(x, y, z) return { x = x, y = y, z = z } end }
-local Settings = require("src/settings")
+local Settings = require("src/data/settings")
 Settings.load()
-local H = require("src/chat_heads")
+local H = require("src/ui/chat_heads")
 H.init(PrettyUI)
 -- Reading on the tick creates nothing; the frame after does.
 H.update({ npc = { { component = { modelType = 2, modelID1 = 1, animID = 1 }, speaker = "X" } } })

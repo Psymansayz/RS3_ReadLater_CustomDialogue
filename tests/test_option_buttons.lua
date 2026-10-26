@@ -48,7 +48,7 @@ function ui.Interfaces:GetComponent(i, s)
   return i == 1188 and statics[s] or nil
 end
 
-local B = require("src/option_buttons")
+local B = require("src/game/option_buttons")
 B.enabled = true
 local line = { options = options }
 B.begin(1188, line)

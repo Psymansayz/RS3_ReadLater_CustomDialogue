@@ -22,7 +22,7 @@ local PrettyUI = { Window = { new = function(_, o)
   windows[#windows + 1] = w
   return w end } }
 Vector3 = { new = function(x, y, z) return { x = x, y = y, z = z } end }
-local Settings = require("src/settings")
+local Settings = require("src/data/settings")
 -- Every head drawn in a model group, its camera going round it.
 Vector4 = { new = function(...) return { ... } end }
 local groups = {}
@@ -44,9 +44,9 @@ ui.ModelGroup = { new = function(parent)
   return g end }
 local oldNew = ui.Model.new
 ui.Model.new = function(parent) local m = oldNew(parent) m.parent = parent return m end
-local Settings = require("src/settings")
+local Settings = require("src/data/settings")
 Settings.load()
-local H = require("src/chat_heads")
+local H = require("src/ui/chat_heads")
 H.init(PrettyUI)
 local function away(c)
   local dx, dy, dz = c.pos.x - c.look.x, c.pos.y - c.look.y, c.pos.z - c.look.z

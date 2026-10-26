@@ -1,5 +1,5 @@
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
-local H = require("src/history")
+local H = require("src/data/history")
 H.load("x")
 H.addLine({ role = "npc", speaker = "Bob", text = "One" }, true)
 H.addLine({ role = "npc", speaker = "Ann", text = "Two" }, true)

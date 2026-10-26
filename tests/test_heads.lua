@@ -11,7 +11,7 @@ id = { Interface = setmetatable({}, { __index = function() return nil end, __pai
 Player = { GetEntity = function() return { displayName = "Mage Lady" } end }
 local names = { [100] = "Snotgut", [200] = "Scrambles", [19785] = "Elen", [300] = "null" }
 config = { NPC = { FromID = function(i) return { name = names[i] } end } }
-local C = require("src/capture")
+local C = require("src/game/capture")
 local got = {}
 C.onLine = function(line) got[#got + 1] = line end
 
