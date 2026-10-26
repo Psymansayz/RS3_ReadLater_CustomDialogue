@@ -197,14 +197,16 @@ assert(shown:find("Good choice.", 1, true) and not shown:find("1. Hi.", 1, true)
 assert(#History.currentConversation().lines == 3, "the whole conversation still saved")
 assert(w.title == "Hans", "the NPC's box: titled with them: " .. tostring(w.title))
 -- The window's background in the game's dialogue box colour: PrettyUI's texture hidden, a plain
--- rectangle behind everything instead, under the title bar; the text keeps the reader's colour.
+-- rectangle behind everything instead, under the title bar; the text in a colour of its own (black, as
+-- the game's box has it), not the reader's.
 local backdrop
 for _, c in ipairs(w.root.children) do if c.fill == true and c.movedToBack then backdrop = c end end
 assert(backdrop ~= nil and w.background.hidden == true, "a backdrop instead of PrettyUI's background")
 assert(backdrop.rgba == 0xCCBA9AFF, ("background colour: %08X"):format(tonumber(backdrop.rgba) or 0))
 for _, c in ipairs(w.content.children) do
     if c.content == "Good choice." and not c.destroyed then
-        assert(c.rgba == Settings.values.textColour, "text in the reader's text colour")
+        assert(c.rgba == Settings.values.activeTextColour and c.rgba == 0x000000FF and c.rgba ~= Settings.values.textColour,
+            ("text in its own colour, black: %08X"):format(c.rgba))
     end
 end
 -- Always fully opaque, whatever the interface transparency setting (it has to hide the game's box under it).
@@ -227,8 +229,9 @@ assert(w.titleText.rgba == Reader.npcColour("Hans") and w.titleText.rgba ~= Sett
     ("Hans's own colour in the title: %08X"):format(w.titleText.rgba))
 Settings.set("npcNameColours", false)
 
--- The title is in the names' font: by default the text's family in bold, at the text size.
-assert(w.titleText.font == id.Font.NOTOSANS_BOLD_16, "the names' font in the title: " .. tostring(w.titleText.font))
+-- The title is in the names' font: by default Cinzel (the game's dialogue box's), at the nearest size it has.
+assert(Settings.values.nameFamily == 7 and w.titleText.font == Settings.nameFont().id and Settings.nameFont().size == 15,
+    "the names' font in the title (Cinzel, 15 for 16): " .. tostring(w.titleText.font))
 assert(Settings.font(false).id == id.Font.NOTOSANS_16, "the text's own font")
 -- A font of its own for names.
 Settings.set("nameFamily", 6)

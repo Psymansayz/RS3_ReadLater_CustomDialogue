@@ -679,6 +679,32 @@ local function speakerFromHeads(heads)
 end
 
 -- Returns true while the interface shows (or is about to show) dialogue.
+-- Debug: the font, size and colour of a dialogue box's text (what kind: "speaker", "text", "option"),
+-- once per box and kind, to match the reader's defaults to the game's.
+local styleLogged = {}
+local function logStyle(interfaceID, kind, label)
+    if not Capture.debug or label == nil then return end
+    local key = tostring(interfaceID) .. ":" .. kind
+    if styleLogged[key] then return end
+    styleLogged[key] = true
+    pcall(function()
+        local fontID = label.font
+        local name = nil
+        for k, v in pairs(id.Font) do
+            if k == fontID and type(v) == "string" then name = v end
+            if v == fontID and type(k) == "string" then name = k end
+        end
+        local size = nil
+        pcall(function()
+            local font = config.Font.FromID(fontID)
+            size = font:GetStringHeightAndLineCount("A", 1000, font.baseline, false, false, false)
+        end)
+        print(("[read_later] native style: box %s %s: font %s (%s), line height %s, colour %08X, shadow %s"):format(
+            tostring(interfaceID), kind, tostring(fontID), tostring(name), tostring(size), label.rgba or 0,
+            tostring(label.isShadowed)))
+    end)
+end
+
 local function pollSpeech(spec)
     local speaker, text, markup
     local heads = readHeads(spec)
@@ -693,6 +719,8 @@ local function pollSpeech(spec)
         speaker = labelText(spec.interfaceID, spec.speakerID) or ""
         local label = findLabel(spec.interfaceID, spec.textID)
         markup = label and TextClean.markup(rawContent(label))
+        logStyle(spec.interfaceID, "text", label)
+        if speaker ~= "" then logStyle(spec.interfaceID, "speaker", findLabel(spec.interfaceID, spec.speakerID)) end
     else
         speaker, text, markup = readGenericSpeech(spec)
         if text == nil then return false end
@@ -746,7 +774,10 @@ local function pollChoice(spec)
     if spec.titleID == nil then debugLayout(spec, labels) end
     local options = {}
     for _, label in ipairs(labels) do
-        if not DEFAULT_TITLES[label.text] then options[#options + 1] = label.text end
+        if not DEFAULT_TITLES[label.text] then
+            options[#options + 1] = label.text
+            if #options == 1 then logStyle(spec.interfaceID, "option", get(spec.interfaceID, label.staticID)) end
+        end
     end
     -- While the reader moves this box's buttons ("replace native dialogue UI"), its labels can move,
     -- reorder or hide with them as the reader scrolls: still the same options box, not a new one.

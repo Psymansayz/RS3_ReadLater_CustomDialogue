@@ -58,12 +58,12 @@ Settings.FAMILIES = {
 }
 
 -- nameFamily as saved by older versions for "same as text (bold)" (no longer offered: not every font has
--- a bold): read as the default, Noto Sans Bold.
+-- a bold): read as the default (Cinzel).
 Settings.SAME_FAMILY = 0
 
 local DEFAULTS = {
-    family = 1,
-    nameFamily = 3,             -- names and headings' font: Noto Sans Bold (the default text font's bold)
+    family = 1,                 -- the text's font: Noto Sans (the game's dialogue box text, NOTOSANS_12)
+    nameFamily = 7,             -- names and headings' font: Cinzel (the game's dialogue box speaker, CINZEL_12PT_BOLD)
     size = 20,                  -- the text's size
     nameSize = 18,              -- names and headings' size
     paragraphGap = 3,
@@ -90,6 +90,7 @@ local DEFAULTS = {
     optionColour = 0x0007FFFF,  -- options that can be picked now (the options box open in game; blue)
     searchColour = 0xFF3333FF,  -- text matching a search, where it's shown (red)
     activeBackground = 0xCCBA9AFF, -- the current dialogue's own window's background (the game's dialogue box)
+    activeTextColour = 0x000000FF, -- ... its text (black, as the game's dialogue box has it)
     npcNameColours = true,      -- each NPC's name in a colour of its own (from its name)
     captureDialogue = true,
     captureBooks = true,
@@ -126,7 +127,7 @@ local function copy(value)
 end
 
 local COLOUR_KEYS = { "textColour", "accentColour", "playerColour", "messageColour", "optionColour", "searchColour",
-    "activeBackground" }
+    "activeBackground", "activeTextColour" }
 
 -- 0xRRGGBBAA as a Lua integer, or nil.
 local function toColour(value)

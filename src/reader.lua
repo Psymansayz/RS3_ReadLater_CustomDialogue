@@ -993,6 +993,8 @@ end
 -- noNames: no speaker's name above the lines (the current dialogue's window has it as its title).
 local function addLines(flow, conversation, style, firstRight, noNames)
     local v = Settings.values
+    -- (the current dialogue's own window, noNames: its text in a colour of its own, as the game's box has it)
+    local textColour = noNames and v.activeTextColour or v.textColour
     local gap = v.paragraphGap
     local added = 0
     -- Names centred ("centre names", set apart for the reader and the current dialogue's window).
@@ -1033,7 +1035,7 @@ local function addLines(flow, conversation, style, firstRight, noNames)
             end
         end
         lastSpeaker = speaker ~= "" and speaker or nil
-        local _, top = add(text, style.body, v.textColour, textGap, right)
+        local _, top = add(text, style.body, textColour, textGap, right)
         return top
     end
     local lines = conversation.lines
@@ -1057,7 +1059,7 @@ local function addLines(flow, conversation, style, firstRight, noNames)
             local chosen = line.chosen and line.options and line.options[line.chosen]
             -- A generic prompt ("Choose an option:") only matters until an option is picked.
             if line.text ~= nil and line.text ~= "" and not (chosen and GENERIC_PROMPTS[line.text]) then
-                add(TextClean.escape(line.text), style.body, dimmed(v.textColour), gap)
+                add(TextClean.escape(line.text), style.body, dimmed(textColour), gap)
                 lastSpeaker = nil
             end
             if chosen then
@@ -1083,7 +1085,7 @@ local function addLines(flow, conversation, style, firstRight, noNames)
                 local labels, textWidths = picked and {} or nil, picked and {} or nil
                 for n, option in ipairs(line.options or {}) do
                     local text = n .. ". " .. TextClean.escape(option)
-                    local label = add(text, style.body, picked and v.optionColour or dimmed(v.textColour), n == 1 and firstGap or 0)
+                    local label = add(text, style.body, picked and v.optionColour or dimmed(textColour), n == 1 and firstGap or 0)
                     if labels then
                         labels[n] = label
                         -- As wide as its longest line, wrapped as the label wraps it.
@@ -1101,7 +1103,7 @@ local function addLines(flow, conversation, style, firstRight, noNames)
         elseif line.role == "narration" then
             -- Box filler saved before capture skipped it is left out.
             if not TextClean.BOX_FILLER[line.text] then
-                add(shown(line), style.body, dimmed(v.textColour), gap)
+                add(shown(line), style.body, dimmed(textColour), gap)
                 lastSpeaker = nil
             end
         else
@@ -1781,7 +1783,7 @@ local function renderActive()
         local box = { title = conversation.title, lines = { newest } }
         addPanel(flow, box, true, style, true, true, true)
     else
-        flow:Add("No dialogue right now.", { font = style.body, colour = dimmed(Settings.values.textColour) })
+        flow:Add("No dialogue right now.", { font = style.body, colour = dimmed(Settings.values.activeTextColour) })
     end
     flow:Finish()
     followNewest(flow, atTop, atBottom, flow.first)
@@ -2270,8 +2272,8 @@ local function buildSettings(page)
     end
 
     if section("text", "Text") then
-        -- Two fonts, each with its own size: the text's, and the names and headings' (by default the
-        -- default text font's bold, Noto Sans Bold). Each size slider goes from the smallest to the biggest size its
+        -- Two fonts, each with its own size: the text's, and the names and headings' (by default the game's
+        -- dialogue box's: Noto Sans, and Cinzel). Each size slider goes from the smallest to the biggest size its
         -- font comes in, and each menu lists every font's sizes.
         local pickers = {}
         local function entries(picker)
@@ -2372,6 +2374,7 @@ local function buildSettings(page)
             { key = "optionColour", label = "Options you can pick now", needsReplace = true,
                 info = "The options in the dialogue you can click to pick, in the window where you pick them." },
             { key = "searchColour", label = "Search matches" },
+            { key = "activeTextColour", label = "Current dialogue window text" },
             { key = "activeBackground", label = "Current dialogue window background" },
         }
         local replacing = v.pickOptionsInReader == true and v.gameFullScreenDialogue ~= true

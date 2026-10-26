@@ -143,6 +143,8 @@ local PrettyUI = { Window = { new = window }, Tooltip = { attach = function() re
 local Settings = require("src/settings")
 Settings.load()
 Settings.values.size, Settings.values.nameSize = 16, 16 -- (written when both defaulted to 16)
+assert(Settings.values.nameFamily == 7, "names default to Cinzel (the game's dialogue box)")
+Settings.values.nameFamily = 3 -- (Noto Sans Bold, as saved: what follows starts from it)
 local History = require("src/history")
 History.load("x")
 local Reader = require("src/reader")
@@ -159,7 +161,7 @@ local textSlider, nameSlider = sliders[1], sliders[2]
 assert(textSlider.min == 9 and textSlider.max == 50, "Noto Sans: 9 to 50 (" .. textSlider.min .. "-" .. textSlider.max .. ")")
 assert(nameSlider.min == 10 and nameSlider.max == 50, "names: Noto Sans Bold, 10 to 50 (" .. nameSlider.min .. "-" .. nameSlider.max .. ")")
 assert(textCombo.selected == 1 and nameCombo.selected == 3, "the saved fonts selected: Noto Sans, Noto Sans Bold")
-assert(Settings.values.nameFamily == 3, "names default to Noto Sans Bold")
+assert(Settings.values.nameFamily == 3, "the saved names font")
 -- Menu entries: the name, spaces, then the sizes in a dim colour.
 local function entryFor(combo, entryID)
     for _, e in ipairs(combo.entries) do if e.id == entryID then return e.label end end
@@ -238,10 +240,10 @@ assert(Settings.values.size == 14, "- from 18: 14")
 local entry = Reader.menuEntry("Noto Sans", Settings.FAMILIES[1], 300)
 local used = #entry * 7 -- (these mocks' font: 7 a character)
 assert(used <= 300 - 68 and used > 300 - 68 - 7, ("the sizes end 68 in from the right: %d of 300"):format(used))
--- Saved as "same as text (bold)" by an older version (0): read as the default, Noto Sans Bold.
+-- Saved as "same as text (bold)" by an older version (0): read as the default, Cinzel.
 local realGet = PersistentDB.GetStructuredData
 PersistentDB.GetStructuredData = function() return { nameFamily = 0 } end
 Settings.load()
 PersistentDB.GetStructuredData = realGet
-assert(Settings.values.nameFamily == 3, "old same-as-text: Noto Sans Bold, got " .. tostring(Settings.values.nameFamily))
+assert(Settings.values.nameFamily == 7, "old same-as-text: the default, got " .. tostring(Settings.values.nameFamily))
 print("ok")
