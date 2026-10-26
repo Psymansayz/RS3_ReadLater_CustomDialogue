@@ -152,7 +152,7 @@ OptionButtons.enabled = replaceNativeUI()
 
 if Debug then
     Debug.install({ Capture = Capture, OptionButtons = OptionButtons, ChatHeads = ChatHeads, Reader = Reader,
-        PrettyUI = PrettyUI })
+        PrettyUI = PrettyUI, WindowStyle = WindowStyle })
 end
 
 -- Leaving the game (lobby, login screen, world hop) saves everything and closes the window, which

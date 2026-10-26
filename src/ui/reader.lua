@@ -267,7 +267,7 @@ local function createSeparate(parent, tab)
         onClose = function() own.closed = true end,
     })
     WindowStyle.attach(own.window)
-    if Settings.values.hideTitleBars == true then WindowStyle.addMoveGrip(own.window) end -- (moved by its top edge)
+    if Settings.values.hideTitleBars == true then WindowStyle.addMoveGrip(own.window, tab.label) end -- (moved by its top edge)
     S.separate[tab.key] = own
     return ownWindowPage(own.window)
 end
@@ -363,7 +363,7 @@ local function create()
     S.lastWidth, S.lastHeight = nil, nil
     S.requestRenderAll()
     WindowStyle.attach(S.window)
-    if Settings.values.hideTitleBars == true then WindowStyle.addMoveGrip(S.window) end -- (moved by its top edge)
+    if Settings.values.hideTitleBars == true then WindowStyle.addMoveGrip(S.window, "the reader") end -- (moved by its top edge)
     S.applyClickThrough()
     return true
 end

@@ -113,7 +113,7 @@ local function create(kind)
     local inside = {}
     for _, name in ipairs({ "viewport", "content" }) do inside[#inside + 1] = panel.window[name] end
     WindowStyle.setClickThrough(panel.window, true, inside)
-    if noTitle then WindowStyle.addMoveGrip(panel.window) end
+    if noTitle then WindowStyle.addMoveGrip(panel.window, info.title) end
     WindowStyle.setGhost(panel.window, ChatHeads.headsOnly)
     panel.headsOnly = ChatHeads.headsOnly
     return panel

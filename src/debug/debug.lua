@@ -15,13 +15,14 @@ function Debug.log(message)
     print("[read_later] " .. message)
 end
 
--- modules: { Capture, OptionButtons, ChatHeads, Reader, PrettyUI }
+-- modules: { Capture, OptionButtons, ChatHeads, Reader, PrettyUI, WindowStyle }
 function Debug.install(modules)
     Probe.start()
     pcall(function() PersistentDB:Delete("debug:fonts") end) -- the font list Probe.saveFonts left, once read
     modules.Capture.debug = require("src/debug/capture_debug")
     modules.OptionButtons.debug = require("src/debug/option_buttons_debug")
     modules.ChatHeads.debug = { log = function(message) Debug.log("chat heads: " .. message) end }
+    if modules.WindowStyle then modules.WindowStyle.debug = { log = function(message) Debug.log("windows: " .. message) end } end
     modules.Reader.debug = require("src/debug/reader_debug").new(modules.PrettyUI, modules.ChatHeads, Probe)
     Debug.log("watching for documents in: " .. table.concat(modules.Capture.documentNames(), ", "))
 

@@ -84,6 +84,17 @@ check(layer.hidden == false, "shown again")
 window.root:SetPos(100, 100)
 WindowStyle.tick()
 check(layer.x == 116 and layer.y == 95, "follows the window")
+-- Raised every frame (something in the layer covered it, while PrettyUI's handles, raised every tick, worked).
+local raised = layer.raised or 0
+WindowStyle.tick()
+check((layer.raised or 0) > raised, "raised every frame")
+window.root.hidden = true
+WindowStyle.tick()
+raised = layer.raised or 0
+WindowStyle.tick()
+check((layer.raised or 0) == raised, "not while hidden")
+window.root.hidden = false
+WindowStyle.tick()
 
 -- Detached: gone, and the top handle back.
 WindowStyle.detach(window)
@@ -94,5 +105,5 @@ local src = io.open(ROOT .. "/src/ui/reader.lua"):read("a")
 check(src:find("{ text = tab.label, hoverCursor = -1 }", 1, true) ~= nil, "tabs without hover cursor")
 check(select(2, src:gsub("WindowStyle.addMoveGrip", "")) == 2, "reader and separate windows get grips")
 local heads = io.open(ROOT .. "/src/ui/chat_heads.lua"):read("a")
-check(heads:find("if noTitle then WindowStyle.addMoveGrip(panel.window) end", 1, true) ~= nil, "chat heads get grips")
+check(heads:find("if noTitle then WindowStyle.addMoveGrip(panel.window, info.title) end", 1, true) ~= nil, "chat heads get grips")
 print(fails == 0 and "ALL OK" or ("FAILS: " .. fails))

@@ -13,6 +13,13 @@ local WindowStyle = {}
 
 local windows = setmetatable({}, { __mode = "k" }) -- window -> { lock, alpha, ghost, saved }: applied states
 
+-- Debug hooks (set only in debug builds by src/debug/debug.lua): log(message).
+WindowStyle.debug = nil
+
+local function log(message)
+    if WindowStyle.debug then WindowStyle.debug.log(message) end
+end
+
 -- The smallest a window can be made: its frame (PrettyUI 1.2.0's): its two 16-wide corners across, its
 -- 32-high title bar and 8-high bottom border down, and at least 30 of contents (MIN_CONTENT). (Left out,
 -- PrettyUI would use 220 by 140.)
@@ -346,16 +353,35 @@ end
 
 function Grip:Update()
     if self.drag ~= nil then return end
-    pcall(function()
+    local ok, err = pcall(function()
         local state = windows[self.window]
         local off = self.window.root.hidden == true or (state ~= nil and (state.lock == true or state.ghost == true))
         if self.layer.hidden ~= off then self.layer.hidden = off end
-        if not off then self:_Place() end
+        if not off then
+            self:_Place()
+            -- Workaround: raised every frame, as PrettyUI raises its resize handles every tick: something
+            -- in the window's layer covered the grip (Your chat head panel's) while its corners still worked.
+            self.layer:MoveToFront()
+        end
+        if WindowStyle.debug and off ~= self.loggedOff then
+            self.loggedOff = off
+            local layer = self.layer
+            log(("move grip of %s %s (window hidden %s, locked %s, invisible %s); at %d,%d %dx%d"):format(
+                self.name, off and "off" or "on", tostring(self.window.root.hidden == true),
+                tostring(state ~= nil and state.lock == true), tostring(state ~= nil and state.ghost == true),
+                layer.x, layer.y, layer.width, layer.height))
+        end
     end)
+    if not ok and WindowStyle.debug and not self.loggedError then
+        self.loggedError = true
+        log("move grip of " .. self.name .. " not updated: " .. tostring(err))
+    end
 end
 
 function Grip:Stop()
     if self.drag == nil then return false end
+    log(("move grip of %s let go after %d holds; window at %d,%d"):format(self.name, self.drag.holds or 0,
+        self.window.root.x, self.window.root.y))
     self.drag = nil
     pcall(function() if self.window.dragBounds then self.window.dragBounds:RememberPosition() end end)
     pcall(function() self:_Place() end)
@@ -375,13 +401,17 @@ function Grip:Destroy()
     end)
 end
 
-function WindowStyle.addMoveGrip(window)
+-- name: what the window is, for the debug log.
+function WindowStyle.addMoveGrip(window, name)
     if window == nil or window.moveGrip ~= nil then return window and window.moveGrip end
     local parent = window.parent
     local layer = ui.Layer.new(parent)
     layer.clickthrough = false
     setHandleCursor(layer, cursorID("TOPLEVEL_V2_MOVE"))
-    local grip = setmetatable({ window = window, layer = layer }, Grip)
+    local grip = setmetatable({ window = window, layer = layer, name = name or "a window" }, Grip)
+    if WindowStyle.debug then
+        layer:Subscribe(ui.Hook.ONMOUSEOVER, function() log("mouse over the move grip of " .. grip.name) return false end)
+    end
     window.moveGrip = grip
     grips[grip] = true
     pcall(function()
@@ -390,6 +420,7 @@ function WindowStyle.addMoveGrip(window)
     end)
     layer:Subscribe(ui.Hook.ONCLICK, function(component, x, y)
         local raw = Mouse.GetPosition()
+        log("move grip of " .. grip.name .. " pressed" .. (raw == nil and " (no mouse position)" or ""))
         if raw == nil then return false end
         -- Screen pixels per interface unit, from where the press was (interface scale, display scaling).
         local at = component.xyGlobal
@@ -403,9 +434,17 @@ function WindowStyle.addMoveGrip(window)
     end)
     layer:Subscribe(ui.Hook.ONHOLD, function()
         local drag = grip.drag
-        if drag == nil then return false end
+        if drag == nil then
+            log("move grip of " .. grip.name .. " held, but no drag started")
+            return false
+        end
         local raw = Mouse.GetPosition()
         if raw == nil then return false end
+        drag.holds = (drag.holds or 0) + 1
+        if drag.holds <= 3 then
+            log(("move grip of %s held (%d): mouse %d,%d, window at %d,%d"):format(grip.name, drag.holds, raw.x, raw.y,
+                window.root.x, window.root.y))
+        end
         if not drag.expanded then
             drag.expanded = true
             layer:SetPos(0, 0)
@@ -417,6 +456,7 @@ function WindowStyle.addMoveGrip(window)
         local nextX = math.floor(math.max(0, math.min(drag.windowX + mx - drag.startX, parent.width - root.width)))
         local nextY = math.floor(math.max(0, math.min(drag.windowY + my - drag.startY, parent.height - root.height)))
         if root.x ~= nextX or root.y ~= nextY then
+            if drag.holds <= 3 then log(("move grip of %s: window moved to %d,%d"):format(grip.name, nextX, nextY)) end
             root:SetPos(nextX, nextY)
             pcall(function() window:_SyncOverlays(false) end) -- (the resize handles follow)
         end
