@@ -38,6 +38,7 @@ PersistentDB = { GetStructuredData = function() return nil end, SetStructuredDat
 local covered = "unset"
 local placed = 0
 package.loaded["src/option_buttons"] = {
+    continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
     placeAll = function() placed = placed + 1 return true end,

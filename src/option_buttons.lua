@@ -430,7 +430,9 @@ end
 -- Called by capture every poll: the dialogue box shown (its interface id), or nil when none is;
 -- continue: it is continued (speech or a message, not options); key: what it says.
 function OptionButtons.showing(interfaceID, continue, key)
+    local wasContinue = showingContinue
     showingInterface, showingContinue, showingKey = interfaceID, interfaceID ~= nil and continue == true, key
+    if showingContinue ~= wasContinue and OptionButtons.onContinueChanged then pcall(OptionButtons.onContinueChanged) end
     seenSinceShowing = false
     -- Read: the while a box may stay covered unread counts again from now (a box read for long, then
     -- briefly unread as it changes, stays covered).
@@ -440,6 +442,13 @@ function OptionButtons.showing(interfaceID, continue, key)
     else
         continueFound = nil -- no box: the next one's button is looked for afresh
     end
+end
+
+-- Whether the box on screen is one to continue (not options, not none). OptionButtons.onContinueChanged,
+-- if set, is called when that changes.
+OptionButtons.onContinueChanged = nil
+function OptionButtons.continueShowing()
+    return showingContinue == true
 end
 
 -- Continue buttons by interface: seen in game (the speech boxes' is a plain 80x20 layer with no

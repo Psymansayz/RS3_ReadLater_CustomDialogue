@@ -42,6 +42,7 @@ PersistentDB = { GetStructuredData = function() return nil end, SetStructuredDat
 local covered = "unset"
 local placed = 0
 package.loaded["src/option_buttons"] = {
+    continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
     placeAll = function() placed = placed + 1 return true end,
@@ -181,6 +182,7 @@ local PrettyUI = { Window = { new = window },
     end } }
 local Settings = require("src/settings")
 Settings.load()
+Settings.values.activeDialogueWindow = false -- (written when this defaulted to off)
 CHATBOX_CLICK_THROUGH = true -- the game's "click-through chatbox" on
 local History = require("src/history")
 History.load("x")
@@ -272,4 +274,140 @@ Settings.values.activeDialogueWindow = true
 Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(count(fills(), backdrop) == 0, "as usual with its own window")
+
+-- A box to continue on screen, continued from the reader: the full-screen dialogue box's continue arrow at
+-- the end of the dialogue's panel, at its bottom right.
+-- (A canvas that keeps the lines and triangles drawn on it.)
+ui.Canvas = { new = function(parent)
+    local c = comp(parent)
+    c.lines = {}
+    c.AddLine = function(self, x, y, endX, endY, thickness, colour)
+        self.lines[#self.lines + 1] = { x = x, y = y, endX = endX, endY = endY, thickness = thickness, colour = colour }
+    end
+    c.triangles = {}
+    c.AddTriangle = function(self, x0, y0, x1, y1, x2, y2, colour)
+        self.triangles[#self.triangles + 1] = { x0, y0, x1, y1, x2, y2, colour = colour }
+    end
+    return c
+end }
+local function arrows()
+    local found = {}
+    for _, c in ipairs(pages[1].content.children) do
+        if not c.destroyed and c.lines ~= nil then found[#found + 1] = c end
+    end
+    return found
+end
+Settings.values.activeDialogueWindow = false
+CONTINUE_SHOWING = true
+OptionButtons.onContinueChanged()
+for _ = 1, 3 do Reader.tick(0.5) end
+local found = arrows()
+assert(#found == 1, "the arrow: " .. #found)
+-- Down the right edge of the dialogue's panel (its stand-in background), from below its icons to its bottom.
+local panel
+for _, c in ipairs(pages[1].content.children) do
+    if not c.destroyed and c.fill == true and c.rgba == backdrop then panel = c end
+end
+assert(panel ~= nil, "the dialogue's panel")
+local arrow = found[1]
+assert(arrow.x + arrow.width == panel.x + panel.width - 10, ("10 in from its right edge: %d vs %d"):format(arrow.x + arrow.width, panel.x + panel.width))
+assert(arrow.y == panel.y + 8 + 20, "below its icons: " .. arrow.y - panel.y)
+assert(arrow.y + arrow.height == panel.y + panel.height, "down to its bottom")
+-- As wide as 0.4 of its height (so it keeps its shape however tall).
+assert(arrow.width == math.max(8, math.floor(arrow.height * 0.4)), ("0.4 of its height across: %d for %d"):format(arrow.width, arrow.height))
+-- Drawn, not a sprite: a ">" of filled triangles (no slanted lines) across its whole height, its point
+-- at the very right edge half way down; clicks go through. Shaded gold: dark at both ends, lightest just
+-- left of the middle. Outlined in black: the black drawn first (behind), the gold inside it; the outline's
+-- edge fading out (see-through black behind it, fainter further out, the faintest reaching the point).
+assert(#arrow.lines == 0 and #arrow.triangles > 8, "filled triangles: " .. #arrow.triangles)
+assert(arrow.clickthrough == true, "clicks go through it")
+local mid = math.floor(arrow.height / 2)
+local atPoint = 0
+local leftmost, rightmost, lightest = nil, nil, nil
+local function brightness(colour) return (colour >> 24) + ((colour >> 16) & 0xFF) + ((colour >> 8) & 0xFF) end
+local black, gold, goldStarted, blacks = 0, 0, false, {}
+for _, t in ipairs(arrow.triangles) do
+    assert(math.type(t[2]) == "integer" and math.type(t[4]) == "integer" and math.type(t[6]) == "integer", "whole numbers")
+    for v = 1, 5, 2 do
+        assert(t[v] >= 0 and t[v] <= arrow.width and t[v + 1] >= 0 and t[v + 1] <= arrow.height, "inside it")
+        if t.colour == 0x00000040 and t[v] == arrow.width and t[v + 1] == mid then atPoint = atPoint + 1 end
+    end
+    if t.colour & 0xFFFFFF00 == 0 then
+        assert(not goldStarted, "the outline behind the gold")
+        black = black + 1
+        blacks[#blacks + 1] = t.colour
+        goto continue
+    end
+    goldStarted, gold = true, gold + 1
+    for v = 1, 5, 2 do
+        assert(t[v] >= 2 and t[v] <= arrow.width - 2 and t[v + 1] >= 2 and t[v + 1] <= arrow.height - 2,
+            ("the gold inside the outline: %d, %d"):format(t[v], t[v + 1]))
+    end
+    do
+    local centre = (t[1] + t[3] + t[5]) / 3
+    if leftmost == nil or centre < leftmost.at then leftmost = { at = centre, colour = t.colour } end
+    if rightmost == nil or centre > rightmost.at then rightmost = { at = centre, colour = t.colour } end
+    if lightest == nil or brightness(t.colour) > brightness(lightest.colour) then lightest = { at = centre, colour = t.colour } end
+    end
+    ::continue::
+end
+assert(black == 16 and gold > 8, ("an outline and the gold: %d, %d"):format(black, gold))
+-- (the fade, faintest first, two triangles an arm, then the solid outline)
+for index, colour in ipairs(blacks) do
+    local expected = index <= 4 and 0x00000040 or index <= 8 and 0x00000080 or 0x000000FF
+    assert(colour == expected, ("outline triangle %d: %08X"):format(index, colour))
+end
+assert(atPoint >= 2, "both arms meet at the point")
+local function near(colour, target, label)
+    for shift = 24, 8, -8 do
+        assert(math.abs(((colour >> shift) & 0xFF) - ((target >> shift) & 0xFF)) <= 12,
+            ("%s: %08X, not near %08X"):format(label, colour, target))
+    end
+end
+near(rightmost.colour, 0x9D7736FF, "dark gold at the right")
+near(leftmost.colour, 0x9D7736FF, "dark gold at the left")
+near(lightest.colour, 0xFAD794FF, "light gold")
+-- (across the gold, from its left end to its point)
+local goldSpan = rightmost.at - leftmost.at
+assert(lightest.at - leftmost.at < goldSpan * 0.6 and lightest.at - leftmost.at > goldSpan * 0.25,
+    ("lightest just left of the middle: %.1f in %.1f..%.1f"):format(lightest.at, leftmost.at, rightmost.at))
+local function reaches(y)
+    for _, t in ipairs(arrow.triangles) do
+        if t[1] == 0 and t[2] == y or t[3] == 0 and t[4] == y or t[5] == 0 and t[6] == y then return true end
+    end
+end
+assert(reaches(0) and reaches(arrow.height), "from the top left to the bottom left")
+-- The lines keep clear of it.
+for _, c in ipairs(pages[1].content.children) do
+    if not c.destroyed and type(c.content) == "string" and c.y >= panel.y and c.y < panel.y + panel.height then
+        assert(c.x + c.width <= arrow.x, "a line clear of the arrow: " .. c.content)
+    end
+end
+-- Hidden by its setting: gone, and back when it's shown again.
+Settings.values.hideContinueArrow = true
+OptionButtons.onContinueChanged()
+for _ = 1, 3 do Reader.tick(0.5) end
+assert(#arrows() == 0, "hidden by its setting")
+Settings.values.hideContinueArrow = false
+OptionButtons.onContinueChanged()
+for _ = 1, 3 do Reader.tick(0.5) end
+assert(#arrows() == 1, "shown again")
+-- Options instead (no box to continue): gone.
+CONTINUE_SHOWING = false
+OptionButtons.onContinueChanged()
+for _ = 1, 3 do Reader.tick(0.5) end
+assert(#arrows() == 0, "none with options up")
+-- Replace off: none.
+CONTINUE_SHOWING = true
+OptionButtons.enabled = false
+OptionButtons.onContinueChanged()
+for _ = 1, 3 do Reader.tick(0.5) end
+assert(#arrows() == 0, "none with replace off")
+-- The current dialogue's own window on: not in the reader (in that window instead).
+OptionButtons.enabled = true
+Settings.values.activeDialogueWindow = true
+OptionButtons.onContinueChanged()
+for _ = 1, 3 do Reader.tick(0.5) end
+assert(#arrows() == 0, "not in the reader with its own window")
+CONTINUE_SHOWING = false
 print("ok")

@@ -48,6 +48,10 @@ H.tick()
 assert(m.viewDistance == 4300, "further as it shrinks: " .. tostring(m.viewDistance))
 windows[1].content.width, windows[1].content.height = 160, 180
 assert(windows[1].background.alpha == 1, "takes the shared window style (opacity from the game setting)")
+-- Clicks go through it to the game (a dialogue's buttons under it); it's still moved by its title bar.
+assert(windows[1].root.clickthrough == true and windows[1].background.clickthrough == true
+    and windows[1].content.clickthrough == true, "clicks go through the panel")
+assert(windows[1].titleDrag.clickthrough ~= true, "its title bar still takes them")
 elen.animID = 9847
 H.update({ npc = { { component = elen, speaker = "Elen" } } }) H.tick()
 assert(m.animID == 9847, "follows the animation")

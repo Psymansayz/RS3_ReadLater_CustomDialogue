@@ -99,6 +99,11 @@ local function create(kind)
     end
     -- Moves, resizes, fades and locks like the reader (with no title bar, moved by its top edge).
     WindowStyle.attach(panel.window)
+    -- Clicks always go through it to the game (the dialogue's buttons under it among them); its title bar,
+    -- close button and resize edges still take them. (Before setGhost, which keeps what this sets.)
+    local inside = {}
+    for _, name in ipairs({ "viewport", "content" }) do inside[#inside + 1] = panel.window[name] end
+    WindowStyle.setClickThrough(panel.window, true, inside)
     if noTitle then WindowStyle.addMoveGrip(panel.window) end
     WindowStyle.setGhost(panel.window, ChatHeads.headsOnly)
     panel.headsOnly = ChatHeads.headsOnly

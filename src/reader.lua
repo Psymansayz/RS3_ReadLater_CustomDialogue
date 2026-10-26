@@ -254,6 +254,139 @@ function Flow:Sprite(spriteID, x, y, size)
     return sprite
 end
 
+-- A ">" drawn to fill x, y, width, height (any size, unlike a sprite stretched), its point at the very right
+-- edge, in the gold of the game's buttons and arrows that can be clicked: shaded across, dark gold at both
+-- ends and lightest just left of the middle. Each arm is a filled parallelogram (lines drawn on a slant look
+-- jagged and leave a notch where they meet); the arms share the point. Triangles can't be shaded, so it's
+-- cut into narrow upright strips, each one colour, each strip's piece of an arm drawn as triangles fanned
+-- from two of its corners (so no seam shows inside it). Outlined in black: the whole ">" drawn black first,
+-- the gold over it shrunk in by OUTLINE all round. The outline's edge fades out (the game draws triangles'
+-- slanted edges as hard steps): behind it, the ">" FADE larger again in see-through black, a step fainter
+-- for each unit out.
+-- Clicks go through it (the game's continue button is laid under it: placeContinueButton).
+function Flow:Chevron(x, y, width, height)
+    local EDGE, LIGHT, LIGHTEST_AT = 0x9D7736FF, 0xFAD794FF, 0.45 -- (LIGHTEST_AT: of the width, from the left)
+    local OUTLINE, OUTLINE_COLOUR = 2, 0x000000FF
+    local FADE = { 0x00000040, 0x00000080 } -- (the outermost first)
+    local ok, canvas = pcall(function()
+        local c = ui.Canvas.new(self.page.content)
+        c:SetPos(x, y)
+        c:SetSize(width, height)
+        c.clickthrough = true
+        pcall(function() c.enabled = false end)
+        local thickness = 6 + (OUTLINE + #FADE) * 2 -- across an arm, the outline and its fade included
+        local middle = height / 2
+        -- (an arm's width along the x axis, for that thickness across its slant)
+        local across = math.min(width * 0.6, thickness * math.sqrt(width * width + middle * middle) / middle)
+        local point, inner = math.floor(width), math.floor(width - across)
+        local bottom, mid, thick = math.floor(height), math.floor(middle), math.floor(across)
+        -- The whole ">" (its outer edge, clockwise from the top left), the faintest of the fade.
+        local outer = { { 0, 0 }, { thick, 0 }, { point, mid }, { thick, bottom }, { 0, bottom }, { inner, mid } }
+        -- That edge moved in by by (each side along its inward normal, the corners where the moved sides meet).
+        local function shrink(by)
+            local shrunk = {}
+            for index = 1, #outer do
+                local function moved(from, to)
+                    local dx, dy = to[1] - from[1], to[2] - from[2]
+                    local length = math.sqrt(dx * dx + dy * dy)
+                    local nx, ny = -dy / length, dx / length -- (inwards, going clockwise on screen)
+                    return from[1] + nx * by, from[2] + ny * by, dx, dy
+                end
+                local previous, current, following = outer[(index - 2) % #outer + 1], outer[index], outer[index % #outer + 1]
+                local ax, ay, adx, ady = moved(previous, current)
+                local bx, by2, bdx, bdy = moved(current, following)
+                local cross = adx * bdy - ady * bdx
+                local t = ((bx - ax) * bdy - (by2 - ay) * bdx) / cross
+                shrunk[index] = { ax + adx * t, ay + ady * t }
+            end
+            return shrunk
+        end
+        -- A ">" of shape (as outer) in colour: each arm two triangles, none overlapping (where see-through ones
+        -- overlap, they'd show darker); solid ones across both diagonals as well (no seam inside an arm).
+        local function fill(shape, colour, overlapping)
+            local corners = {}
+            for index, corner in ipairs(shape) do
+                corners[index] = { math.floor(corner[1] + 0.5), math.floor(corner[2] + 0.5) }
+            end
+            for _, arm in ipairs({ { 1, 2, 3, 6 }, { 6, 3, 4, 5 } }) do
+                local p0, p1, p2, p3 = corners[arm[1]], corners[arm[2]], corners[arm[3]], corners[arm[4]]
+                c:AddTriangle(p0[1], p0[2], p1[1], p1[2], p2[1], p2[2], colour)
+                c:AddTriangle(p0[1], p0[2], p2[1], p2[2], p3[1], p3[2], colour)
+                if overlapping then
+                    c:AddTriangle(p0[1], p0[2], p1[1], p1[2], p3[1], p3[2], colour)
+                    c:AddTriangle(p1[1], p1[2], p2[1], p2[2], p3[1], p3[2], colour)
+                end
+            end
+        end
+        for step, colour in ipairs(FADE) do fill(shrink(step - 1), colour, false) end
+        fill(shrink(#FADE), OUTLINE_COLOUR, true)
+        -- The gold, inside the outline.
+        local shrunk = shrink(#FADE + OUTLINE)
+        local arms = {
+            { shrunk[1], shrunk[2], shrunk[3], shrunk[6] }, -- the top left out to the point
+            { shrunk[6], shrunk[3], shrunk[4], shrunk[5] }, -- the point back to the bottom left
+        }
+        -- The colour at x: EDGE at both ends of the gold, LIGHT at LIGHTEST_AT across it, blended in between.
+        local goldLeft, goldRight = math.floor(shrunk[1][1]), math.ceil(shrunk[3][1])
+        local peak = goldLeft + (goldRight - goldLeft) * LIGHTEST_AT
+        local function colourAt(at)
+            local t = at >= peak and (at - peak) / math.max(1, goldRight - peak)
+                or (peak - at) / math.max(1, peak - goldLeft)
+            t = math.min(1, math.max(0, t))
+            local colour = 0
+            for shift = 24, 8, -8 do
+                local a, b = (LIGHT >> shift) & 0xFF, (EDGE >> shift) & 0xFF
+                colour = colour | (math.floor(a + (b - a) * t + 0.5) << shift)
+            end
+            return colour | 0xFF
+        end
+        -- An arm (convex) cut to left <= x <= right.
+        local function clip(polygon, left, right)
+            local function side(points, keep, cutAt)
+                local out = {}
+                for index, current in ipairs(points) do
+                    local previous = points[(index - 2) % #points + 1]
+                    local inCurrent, inPrevious = keep(current[1]), keep(previous[1])
+                    if inCurrent ~= inPrevious then
+                        local t = (cutAt - previous[1]) / (current[1] - previous[1])
+                        out[#out + 1] = { cutAt, previous[2] + (current[2] - previous[2]) * t }
+                    end
+                    if inCurrent then out[#out + 1] = current end
+                end
+                return out
+            end
+            local points = side(polygon, function(px) return px >= left end, left)
+            if #points == 0 then return points end
+            return side(points, function(px) return px <= right end, right)
+        end
+        local step = math.max(2, math.ceil(width / 32))
+        for left = goldLeft, goldRight - 1, step do
+            local right = math.min(goldRight, left + step)
+            local colour = colourAt(right <= peak and left or left >= peak and right or peak) -- (its outer side)
+            for _, polygon in ipairs(arms) do
+                local points = clip(polygon, left, right)
+                local n = #points
+                if n >= 3 then
+                    for index, p in ipairs(points) do points[index] = { math.floor(p[1] + 0.5), math.floor(p[2] + 0.5) } end
+                    for _, from in ipairs({ 1, n // 2 + 1 }) do
+                        for k = 1, n - 2 do
+                            local a = points[from]
+                            local b = points[(from + k - 1) % n + 1]
+                            local d = points[(from + k) % n + 1]
+                            c:AddTriangle(a[1], a[2], b[1], b[2], d[1], d[2], colour)
+                        end
+                    end
+                end
+            end
+        end
+        return c
+    end)
+    if not ok then return nil end
+    bindWheel(canvas, self.page)
+    self.components[#self.components + 1] = canvas
+    return canvas
+end
+
 function Flow:Width()
     local ok, width = pcall(function() return self.page.root.width end)
     if not ok or type(width) ~= "number" or width <= 0 then width = 400 end
@@ -567,8 +700,9 @@ Reader.titleColour = function(conversation) return (titleStyle(conversationTitle
 -- Kept on the flow of the window where the dialogue is picked (liveTarget), rebuilt with it:
 --   flow.liveOptions: the option lines of the options box open in game, while "replace native
 --     dialogue UI" is on: { line, labels = { option index -> label } };
---   flow.livePanel: the panel of the conversation in progress, { conversation, background }; a
---     continue box's button is laid under all of it.
+--   flow.livePanel: the panel of the conversation in progress, { conversation, background, arrow }; a
+--     continue box's button is laid under all of it, and its continue arrow (out past the panel in the
+--     current dialogue's window).
 local function liveOptionsOf(flow)
     return flow and flow.liveOptions or nil
 end
@@ -775,7 +909,8 @@ local function placeOptionButtons(target, flow, bounds)
 end
 
 -- A continue box shown (no options): the game's continue button laid under the whole of the
--- conversation's panel (the part in view), so a click anywhere on it carries on. True if in place.
+-- conversation's panel (the part in view) and its continue arrow, so a click anywhere on them carries
+-- on. True if in place.
 local function placeContinueButton(target, flow, bounds)
     local livePanel = flow and flow.livePanel or nil
     if livePanel == nil or target == nil then
@@ -790,7 +925,10 @@ local function placeContinueButton(target, flow, bounds)
         local top = math.max(position.y - shift, area.xyGlobal.y)
         local bottom = math.min(position.y - shift + panel.height, area.xyGlobal.y + area.height)
         if panel.visibleGlobal ~= true or bottom - top < MIN_OPTION_HEIGHT then return nil end
-        return { x = math.floor(position.x), y = math.floor(top), width = math.floor(panel.width),
+        local right = position.x + panel.width
+        local arrow = livePanel.arrow
+        if arrow ~= nil then right = math.max(right, arrow.xyGlobal.x + arrow.width) end
+        return { x = math.floor(position.x), y = math.floor(top), width = math.floor(right - position.x),
             height = math.floor(bottom - top) }
     end)
     if not (ok and rect) then
@@ -818,7 +956,7 @@ local function addLines(flow, conversation, style, firstRight, noNames)
     local function add(text, font, colour, lineGap, right, centred)
         text = highlight(text, query)
         added = added + 1
-        local keepRight = math.max(added == 1 and firstRight or PANEL_PAD, right or 0)
+        local keepRight = math.max(added == 1 and firstRight or PANEL_PAD, right or 0, flow.rightReserve or 0)
         return flow:Add(text, {
             font = font, colour = colour, gap = added == 1 and 0 or lineGap,
             indent = centred and keepRight or PANEL_PAD, right = keepRight,
@@ -948,10 +1086,54 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
 
     flow.y = top + PANEL_PAD
     local iconsWidth = bare and PANEL_PAD or PANEL_PAD + ICON_SIZE * 2 + ICON_GAP * 2
+    -- Continued from here ("replace native dialogue UI": the game's continue button under it): a continue
+    -- arrow (">") down its right side while the game shows a box to continue, as tall as the panel (in the
+    -- reader, below its icons) and ARROW_RATIO as wide, its point ARROW_GAP in from the box's right edge (the
+    -- window's, past the room kept for a scrollbar, for the current dialogue's window; the panel's in the
+    -- reader). Its width follows the panel's height, which follows how the lines wrap beside it: they're
+    -- laid out again (a few times at most) until the room they leave is enough.
+    local continueArrow = isOpen and inProgress and OptionButtons.enabled and Settings.values.hideContinueArrow ~= true
+        and OptionButtons.continueShowing()
+        and flow == select(2, liveTarget()) and (bare or conversation == History.currentConversation())
+    local ARROW_RATIO, ARROW_GAP = 0.4, 10
+    local arrowEdge = bare and x + width + SCROLLBAR_RESERVE + PAD or x + width
+    local arrowTop = bare and y or y + PANEL_PAD + ICON_SIZE
+    local function panelBottom() -- the panel's bottom on the page, for the lines laid out so far
+        local bottom = math.max(flow.y, top + PANEL_PAD + ICON_SIZE) + PANEL_PAD
+        if fill then
+            local okView, viewHeight = pcall(function() return viewArea(flow.page).height end)
+            if okView and type(viewHeight) == "number" then bottom = math.max(bottom, viewHeight - flow.top - PAD) end
+        end
+        return flow.top + bottom
+    end
+    local function arrowWidthFor(bottom) return math.max(8, math.floor((bottom - arrowTop) * ARROW_RATIO)) end
+    local arrowWidth = nil
     if isOpen then
         -- Expanded, the lines name every speaker, so the panel starts straight with them; the
         -- first line leaves room for the icons.
-        addLines(flow, conversation, style, iconsWidth, bare)
+        if continueArrow then
+            local mark, startY = #flow.components, flow.y
+            arrowWidth = arrowWidthFor(panelBottom())
+            for attempt = 1, 3 do
+                -- (the room kept free on the right: as far as the arrow comes into the panel, and a gap)
+                flow.rightReserve = math.max(0, x + width - (arrowEdge - ARROW_GAP - arrowWidth)) + PANEL_PAD
+                addLines(flow, conversation, style, iconsWidth, bare)
+                flow.rightReserve = nil
+                local needed = arrowWidthFor(panelBottom())
+                if needed <= arrowWidth or attempt == 3 then
+                    arrowWidth = needed
+                    break
+                end
+                arrowWidth = needed -- (wider than the room left: laid out again with more)
+                for index = #flow.components, mark + 1, -1 do
+                    pcall(function() flow.components[index]:Destroy() end)
+                    flow.components[index] = nil
+                end
+                flow.y, flow.liveOptions = startY, nil
+            end
+        else
+            addLines(flow, conversation, style, iconsWidth, bare)
+        end
     else
         local title, isPlayer = conversationTitle(conversation)
         local query = flow == dialogueFlow and searchText(search.dialogue) or ""
@@ -973,6 +1155,11 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     local height = flow.y - top
     background:SetSize(width, height)
     if border then border:SetSize(width, height) end
+    -- The continue arrow (see above).
+    if continueArrow then
+        continueArrow = flow:Chevron(arrowEdge - ARROW_GAP - arrowWidth, arrowTop, arrowWidth,
+            math.max(arrowWidth, y + height - arrowTop))
+    end
     -- Can't be collapsed: its options are picked here, or it stands in for the dialogue box.
     local fixed = function() return bare or singleConversation() or isLockedOpen(conversation) end
 
@@ -985,7 +1172,8 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     -- through the reader, one that can't be opened or closed lets them through too.
     background.clickthrough = flow ~= active.flow and readerClickThrough() and fixed()
     if bare or conversation == History.currentConversation() then
-        flow.livePanel = { conversation = conversation, background = background }
+        flow.livePanel = { conversation = conversation, background = background,
+            arrow = continueArrow ~= false and continueArrow or nil }
     end
     -- No hover highlight while it can't be collapsed (while its options are picked here, the option
     -- under the mouse goes bold instead).
@@ -2136,6 +2324,12 @@ local function buildSettings(page)
                 -- (not from inside this checkbox's own click)
             end,
         })
+        checkbox({ { text = "Hide continue arrow", value = "hideContinueArrow", selected = v.hideContinueArrow == true } }, {
+            onChange = function(_, _, _, selected)
+                Settings.set("hideContinueArrow", selected == true)
+                OptionButtons.onContinueChanged() -- (the dialogue in progress drawn again, with or without it)
+            end,
+        }, "With Replace native dialogue UI on, the arrow beside the dialogue in progress when you can click it to continue.")
         page:AddTitle("Windows")
         checkbox({
             { text = "Separate dialogue window", value = "separateDialogue", selected = v.separateDialogue == true },
@@ -2718,6 +2912,11 @@ end
 -- chatbox dialogue setting greyed out without it, or back as it was.
 function Reader.chatAccessChanged()
     sections.pending = true
+end
+
+-- The game's box to continue shown or gone: the "click to continue" line with it.
+OptionButtons.onContinueChanged = function()
+    pending.dialogue, pending.active = true, true
 end
 
 function Reader.clickThroughChanged()

@@ -75,6 +75,7 @@ local DEFAULTS = {
     gameColours = true,         -- lines the game colours keep their colours
     welcomeDismissed = false,   -- the "nothing here yet" panel closed (not shown again)
     hideTitleBars = false,      -- the reader and the chat head panels without title bars (not the current dialogue's)
+    hideContinueArrow = false,  -- no ">" beside the dialogue in progress while the game waits for a click to continue
     readerClickThrough = false,       -- clicks go through the reader to the game, but on its panels and controls...
     readerClickThroughChosen = false, -- ... as chosen here; until then, as the game's "click-through chatbox"
     newestOnTop = false,        -- newest conversations (and lines) at the top instead of the bottom
