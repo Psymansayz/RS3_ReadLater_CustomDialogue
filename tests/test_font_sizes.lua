@@ -1,0 +1,217 @@
+-- "Show the current dialogue in its own window": shown with a dialogue box (or always), takes the
+-- game's box and the option picking from the reader, and shows only the dialogue in progress.
+local CompMT = {}
+CompMT.__index = {
+    SetPos = function(s, x, y) s.x, s.y = x, y; s.xyGlobal = { x = x, y = y } end,
+    SetSize = function(s, w, h, wa, ha)
+        if not wa or wa == 0 then s.width = w end
+        if not ha or ha == 0 then s.height = h end
+    end,
+    Subscribe = function() end, Destroy = function(s) s.destroyed = true end, MoveToFront = function() end,
+    IterateDynamicComponents = function() end,
+}
+local function comp(parent)
+    local c = setmetatable({ x = 0, y = 0, width = 100, height = 100, hidden = false, visibleGlobal = true,
+        parent = parent, xyGlobal = { x = 0, y = 0 }, children = {} }, CompMT)
+    if parent and parent.children then parent.children[#parent.children + 1] = c end
+    return c
+end
+local names = setmetatable({}, { __index = function(_, k) return k end })
+ui = { AlignMode = names, Hook = names, SelectionChangeEvent = names,
+    Text = { new = comp }, Rectangle = { new = comp }, Sprite = { new = comp }, Layer = { new = comp } }
+-- Fonts: an id per name; a font's line is its size + 4 high.
+local fontSize, nextFont = {}, 1000
+id = { Font = {}, Sprite = {} }
+local function addFont(name, size) nextFont = nextFont + 1 id.Font[name] = nextFont fontSize[nextFont] = size end
+for line in io.lines(TESTS_DIR .. "/fonts.txt") do
+    local _, name = line:match("^(%d+) (%S+)")
+    if name then addFont(name, tonumber(name:match("_(%d+)PT") or name:match("_(%d+)$") or 15)) end
+end
+config = { Font = { FromID = function(fontID)
+    if fontSize[fontID] == nil then return nil end
+    return { baseline = 0, GetStringHeightAndLineCount = function() return fontSize[fontID] + 4, 1 end,
+        GetStringWidth = function(_, text) return #text * 7 end }
+end } }
+Player = { GetEntity = function() return { displayName = "Zezima" } end }
+PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
+
+local covered = "unset"
+local placed = 0
+package.loaded["src/option_buttons"] = {
+    enabled = true,
+    isOpen = function() return true end, isLive = function() return true end,
+    placeAll = function() placed = placed + 1 return true end,
+    placeContinue = function() return false end,
+    cover = function(bounds) covered = bounds end,
+    clear = function() end,
+}
+package.loaded["src/number_field"] = { tick = function() end, wrap = function() end }
+local screen = comp(nil)
+screen.width, screen.height = 1920, 1080
+package.loaded["src/window_style"] = {
+    parentLayer = function() return screen end,
+    bringToFront = function() end, attach = function() end, detach = function() end,
+    shown = function() end, refresh = function() end, setGhost = function() end,
+    chatboxClickThrough = function() return CHATBOX_CLICK_THROUGH end,
+    setClickThrough = function(w, on) w.clickThroughOn = on end,
+    MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
+}
+
+local windows = {}
+local function window(parent, o)
+    local w = { parent = parent, title = o.title }
+    w.SetTitle = function(self, t) self.title = t end
+    w.titleText = comp(w.root)
+    w.root = comp(parent)
+    w.root:SetPos(o.x, o.y)
+    w.root.width, w.root.height = o.width, o.height
+    w.content = comp(w.root)
+    w.closeButton = comp(w.root)
+    w._scroll = { root = comp(w.root), viewport = comp(w.root), content = w.content, scrollY = 0, scrollHeight = 0, height = 100,
+        Refresh = function() end }
+    w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
+    w.Show = function(self) self.root.hidden = false end
+    w.SetContentHeight = function() end
+    w.SetScrollPosition = function() end
+    w._SyncOverlays = function() end
+    w.Destroy = function(self) self.destroyed = true end
+    windows[#windows + 1] = w
+    return w
+end
+-- The reader's Settings tab: font menus and size sliders.
+local sliders, combos, texts = {}, {}, {}
+local function control(kind)
+    local c = comp(nil)
+    c.root = comp(nil)
+    c.root.width = 400
+    return c
+end
+local function page()
+    local p = { root = comp(nil), content = comp(nil) }
+    p._scroll = { root = p.root, viewport = comp(nil), content = p.content, scrollY = 0, scrollHeight = 0, height = 100, Refresh = function() end }
+    p.SetContentHeight = function() end
+    p.SetScrollPosition = function() end
+    p.AddTitle = function() return control() end
+    p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
+    p.AddCheckboxButton = function() return control() end
+    p.AddColourPicker = function() return control() end
+    p.AddSimpleButton = function() return control() end
+    p.AddTextField = function() return control() end
+    p.AddComboBox = function(_, o)
+        local c = control()
+        c.options = o
+        c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
+        c.GetSelectedID = function(self) return self.selected end
+        c.GetSelectedLabel = function(self) for _, e in ipairs(self.entries or {}) do if e.id == self.selected then return e.label end end end
+        c.Select = function(self, entryID) self.selected = entryID end
+        -- (nativeCombo: the game's combo field, filled and selected directly)
+        c.root.Clear = function(r) c.entries = {} r.numEntries = 0 r.entries = {} end
+        c.root.Add = function(r, label, entryID) c.entries[#c.entries + 1] = { label = label, id = entryID } r.entries[#r.entries + 1] = { text = label, id = entryID } r.numEntries = #r.entries end
+        c.root.Select = function(r, entryID) c.selected = entryID r.selectedID = entryID for _, e in ipairs(r.entries) do if e.id == entryID then r.selectedLabel = e.text end end end
+        combos[#combos + 1] = c
+        return c
+    end
+    p.AddSlider = function(_, o)
+        local s = control()
+        s.min, s.max, s.value, s.options = o.min, o.max, o.value, o
+        s.SetValue = function(self, value) self.value = math.max(self.min, math.min(self.max, value)) end
+        s.SetDisabled = function(self, d) self.disabled = d end
+        assert(o.max > o.min, "a slider needs max > min")
+        sliders[#sliders + 1] = s
+        return s
+    end
+    return p
+end
+local pages = { page(), page(), page() }
+local PrettyUI = { Window = { new = window }, Tooltip = { attach = function() return nil end },
+    Tabs = { new = function() return { GetPage = function(_, i) return pages[i] end } end } }
+local Settings = require("src/settings")
+Settings.load()
+local History = require("src/history")
+History.load("x")
+local Reader = require("src/reader")
+Reader.init(PrettyUI)
+Reader.conversationInProgress = function() return false end
+Reader.chatConversation = function() return nil end
+Reader.lastChatConversation = function() return nil end
+Reader.show()
+for _ = 1, 3 do Reader.tick(0.5) end
+
+-- combos[1]: books; [2] text font; [3] names font. sliders[1] text size, [2] names size.
+local textCombo, nameCombo = combos[2], combos[3]
+local textSlider, nameSlider = sliders[1], sliders[2]
+assert(textSlider.min == 9 and textSlider.max == 50, "Noto Sans: 9 to 50 (" .. textSlider.min .. "-" .. textSlider.max .. ")")
+assert(nameSlider.min == 9 and nameSlider.max == 50, "names: same as text")
+assert(textCombo.selected == 1 and nameCombo.selected == 0, "the saved fonts selected")
+-- Menu entries: the name, spaces, then the sizes in a dim colour.
+local function entryFor(combo, entryID)
+    for _, e in ipairs(combo.entries) do if e.id == entryID then return e.label end end
+end
+local noto = entryFor(textCombo, 1)
+assert(noto:match("^Noto Sans +9%-50$"), "entry: " .. noto)
+assert(entryFor(textCombo, 8):match(" 15$"), "one size: " .. entryFor(textCombo, 8))
+assert(entryFor(nameCombo, 0):match("^Same as text %(bold%) +9%-50$"), "same as text: " .. entryFor(nameCombo, 0))
+for _, e in ipairs(textCombo.entries) do assert(not e.label:find("<", 1, true), "no tags: " .. e.label) end
+-- Pushed right: about the same total width for a short and a long name (fixed-width test font: 7 per char).
+local function width(label) return #label:gsub("<[^>]*>", "") end
+assert(math.abs(width(noto) - width(entryFor(textCombo, 8))) <= 2, "lined up on the right")
+
+-- The two sizes are separate.
+textSlider.options.onChange(textSlider, 20)
+assert(Settings.values.size == 20 and Settings.values.nameSize == 16, "text size alone")
+nameSlider.options.onChange(nameSlider, 30)
+assert(Settings.values.nameSize == 30 and Settings.values.size == 20, "names size alone")
+assert(Settings.nameFont().size == 30 and Settings.font(false).size == 20, "fonts follow")
+
+-- A text font with a smaller range: the slider and the size come within it.
+textCombo.options.onChange(textCombo, 5, nil, nil) -- Verdana: 11-15
+assert(Settings.values.family == 5 and textSlider.min == 11 and textSlider.max == 15, "Verdana's range")
+assert(Settings.values.size == 15 and textSlider.value == 15, "20 pulled in to 15")
+assert(entryFor(nameCombo, 0):find(" 11%-15$"), "same as text now lists Verdana's sizes")
+-- Names on "same as text" follow the text's font range too.
+assert(nameSlider.min == 11 and nameSlider.max == 15 and Settings.values.nameSize == 15, "names: Verdana's range")
+-- A one-size font: its slider can't move.
+nameCombo.options.onChange(nameCombo, 8, nil, nil) -- Museo Sans Heavy Italic: 15
+assert(nameSlider.disabled == true and Settings.values.nameSize == 15, "one size: slider off")
+for _, t in ipairs(texts) do
+    if t.content and t.content:find("^Names and headings size") then
+        assert(t.content:find("comes in one size"), "note: " .. t.content)
+    end
+end
+nameCombo.options.onChange(nameCombo, 7, nil, nil) -- Cinzel 12-90
+assert(nameSlider.disabled == false and nameSlider.min == 12 and nameSlider.max == 90, "Cinzel 12-90")
+assert(Settings.values.nameSize == 15, "15: a Cinzel size, kept")
+-- + and -: the next size Cinzel has (12 13 15 18 35 48 72 90), as PrettyUI's buttons do it (value + 1).
+local function press(slider, direction)
+    slider.value = slider.value + direction
+    slider.options.onChange(slider, slider.value)
+end
+nameSlider.value = 15
+press(nameSlider, 1)
+assert(Settings.values.nameSize == 18 and nameSlider.value == 18, "+ from 15: 18, got " .. Settings.values.nameSize)
+press(nameSlider, 1)
+assert(Settings.values.nameSize == 35 and nameSlider.value == 35, "+ from 18: 35")
+press(nameSlider, -1)
+assert(Settings.values.nameSize == 18, "- from 35: 18")
+press(nameSlider, -1) press(nameSlider, -1) press(nameSlider, -1) press(nameSlider, -1)
+assert(Settings.values.nameSize == 12, "down to the smallest, and no further: " .. Settings.values.nameSize)
+-- A click on the track: the nearest size.
+nameSlider.value = 40 nameSlider.options.onChange(nameSlider, 40)
+assert(Settings.values.nameSize == 35 and nameSlider.value == 35, "clicked at 40: 35")
+nameSlider.value = 60 nameSlider.options.onChange(nameSlider, 60)
+assert(Settings.values.nameSize == 72, "clicked at 60: 72 (nearer than 48)")
+-- A drag: the nearest as it goes, even one step at a time (no jumping ahead).
+nameSlider.dragStart = { value = 72, mouseX = 0 }
+nameSlider.value = 71 nameSlider.options.onChange(nameSlider, 71)
+assert(Settings.values.nameSize == 72 and nameSlider.value == 72, "dragged to 71: stays at 72")
+nameSlider.value = 50 nameSlider.options.onChange(nameSlider, 50)
+assert(Settings.values.nameSize == 48, "dragged to 50: 48")
+nameSlider.dragStart = nil
+-- A font without the size: moved to its nearest.
+textCombo.options.onChange(textCombo, 6, nil, nil) -- Palatino: 14, 18
+assert(Settings.values.size == 14 and textSlider.value == 14, "15 in Palatino: 14, got " .. Settings.values.size)
+press(textSlider, 1)
+assert(Settings.values.size == 18, "+ from 14: 18")
+press(textSlider, -1)
+assert(Settings.values.size == 14, "- from 18: 14")
+print("ok")

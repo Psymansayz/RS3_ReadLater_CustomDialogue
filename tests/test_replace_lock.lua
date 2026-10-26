@@ -1,0 +1,175 @@
+-- "Show the current dialogue in its own window": shown with a dialogue box (or always), takes the
+-- game's box and the option picking from the reader, and shows only the dialogue in progress.
+local CompMT = {}
+CompMT.__index = {
+    SetPos = function(s, x, y) s.x, s.y = x, y; s.xyGlobal = { x = x, y = y } end,
+    SetSize = function(s, w, h, wa, ha)
+        if not wa or wa == 0 then s.width = w end
+        if not ha or ha == 0 then s.height = h end
+    end,
+    Subscribe = function() end, Destroy = function(s) s.destroyed = true end, MoveToFront = function() end,
+    IterateDynamicComponents = function() end,
+}
+local function comp(parent)
+    local c = setmetatable({ x = 0, y = 0, width = 100, height = 100, hidden = false, visibleGlobal = true,
+        parent = parent, xyGlobal = { x = 0, y = 0 }, children = {} }, CompMT)
+    if parent and parent.children then parent.children[#parent.children + 1] = c end
+    return c
+end
+local names = setmetatable({}, { __index = function(_, k) return k end })
+ui = { AlignMode = names, Hook = names, SelectionChangeEvent = names,
+    Text = { new = comp }, Rectangle = { new = comp }, Sprite = { new = comp }, Layer = { new = comp } }
+-- Fonts: an id per name; a font's line is its size + 4 high.
+local fontSize, nextFont = {}, 1000
+id = { Font = {}, Sprite = {} }
+local function addFont(name, size) nextFont = nextFont + 1 id.Font[name] = nextFont fontSize[nextFont] = size end
+for line in io.lines(TESTS_DIR .. "/fonts.txt") do
+    local _, name = line:match("^(%d+) (%S+)")
+    if name then addFont(name, tonumber(name:match("_(%d+)PT") or name:match("_(%d+)$") or 15)) end
+end
+config = { Font = { FromID = function(fontID)
+    if fontSize[fontID] == nil then return nil end
+    return { baseline = 0, GetStringHeightAndLineCount = function() return fontSize[fontID] + 4, 1 end,
+        GetStringWidth = function(_, text) return #text * 7 end }
+end } }
+Player = { GetEntity = function() return { displayName = "Zezima" } end }
+PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
+
+local covered = "unset"
+local placed = 0
+package.loaded["src/option_buttons"] = {
+    enabled = true,
+    isOpen = function() return true end, isLive = function() return true end,
+    placeAll = function() placed = placed + 1 return true end,
+    placeContinue = function() return false end,
+    cover = function(bounds) covered = bounds end,
+    clear = function() end,
+}
+package.loaded["src/number_field"] = { tick = function() end, wrap = function() end }
+local screen = comp(nil)
+screen.width, screen.height = 1920, 1080
+package.loaded["src/window_style"] = {
+    parentLayer = function() return screen end,
+    bringToFront = function() end, attach = function() end, detach = function() end,
+    shown = function() end, refresh = function() end, setGhost = function() end,
+    chatboxClickThrough = function() return CHATBOX_CLICK_THROUGH end,
+    setClickThrough = function(w, on) w.clickThroughOn = on end,
+    MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
+}
+
+local windows = {}
+local function window(parent, o)
+    local w = { parent = parent, title = o.title }
+    w.SetTitle = function(self, t) self.title = t end
+    w.titleText = comp(w.root)
+    w.root = comp(parent)
+    w.root:SetPos(o.x, o.y)
+    w.root.width, w.root.height = o.width, o.height
+    w.content = comp(w.root)
+    w.closeButton = comp(w.root)
+    w._scroll = { root = comp(w.root), viewport = comp(w.root), content = w.content, scrollY = 0, scrollHeight = 0, height = 100,
+        Refresh = function() end }
+    w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
+    w.Show = function(self) self.root.hidden = false end
+    w.SetContentHeight = function() end
+    w.SetScrollPosition = function() end
+    w._SyncOverlays = function() end
+    w.Destroy = function(self) self.destroyed = true end
+    windows[#windows + 1] = w
+    return w
+end
+-- The reader's Settings tab: font menus and size sliders.
+local sliders, combos, texts, checkboxes = {}, {}, {}, {}
+local function control(kind)
+    local c = comp(nil)
+    c.root = comp(nil)
+    c.root.width = 400
+    return c
+end
+local function page()
+    local p = { root = comp(nil), content = comp(nil) }
+    p._scroll = { root = p.root, viewport = comp(nil), content = p.content, scrollY = 0, scrollHeight = 0, height = 100, Refresh = function() end }
+    p.SetContentHeight = function() end
+    p.SetScrollPosition = function() end
+    p.AddTitle = function() return control() end
+    p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
+    p.AddCheckboxButton = function(_, items, o)
+        local c = control()
+        c.items, c.options, c.disabled = items, o or {}, (o or {}).disabled == true
+        c.SetDisabled = function(self, d) self.disabled = d end
+        c.SetSelected = function(self, value, selected) for _, item in ipairs(self.items) do if item.value == value then item.selected = selected end end end
+        checkboxes[#checkboxes + 1] = c
+        return c
+    end
+    p.AddColourPicker = function() return control() end
+    p.AddSimpleButton = function() return control() end
+    p.AddTextField = function() return control() end
+    p.AddComboBox = function(_, o)
+        local c = control()
+        c.options = o
+        c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
+        c.GetSelectedID = function(self) return self.selected end
+        c.GetSelectedLabel = function(self) for _, e in ipairs(self.entries or {}) do if e.id == self.selected then return e.label end end end
+        c.Select = function(self, entryID) self.selected = entryID end
+        -- (nativeCombo: the game's combo field, filled and selected directly)
+        c.root.Clear = function(r) c.entries = {} r.numEntries = 0 r.entries = {} end
+        c.root.Add = function(r, label, entryID) c.entries[#c.entries + 1] = { label = label, id = entryID } r.entries[#r.entries + 1] = { text = label, id = entryID } r.numEntries = #r.entries end
+        c.root.Select = function(r, entryID) c.selected = entryID r.selectedID = entryID for _, e in ipairs(r.entries) do if e.id == entryID then r.selectedLabel = e.text end end end
+        combos[#combos + 1] = c
+        return c
+    end
+    p.AddSlider = function(_, o)
+        local s = control()
+        s.min, s.max, s.value, s.options = o.min, o.max, o.value, o
+        s.SetValue = function(self, value) self.value = math.max(self.min, math.min(self.max, value)) end
+        s.SetDisabled = function(self, d) self.disabled = d end
+        assert(o.max > o.min, "a slider needs max > min")
+        sliders[#sliders + 1] = s
+        return s
+    end
+    return p
+end
+local pages = { page(), page(), page() }
+local PrettyUI = { Window = { new = window }, Tooltip = { attach = function() return nil end },
+    Tabs = { new = function() return { GetPage = function(_, i) return pages[i] end } end } }
+local Settings = require("src/settings")
+Settings.load()
+Settings.values.gameFullScreenDialogue = true
+Settings.values.pickOptionsInReader = true
+local History = require("src/history")
+History.load("x")
+local Reader = require("src/reader")
+Reader.init(PrettyUI)
+Reader.conversationInProgress = function() return false end
+Reader.chatConversation = function() return nil end
+Reader.lastChatConversation = function() return nil end
+Reader.show()
+for _ = 1, 3 do Reader.tick(0.5) end
+
+
+-- "Replace native dialogue UI": locked and unticked while the game shows full-screen boxes, with its note.
+local replace
+for _, c in ipairs(checkboxes) do
+  if c.items[1] and c.items[1].value == "pickOptionsInReader" then replace = c end
+end
+assert(replace ~= nil, "the checkbox")
+assert(replace.disabled == true and replace.items[1].selected == false, "locked and unticked")
+local note
+for _, t in ipairs(texts) do if t.content and t.content:find("full screen dialogue boxes", 1, true) then note = t end end
+assert(note ~= nil, "the note says why")
+-- Ticking it anyway (a click getting through): ignored.
+Settings.values.pickOptionsInReader = false
+replace.options.onChange(replace, nil, "pickOptionsInReader", true)
+assert(Settings.values.pickOptionsInReader == false, "can't be turned on")
+-- The game back to legacy boxes: unlocked, still off, the note gone.
+Settings.values.gameFullScreenDialogue = false
+Reader.dialogueStyleChanged()
+assert(replace.disabled == false and replace.items[1].selected == false, "unlocked, left off")
+assert(note.content == "", "the note gone")
+replace.options.onChange(replace, nil, "pickOptionsInReader", true)
+assert(Settings.values.pickOptionsInReader == true, "can be turned on again")
+-- Full-screen boxes again: locked again.
+Settings.values.gameFullScreenDialogue = true
+Reader.dialogueStyleChanged()
+assert(replace.disabled == true and replace.items[1].selected == false, "locked again")
+print("ok")

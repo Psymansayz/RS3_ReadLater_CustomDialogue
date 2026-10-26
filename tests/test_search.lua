@@ -1,0 +1,375 @@
+-- "Show the current dialogue in its own window": shown with a dialogue box (or always), takes the
+-- game's box and the option picking from the reader, and shows only the dialogue in progress.
+local CompMT = {}
+CompMT.__index = {
+    SetPos = function(s, x, y) s.x, s.y = x, y; s.xyGlobal = { x = x, y = y } end,
+    SetSize = function(s, w, h, wa, ha)
+        if not wa or wa == 0 then s.width = w end
+        if not ha or ha == 0 then s.height = h end
+    end,
+    Subscribe = function(s, hook, a, b) s.hooks = s.hooks or {} s.hooks[hook] = b or a end,
+    Destroy = function(s) s.destroyed = true end, MoveToFront = function() end,
+    IterateDynamicComponents = function() end,
+}
+local function comp(parent)
+    local c = setmetatable({ x = 0, y = 0, width = 100, height = 100, hidden = false, visibleGlobal = true,
+        parent = parent, xyGlobal = { x = 0, y = 0 }, children = {} }, CompMT)
+    if parent and parent.children then parent.children[#parent.children + 1] = c end
+    return c
+end
+local names = setmetatable({}, { __index = function(_, k) return k end })
+ui = { InputFieldActionResult = names, AlignMode = names, Hook = names, SelectionChangeEvent = names,
+    Text = { new = comp }, Rectangle = { new = comp }, Sprite = { new = comp }, Layer = { new = comp } }
+-- Fonts: an id per name; a font's line is its size + 4 high.
+local fontSize, nextFont = {}, 1000
+-- Sprites by name: each a number of its own (so the panels' icons are drawn).
+local spriteNames, nextSprite = {}, 0
+id = { Font = {}, Sprite = setmetatable({}, { __index = function(t, k)
+  nextSprite = nextSprite + 1 rawset(t, k, nextSprite) spriteNames[nextSprite] = k return nextSprite end }) }
+local function addFont(name, size) nextFont = nextFont + 1 id.Font[name] = nextFont fontSize[nextFont] = size end
+for line in io.lines(TESTS_DIR .. "/fonts.txt") do
+    local _, name = line:match("^(%d+) (%S+)")
+    if name then addFont(name, tonumber(name:match("_(%d+)PT") or name:match("_(%d+)$") or 15)) end
+end
+config = { Font = { FromID = function(fontID)
+    if fontSize[fontID] == nil then return nil end
+    return { baseline = 0, GetStringHeightAndLineCount = function() return fontSize[fontID] + 4, 1 end,
+        GetStringWidth = function(_, text) return #text * 7 end }
+end } }
+Player = { GetEntity = function() return { displayName = "Zezima" } end }
+PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
+
+local covered = "unset"
+local placed = 0
+package.loaded["src/option_buttons"] = {
+    enabled = true,
+    isOpen = function() return true end, isLive = function() return true end,
+    placeAll = function() placed = placed + 1 return true end,
+    placeContinue = function() return false end,
+    cover = function(bounds) covered = bounds end,
+    clear = function() end,
+}
+package.loaded["src/number_field"] = { tick = function() end, wrap = function() end }
+local screen = comp(nil)
+screen.width, screen.height = 1920, 1080
+package.loaded["src/window_style"] = {
+    parentLayer = function() return screen end,
+    bringToFront = function() end, attach = function() end, detach = function() end,
+    shown = function() end, refresh = function() end, setGhost = function() end,
+    chatboxClickThrough = function() return CHATBOX_CLICK_THROUGH end,
+    setClickThrough = function(w, on) w.clickThroughOn = on end,
+    MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
+}
+
+local windows = {}
+local function window(parent, o)
+    local w = { parent = parent, title = o.title, options = o }
+    -- A window holds controls as a tab page does (PrettyUI's Add... methods).
+    if MAKE_PAGE then
+        for k, f in pairs(MAKE_PAGE()) do if type(f) == "function" and k:find("^Add") then w[k] = f end end
+    end
+    w.SetTitle = function(self, t) self.title = t end
+    w.titleText = comp(w.root)
+    w.root = comp(parent)
+    w.root:SetPos(o.x, o.y)
+    w.root.width, w.root.height = o.width, o.height
+    w.content = comp(w.root)
+    w.closeButton = comp(w.root)
+    w._scroll = { root = comp(w.root), viewport = comp(w.root), content = w.content, scrollY = 0, scrollHeight = 0, height = 100,
+        Refresh = function() end, SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
+    w._scroll.root:SetPos(8, 32)
+    w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
+    w.Show = function(self) self.root.hidden = false end
+    w.SetContentHeight = function() end
+    w.SetScrollPosition = function() end
+    w._SyncOverlays = function() end
+    w.Destroy = function(self) self.destroyed = true end
+    windows[#windows + 1] = w
+    return w
+end
+-- The reader's Settings tab: font menus and size sliders.
+local sliders, combos, texts, checkboxes = {}, {}, {}, {}
+local function control(kind)
+    local c = comp(nil)
+    c.root = comp(nil)
+    c.root.width = 400
+    return c
+end
+local function page()
+    local p = { root = comp(nil), content = comp(nil) }
+    p._scroll = { root = comp(p.root), viewport = comp(nil), content = p.content, scrollY = 0, scrollHeight = 0, height = 100, Refresh = function() end,
+        SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
+    p.SetContentHeight = function() end
+    p.SetScrollPosition = function() end
+    p.AddTitle = function() return control() end
+    p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
+    p.AddCheckboxButton = function(_, items, o)
+        local c = control()
+        c.items, c.options, c.disabled = items, o or {}, (o or {}).disabled == true
+        c.SetDisabled = function(self, d) self.disabled = d end
+        c.SetSelected = function(self, value, selected) for _, item in ipairs(self.items) do if item.value == value then item.selected = selected end end end
+        checkboxes[#checkboxes + 1] = c
+        return c
+    end
+    p.AddColourPicker = function() return control() end
+    p.AddSimpleButton = function() return control() end
+    p.AddTextField = function() return control() end
+    p.AddComboBox = function(_, o)
+        local c = control()
+        c.options = o
+        c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
+        c.GetSelectedID = function(self) return self.selected end
+        c.GetSelectedLabel = function(self) for _, e in ipairs(self.entries or {}) do if e.id == self.selected then return e.label end end end
+        c.Select = function(self, entryID) self.selected = entryID end
+        -- (nativeCombo: the game's combo field, filled and selected directly)
+        c.root.Clear = function(r) c.entries = {} r.numEntries = 0 r.entries = {} end
+        c.root.Add = function(r, label, entryID) c.entries[#c.entries + 1] = { label = label, id = entryID } r.entries[#r.entries + 1] = { text = label, id = entryID } r.numEntries = #r.entries end
+        c.root.Select = function(r, entryID) c.selected = entryID r.selectedID = entryID for _, e in ipairs(r.entries) do if e.id == entryID then r.selectedLabel = e.text end end end
+        combos[#combos + 1] = c
+        return c
+    end
+    p.AddSlider = function(_, o)
+        local s = control()
+        s.min, s.max, s.value, s.options = o.min, o.max, o.value, o
+        s.SetValue = function(self, value) self.value = math.max(self.min, math.min(self.max, value)) end
+        s.SetDisabled = function(self, d) self.disabled = d end
+        assert(o.max > o.min, "a slider needs max > min")
+        sliders[#sliders + 1] = s
+        return s
+    end
+    return p
+end
+local pages = { page(), page(), page() }
+MAKE_PAGE = page
+tabsMade = {}
+fields, buttons = {}, {}
+local PrettyUI = { Window = { new = window },
+    TextField = { new = function(parent, o)
+        local f = { root = comp(parent), o = o, text = o.text or "" }
+        f.GetText = function(self) return self.text end
+        f.type = function(self, text) self.text = text o.onChange(self, "CHANGE", text) end
+        f.enter = function(self) o.onSubmit(self, self.text) end
+        fields[#fields + 1] = f
+        return f
+    end },
+    SpriteButton = { new = function(parent, name, action, o)
+        local b = { root = comp(parent), name = name, action = action, o = o }
+        buttons[#buttons + 1] = b
+        return b
+    end }, Tooltip = { attach = function() return nil end },
+    Tabs = { new = function(_, values, o)
+      o.values = values
+      tabsMade[#tabsMade + 1] = o
+      tabsRoot = comp(nil)
+      return { GetPage = function(_, i) return pages[i] end, root = tabsRoot }
+    end } }
+local Settings = require("src/settings")
+Settings.load()
+CHATBOX_CLICK_THROUGH = true -- the game's "click-through chatbox" on
+local History = require("src/history")
+History.load("x")
+History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
+History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
+History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
+local Reader = require("src/reader")
+Reader.init(PrettyUI)
+Reader.conversationInProgress = function() return false end
+Reader.chatConversation = function() return nil end
+Reader.lastChatConversation = function() return nil end
+local OptionButtons = package.loaded["src/option_buttons"]
+OptionButtons.enabled = false
+History.appendTo(History.conversations[2], { role = "npc", speaker = "Hans", text = "Bye now." })
+History.appendTo(History.conversations[3], { role = "npc", speaker = "Bob", text = "Red axes here",
+    markup = "<col=ff0000>Red axes</col> here" })
+History.setBookPage("Fishing", 1, { { text = "Trout swim upstream." } })
+History.setBookPage("Mining", 1, { { text = "Copper and tin make bronze." } })
+local inProgress = false
+Reader.conversationInProgress = function() return inProgress end
+Reader.show()
+for _ = 1, 3 do Reader.tick(0.5) end
+
+local function shownText(content)
+    local t = {}
+    for _, c in ipairs(content.children) do
+        if not c.destroyed and type(c.content) == "string" then t[#t + 1] = c.content end
+    end
+    return table.concat(t, " | ")
+end
+local function refresh() for _ = 1, 3 do Reader.tick(0.5) end end
+local dialoguePage, booksPage = pages[1], pages[2]
+
+-- A magnifying glass for the Dialogue and Books tabs, in the tab row (not Settings), the box closed.
+assert(#fields == 2 and #buttons == 2, "two searches: " .. #fields)
+assert(buttons[1].name == "SEARCH", "a magnifying glass")
+local dialogueBar = fields[1].root.parent
+assert(dialogueBar.parent == tabsRoot and buttons[2].root.parent.parent == tabsRoot, "in the tab row")
+assert(dialogueBar.x < 0 and dialogueBar.y == 0, "at its right: " .. dialogueBar.x)
+assert(dialoguePage._scroll.root.y == 0, "the page not moved down")
+assert(dialogueBar.hidden ~= true and buttons[2].root.parent.hidden == true, "only the shown tab's")
+assert(fields[1].root.hidden == true, "the box closed")
+-- The glass opens it.
+buttons[1].action()
+assert(fields[1].root.hidden == false, "opened")
+local text = shownText(dialoguePage.content)
+assert(text:find("friend", 1, true) and text:find("Axes", 1, true), "both conversations to start: " .. text)
+-- Typing alone doesn't filter; the button does.
+local field = fields[1]
+field:type("AXE")
+refresh()
+assert(shownText(dialoguePage.content):find("friend", 1, true), "not filtered while typing")
+buttons[1].action()
+refresh()
+text = shownText(dialoguePage.content)
+assert(text:find("<col=ffff00>Axe</col>s!", 1, true) and not text:find("friend", 1, true), "only Bob's (ignoring case), highlighted: " .. text)
+assert(text:find("<col=ff0000>Red <col=ffff00>axe</col><col=ff0000>s</col> here", 1, true), "the game's colour kept after a match: " .. text)
+-- A match in a collapsed conversation: not expanded, highlighted where it shows (the preview).
+field:type("bye")
+buttons[1].action()
+refresh()
+text = shownText(dialoguePage.content)
+assert(text:find("Hello there, friend.", 1, true) and not text:find("now.", 1, true), "Hans's left collapsed: " .. text)
+field:type("there")
+buttons[1].action()
+refresh()
+text = shownText(dialoguePage.content)
+assert(text:find("Hello <col=ffff00>there</col>, friend.", 1, true), "highlighted in the preview: " .. text)
+-- Enter too.
+field:type("hello")
+field:enter()
+refresh()
+text = shownText(dialoguePage.content)
+assert(text:find("friend", 1, true) and not text:find("Axes", 1, true), "only Hans's: " .. text)
+-- Names and headers match too, highlighted: a speaker (expanded, the latest dialogue)...
+field:type("bob")
+buttons[1].action()
+refresh()
+text = shownText(dialoguePage.content)
+assert(text:find("<col=ffff00>Bob</col>", 1, true) and not text:find("friend", 1, true), "Bob by name: " .. text)
+-- ... a collapsed panel's header (who it was with) ...
+field:type("hans")
+buttons[1].action()
+refresh()
+text = shownText(dialoguePage.content)
+assert(text:find("<col=ffff00>Hans</col>", 1, true) and text:find("friend", 1, true) and not text:find("Axe", 1, true),
+    "Hans by the header: " .. text)
+-- ... and a header with nobody's name.
+field:type("game message")
+buttons[1].action()
+refresh()
+text = shownText(dialoguePage.content)
+assert(text:find("<col=ffff00>Game message</col>", 1, true) and not text:find("friend", 1, true), "the game message: " .. text)
+-- Nothing matching.
+field:type("dragon")
+buttons[1].action()
+refresh()
+text = shownText(dialoguePage.content)
+assert(text:find('No conversations with "dragon"', 1, true) and not text:find("Axes", 1, true), "none: " .. text)
+-- The dialogue in progress, picked here, stays: Bob's is the current one.
+OptionButtons.enabled = true
+inProgress = true
+Reader.dialogueChanged()
+refresh()
+text = shownText(dialoguePage.content)
+assert(text:find("Axes", 1, true) and not text:find("friend", 1, true), "the current one kept: " .. text)
+-- ...but not with the current dialogue's own window on (picked there).
+Settings.values.activeDialogueWindow = true
+Reader.dialogueChanged()
+refresh()
+assert(not shownText(dialoguePage.content):find("Axes", 1, true), "filtered with its own window on")
+Settings.values.activeDialogueWindow = false
+OptionButtons.enabled = false
+inProgress = false
+-- Emptied: everything again, straight away; the box closes a moment after it's clicked away from.
+field:type("")
+field.o.onChange(field, "SUBMIT_ON_FOCUS_LOSS", "")
+Reader.tick(0.5)
+Reader.tick(0.5)
+text = shownText(dialoguePage.content)
+assert(text:find("friend", 1, true) and text:find("Axes", 1, true), "unfiltered: " .. text)
+assert(fields[1].root.hidden == false, "still open just after")
+Reader.tick(0.6)
+assert(fields[1].root.hidden == true, "closed after the delay")
+-- Typing again before then keeps it open.
+buttons[1].action()
+field:type("")
+field.o.onChange(field, "SUBMIT_ON_FOCUS_LOSS", "")
+Reader.tick(1.0)
+field:type("a")
+Reader.tick(1.0)
+assert(fields[1].root.hidden == false, "kept open while there's text")
+-- Still focused (clicked into) when the delay's up: left open until it loses focus, then closed a
+-- moment later.
+field.root.hooks.ONCLICK()
+field:type("")
+Reader.tick(2)
+assert(fields[1].root.hidden == false, "open while focused")
+field.o.onChange(field, "SUBMIT_ON_FOCUS_LOSS", "")
+Reader.tick(1.0)
+assert(fields[1].root.hidden == false, "not straight away")
+Reader.tick(0.6)
+assert(fields[1].root.hidden == true, "closed after losing focus")
+buttons[1].action()
+-- The glass with it empty closes it.
+field:type("")
+buttons[1].action()
+assert(fields[1].root.hidden == true, "closed by the glass")
+
+-- Books: the list filtered, the book shown one that matches.
+local combo
+for _, c in ipairs(combos) do
+    for _, e in ipairs(c.entries or {}) do if e.label == "Mining" then combo = c end end
+end
+assert(#combo.entries == 2, "two books")
+buttons[2].action()
+fields[2]:type("bronze")
+buttons[2].action()
+refresh()
+assert(#combo.entries == 1 and combo.entries[1].label == "Mining", "only Mining listed")
+assert(shownText(booksPage.content):find("Copper and tin make <col=ffff00>bronze</col>.", 1, true), "shown, highlighted: " .. shownText(booksPage.content))
+fields[2]:type("nothing")
+buttons[2].action()
+refresh()
+assert(#combo.entries == 0 and shownText(booksPage.content):find('No books with "nothing"', 1, true), "no books")
+fields[2]:type("")
+refresh()
+assert(#combo.entries == 2, "both again")
+
+-- Kept when the windows are made again (and the box open).
+buttons[1].action()
+fields[1]:type("axes")
+buttons[1].action()
+Reader.rebuild()
+refresh()
+assert(fields[#fields - 1].o.text == "axes", "the search kept: " .. tostring(fields[#fields - 1].o.text))
+assert(fields[#fields - 1].root.hidden == false and fields[#fields].root.hidden == true, "open as it was")
+-- A separate window: beside its X, and its title drag area stopped short of the glass.
+Settings.values.separateDialogue = true
+Reader.rebuild()
+refresh()
+local own
+for i = #windows, 1, -1 do if windows[i].title == "Dialogue" and not windows[i].destroyed then own = windows[i] break end end
+assert(own ~= nil, "its window")
+local bar = fields[#fields].root.parent
+assert(bar.parent == own.root and bar.y == 7 and bar.x == -(178 + 32), "beside the X: " .. bar.x .. "," .. bar.y)
+own.titleDrag = comp(nil)
+own.titleDrag.width, own.titleDrag.height = own.root.width - 34, 32
+Reader.tick(0.1)
+assert(own.titleDrag.width == own.root.width - 32 - 178, "drag area short of the open box: " .. own.titleDrag.width)
+fields[#fields]:type("")
+fields[#fields].o.onChange(fields[#fields], "SUBMIT_ON_FOCUS_LOSS", "")
+Reader.tick(2)
+assert(own.titleDrag.width == own.root.width - 32 - 24, "and of the glass alone: " .. own.titleDrag.width)
+assert(own._scroll.root.y == 32, "contents not moved with a title bar")
+-- No title bars: the contents moved down clear of the X.
+Settings.values.hideTitleBars = true
+Reader.rebuild()
+refresh()
+for i = #windows, 1, -1 do if not windows[i].destroyed and windows[i].title == nil and windows[i].options.onClose then own = windows[i] break end end
+assert(own._scroll.root.y == 32 + 22, "moved down: " .. own._scroll.root.y)
+-- And in tabs with no title bar: beside the reader's X.
+Settings.values.separateDialogue = false
+Reader.rebuild()
+refresh()
+local tabBar = fields[#fields - 1].root.parent
+assert(tabBar.parent == tabsRoot and tabBar.x == -(178 + 24), "clear of the X: " .. tabBar.x)
+print("ok")

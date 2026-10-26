@@ -1,0 +1,46 @@
+local LABEL = 4
+ui = { ComponentType = { LABEL = LABEL }, Interfaces = {} }
+local interfaces = {}
+local function label(text, y, s)
+  return { type = LABEL, visibleGlobal = true, content = text, xyGlobal = { x = 0, y = y }, height = 20, interfaceID = 1188, staticID = s,
+    IterateDynamicComponents = function() end }
+end
+function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
+function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
+id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
+Player = { GetEntity = function() return { displayName = "Mage Lady" } end }
+local C = require("src/capture")
+local lines, made = {}, 0
+C.onLine = function(line) lines[#lines + 1] = line end
+C.onChoiceMade = function() made = made + 1 end
+local function choice(opts)
+  local t = { [3] = label("Select an Option", 0, 3) }
+  for i, o in ipairs(opts) do t[4 + i * 2] = label(o, 20 * i, 4 + i * 2); t[5 + i * 2] = label(i .. ".", 20 * i, 5 + i * 2) end
+  interfaces[1188] = t; C.poll()
+end
+local function close() interfaces[1188] = nil; C.poll() end
+local B = require("src/option_buttons")
+B.enabled = true
+choice({ "Who are you?", "Where am I?", "Bye" })
+assert(#lines == 1, "captured once")
+local t = interfaces[1188]
+-- Scrolled: the buttons (and the labels in them) move about, out of order.
+t[6].xyGlobal = { x = 0, y = 500 }; C.poll()
+assert(#lines == 1, "reordered: not again")
+-- One scrolled out of view, hidden.
+t[8].visibleGlobal = false; C.poll()
+assert(#lines == 1, "one hidden: not again")
+-- All hidden for a moment: still open.
+for _, k in ipairs({ 6, 8, 10 }) do t[k].visibleGlobal = false end C.poll()
+assert(#lines == 1 and B.isOpen(lines[1]), "all hidden: still the same box")
+for _, k in ipairs({ 6, 8, 10 }) do t[k].visibleGlobal = true end C.poll()
+assert(#lines == 1, "back: not again")
+-- A different options box on the same interface still counts.
+choice({ "Tell me more", "Bye" })
+assert(#lines == 2, "a new box is captured")
+close()
+-- With the setting off, a reordered box is the game's own business, as before.
+B.enabled = false
+choice({ "A", "B" })
+assert(#lines == 3)
+print("ok")

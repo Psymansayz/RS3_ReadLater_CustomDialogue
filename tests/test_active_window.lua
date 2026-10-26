@@ -1,0 +1,322 @@
+-- "Show the current dialogue in its own window": shown with a dialogue box (or always), takes the
+-- game's box and the option picking from the reader, and shows only the dialogue in progress.
+local CompMT = {}
+local methods = {
+    SetPos = function(s, x, y) s.x, s.y = x, y end,
+    SetSize = function(s, w, h, wa, ha)
+        if not wa or wa == 0 then s.width = w end
+        if not ha or ha == 0 then s.height = h end
+    end,
+    Subscribe = function() end, Destroy = function(s) s.destroyed = true end, MoveToFront = function() end,
+    MoveToBack = function(s) s.movedToBack = true end,
+    IterateDynamicComponents = function() end,
+}
+-- xyGlobal: its place on screen, through its parents (a window's text area sits in its scroll area).
+CompMT.__index = function(s, key)
+    if key == "xyGlobal" then
+        local origin = rawget(s, "parent") and rawget(s, "parent").xyGlobal or { x = 0, y = 0 }
+        return { x = origin.x + s.x, y = origin.y + s.y }
+    end
+    return methods[key]
+end
+local function comp(parent)
+    local c = setmetatable({ x = 0, y = 0, width = 100, height = 100, hidden = false, visibleGlobal = true,
+        parent = parent, children = {} }, CompMT)
+    if parent and parent.children then parent.children[#parent.children + 1] = c end
+    return c
+end
+local names = setmetatable({}, { __index = function(_, k) return k end })
+ui = { AlignMode = names, Hook = names, SelectionChangeEvent = names,
+    Text = { new = comp }, Rectangle = { new = comp }, Sprite = { new = comp }, Layer = { new = comp } }
+-- Fonts: an id per name; a font's line is its size + 4 high.
+local fontSize, nextFont = {}, 1000
+id = { Font = {}, Sprite = {} }
+local function addFont(name, size) nextFont = nextFont + 1 id.Font[name] = nextFont fontSize[nextFont] = size end
+for size = 10, 50 do addFont("NOTOSANS_" .. size, size) addFont("NOTOSANS_BOLD_" .. size, size) end
+addFont("PALATINO_LINOTYPE_14PT_REGULAR", 14) addFont("PALATINO_LINOTYPE_18PT_REGULAR", 18)
+config = { Font = { FromID = function(fontID)
+    if fontSize[fontID] == nil then return nil end
+    -- Text wraps at the width given: each character half the font size wide.
+    return { baseline = 0, GetStringHeightAndLineCount = function(_, text, width)
+            local lines = math.max(1, math.ceil(#text * fontSize[fontID] // 2 / math.max(1, width or 1000)))
+            return (fontSize[fontID] + 4) * lines, lines
+        end,
+        GetStringWidth = function(_, text) return #text * fontSize[fontID] // 2 end }
+end } }
+Player = { GetEntity = function() return { displayName = "Zezima" } end }
+PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
+
+local covered = "unset"
+local placed = 0
+package.loaded["src/option_buttons"] = {
+    enabled = true,
+    isOpen = function() return true end, isLive = function() return true end,
+    placeAll = function() placed = placed + 1 return true end,
+    placeContinue = function() return false end,
+    cover = function(bounds) covered = bounds end,
+    clear = function() end,
+}
+package.loaded["src/number_field"] = { tick = function() end, wrap = function() end }
+local screen = comp(nil)
+screen.width, screen.height = 1920, 1080
+package.loaded["src/window_style"] = {
+    parentLayer = function() return screen end,
+    bringToFront = function() end, attach = function() end, detach = function() end,
+    shown = function() end, refresh = function() end, setGhost = function() end,
+    chatboxClickThrough = function() return CHATBOX_CLICK_THROUGH end,
+    setClickThrough = function(w, on) w.clickThroughOn = on end,
+    MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
+}
+
+local windows = {}
+local function window(parent, o)
+    local w = { parent = parent, title = o.title }
+    w.SetTitle = function(self, t) self.title = t end
+    w.titleText = comp(w.root)
+    w.root = comp(parent)
+    w.root:SetPos(o.x, o.y)
+    w.root.width, w.root.height = o.width, o.height
+    local scrollRoot = comp(w.root)
+    w.content = comp(scrollRoot)
+    w.closeButton = comp(w.root)
+    for _, part in ipairs({ "titleLeft", "titleCentreLeft", "titleCentre", "titleCentreRight", "titleRight",
+        "background", "leftBorder", "rightBorder" }) do w[part] = comp(w.root) end
+    w.titleDrag = comp(parent)
+    w.titleDrag:SetSize(o.width - 34, 32)
+    w.SetSize = function(self, width, height) self.root.width, self.root.height = width, height end
+    w._scroll = { root = scrollRoot, viewport = comp(w.root), content = w.content, scrollY = 0, scrollHeight = 0, height = 100,
+        Refresh = function() end, SetSize = function(self, ...) self.root:SetSize(...) end }
+    w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
+    w.Show = function(self) self.root.hidden = false end
+    w.SetContentHeight = function() end
+    w.SetScrollPosition = function() end
+    w._SyncOverlays = function() end
+    w.Destroy = function(self) self.destroyed = true end
+    windows[#windows + 1] = w
+    return w
+end
+local PrettyUI = { Window = { new = window }, Tooltip = { attach = function() return nil end } }
+
+local Settings = require("src/settings")
+Settings.load()
+local History = require("src/history")
+History.load("x")
+local Reader = require("src/reader")
+Reader.init(PrettyUI)
+local box = nil
+Reader.boxOnScreen = function() return box end
+Reader.conversationInProgress = function() return true end
+Reader.chatConversation = function() return nil end
+Reader.lastChatConversation = function() return nil end
+
+local function texts(w)
+    local list = {}
+    for _, c in ipairs(w.content.children) do
+        if c.content ~= nil and not c.destroyed then list[#list + 1] = c.content end
+    end
+    return table.concat(list, " | ")
+end
+local function tick(seconds)
+    for _ = 1, math.max(1, math.floor(seconds / 0.05)) do Reader.tick(0.05) end
+end
+
+-- Off: no window; the reader (closed here) has no box under it.
+tick(0.2)
+assert(#windows == 0 and covered == nil, "off: nothing")
+
+Settings.set("activeDialogueWindow", true)
+tick(0.2)
+assert(#windows == 0, "on, but no box up: not shown")
+
+History.addLine({ role = "npc", speaker = "Hans", text = "Hello there." }, true)
+History.addLine({ role = "choice", speaker = "", text = "Choose an option:", options = { "Hi.", "Bye." } }, false)
+box = 1184
+tick(0.3)
+local w = windows[1]
+assert(w ~= nil and w.title == "Zezima", "titled with who is speaking (an options box: the player): " .. tostring(w.title))
+assert(w.titleText.rgba == Settings.values.playerColour, "the player's name colour in the title")
+assert(w.closeButton.hidden == true, "no close button")
+-- The title bar in three bands of copies of its pieces; PrettyUI's own hidden.
+local bands = Reader.titleBandsFor()
+assert(bands and bands.top and bands.middle and bands.bottom, "three bands")
+assert(w.titleLeft.hidden == true and w.titleRight.hidden == true and w.titleCentre.hidden == true, "PrettyUI's pieces hidden")
+local function barHeight() return bands.bottom.layer.y + 16 end
+-- Edges a fixed thickness: the top band shows the artwork's top half, the bottom its bottom half,
+-- both at the artwork's own height.
+local function edgesFixed()
+    return bands.top.layer.height == 16 and bands.bottom.layer.height == 16
+        and bands.top.sprites[1].height == 32 and bands.top.sprites[1].y == 0
+        and bands.bottom.sprites[1].height == 32 and bands.bottom.sprites[1].y == -16
+end
+assert(edgesFixed(), "edges at their own thickness")
+-- No close button frame: the right end is the left end mirrored, the middle meets it.
+local right, centreRight = bands.top.sprites[5], bands.top.sprites[4]
+assert(right.isFlippedHorizontally == true and right.width == 28 and right.x == -28, "the left end mirrored at the right")
+assert(centreRight.x == -28 - 64, "the middle meets it")
+assert(w.titleDrag.width == w.root.width, "drags by the whole bar")
+assert(w.root.hidden ~= true, "shown")
+-- Under the window: inside its border at the sides and bottom (its scroll area's), from its very top
+-- (an options box's header strip under the title bar).
+local inside = w._scroll.root
+assert(type(covered) == "table" and covered.x == inside.xyGlobal.x and covered.y == 560 and covered.width == inside.width
+    and covered.y + covered.height == inside.xyGlobal.y + inside.height,
+    "the game's box goes under the new window: " .. (type(covered) == "table" and (covered.x .. "," .. covered.y .. " " .. covered.width .. "x" .. covered.height) or tostring(covered)))
+assert(covered.x == 308, "inside the left border")
+local shown = texts(w)
+assert(shown:find("1. Hi.", 1, true) and not shown:find("Hello there.", 1, true), "only the box on screen: " .. shown)
+assert(placed > 0, "options picked in the new window")
+History.addLine({ role = "npc", speaker = "Hans", text = "Good choice." }, false)
+Reader.dialogueChanged()
+tick(0.3)
+shown = texts(w)
+assert(shown:find("Good choice.", 1, true) and not shown:find("1. Hi.", 1, true), "the next box replaces it: " .. shown)
+assert(#History.currentConversation().lines == 3, "the whole conversation still saved")
+assert(w.title == "Hans", "the NPC's box: titled with them: " .. tostring(w.title))
+-- The window's background in the game's dialogue box colour: PrettyUI's texture hidden, a plain
+-- rectangle behind everything instead, under the title bar; the text keeps the reader's colour.
+local backdrop
+for _, c in ipairs(w.root.children) do if c.fill == true and c.movedToBack then backdrop = c end end
+assert(backdrop ~= nil and w.background.hidden == true, "a backdrop instead of PrettyUI's background")
+assert(backdrop.rgba == 0xCCBA9AFF, ("background colour: %08X"):format(tonumber(backdrop.rgba) or 0))
+for _, c in ipairs(w.content.children) do
+    if c.content == "Good choice." and not c.destroyed then
+        assert(c.rgba == Settings.values.textColour, "text in the reader's text colour")
+    end
+end
+-- Always fully opaque, whatever the interface transparency setting (it has to hide the game's box under it).
+w.background.alpha = 0.5
+tick(0.05)
+assert(backdrop.rgba == 0xCCBA9AFF, ("opaque with the interface transparent: %08X"):format(backdrop.rgba))
+w.background.alpha = 1
+tick(0.05)
+-- A different colour picked, even a see-through one: opaque.
+Settings.set("activeBackground", 0x20304080)
+tick(0.05)
+assert(backdrop.rgba == 0x203040FF, ("colour changed, opaque: %08X"):format(backdrop.rgba))
+Settings.set("activeBackground", 0xCCBA9AFF)
+tick(0.05)
+assert(w.titleText.rgba == Settings.values.accentColour, "an NPC's name colour in the title")
+Settings.set("npcNameColours", true)
+Reader.dialogueChanged()
+tick(0.3)
+assert(w.titleText.rgba == Reader.npcColour("Hans") and w.titleText.rgba ~= Settings.values.accentColour,
+    ("Hans's own colour in the title: %08X"):format(w.titleText.rgba))
+Settings.set("npcNameColours", false)
+
+-- The title is in the names' font: by default the text's family in bold, at the text size.
+assert(w.titleText.font == id.Font.NOTOSANS_BOLD_16, "the names' font in the title: " .. tostring(w.titleText.font))
+assert(Settings.font(false).id == id.Font.NOTOSANS_16, "the text's own font")
+-- A font of its own for names.
+Settings.set("nameFamily", 6)
+Reader.dialogueChanged()
+tick(0.3)
+assert(Settings.nameFont().id == id.Font.PALATINO_LINOTYPE_14PT_REGULAR, "names in Palatino (nearest size)")
+assert(Settings.font(false).id == id.Font.NOTOSANS_16, "text unchanged")
+assert(w.titleText.font == id.Font.PALATINO_LINOTYPE_14PT_REGULAR, "title follows the names' font")
+-- At 16 the name fits PrettyUI's 32-high bar: left as it is.
+Settings.set("nameFamily", 0)
+Reader.dialogueChanged()
+tick(0.3)
+assert(barHeight() == 32 and bands.middle.layer.hidden == true and w._scroll.root.y == 32, "bar not grown at 16")
+-- Bigger than the bar: the bar grows to fit (30 + 4 + 2, and 4 above and below = 44), in the names' font at 30.
+Settings.set("nameSize", 30)
+Reader.dialogueChanged()
+tick(0.3)
+assert(w.titleText.font == id.Font.NOTOSANS_BOLD_30, "the title at the names' size: " .. tostring(w.titleText.font))
+assert(barHeight() == 44 and w.titleText.height == 40, "the bar grown: " .. tostring(barHeight()))
+assert(edgesFixed(), "taller, the edges keep their thickness")
+assert(bands.middle.layer.hidden == false and bands.middle.layer.y == 16 and bands.middle.layer.height == 12, "the middle fills the rest")
+-- Its rows from the artwork's middle, stretched: 2 rows to 12 high is a 192-high copy, centred.
+assert(bands.middle.sprites[1].height == 192 and bands.middle.sprites[1].y == -90, "the middle rows stretched: "
+    .. bands.middle.sprites[1].height .. " at " .. bands.middle.sprites[1].y)
+assert(w.titleText.maxLines == 0, "the title may wrap")
+assert(bands.middle.sprites[3].isTiling == false and bands.top.sprites[3].isTiling == true, "the tiled piece stretched in the middle band only")
+assert(w._scroll.root.y == 44 and w.background.y == 44 and w.leftBorder.y == 44, "everything below it moved down")
+for _, c in ipairs(w.root.children) do
+    if c.movedToBack then assert(c.y == 44 - 8, "the backdrop too, a little up behind the bar: " .. tostring(c.y)) end
+end
+assert(w.titleDrag.height == 44, "the whole bar drags it: " .. tostring(w.titleDrag.height))
+-- PrettyUI puts its drag area back to 32 after a resize: put right on the next frame.
+w.titleDrag:SetSize(w.root.width - 34, 32)
+tick(0.05)
+assert(w.titleDrag.height == 44, "drag area kept")
+-- A name too long for one line: more lines, a taller bar (520 - 48 = 472 wide; 15 per character at 30).
+History.addLine({ role = "npc", speaker = "Grand Exchange Tutor of the Western Kingdoms", text = "Welcome." }, false)
+Reader.dialogueChanged()
+tick(0.3)
+assert(w.title == "Grand Exchange Tutor of the Western Kingdoms", "long name")
+assert(barHeight() == 78, "two lines: 34 * 2 + 2, and 8 = 78, got " .. tostring(barHeight()))
+assert(edgesFixed() and bands.middle.layer.height == 78 - 32, "two lines: edges still their own thickness")
+assert(w._scroll.root.y == 78, "text below the taller bar")
+-- Back to 16: back to 32.
+Settings.set("nameSize", 16)
+Reader.dialogueChanged()
+tick(0.3)
+assert(barHeight() == 32 and bands.middle.layer.hidden == true and w._scroll.root.y == 32, "back to PrettyUI's own height: " .. tostring(barHeight()))
+for _, c in ipairs(w.content.children) do
+    assert(c.destroyed or c.content ~= "Hans", "the name is in the title, not above the line")
+end
+
+-- The box closes between boxes for a moment: still shown; gone for longer: hidden.
+box = nil
+tick(0.1)
+assert(w.root.hidden ~= true, "kept up between boxes")
+tick(0.1)
+assert(w.root.hidden == true and covered == nil, "hidden once no box is up")
+
+-- Always shown: even with no box, and with no dialogue going it says so.
+Settings.set("activeWindowAlways", true)
+Reader.conversationInProgress = function() return false end
+Reader.dialogueChanged()
+tick(0.3)
+assert(w.root.hidden ~= true, "always shown")
+assert(texts(w):find("No dialogue right now.", 1, true), "empty: " .. texts(w))
+assert(w.title == "Dialogue" and w.titleText.rgba == 0xF4E4B8FF, "nobody speaking: " .. tostring(w.title))
+assert(#windows == 1, "the same window again")
+
+-- A chatbox scene isn't shown in it.
+Reader.conversationInProgress = function() return true end
+local chat = History.addLine({ role = "npc", speaker = "Guard", text = "Move along." }, true)
+Reader.chatConversation = function() return History.currentConversation() end
+Reader.dialogueChanged()
+tick(0.3)
+assert(not texts(w):find("Move along.", 1, true), "no chatbox dialogue: " .. texts(w))
+
+-- Off again: hidden, and the box (if any) goes back to the reader.
+Settings.set("activeDialogueWindow", false)
+box = 1184
+tick(0.2)
+assert(w.root.hidden == true, "off: hidden")
+assert(covered == nil, "reader closed: nothing covered")
+-- A collapsed conversation titled with the player's name is in the player's colour, not an NPC's.
+local v = Settings.values
+Settings.set("npcNameColours", true)
+local mine = { lines = { { role = "player", speaker = "Zezima", text = "Hmm." } } }
+assert(Reader.titleColour(mine) == v.playerColour, ("player's title: %08X"):format(Reader.titleColour(mine)))
+Settings.set("npcNameColours", false)
+assert(Reader.titleColour(mine) == v.playerColour, "player's title, NPC colours off")
+local theirs = { title = "Hans", lines = { { role = "npc", speaker = "Hans", text = "Hi." } } }
+assert(Reader.titleColour(theirs) == v.accentColour, "an NPC's title")
+assert(Reader.titleColour({ lines = { { role = "narration", text = "x" } } }) == v.messageColour, "game message")
+-- Made again (a full-screen dialogue up: in the layer behind it): a new window in the layer given now.
+Settings.set("activeDialogueWindow", true)
+Settings.set("activeWindowAlways", true)
+tick(0.2)
+local before = #windows
+local behind = comp(nil)
+behind.width, behind.height = 1920, 1080
+package.loaded["src/window_style"].parentLayer = function() return behind end
+Reader.rebuild()
+tick(0.05)
+assert(#windows == before + 1 and windows[before].destroyed and windows[#windows].parent == behind,
+  "rebuilt in the layer behind the dialogue")
+assert(windows[#windows].root.hidden ~= true, "and shown there")
+package.loaded["src/window_style"].parentLayer = function() return screen end
+Reader.rebuild()
+tick(0.05)
+assert(windows[#windows].parent == screen, "and back on top after")
+w = windows[#windows]
+Settings.set("activeWindowAlways", false)
+Reader.destroy()
+assert(w.destroyed, "destroyed at logout")
+print("ok", chat ~= nil)

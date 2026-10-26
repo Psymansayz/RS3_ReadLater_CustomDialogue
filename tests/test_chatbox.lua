@@ -1,0 +1,69 @@
+local LABEL = 4
+ui = { ComponentType = { LABEL = LABEL, MODEL = 5 }, Interfaces = {} }
+local interfaces = {}
+local function label(text, y) return { type = LABEL, visibleGlobal = true, content = text, xyGlobal = { x = 0, y = y }, IterateDynamicComponents = function() end } end
+function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
+function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
+id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
+Player = { GetEntity = function() return { displayName = "Mage\194\160Lady" } end }
+local nearby = { snotgut = true, scrambles = true, ["talent scout"] = true }
+NPCList = { ByName = function(n) return nearby[n:lower()] and { {} } or {} end }
+local clock = 1000
+os = nil -- not available to plugins
+local C = require("src/capture")
+local dialogue, chat, groups = {}, {}, {}
+C.onLine = function(line) dialogue[#dialogue + 1] = line end
+C.onChatLine = function(line, group)
+  chat[#chat + 1] = line
+  local conv = group or { n = #groups + 1 }
+  if not group then groups[#groups + 1] = conv end
+  conv.count = (conv.count or 0) + 1
+  return conv
+end
+local function msg(t, text, sender, filtered) C.onChatMessage({ chatType = t, chatMessage = text, senderNameSimple = sender or "", timestamp = clock,
+  senderNameUnfiltered = sender or "", senderNameFiltered = filtered or ("Hardcore Ironwoman " .. (sender or "")) }) end
+
+msg(2, "Where?", "Mage\194\160Lady")
+assert(#chat == 0, "your public chat outside a scene: not taken")
+msg(0, "Talent scout: Look, a shooting star!")
+assert(chat[1].speaker == "Talent scout" and chat[1].text == "Look, a shooting star!" and chat[1].role == "npc")
+msg(2, "Oh no!", "Mage\194\160Lady")
+assert(chat[2].role == "player" and chat[2].speaker == "Mage Lady" and chat[2].text == "Oh no!", "your line in the scene")
+msg(2, "hello all", "SomeoneElse")
+assert(#chat == 2, "other players' chat: never")
+msg(0, "News: Earthy001 has just achieved 120 Attack!")
+msg(0, "You find a chicken! Bah!")
+msg(109, "You neatly slot the stone shape into the pedestal.")
+assert(#chat == 2, "game messages that aren't nearby NPCs: not taken")
+msg(0, "Snotgut: Quiet, stupid human!")
+msg(0, "Scrambles: Shut up human!")
+assert(#chat == 4 and #groups == 1 and groups[1].count == 4, "one scene, one panel")
+assert(C.chatConversation() == groups[1] and C.lastChatConversation() == groups[1], "the scene in progress")
+msg(0, "Snotgut: Say <col=ff0000>sorry</col>!")
+assert(chat[5].text == "Say sorry!" and chat[5].markup == "Say <col=ff0000>sorry</col>!", "colours kept, name taken off: " .. tostring(chat[5].markup))
+local changed = 0
+C.onConversationChanged = function() changed = changed + 1 end
+for _ = 1, 33 do C.poll() end
+assert(C.chatConversation() == groups[1], "still going after 33 quiet ticks")
+C.poll()
+assert(C.chatConversation() == nil and C.lastChatConversation() == groups[1] and changed >= 1, "over after 34 ticks: reader told")
+msg(2, "Anyone?", "Mage\194\160Lady")
+assert(#chat == 5, "scene over: your chat isn't taken")
+msg(0, "Scrambles: Much later.")
+assert(#groups == 2, "a pause starts a new panel")
+-- Talking to Bob in a dialogue box: Bob's chatbox line joins that conversation.
+interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Hi.", 20) }; C.poll()
+msg(0, "Bob: Over here!")
+assert(dialogue[#dialogue].text == "Over here!", "joins the conversation in progress")
+-- With an icon it's real typed chat: never taken, and from then on icon-less lines are scripted.
+local me = "Mage" .. string.char(194, 160) .. "Lady"
+msg(2, "brb", me, " Hardcore Ironwoman " .. me) -- typed: the icon's gap in front
+assert(#chat == 6, "typed chat (icon) not taken")
+interfaces = {} -- Bob's box closes
+for _ = 1, 40 do C.poll() end -- no scene and no dialogue going
+msg(2, "Ouch!", me, "Hardcore Ironwoman " .. me)
+assert(chat[#chat].text == "Ouch!" and chat[#chat].role == "player", "scripted (no icon) taken even outside a scene")
+C.enabled.chatbox = false
+msg(0, "Snotgut: Ignored.")
+assert(#chat == 7, "setting off")
+print("ok")

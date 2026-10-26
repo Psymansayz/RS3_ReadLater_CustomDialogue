@@ -1,0 +1,30 @@
+local LABEL = 4
+ui = { ComponentType = { LABEL = LABEL }, Interfaces = {} }
+local interfaces = {}
+local function label(text, y) return { type = LABEL, visibleGlobal = true, content = text, xyGlobal = { x = 0, y = y }, IterateDynamicComponents = function() end } end
+function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
+function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
+id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
+Player = { GetEntity = function() return { displayName = "Hero" } end }
+local C = require("src/capture")
+local got = {}
+C.onLine = function(line, startNew, separate) got[#got + 1] = (startNew and "NEW " or separate and "SEP " or "") .. line.text end
+local function speak(who, text) interfaces = { [1184] = { [4] = label(who, 0), [10] = label(text, 20) } }; C.poll() end
+local function msg(text) interfaces = { [1189] = { [3] = label(text, 0) } }; C.poll() end
+local function continue(onID) C.onMiniMenuEntrySelected({ actionEntryType = 1, actionType = 30, fullText = "Continue", componentData = { component = { interfaceID = onID or 1184 } } }) end
+local function talkTo() C.onMiniMenuEntrySelected({ actionEntryType = 4, actionType = 9, fullText = "Talk to Bob" }) end
+local function space() C.onKeyDown(83) end
+
+speak("Xenia", "Take these.")
+continue() msg("Xenia gives you a sword.")        -- continued: joins
+msg("You have opted into PvP.")                   -- no input, unrelated, no delay: own panel, aside
+speak("Xenia", "And one more thing.")             -- no input, but Xenia was speaking: joins her conversation
+space() msg("A strange chill.")                  -- continued with space: joins
+talkTo() speak("Bob", "Hello!")                   -- clicked another NPC, no delay: new panel
+continue() speak("Bob", "Lovely day.")             -- continued: joins
+msg("Bob hands you a flower.")                    -- no input but names the NPC: joins
+print(table.concat(got, " | "))
+local expect = { "NEW Take these.", "Xenia gives you a sword.", "SEP You have opted into PvP.", "And one more thing.",
+  "A strange chill.", "NEW Hello!", "Lovely day.", "Bob hands you a flower." }
+for i, e in ipairs(expect) do assert(got[i] == e, i .. ": expected '" .. e .. "' got '" .. tostring(got[i]) .. "'") end
+print("ok")

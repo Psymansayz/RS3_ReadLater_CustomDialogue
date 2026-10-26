@@ -1,0 +1,116 @@
+-- Mock game API with MESSAGESCROLL (220) and BOOK_BIG (960) as seen in the console log.
+local LABEL = 4
+ui = { ComponentType = { LABEL = LABEL }, Interfaces = {} }
+local interfaces = {}
+local function label(text, x, y, cat, dyn)
+  return { type = LABEL, visibleGlobal = true, content = text, xyGlobal = { x = x, y = y }, categoryID = cat or -1, dynamicID = dyn or -1,
+    IterateDynamicComponents = function(self, fn) for _, c in ipairs(self.children or {}) do if fn(c) then break end end end }
+end
+local scroll = {}
+local scrollLines = { [0] = "I can't believe I'm going to starve down here.", "", "If you've found this, I hope you have better luck than me.",
+  "I was carrying tools for the Death Guard when shadows", "attacked us. The team outside died while I got pulled in to",
+  "the Temple and was teleported to this...place.", "", "I've just about given up trying to understand the trees",
+  "here. They reflect light, and I could rotate them when I", "first came here, but I just don't have the strength any", "more .", "" }
+for i = 0, #scrollLines do scroll[i] = label(scrollLines[i], 100, 50 + i * 16) end
+scroll[20] = label("", 0, 0); scroll[20].type = 99; scroll[20].children = { label("Scroll", 120, 10, 0, 14) }
+scroll[21] = label("X", 400, 10)
+interfaces[220] = scroll
+
+local book = {}
+local left = { "Being the book of the names", "", "", "", "", "", "", "for the Tools for Games." }
+local right = { "-- Magic Skullball --", "", "", "Foresees the future, suggests", "what to do today or", "recommends colours. The", "skullball can switch between",
+  "types of answer and give an", "answer just for you." }
+local rightIDs = { 30, 31, 32, 36, 33, 41, 34, 43, 37 } -- scrambled like the log
+for i, text in ipairs(left) do book[44 + i] = label(text, 60, 40 + i * 16) end
+for i, text in ipairs(right) do book[rightIDs[i]] = label(text, 300, 40 + i * 16) end
+book[78] = label("1", 120, 400); book[77] = label("2", 360, 400)
+book[79] = label("", 0, 0); book[79].type = 99; book[79].children = { label("The Toolonomicon", 200, 5, 0, 14) }
+book[75] = label("", 500, 400); book[75].type = 5 -- its next page arrow (a sprite), shown: more pages
+interfaces[960] = book
+
+function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
+function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
+id = { Interface = setmetatable({}, { __index = function(_, k) return ({ MESSAGESCROLL = 220, BOOK_BIG = 960 })[k] end,
+  __pairs = function() local t = { [220] = "MESSAGESCROLL", [960] = "BOOK_BIG", [1884] = "TOPLEVEL_V2_WINDOW_ABILITY_BOOK_MAGIC_ABILITY", [637] = "PARCHMENT_SCROLL" }
+  return next, t, nil end }) }
+
+os = nil -- (the game's Lua has none)
+local C = require("src/capture")
+local got = {}
+C.onBookPage = function(title, number, paragraphs, more) got[#got + 1] = { title = title, number = number, paragraphs = paragraphs, more = more } end
+C.enabled = { dialogue = false, choices = false, books = true }
+print("watched: " .. table.concat(C.documentNames(), ", "))
+C.poll()
+C.poll() -- second poll must not re-report
+for _, g in ipairs(got) do
+  print(("%s | page %s"):format(g.title, g.number))
+  for _, p in ipairs(g.paragraphs) do print("   " .. (p.heading and "# " or "") .. p.text) end
+end
+assert(#got == 3, "expected 3 pages, got " .. #got)
+
+-- Named after what it was opened from. Without that, a generic "Scroll" is named by its first line.
+local function titles() local t = {} for _, g in ipairs(got) do t[#t + 1] = g.title end return table.concat(t, " / ") end
+assert(got[1].title:find("^Scroll: I can't believe"), "a generic title, by its first line: " .. got[1].title)
+local function reopen()
+  interfaces[220] = nil
+  C.poll()
+  interfaces[220] = scroll
+  got = {}
+  C.poll()
+end
+local function readItem(name)
+  C.onMiniMenuEntrySelected({ actionEntryType = 1, actionType = 57, fullText = "Read " .. name, subjectText = name,
+    componentData = { component = { interfaceID = 1473, staticID = 5 }, objConfig = { name = name } } })
+end
+readItem("Ancient scroll")
+reopen()
+assert(#got == 1 and got[1].title == "Ancient scroll", "named after the item read: " .. titles())
+-- Every page while it stays open, too (another page shown: still the item's name).
+scroll[3].content = "A different page now."
+C.poll()
+assert(got[#got].title == "Ancient scroll", "kept while open: " .. titles())
+scroll[3].content = scrollLines[3]
+-- A bookcase searched (a thing in the world).
+C.onMiniMenuEntrySelected({ actionEntryType = 3, actionType = 3, subjectText = "Bookcase", locData = { config = { name = "Dusty bookcase" } } })
+reopen()
+assert(got[1].title == "Dusty bookcase", "named after the bookcase: " .. titles())
+-- Walking after reading it: not opened by that.
+readItem("Ancient scroll")
+C.onMiniMenuEntrySelected({ actionEntryType = 0, actionType = 23, subjectText = "" })
+reopen()
+assert(got[1].title:find("^Scroll: "), "a walk in between: by its first line: " .. titles())
+-- Read too long ago (it opened by something else): not used.
+readItem("Ancient scroll")
+interfaces[220] = nil
+for _ = 1, 20 do C.poll() end -- 12 s
+reopen()
+assert(got[1].title:find("^Scroll: "), "too long ago: " .. titles())
+-- An item named generically itself: no better than the first line.
+readItem("Scroll")
+reopen()
+assert(got[1].title:find("^Scroll: "), "a generic item name: " .. titles())
+-- A real title of its own is kept.
+readItem("Strange book")
+interfaces[960] = nil
+C.poll()
+interfaces[960] = book
+got = {}
+C.poll()
+assert(got[1] and got[1].title == "The Toolonomicon", "its own title kept: " .. titles())
+-- The book window's next page arrow: told with each page (more after these, or not); a scroll: unknown.
+interfaces[960] = nil
+C.poll()
+interfaces[960] = book
+got = {}
+C.poll()
+assert(#got == 2 and got[1].more == true and got[2].more == true, "more pages after these")
+interfaces[960] = nil
+C.poll()
+book[75].visibleGlobal = false
+interfaces[960] = book
+got = {}
+C.poll()
+assert(#got == 2 and got[1].more == false, "the last pages: no more")
+reopen()
+assert(got[1].more == nil, "a scroll: can't be told")
+print("ok")

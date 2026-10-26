@@ -1,0 +1,241 @@
+-- "Show the current dialogue in its own window": shown with a dialogue box (or always), takes the
+-- game's box and the option picking from the reader, and shows only the dialogue in progress.
+local CompMT = {}
+CompMT.__index = {
+    SetPos = function(s, x, y) s.x, s.y = x, y; s.xyGlobal = { x = x, y = y } end,
+    SetSize = function(s, w, h, wa, ha)
+        if not wa or wa == 0 then s.width = w end
+        if not ha or ha == 0 then s.height = h end
+    end,
+    Subscribe = function(s, hook, a, b) s.hooks = s.hooks or {} s.hooks[hook] = b or a end,
+    Destroy = function(s) s.destroyed = true end, MoveToFront = function() end,
+    IterateDynamicComponents = function() end,
+}
+local function comp(parent)
+    local c = setmetatable({ x = 0, y = 0, width = 100, height = 100, hidden = false, visibleGlobal = true,
+        parent = parent, xyGlobal = { x = 0, y = 0 }, children = {} }, CompMT)
+    if parent and parent.children then parent.children[#parent.children + 1] = c end
+    return c
+end
+local names = setmetatable({}, { __index = function(_, k) return k end })
+ui = { InputFieldActionResult = names, AlignMode = names, Hook = names, SelectionChangeEvent = names,
+    Text = { new = function(p) local t = comp(p) ui.madeTexts[#ui.madeTexts + 1] = t return t end }, Rectangle = { new = comp }, Sprite = { new = comp }, Layer = { new = comp } }
+ui.madeTexts = {}
+-- Fonts: an id per name; a font's line is its size + 4 high.
+local fontSize, nextFont = {}, 1000
+-- Sprites by name: each a number of its own (so the panels' icons are drawn).
+local spriteNames, nextSprite = {}, 0
+id = { Font = {}, Sprite = setmetatable({}, { __index = function(t, k)
+  nextSprite = nextSprite + 1 rawset(t, k, nextSprite) spriteNames[nextSprite] = k return nextSprite end }) }
+local function addFont(name, size) nextFont = nextFont + 1 id.Font[name] = nextFont fontSize[nextFont] = size end
+for line in io.lines(TESTS_DIR .. "/fonts.txt") do
+    local _, name = line:match("^(%d+) (%S+)")
+    if name then addFont(name, tonumber(name:match("_(%d+)PT") or name:match("_(%d+)$") or 15)) end
+end
+config = { Font = { FromID = function(fontID)
+    if fontSize[fontID] == nil then return nil end
+    return { baseline = 0, GetStringHeightAndLineCount = function() return fontSize[fontID] + 4, 1 end,
+        GetStringWidth = function(_, text) return #text * 7 end }
+end } }
+Player = { GetEntity = function() return { displayName = "Zezima" } end }
+PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
+
+local covered = "unset"
+local placed = 0
+package.loaded["src/option_buttons"] = {
+    enabled = true,
+    isOpen = function() return true end, isLive = function() return true end,
+    placeAll = function() placed = placed + 1 return true end,
+    placeContinue = function() return false end,
+    cover = function(bounds) covered = bounds end,
+    clear = function() end,
+}
+package.loaded["src/number_field"] = { tick = function() end, wrap = function() end }
+local screen = comp(nil)
+screen.width, screen.height = 1920, 1080
+package.loaded["src/window_style"] = {
+    parentLayer = function() return screen end,
+    bringToFront = function() end, attach = function() end, detach = function() end,
+    shown = function() end, refresh = function() end, setGhost = function() end,
+    chatboxClickThrough = function() return CHATBOX_CLICK_THROUGH end,
+    setClickThrough = function(w, on) w.clickThroughOn = on end,
+    MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
+}
+
+local windows = {}
+local function window(parent, o)
+    local w = { parent = parent, title = o.title, options = o }
+    -- A window holds controls as a tab page does (PrettyUI's Add... methods).
+    if MAKE_PAGE then
+        for k, f in pairs(MAKE_PAGE()) do if type(f) == "function" and k:find("^Add") then w[k] = f end end
+    end
+    w.SetTitle = function(self, t) self.title = t end
+    w.titleText = comp(w.root)
+    w.root = comp(parent)
+    w.root:SetPos(o.x, o.y)
+    w.root.width, w.root.height = o.width, o.height
+    w.content = comp(w.root)
+    w.closeButton = comp(w.root)
+    w._scroll = { root = comp(w.root), viewport = comp(w.root), content = w.content, scrollY = 0, scrollHeight = 0, height = 100,
+        Refresh = function() end, SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
+    w._scroll.root:SetPos(8, 32)
+    w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
+    w.Show = function(self) self.root.hidden = false end
+    w.SetContentHeight = function() end
+    w.SetScrollPosition = function() end
+    w._SyncOverlays = function() end
+    w.Destroy = function(self) self.destroyed = true end
+    windows[#windows + 1] = w
+    return w
+end
+-- The reader's Settings tab: font menus and size sliders.
+local sliders, combos, texts, checkboxes = {}, {}, {}, {}
+local function control(kind)
+    local c = comp(nil)
+    c.root = comp(nil)
+    c.root.width = 400
+    return c
+end
+local function page()
+    local p = { root = comp(nil), content = comp(nil) }
+    p._scroll = { root = comp(p.root), viewport = comp(nil), content = p.content, scrollY = 0, scrollHeight = 0, height = 100, Refresh = function() end,
+        SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
+    p.SetContentHeight = function() end
+    p.SetScrollPosition = function() end
+    p.AddTitle = function() return control() end
+    p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
+    p.AddCheckboxButton = function(_, items, o)
+        local c = control()
+        c.items, c.options, c.disabled = items, o or {}, (o or {}).disabled == true
+        c.SetDisabled = function(self, d) self.disabled = d end
+        c.SetSelected = function(self, value, selected) for _, item in ipairs(self.items) do if item.value == value then item.selected = selected end end end
+        checkboxes[#checkboxes + 1] = c
+        return c
+    end
+    p.AddColourPicker = function() return control() end
+    p.AddSimpleButton = function() return control() end
+    p.AddTextField = function() return control() end
+    p.AddComboBox = function(_, o)
+        local c = control()
+        c.options = o
+        c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
+        c.GetSelectedID = function(self) return self.selected end
+        c.GetSelectedLabel = function(self) for _, e in ipairs(self.entries or {}) do if e.id == self.selected then return e.label end end end
+        c.Select = function(self, entryID) self.selected = entryID end
+        -- (nativeCombo: the game's combo field, filled and selected directly)
+        c.root.Clear = function(r) c.entries = {} r.numEntries = 0 r.entries = {} end
+        c.root.Add = function(r, label, entryID) c.entries[#c.entries + 1] = { label = label, id = entryID } r.entries[#r.entries + 1] = { text = label, id = entryID } r.numEntries = #r.entries end
+        c.root.Select = function(r, entryID) c.selected = entryID r.selectedID = entryID for _, e in ipairs(r.entries) do if e.id == entryID then r.selectedLabel = e.text end end end
+        combos[#combos + 1] = c
+        return c
+    end
+    p.AddSlider = function(_, o)
+        local s = control()
+        s.min, s.max, s.value, s.options = o.min, o.max, o.value, o
+        s.SetValue = function(self, value) self.value = math.max(self.min, math.min(self.max, value)) end
+        s.SetDisabled = function(self, d) self.disabled = d end
+        assert(o.max > o.min, "a slider needs max > min")
+        sliders[#sliders + 1] = s
+        return s
+    end
+    return p
+end
+local pages = { page(), page(), page() }
+MAKE_PAGE = page
+tabsMade = {}
+fields, buttons = {}, {}
+local PrettyUI = { Window = { new = window },
+    TextField = { new = function(parent, o)
+        local f = { root = comp(parent), o = o, text = o.text or "" }
+        f.GetText = function(self) return self.text end
+        f.type = function(self, text) self.text = text o.onChange(self, "CHANGE", text) end
+        f.enter = function(self) o.onSubmit(self, self.text) end
+        fields[#fields + 1] = f
+        return f
+    end },
+    SpriteButton = { new = function(parent, name, action, o)
+        local b = { root = comp(parent), name = name, action = action, o = o }
+        buttons[#buttons + 1] = b
+        return b
+    end }, Tooltip = { attach = function() return nil end },
+    Tabs = { new = function(_, values, o)
+      o.values = values
+      tabsMade[#tabsMade + 1] = o
+      tabsRoot = comp(nil)
+      return { GetPage = function(_, i) return pages[i] end, root = tabsRoot }
+    end } }
+local Settings = require("src/settings")
+Settings.load()
+CHATBOX_CLICK_THROUGH = true -- the game's "click-through chatbox" on
+local History = require("src/history")
+History.load("x")
+History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
+History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
+History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
+local Reader = require("src/reader")
+Reader.init(PrettyUI)
+Reader.conversationInProgress = function() return false end
+Reader.chatConversation = function() return nil end
+Reader.lastChatConversation = function() return nil end
+
+-- A book opened in game: the books dropdown's closed box shows its title (a label of ours over the
+-- box, the box's own text invisible), until the player clicks the dropdown open.
+History.setBookPage("Prifddinas Report", 1, { { text = "The city stands." } })
+History.setBookPage("Notes", 0, { { text = "Some notes." } })
+Reader.show()
+local function frames(n) for _ = 1, n do Reader.tick(0.5) end end
+frames(1)
+local combo
+for _, c in ipairs(combos) do
+    for _, e in ipairs(c.entries or {}) do if e.label == "Notes" then combo = c end end
+end
+assert(combo ~= nil, "the books dropdown")
+local root = combo.root
+root.x, root.y, root.width, root.height = 12, 10, 300, 30
+local TEXT, SELECTED, HOVER = 0xF2E2BCFF, 0xF2E2BCFE, 0xFFFFFFFF
+root.entryText = { rgba = TEXT, font = 77, isShadowed = true, alpha = 1 }
+root.selectedForegroundRGBA, root.mouseoverForegroundRGBA = SELECTED, HOVER
+local function cover()
+    for i = #ui.madeTexts, 1, -1 do
+        local t = ui.madeTexts[i]
+        if t.clickthrough == true and t.maxLines == 1 and t.alignVertical == "CENTRE" then return t end
+    end
+end
+History.setBookPage("Prifddinas Report", 2, { { text = "More of the city." } })
+Reader.bookChanged("Prifddinas Report")
+frames(2)
+local label = cover()
+assert(label ~= nil and label.hidden == false, "a label over the box")
+assert(label.content == "Prifddinas Report", "with the open book's title: " .. tostring(label.content))
+assert(label.x == 20 and label.y == 10 and label.width == 300 - 8 - 30 and label.height == 30, "on the box's text")
+assert(label.font == 77 and label.rgba == TEXT and label.isShadowed == true, "in its font and colour")
+assert(root.entryText.rgba == 0 and root.selectedForegroundRGBA == 0 and root.mouseoverForegroundRGBA == 0,
+    "the box's own text invisible")
+assert(root.entryText.alpha == 0 and root.entryText.isShadowed == false, "and its alpha and shadow (no black text left)")
+-- Another book: the same label, its title.
+History.setBookPage("Notes", 1, { { text = "More notes." } })
+Reader.bookChanged("Notes")
+frames(2)
+assert(cover() == label and label.content == "Notes", "follows the next book: " .. tostring(label.content))
+-- The player clicking the dropdown open: as it was.
+assert(root.hooks.ONCLICK ~= nil, "watching for the dropdown opened")
+root.hooks.ONCLICK(root)
+assert(label.hidden == true, "label gone")
+assert(root.entryText.rgba == TEXT and root.selectedForegroundRGBA == SELECTED and root.mouseoverForegroundRGBA == HOVER,
+    "its own text back")
+assert(root.entryText.alpha == 1 and root.entryText.isShadowed == true, "its alpha and shadow back")
+-- Picking in it (its change event) and turning a page of that book: left alone.
+frames(2)
+assert(label.hidden == true and root.entryText.rgba == TEXT, "still as it was")
+-- Another book opened in game later: covered again.
+History.setBookPage("Prifddinas Report", 3, { { text = "Still more city." } })
+Reader.bookChanged("Prifddinas Report")
+frames(2)
+assert(label.hidden == false and label.content == "Prifddinas Report" and root.entryText.rgba == 0, "covered again")
+-- A search with no books: no cover (nothing shown).
+buttons[2].action() -- (opens the search box)
+fields[2].type(fields[2], "nothing at all")
+buttons[2].action()
+frames(2)
+assert(label.hidden == true and root.entryText.rgba == TEXT, "no cover with no book shown")
+print("ok")

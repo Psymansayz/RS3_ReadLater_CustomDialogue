@@ -1,0 +1,27 @@
+local LABEL = 4
+ui = { ComponentType = { LABEL = LABEL }, Interfaces = {} }
+local interfaces = {}
+local function label(text, y, visible)
+  return { type = LABEL, visibleGlobal = visible ~= false, content = text, xyGlobal = { x = 0, y = y }, IterateDynamicComponents = function() end }
+end
+function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
+function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
+id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
+Player = { GetEntity = function() return { displayName = "Mage\194\160Lady" } end }
+local C = require("src/capture")
+local got = {}
+C.onLine = function(line, startNew) got[#got + 1] = line; print(line.role, line.speaker, line.text, startNew) end
+local function talk()
+  interfaces[1191] = { [4] = label("Name", 0), [10] = label("", 20) } C.poll()
+  interfaces[1191] = { [4] = label("Mage\194\160Lady", 0), [10] = label("Hi there.", 20) } C.poll() C.poll()
+  interfaces[1184] = { [4] = label("Name", 0), [10] = label("", 20) } C.poll()
+  interfaces[1184] = { [4] = label("Grand Exchange clerk", 0), [10] = label("Good day to you, madam. How can I help?", 20) } C.poll()
+  -- conversation over, but both interfaces stay loaded and hidden
+  interfaces[1191] = { [4] = label("Mage\194\160Lady", 0, false), [10] = label("Hi there.", 20, false) }
+  interfaces[1184] = { [4] = label("Grand Exchange clerk", 0, false), [10] = label("Good day to you, madam. How can I help?", 20, false) }
+  for _ = 1, 10 do C.poll() end
+end
+talk() talk()
+assert(#got == 4, "expected 4 lines, got " .. #got)
+assert(got[1].role == "player" and got[3].role == "player")
+print("ok")

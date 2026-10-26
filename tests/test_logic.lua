@@ -1,0 +1,48 @@
+store = {}
+PersistentDB = {
+  GetStructuredData = function(_, k) return store[k] end,
+  SetStructuredData = function(_, k, v) store[k] = v return true end,
+}
+id = { Interface = {}, Font = { NOTOSANS_16 = 211, NOTOSANS_BOLD_16 = 171 } }
+config = { Font = { FromID = function(i) return { baseline = 18 } end } }
+local function show(s) return (tostring(s):gsub("[\128-\255]", function(c) return "\\" .. c:byte() end)) end
+local function eq(a, b, what) if a ~= b then error(what .. ": got [" .. show(a) .. "] want [" .. show(b) .. "]", 2) end end
+
+local T = require("src/text_clean")
+eq(T.plain("Mage\194\160Lady"), "Mage Lady", "nbsp utf8")
+eq(T.plain("Mage\160Lady"), "Mage Lady", "nbsp latin1")
+eq(T.plain("sell it in<br>Varrock  for a <col=ff0000>profit</col>."), "sell it in Varrock for a profit.", "tags")
+eq(T.plain("caf\195\160 ok"), "caf\195\160 ok", "keeps utf8 a-grave")
+eq(T.escape("a<b"), "a<lt>b", "escape")
+
+local C = require("src/capture")
+local p = C._paragraphs({"-- Ticker --", "", "Tick! This device can count", "whatever you want; just tick", "it, check the count whenever",
+  "you like and announce it to", "your friends when you need", "to. You must reset the ticker", "before you put it in your", "bank.", "", ""})
+eq(#p, 2, "ticker paragraphs")
+eq(p[1].text, "Ticker", "heading text"); eq(p[1].heading, true, "heading flag")
+eq(p[2].text, "Tick! This device can count whatever you want; just tick it, check the count whenever you like and announce it to your friends when you need to. You must reset the ticker before you put it in your bank.", "body")
+local q = C._paragraphs({"-- Voting Hat and Counting", "Orb --", "You can change the hat", "colour of a well-", "known hat."})
+eq(q[1].text, "Voting Hat and Counting Orb", "wrapped heading"); eq(q[2].text, "You can change the hat colour of a well-known hat.", "hyphen join")
+
+local S = require("src/settings")
+S.load(); eq(S.values.size, 16, "default size")
+local f = S.font(false); eq(f.id, 211, "font id"); eq(f.size, 16, "font size")
+eq(S.font(true).id, 171, "bold font")
+S.set("size", 40); eq(S.font(false).size, 16, "falls back to nearest existing")
+
+local H = require("src/history")
+H.load("Mage Lady")
+H.addLine({role="npc", speaker="Silk trader", text="Do you want to buy any fine silks?"}, true)
+H.addLine({role="player", speaker="Mage Lady", text="How much are they?"}, false)
+eq(#H.conversations, 1, "one conversation"); eq(H.conversations[1].title, "Silk trader", "title")
+eq(H.setBookPage("Toolonomicon", 1, {{text="a"}}), true, "new page")
+eq(H.setBookPage("Toolonomicon", 1, {{text="a"}}), false, "same page")
+eq(H.setBookPage("Toolonomicon", 2, {{text="b"}}), true, "page 2")
+-- Saved: each book under a key of its own ("history:<name>:b:<id>").
+H.flush()
+local savedPages = nil
+for key, value in pairs(store) do
+  if key:find("^history:Mage Lady:b:") and value.title == "Toolonomicon" then savedPages = #value.pages end
+end
+eq(savedPages, 2, "saved pages")
+print("all logic tests passed")

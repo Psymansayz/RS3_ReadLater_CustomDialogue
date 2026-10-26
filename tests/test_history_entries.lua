@@ -1,0 +1,128 @@
+-- History saved as one entry per conversation and book plus an index: only what changed is written.
+local store, writes, deletes = {}, {}, {}
+local function copy(v)
+    if type(v) ~= "table" then return v end
+    local r = {} for k, x in pairs(v) do r[k] = copy(x) end return r
+end
+PersistentDB = {
+    GetStructuredData = function(_, k) return copy(store[k]) end,
+    SetStructuredData = function(_, k, v) store[k] = copy(v) writes[#writes + 1] = k end,
+    Delete = function(_, k) store[k] = nil deletes[#deletes + 1] = k return true end,
+}
+local function reset() writes, deletes = {}, {} end
+local function count() local n = 0 for _ in pairs(store) do n = n + 1 end return n end
+
+-- An old save (one entry with everything) is split up on load.
+store["history:Zez"] = {
+    conversations = { { title = "Hans", lines = { { role = "npc", speaker = "Hans", text = "Hi." } } },
+        { title = "Bob", lines = { { role = "npc", speaker = "Bob", text = "Axes!" } } } },
+    books = { { title = "Diary", pages = { { number = 1, paragraphs = { { text = "Day one." } } } } } },
+    chatIcon = true,
+}
+local H = require("src/history")
+H.load("Zez")
+assert(#H.conversations == 2 and #H.books == 1 and H.chatIcon, "old save loaded")
+assert(store["history:Zez"].version == 2, "index written")
+assert(store["history:Zez:c:1"].title == "Hans" and store["history:Zez:c:2"].title == "Bob", "a conversation per entry")
+assert(store["history:Zez:b:3"].title == "Diary", "a book per entry")
+assert(store["history:Zez"].conversations[2] == 2 and store["history:Zez"].books[1] == 3 and store["history:Zez"].chatIcon, "index lists them")
+
+-- A new line in a conversation: only that conversation is written.
+reset()
+H.appendTo(H.conversations[1], { role = "npc", speaker = "Hans", text = "Bye." })
+H.flush()
+assert(#writes == 1 and writes[1] == "history:Zez:c:1", "only its own entry: " .. table.concat(writes, ","))
+assert(#store["history:Zez:c:1"].lines == 2, "with the new line")
+
+-- A new conversation: it and the index.
+reset()
+local new = H.addLine({ role = "npc", speaker = "Cook", text = "Help!" }, true)
+H.flush()
+table.sort(writes)
+assert(#writes == 2 and writes[1] == "history:Zez" and writes[2] == "history:Zez:c:4", "new one + index: " .. table.concat(writes, ","))
+
+-- A choice picked: its conversation again.
+reset()
+H.addLine({ role = "choice", speaker = "", text = "?", options = { "a", "b" } }, false)
+H.flush()
+reset()
+local choice = new.lines[2]
+choice.chosen = 1
+H.touch(choice)
+H.flush()
+assert(#writes == 1 and writes[1] == "history:Zez:c:4", "touched: its conversation")
+
+-- Deleting one: its entry goes, and the index.
+reset()
+H.removeConversation(H.conversations[2])
+H.flush()
+assert(#deletes == 1 and deletes[1] == "history:Zez:c:2" and #writes == 1 and writes[1] == "history:Zez", "deleted")
+assert(store["history:Zez:c:2"] == nil, "gone from the store")
+
+-- Reading a book's page again at the top: only the book.
+reset()
+H.setBookPage("Diary", 2, { { text = "Day two." } })
+H.flush()
+assert(#writes == 1 and writes[1] == "history:Zez:b:3", "the book alone (already first): " .. table.concat(writes, ","))
+
+-- Nothing changed: nothing written.
+reset()
+H.flush()
+assert(#writes == 0, "nothing to save")
+
+-- Reload: the same history, in order.
+H.load("Zez")
+assert(#H.conversations == 2 and H.conversations[1].title == "Hans" and H.conversations[2].title == "Cook", "reloaded in order")
+assert(H.conversations[2].lines[2].chosen == 1 and #H.books[1].pages == 2, "with its changes")
+
+-- Past 200 conversations, the oldest go, and their entries with them.
+for i = 1, 205 do H.addLine({ role = "npc", speaker = "N" .. i, text = "x" }, true) end
+H.flush()
+assert(#H.conversations == 200 and H.conversations[200].title == "N205", "200 kept")
+local entries = 0
+for k in pairs(store) do if k:find("^history:Zez:c:") then entries = entries + 1 end end
+assert(entries == 200, "200 conversation entries stored: " .. entries)
+-- Books: 200.
+for i = 1, 210 do H.setBookPage("Book" .. i, 1, { { text = "p" } }) end
+H.flush()
+assert(#H.books == 200 and H.books[1].title == "Book210", "200 books kept")
+local books = 0
+for k in pairs(store) do if k:find("^history:Zez:b:") then books = books + 1 end end
+assert(books == 200, "200 book entries stored: " .. books)
+
+-- Clearing deletes every entry; another character's are untouched.
+H.load("Other")
+H.addLine({ role = "npc", speaker = "Z", text = "z" }, true)
+H.flush()
+H.load("Zez")
+H.clearDialogue()
+H.clearBooks()
+H.flush()
+for k in pairs(store) do assert(not k:find("^history:Zez:"), "left behind: " .. k) end
+assert(store["history:Other:c:1"] ~= nil, "the other character's kept")
+
+-- Settings: an old "keep" value carries over; 100 and up (infinity) becomes 200.
+local function settingsWith(old)
+    package.loaded["src/settings"] = nil
+    store.settings = { keepConversations = old }
+    local S = require("src/settings")
+    S.load()
+    return S.values.conversationsKept
+end
+assert(settingsWith(100) == 200 and settingsWith(150) == 200, "infinity: 200")
+assert(settingsWith(7) == 7 and settingsWith(0) == 0, "a number kept")
+package.loaded["src/settings"] = nil
+store.settings = nil
+local S = require("src/settings")
+S.load()
+assert(S.values.conversationsKept == 200, "default 200")
+-- Names get their own size: saved before that, they take the text's.
+package.loaded["src/settings"] = nil
+store.settings = { size = 22 }
+S = require("src/settings")
+S.load()
+assert(S.values.nameSize == 22 and S.values.size == 22, "names start at the text's size")
+store.settings = { size = 22, nameSize = 14 }
+S.load()
+assert(S.values.nameSize == 14, "a saved names size kept")
+print("ok", count())
