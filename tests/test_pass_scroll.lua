@@ -234,4 +234,25 @@ OptionButtons.isOpen = function() return false end
 Reader.dialogueChanged()
 for _ = 1, 5 do Reader.tick(0.2) end
 assert(scroll.root.clickthrough == false and scroll.content.clickthrough == false, "taken back after")
+-- Open options in the options' colour only in the window where they're picked: in the reader when it is
+-- that window, dimmed there with the current dialogue's own window on.
+local function optionLabel()
+    local found
+    for _, c in ipairs(page.content.children) do
+        if not c.destroyed and c.content == "1. Hi." then found = c end
+    end
+    return found
+end
+OptionButtons.isOpen = function() return true end
+Reader.conversationInProgress = function() return true end
+History.addLine({ role = "choice", speaker = "", text = "Choose an option:", options = { "Hi.", "Bye." } }, false)
+Settings.values.activeDialogueWindow = false
+Reader.dialogueChanged()
+for _ = 1, 5 do Reader.tick(0.2) end
+assert(optionLabel() and optionLabel().rgba == Settings.values.optionColour, "picked in the reader: the options' colour")
+Settings.values.activeDialogueWindow = true
+Reader.dialogueChanged()
+for _ = 1, 5 do Reader.tick(0.2) end
+assert(optionLabel() and optionLabel().rgba ~= Settings.values.optionColour, "picked in its own window: dimmed in the reader")
+Settings.values.activeDialogueWindow = false
 print("ok")

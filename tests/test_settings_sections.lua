@@ -130,7 +130,13 @@ local function page()
         checkboxes[#checkboxes + 1] = c
         return c
     end
-    p.AddColourPicker = function() return control() end
+    p.AddColourPicker = function(_, o)
+        local c = control()
+        c.options = o
+        colourPickers = colourPickers or {}
+        colourPickers[#colourPickers + 1] = c
+        return c
+    end
     p.AddSimpleButton = function(_, label, action)
         local c = control()
         c.label, c.action = label, action
@@ -523,4 +529,29 @@ if clear then
 end
 asked.onConfirm()
 assert(Settings.values.size == 20, "restored once confirmed")
+-- "Options you can pick now": greyed out without "replace native dialogue UI", its "i" saying so.
+local function optionPicker()
+    local found
+    for _, c in ipairs(colourPickers or {}) do
+        if c.options.windowTitle == "Options you can pick now" then found = c end
+    end
+    return found
+end
+Settings.values.pickOptionsInReader, Settings.values.gameFullScreenDialogue = true, false
+header("Text").options.onToggle(header("Text"), true)
+Reader.tick(0.1)
+assert(optionPicker() and optionPicker().options.disabled ~= true, "with replace on: can be picked")
+Settings.values.pickOptionsInReader = false
+header("Text").options.onToggle(header("Text"), false)
+Reader.tick(0.1)
+header("Text").options.onToggle(header("Text"), true)
+Reader.tick(0.1)
+assert(optionPicker().options.disabled == true, "with replace off: greyed out")
+local said = false
+for _, icon in ipairs(infoIcons) do
+    local tip = icon.options and icon.options.tooltip
+    if tip and tip.text:find("Only available with Replace native dialogue UI enabled", 1, true) then said = true end
+end
+assert(said, "its i says it needs replace native dialogue UI")
+Settings.values.pickOptionsInReader = true
 print("ok")

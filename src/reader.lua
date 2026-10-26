@@ -1031,15 +1031,16 @@ local function addLines(flow, conversation, style, firstRight, noNames)
                     add(TextClean.escape(name), style.name, v.playerColour, speakerGap, nil, centreNames)
                     firstGap = 0
                 end
-                -- Still open in game with "replace native dialogue UI" on: full colour, and in the
-                -- window where they're picked (liveTarget) the lines are remembered so the game's
-                -- buttons can be moved over them.
+                -- Still open in game with "replace native dialogue UI" on: in the window where they're
+                -- picked (liveTarget), in the options' colour, and the lines remembered so the game's
+                -- buttons can be moved over them; elsewhere (the reader, with the current dialogue's own
+                -- window on) dimmed like any other options.
                 local open = OptionButtons.isOpen(line)
                 local picked = open and flow == select(2, liveTarget())
                 local labels, textWidths = picked and {} or nil, picked and {} or nil
                 for n, option in ipairs(line.options or {}) do
                     local text = n .. ". " .. TextClean.escape(option)
-                    local label = add(text, style.body, open and v.optionColour or dimmed(v.textColour), n == 1 and firstGap or 0)
+                    local label = add(text, style.body, picked and v.optionColour or dimmed(v.textColour), n == 1 and firstGap or 0)
                     if labels then
                         labels[n] = label
                         -- As wide as its longest line, wrapped as the label wraps it.
@@ -2249,20 +2250,29 @@ local function buildSettings(page)
             { key = "accentColour", label = v.npcNameColours == true and "Headings and book titles" or "NPC names, headings, and book titles" },
             { key = "playerColour", label = "Your name" },
             { key = "messageColour", label = "Game message and narration titles" },
-            { key = "optionColour", label = "Options you can pick now" },
+            -- (Only with "replace native dialogue UI": greyed out without it, its "i" saying so.)
+            { key = "optionColour", label = "Options you can pick now", needsReplace = true,
+                info = "The options in the dialogue you can click to pick, in the window where you pick them." },
             { key = "searchColour", label = "Search matches" },
             { key = "activeBackground", label = "Current dialogue window background" },
         }
+        local replacing = v.pickOptionsInReader == true and v.gameFullScreenDialogue ~= true
         for _, entry in ipairs(colours) do
+            local off = entry.needsReplace and not replacing
             page:AddColourPicker({
                 value = v[entry.key],
                 windowTitle = entry.label,
+                disabled = off,
                 onChange = function(_, colour)
                     Settings.set(entry.key, colour)
                     requestRenderAll()
                 end,
             })
-            page:AddText({ text = entry.label, inline = true })
+            page:AddText({ text = entry.label, inline = true, colour = off and 0x8B8882FF or nil }) -- (greyed out)
+            if entry.info ~= nil then
+                info(entry.info .. (off and "<br>Only available with Replace native dialogue UI enabled "
+                    .. "(Plugin behaviour)." or ""))
+            end
         end
 
         checkbox({ { text = "Give each NPC's name a unique colour", value = "npcNameColours", selected = v.npcNameColours == true } }, {
