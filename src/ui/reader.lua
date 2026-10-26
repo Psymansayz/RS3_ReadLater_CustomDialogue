@@ -74,6 +74,12 @@ local UNTITLED_SEARCH_ROW = 22 -- a window with no title bar: its contents moved
 
 local searchBars = {} -- key -> { bar, field, open, hideIn, focused, inTabs }
 
+-- Workaround: PrettyUI raises its tab buttons after the bar is made (and as they change), covering the
+-- open box; so the bar is raised again as it opens and every frame while it's open (tickSearch).
+local function raiseSearch(entry)
+    pcall(function() entry.bar:MoveToFront() end)
+end
+
 local function setSearchOpen(entry, open)
     entry.open, entry.hideIn = open, nil
     if not open then entry.focused = false end
@@ -81,6 +87,7 @@ local function setSearchOpen(entry, open)
         entry.field.root.hidden = not open
         entry.field.root.clickthrough = not open
     end)
+    if open then raiseSearch(entry) end
 end
 
 -- The width the glass (and the box, when open) takes, for the title drag area to stop short of.
@@ -88,16 +95,24 @@ local function searchWidth(entry)
     return SEARCH_BUTTON + (entry.open and SEARCH_FIELD_WIDTH + SEARCH_GAP or 0)
 end
 
--- In the reader's tab row, only the shown tab's.
+-- In the reader's tab row, only the shown tab's. A box left blank closes when its tab is switched away
+-- from (one still searching stays open, to come back to).
 local function showTabSearch()
     for key, entry in pairs(searchBars) do
-        if entry.inTabs then pcall(function() entry.bar.hidden = key ~= S.openTabKey end) end
+        if entry.inTabs then
+            pcall(function() entry.bar.hidden = key ~= S.openTabKey end)
+            if entry.open and key ~= S.openTabKey and TextClean.plain(entry.field:GetText()) == "" then
+                setSearchOpen(entry, false)
+            end
+        end
     end
 end
 
--- Every frame: boxes emptied a moment ago closed, and windows' title drag areas kept off the glass.
+-- Every frame: boxes emptied a moment ago closed, open boxes kept in front of the tabs, and windows'
+-- title drag areas kept off the glass.
 local function tickSearch(dt)
     for key, entry in pairs(searchBars) do
+        if entry.open then raiseSearch(entry) end
         if entry.hideIn ~= nil then
             entry.hideIn = entry.hideIn - (dt or 0)
             if entry.hideIn <= 0 then
@@ -143,8 +158,8 @@ local function addSearchBar(key, page, host, inTabs)
     bar.clickthrough = true
     bar:SetPos(-(width + rightInset), y, 1.0)
     bar:SetSize(width, rowHeight)
-    pcall(function() bar:MoveToFront() end) -- (over the tabs, or the window's title)
     local entry = { bar = bar, inTabs = inTabs }
+    raiseSearch(entry) -- (over the tabs, or the window's title)
     local function apply(text)
         text = TextClean.plain(text)
         if text == S.search[key] then return end

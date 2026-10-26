@@ -8,7 +8,7 @@ CompMT.__index = {
         if not ha or ha == 0 then s.height = h end
     end,
     Subscribe = function(s, hook, a, b) s.hooks = s.hooks or {} s.hooks[hook] = b or a end,
-    Destroy = function(s) s.destroyed = true end, MoveToFront = function() end,
+    Destroy = function(s) s.destroyed = true end, MoveToFront = function(s) s.raised = (s.raised or 0) + 1 end,
     IterateDynamicComponents = function() end,
 }
 local function comp(parent)
@@ -224,9 +224,15 @@ assert(dialogueBar.x < 0 and dialogueBar.y == 0, "at its right: " .. dialogueBar
 assert(dialoguePage._scroll.root.y == 0, "the page not moved down")
 assert(dialogueBar.hidden ~= true and buttons[2].root.parent.hidden == true, "only the shown tab's")
 assert(fields[1].root.hidden == true, "the box closed")
--- The glass opens it.
+-- The glass opens it, in front of the tabs (raised as it opens, and every frame while open: PrettyUI
+-- raises its tab buttons over it).
+local raisedBefore = dialogueBar.raised or 0
 buttons[1].action()
 assert(fields[1].root.hidden == false, "opened")
+assert((dialogueBar.raised or 0) > raisedBefore, "raised as it opens")
+local raisedOpen = dialogueBar.raised
+Reader.tick(0.01)
+assert(dialogueBar.raised > raisedOpen, "kept in front while open")
 local text = shownText(dialoguePage.content)
 assert(text:find("friend", 1, true) and text:find("Axes", 1, true), "both conversations to start: " .. text)
 -- Typing alone doesn't filter; the button does.
@@ -330,6 +336,21 @@ buttons[1].action()
 field:type("")
 buttons[1].action()
 assert(fields[1].root.hidden == true, "closed by the glass")
+-- Left blank and the tab switched: closed. With text in it: still open on coming back.
+local tabs = tabsMade[#tabsMade]
+buttons[1].action()
+assert(fields[1].root.hidden == false, "opened again")
+tabs.onChange(nil, 2)
+assert(fields[1].root.hidden == true, "blank: closed when the tab is switched")
+tabs.onChange(nil, 1)
+buttons[1].action()
+field:type("axe")
+tabs.onChange(nil, 2)
+tabs.onChange(nil, 1)
+assert(fields[1].root.hidden == false, "with text: still open")
+field:type("")
+buttons[1].action()
+assert(fields[1].root.hidden == true, "closed again")
 
 -- Books: the list filtered, the book shown one that matches.
 local combo
