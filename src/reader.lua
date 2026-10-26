@@ -19,6 +19,9 @@ Reader.onWatch = nil -- function(on)
 Reader.headCameras = nil
 Reader.onHeadCamera = nil
 
+-- The reader's tabs closed with its X (key -> true), left out of it until it's next opened.
+Reader.closedTabs = {}
+
 -- Set by main.lua: whether the newest conversation is still going (its X stays hidden until done).
 Reader.conversationInProgress = nil
 -- Set by main.lua: the saved conversation of the chatbox scene in progress (or the latest one), or nil.
@@ -179,7 +182,8 @@ local function liveTarget()
     if activeWindowOn() then return active.window, active.flow, active.shown == true end
     local own = separate.dialogue
     if own ~= nil then return own.window, dialogueFlow, wantOpen and own.closed ~= true end
-    return window, dialogueFlow, wantOpen and window ~= nil
+    -- (the Dialogue tab closed with the reader's X: not shown; the game's box comes back)
+    return window, dialogueFlow, wantOpen and window ~= nil and dialogueFlow ~= nil
 end
 
 local function bindWheel(component, page)
@@ -202,6 +206,9 @@ end
 
 local Flow = {}
 Flow.__index = Flow
+-- The continue arrow's shape (addPanel): as wide as ratio of its height, lines lines of text tall at the
+-- most, gap in from the box's edge, space clear of the panel's top and bottom.
+Flow.ARROW = { ratio = 0.4, gap = 10, lines = 5, space = 8 }
 
 -- background: the colour behind the flow's text (0xRRGGBBAA), or nil for the window's own, which is dark.
 function Flow.new(page, top)
@@ -227,6 +234,7 @@ function Flow:Clear()
     end
     self.components = {}
     self.panels = {} -- (the conversation panels drawn: addPanel)
+    self.chevron = nil
     self.y = 0
 end
 
@@ -252,6 +260,172 @@ function Flow:Sprite(spriteID, x, y, size)
     bindWheel(sprite, self.page)
     self.components[#self.components + 1] = sprite
     return sprite
+end
+
+-- A ">" drawn to fill x, y, width, height (any size, unlike a sprite stretched), its point at the very right
+-- edge, in the gold of the game's buttons and arrows that can be clicked: shaded across, dark gold at both
+-- ends and lightest just left of the middle. Each arm is a filled parallelogram (lines drawn on a slant look
+-- jagged and leave a notch where they meet); the arms share the point. Triangles can't be shaded, so it's
+-- cut into narrow upright strips, each one colour. Outlined in black: the whole ">" drawn black first, the
+-- gold over it shrunk in by OUTLINE all round. The outline's edge fades out (the game draws triangles'
+-- slanted edges as hard steps): behind it, the ">" FADE larger again in see-through black, a step fainter
+-- for each unit out. Each piece (an arm, or a strip's part of one) is drawn as triangles fanned from one
+-- corner (see-through ones: overlapping, they'd show darker), or from two (solid ones: no seam inside it).
+-- A canvas isn't cut off where the page scrolls out of view as the text is, so every piece is cut to the
+-- part of the page in view (Flow:ClipChevron, every frame), and drawn again as that changes.
+-- Clicks go through it (the game's continue button is laid under it: placeContinueButton).
+function Flow:Chevron(x, y, width, height)
+    local EDGE, LIGHT, LIGHTEST_AT = 0x9D7736FF, 0xFAD794FF, 0.45 -- (LIGHTEST_AT: of the width, from the left)
+    -- Its strokes at full size from 100 tall, thinner below (a line of text tall, it'd be all outline).
+    local size = math.max(0, math.min(1, height / 100))
+    local GOLD = math.max(2, math.floor(6 * size + 0.5)) -- the gold across an arm
+    local OUTLINE, OUTLINE_COLOUR = math.max(1, math.floor(2 * size + 0.5)), 0x000000FF
+    local FADE = size >= 0.6 and { 0x00000040, 0x00000080 } or { 0x00000060 } -- (the outermost first)
+    local thickness = GOLD + (OUTLINE + #FADE) * 2 -- across an arm, the outline and its fade included
+    local middle = height / 2
+    -- (an arm's width along the x axis, for that thickness across its slant)
+    local across = math.min(width * 0.6, thickness * math.sqrt(width * width + middle * middle) / middle)
+    local point, inner = math.floor(width), math.floor(width - across)
+    local bottom, mid, thick = math.floor(height), math.floor(middle), math.floor(across)
+    -- The whole ">" (its outer edge, clockwise from the top left), the faintest of the fade.
+    local outer = { { 0, 0 }, { thick, 0 }, { point, mid }, { thick, bottom }, { 0, bottom }, { inner, mid } }
+    -- That edge moved in by by (each side along its inward normal, the corners where the moved sides meet).
+    local function shrink(by)
+        local shrunk = {}
+        for index = 1, #outer do
+            local function moved(from, to)
+                local dx, dy = to[1] - from[1], to[2] - from[2]
+                local length = math.sqrt(dx * dx + dy * dy)
+                local nx, ny = -dy / length, dx / length -- (inwards, going clockwise on screen)
+                return from[1] + nx * by, from[2] + ny * by, dx, dy
+            end
+            local previous, current, following = outer[(index - 2) % #outer + 1], outer[index], outer[index % #outer + 1]
+            local ax, ay, adx, ady = moved(previous, current)
+            local bx, by2, bdx, bdy = moved(current, following)
+            local cross = adx * bdy - ady * bdx
+            local t = ((bx - ax) * bdy - (by2 - ay) * bdx) / cross
+            shrunk[index] = { ax + adx * t, ay + ady * t }
+        end
+        return shrunk
+    end
+    local function armsOf(shape) -- (each arm's corners, clockwise)
+        return { { shape[1], shape[2], shape[3], shape[6] }, { shape[6], shape[3], shape[4], shape[5] } }
+    end
+    local function rounded(shape)
+        local corners = {}
+        for index, corner in ipairs(shape) do corners[index] = { math.floor(corner[1] + 0.5), math.floor(corner[2] + 0.5) } end
+        return corners
+    end
+    -- A convex piece cut to where it's kept along one axis (1: x, 2: y): at least (or at most) limit.
+    local function cut(points, axis, limit, atLeast)
+        local out = {}
+        local function keep(point) if atLeast then return point[axis] >= limit end return point[axis] <= limit end
+        for index, current in ipairs(points) do
+            local previous = points[(index - 2) % #points + 1]
+            local inCurrent, inPrevious = keep(current), keep(previous)
+            if inCurrent ~= inPrevious then
+                local t = (limit - previous[axis]) / (current[axis] - previous[axis])
+                local crossing = {}
+                crossing[axis] = limit
+                local other = 3 - axis
+                crossing[other] = previous[other] + (current[other] - previous[other]) * t
+                out[#out + 1] = crossing
+            end
+            if inCurrent then out[#out + 1] = current end
+        end
+        return out
+    end
+    -- The colour at x: EDGE at both ends of the gold, LIGHT at LIGHTEST_AT across it, blended in between.
+    local goldShape = shrink(#FADE + OUTLINE)
+    local goldLeft, goldRight = math.floor(goldShape[1][1]), math.ceil(goldShape[3][1])
+    local peak = goldLeft + (goldRight - goldLeft) * LIGHTEST_AT
+    local function colourAt(at)
+        local t = at >= peak and (at - peak) / math.max(1, goldRight - peak)
+            or (peak - at) / math.max(1, peak - goldLeft)
+        t = math.min(1, math.max(0, t))
+        local colour = 0
+        for shift = 24, 8, -8 do
+            local a, b = (LIGHT >> shift) & 0xFF, (EDGE >> shift) & 0xFF
+            colour = colour | (math.floor(a + (b - a) * t + 0.5) << shift)
+        end
+        return colour | 0xFF
+    end
+    -- Every piece, in drawing order: { corners, colour, solid }.
+    local pieces = {}
+    for step, colour in ipairs(FADE) do
+        for _, arm in ipairs(armsOf(rounded(shrink(step - 1)))) do pieces[#pieces + 1] = { arm, colour, false } end
+    end
+    for _, arm in ipairs(armsOf(rounded(shrink(#FADE)))) do pieces[#pieces + 1] = { arm, OUTLINE_COLOUR, true } end
+    local stripWidth = math.max(2, math.ceil(width / 32))
+    for left = goldLeft, goldRight - 1, stripWidth do
+        local right = math.min(goldRight, left + stripWidth)
+        local colour = colourAt(right <= peak and left or left >= peak and right or peak) -- (its outer side)
+        for _, arm in ipairs(armsOf(goldShape)) do
+            local strip = cut(cut(arm, 1, left, true), 1, right, false)
+            if #strip >= 3 then pieces[#pieces + 1] = { strip, colour, true } end
+        end
+    end
+
+    local ok, canvas = pcall(function()
+        local c = ui.Canvas.new(self.page.content)
+        c:SetPos(x, y)
+        c:SetSize(width, height)
+        c.clickthrough = true
+        pcall(function() c.enabled = false end)
+        return c
+    end)
+    if not ok then return nil end
+    -- Drawn (again) with only what's from top to bottom (down it) showing.
+    local function draw(top, bottom)
+        pcall(function() canvas:Clear() end)
+        if bottom <= top then return end -- (none of it in view)
+        for _, piece in ipairs(pieces) do
+            local points = piece[1]
+            if top > 0 then points = cut(points, 2, top, true) end
+            if #points >= 3 and bottom < height then points = cut(points, 2, bottom, false) end
+            local n = #points
+            if n >= 3 then
+                local corners = {}
+                for index, point in ipairs(points) do
+                    corners[index] = { math.floor(point[1] + 0.5), math.floor(point[2] + 0.5) }
+                end
+                for _, from in ipairs(piece[3] and { 1, n // 2 + 1 } or { 1 }) do
+                    for k = 1, n - 2 do
+                        local a = corners[from]
+                        local b = corners[(from + k - 1) % n + 1]
+                        local d = corners[(from + k) % n + 1]
+                        pcall(function() canvas:AddTriangle(a[1], a[2], b[1], b[2], d[1], d[2], piece[2]) end)
+                    end
+                end
+            end
+        end
+    end
+    self.chevron = { canvas = canvas, y = y, height = height, draw = draw, shown = nil }
+    self:ClipChevron()
+    bindWheel(canvas, self.page)
+    self.components[#self.components + 1] = canvas
+    return canvas
+end
+
+-- The chevron (Flow:Chevron) drawn again if the part of it in view has changed (the page scrolled):
+-- only that part showing. Every frame.
+function Flow:ClipChevron()
+    local chevron = self.chevron
+    if chevron == nil then return end
+    local top, bottom = 0, chevron.height
+    pcall(function()
+        local scroll = self.page._scroll
+        local viewTop = scroll.scrollY or 0
+        local viewHeight = scroll.height
+        if type(viewHeight) == "number" and viewHeight > 0 then
+            top = math.max(0, math.min(chevron.height, viewTop - chevron.y))
+            bottom = math.max(top, math.min(chevron.height, viewTop + viewHeight - chevron.y))
+        end
+    end)
+    local key = top .. ":" .. bottom
+    if chevron.shown == key then return end
+    chevron.shown = key
+    chevron.draw(top, bottom)
 end
 
 function Flow:Width()
@@ -508,7 +682,8 @@ local function addOtherOptions(flow, line, labelY)
         if n ~= line.chosen then others[#others + 1] = n .. ". " .. TextClean.escape(option) end
     end
     if #others == 0 or SPRITES.info == nil then return end
-    local x = PAD + flow:Width() - PANEL_PAD - INFO_SIZE
+    -- (left of the room kept for the continue arrow, if any)
+    local x = PAD + flow:Width() - math.max(PANEL_PAD, flow.rightReserve or 0) - INFO_SIZE
     local icon = flow:Sprite(SPRITES.info, x, labelY + 2, INFO_SIZE)
     if flow:Tooltip(icon, table.concat(others, "<br>")) == nil then return end
     if SPRITES.infoHover then
@@ -567,8 +742,9 @@ Reader.titleColour = function(conversation) return (titleStyle(conversationTitle
 -- Kept on the flow of the window where the dialogue is picked (liveTarget), rebuilt with it:
 --   flow.liveOptions: the option lines of the options box open in game, while "replace native
 --     dialogue UI" is on: { line, labels = { option index -> label } };
---   flow.livePanel: the panel of the conversation in progress, { conversation, background }; a
---     continue box's button is laid under all of it.
+--   flow.livePanel: the panel of the conversation in progress, { conversation, background, arrow }; a
+--     continue box's button is laid under all of it, and its continue arrow (out past the panel in the
+--     current dialogue's window).
 local function liveOptionsOf(flow)
     return flow and flow.liveOptions or nil
 end
@@ -775,7 +951,9 @@ local function placeOptionButtons(target, flow, bounds)
 end
 
 -- A continue box shown (no options): the game's continue button laid under the whole of the
--- conversation's panel (the part in view), so a click anywhere on it carries on. True if in place.
+-- conversation's panel (the part in view) and its continue arrow, so a click anywhere on them carries
+-- on; in the current dialogue's own window (nothing else in it), under all of its inside (bounds: the
+-- room round the panel too; its title bar still moves it). True if in place.
 local function placeContinueButton(target, flow, bounds)
     local livePanel = flow and flow.livePanel or nil
     if livePanel == nil or target == nil then
@@ -790,12 +968,19 @@ local function placeContinueButton(target, flow, bounds)
         local top = math.max(position.y - shift, area.xyGlobal.y)
         local bottom = math.min(position.y - shift + panel.height, area.xyGlobal.y + area.height)
         if panel.visibleGlobal ~= true or bottom - top < MIN_OPTION_HEIGHT then return nil end
-        return { x = math.floor(position.x), y = math.floor(top), width = math.floor(panel.width),
+        local right = position.x + panel.width
+        local arrow = livePanel.arrow
+        if arrow ~= nil then right = math.max(right, arrow.xyGlobal.x + arrow.width) end
+        return { x = math.floor(position.x), y = math.floor(top), width = math.floor(right - position.x),
             height = math.floor(bottom - top) }
     end)
     if not (ok and rect) then
         OptionButtons.placeContinue(nil)
         return false
+    end
+    if target == active.window and bounds ~= nil then
+        rect = { x = math.floor(bounds.x), y = math.floor(bounds.y), width = math.floor(bounds.width),
+            height = math.floor(bounds.height) }
     end
     if OptionButtons.placeContinue(rect, bounds) then
         startPassThrough(target, flow, rect, { rect }, livePanel.background)
@@ -808,6 +993,8 @@ end
 -- noNames: no speaker's name above the lines (the current dialogue's window has it as its title).
 local function addLines(flow, conversation, style, firstRight, noNames)
     local v = Settings.values
+    -- (the current dialogue's own window, noNames: its text in a colour of its own, as the game's box has it)
+    local textColour = noNames and v.activeTextColour or v.textColour
     local gap = v.paragraphGap
     local added = 0
     -- Names centred ("centre names", set apart for the reader and the current dialogue's window).
@@ -818,7 +1005,7 @@ local function addLines(flow, conversation, style, firstRight, noNames)
     local function add(text, font, colour, lineGap, right, centred)
         text = highlight(text, query)
         added = added + 1
-        local keepRight = math.max(added == 1 and firstRight or PANEL_PAD, right or 0)
+        local keepRight = math.max(added == 1 and firstRight or PANEL_PAD, right or 0, flow.rightReserve or 0)
         return flow:Add(text, {
             font = font, colour = colour, gap = added == 1 and 0 or lineGap,
             indent = centred and keepRight or PANEL_PAD, right = keepRight,
@@ -848,7 +1035,7 @@ local function addLines(flow, conversation, style, firstRight, noNames)
             end
         end
         lastSpeaker = speaker ~= "" and speaker or nil
-        local _, top = add(text, style.body, v.textColour, textGap, right)
+        local _, top = add(text, style.body, textColour, textGap, right)
         return top
     end
     local lines = conversation.lines
@@ -872,12 +1059,13 @@ local function addLines(flow, conversation, style, firstRight, noNames)
             local chosen = line.chosen and line.options and line.options[line.chosen]
             -- A generic prompt ("Choose an option:") only matters until an option is picked.
             if line.text ~= nil and line.text ~= "" and not (chosen and GENERIC_PROMPTS[line.text]) then
-                add(TextClean.escape(line.text), style.body, dimmed(v.textColour), gap)
+                add(TextClean.escape(line.text), style.body, dimmed(textColour), gap)
                 lastSpeaker = nil
             end
             if chosen then
+                -- (clear of its "i", which goes left of the room kept for the continue arrow)
                 local top = speech(line.speaker, line.chosen .. ". " .. TextClean.escape(chosen), v.playerColour,
-                    PANEL_PAD + INFO_SIZE + ICON_GAP)
+                    math.max(PANEL_PAD, flow.rightReserve or 0) + INFO_SIZE + ICON_GAP)
                 addOtherOptions(flow, line, top)
             else
                 -- Left without choosing (or the pick wasn't seen): every option, one per line, under the
@@ -888,15 +1076,16 @@ local function addLines(flow, conversation, style, firstRight, noNames)
                     add(TextClean.escape(name), style.name, v.playerColour, speakerGap, nil, centreNames)
                     firstGap = 0
                 end
-                -- Still open in game with "replace native dialogue UI" on: full colour, and in the
-                -- window where they're picked (liveTarget) the lines are remembered so the game's
-                -- buttons can be moved over them.
+                -- Still open in game with "replace native dialogue UI" on: in the window where they're
+                -- picked (liveTarget), in the options' colour, and the lines remembered so the game's
+                -- buttons can be moved over them; elsewhere (the reader, with the current dialogue's own
+                -- window on) dimmed like any other options.
                 local open = OptionButtons.isOpen(line)
                 local picked = open and flow == select(2, liveTarget())
                 local labels, textWidths = picked and {} or nil, picked and {} or nil
                 for n, option in ipairs(line.options or {}) do
                     local text = n .. ". " .. TextClean.escape(option)
-                    local label = add(text, style.body, open and v.optionColour or dimmed(v.textColour), n == 1 and firstGap or 0)
+                    local label = add(text, style.body, picked and v.optionColour or dimmed(textColour), n == 1 and firstGap or 0)
                     if labels then
                         labels[n] = label
                         -- As wide as its longest line, wrapped as the label wraps it.
@@ -914,7 +1103,7 @@ local function addLines(flow, conversation, style, firstRight, noNames)
         elseif line.role == "narration" then
             -- Box filler saved before capture skipped it is left out.
             if not TextClean.BOX_FILLER[line.text] then
-                add(shown(line), style.body, dimmed(v.textColour), gap)
+                add(shown(line), style.body, dimmed(textColour), gap)
                 lastSpeaker = nil
             end
         else
@@ -948,10 +1137,45 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
 
     flow.y = top + PANEL_PAD
     local iconsWidth = bare and PANEL_PAD or PANEL_PAD + ICON_SIZE * 2 + ICON_GAP * 2
+    -- Continued from here ("replace native dialogue UI": the game's continue button under it): a continue
+    -- arrow (">") while the game shows a box to continue, ARROW_LINES lines of text tall, ARROW_RATIO as
+    -- wide, ARROW_SPACE from the panel's bottom (its top with "newest at the top"; centred in the current
+    -- dialogue's own window); in a panel shorter than that, as tall as the panel leaves with ARROW_SPACE
+    -- above and below it. Its point ARROW_GAP in from the
+    -- box's right edge (the window's, past the room kept for a scrollbar, for the current dialogue's window,
+    -- unless a scrollbar shows there; the panel's in the reader). The lines keep clear of it at its widest. (The panel has no icons while
+    -- it's continued here: no X while it's going on, no expand arrow while it can't be collapsed.)
+    local continueArrow = isOpen and inProgress and OptionButtons.enabled and Settings.values.hideContinueArrow ~= true
+        and OptionButtons.continueShowing()
+        and flow == select(2, liveTarget()) and (bare or conversation == History.currentConversation())
+    local ARROW_RATIO, ARROW_GAP, ARROW_LINES, ARROW_SPACE = Flow.ARROW.ratio, Flow.ARROW.gap, Flow.ARROW.lines, Flow.ARROW.space
+    local arrowEdge = bare and x + width + SCROLLBAR_RESERVE + PAD or x + width
+    local arrowMost = math.floor(Flow.Measure("A", style.body, flow:Width()) * ARROW_LINES)
+    local function arrowWidthFor(height) return math.max(8, math.floor(height * ARROW_RATIO)) end
     if isOpen then
         -- Expanded, the lines name every speaker, so the panel starts straight with them; the
         -- first line leaves room for the icons.
+        -- (the room kept free on the right: as far as the arrow at its widest comes into the panel, and a gap)
+        local function reserve() return math.max(0, x + width - (arrowEdge - ARROW_GAP - arrowWidthFor(arrowMost))) + PANEL_PAD end
+        local mark, startY = #flow.components, flow.y
+        if continueArrow then flow.rightReserve = reserve() end
         addLines(flow, conversation, style, iconsWidth, bare)
+        -- In the current dialogue's window, the arrow goes in the room kept for a scrollbar, unless the lines
+        -- are too tall for the window (a scrollbar shows there): then laid out again with it left of that.
+        if continueArrow and bare then
+            local okView, viewHeight = pcall(function() return viewArea(flow.page).height end)
+            if okView and type(viewHeight) == "number" and flow.top + flow.y + PANEL_PAD + PAD > viewHeight then
+                arrowEdge = x + width
+                for index = #flow.components, mark + 1, -1 do
+                    pcall(function() flow.components[index]:Destroy() end)
+                    flow.components[index] = nil
+                end
+                flow.y, flow.liveOptions = startY, nil
+                flow.rightReserve = reserve()
+                addLines(flow, conversation, style, iconsWidth, bare)
+            end
+        end
+        flow.rightReserve = nil
     else
         local title, isPlayer = conversationTitle(conversation)
         local query = flow == dialogueFlow and searchText(search.dialogue) or ""
@@ -973,19 +1197,32 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     local height = flow.y - top
     background:SetSize(width, height)
     if border then border:SetSize(width, height) end
+    -- The continue arrow (see above).
+    if continueArrow then
+        local roomTop, roomBottom = y + ARROW_SPACE, y + height - ARROW_SPACE
+        local arrowTall = math.max(8, math.min(arrowMost, roomBottom - roomTop))
+        local arrowWidth = arrowWidthFor(arrowTall)
+        local arrowY = Settings.values.newestOnTop == true and roomTop or roomBottom - arrowTall
+        if bare then arrowY = math.floor(y + (height - arrowTall) / 2) end -- (the current dialogue's window: centred)
+        continueArrow = flow:Chevron(arrowEdge - ARROW_GAP - arrowWidth, arrowY, arrowWidth, arrowTall)
+    end
     -- Can't be collapsed: its options are picked here, or it stands in for the dialogue box.
     local fixed = function() return bare or singleConversation() or isLockedOpen(conversation) end
 
     local deleteX = x + width - PANEL_PAD - ICON_SIZE
     local iconY = y + PANEL_PAD
     local arrowID = isOpen and SPRITES.expanded or SPRITES.collapsed
-    if arrowID and not bare and not singleConversation() then flow:Sprite(arrowID, deleteX - ICON_GAP - ICON_SIZE, iconY, ICON_SIZE) end
+    -- (none on the dialogue in progress picked here: always expanded, isLockedOpen)
+    if arrowID and not bare and not singleConversation() and not isLockedOpen(conversation) then
+        flow:Sprite(arrowID, deleteX - ICON_GAP - ICON_SIZE, iconY, ICON_SIZE)
+    end
 
     -- The background takes the panel's clicks; labels and the arrow let them through. With clicks let
     -- through the reader, one that can't be opened or closed lets them through too.
     background.clickthrough = flow ~= active.flow and readerClickThrough() and fixed()
     if bare or conversation == History.currentConversation() then
-        flow.livePanel = { conversation = conversation, background = background }
+        flow.livePanel = { conversation = conversation, background = background,
+            arrow = continueArrow ~= false and continueArrow or nil }
     end
     -- No hover highlight while it can't be collapsed (while its options are picked here, the option
     -- under the mouse goes bold instead).
@@ -1236,7 +1473,7 @@ local function windowPage(w)
 end
 
 local function createActive()
-    local parent = WindowStyle.parentLayer()
+    local parent = WindowStyle.parentLayer("active")
     if parent == nil then return false end
     local g = Settings.values.activeWindow
     local ok, err = pcall(function()
@@ -1451,8 +1688,12 @@ local function placeHeader(w, height)
     size(w.leftBorder, WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
     size(w.rightBorder, WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
     pcall(function() w._scroll:SetSize(-WINDOW_BORDER * 2, -height - WINDOW_BORDER, 1.0, 1.0) end)
-    -- Never shorter than its title bar and bottom border (whatever the title bar's height now).
-    local minimum = math.max(WindowStyle.MIN_HEIGHT, height + WINDOW_BORDER + WindowStyle.MIN_CONTENT)
+    -- Never shorter than its title bar and bottom border (whatever the title bar's height now); with the
+    -- game's dialogue box laid under it, never shorter than that needs (Reader.minHeightFor), and no
+    -- more (a long title is cut short to fit instead: setActiveTitle).
+    local boxMinimum = Reader.minHeightFor("active", 0)
+    local minimum = boxMinimum > 0 and math.max(WindowStyle.MIN_HEIGHT, boxMinimum)
+        or math.max(WindowStyle.MIN_HEIGHT, height + WINDOW_BORDER + WindowStyle.MIN_CONTENT)
     pcall(function()
         w.minHeight = minimum
         if w.resize then w.resize.minHeight = minimum end
@@ -1466,6 +1707,46 @@ local function setActiveTitle(title, colour)
     if font.id ~= active.titleFont then
         active.titleFont = font.id
         pcall(function() active.window.titleText.font = font.id end)
+    end
+    -- With the game's dialogue box laid under it (its height kept down to what that needs, placeHeader),
+    -- a title too tall for the window as it is (leaving its bottom border and some room for the text) is
+    -- cut short, ending in "...", to the most of it that fits; in a window so narrow a line holds only a
+    -- few characters, to one line (the "..." left off if it doesn't fit).
+    if Reader.minHeightFor("active", 0) > 0 then
+        local okRoom, room = pcall(function()
+            return math.max(TITLE_BAR, active.window.root.height - WINDOW_BORDER - WindowStyle.MIN_CONTENT)
+        end)
+        if okRoom and headerHeight(title, font) > room then
+            local ends = {} -- (where each character ends, so a cut never splits one)
+            local okChars = pcall(function()
+                for at in utf8.codes(title) do ends[#ends + 1] = (utf8.offset(title, 2, at) or (#title + 1)) - 1 end
+            end)
+            if not okChars then
+                ends = {}
+                for at = 1, #title do ends[at] = at end
+            end
+            local function cut(count, dots)
+                return (title:sub(1, count > 0 and ends[count] or 0):gsub("%s+$", "")) .. (dots and "..." or "")
+            end
+            -- The most characters that fit in `height` (found by halves).
+            local function most(height, dots)
+                local low, high = 0, #ends
+                while low < high do
+                    local mid = (low + high + 1) // 2
+                    if headerHeight(cut(mid, dots), font) <= height then low = mid else high = mid - 1 end
+                end
+                return low
+            end
+            -- So narrow that a line holds only a few characters (the "..." alone could take a line): kept to
+            -- one line, the "..." left off if there's no room for it.
+            local oneLine = headerHeight("A", font)
+            if most(oneLine, false) < 6 then
+                local withDots = most(oneLine, true)
+                title = withDots > 0 and cut(withDots, true) or cut(most(oneLine, false), false)
+            else
+                title = cut(most(room, true), true)
+            end
+        end
     end
     local height = headerHeight(title, font)
     if height ~= active.header then
@@ -1481,6 +1762,7 @@ local function setActiveTitle(title, colour)
         active.titleColour = colour
         pcall(function() active.window.titleText.rgba = colour end)
     end
+    Reader.keepMinimum(active.window, Reader.dialogueMinWidth(), nil)
 end
 
 local function renderActive()
@@ -1501,7 +1783,7 @@ local function renderActive()
         local box = { title = conversation.title, lines = { newest } }
         addPanel(flow, box, true, style, true, true, true)
     else
-        flow:Add("No dialogue right now.", { font = style.body, colour = dimmed(Settings.values.textColour) })
+        flow:Add("No dialogue right now.", { font = style.body, colour = dimmed(Settings.values.activeTextColour) })
     end
     flow:Finish()
     followNewest(flow, atTop, atBottom, flow.first)
@@ -1681,6 +1963,9 @@ local function bookLabel(book, counts)
     return label .. (bookIncomplete(book) and " (incomplete)" or "")
 end
 
+-- The dropdown's first entry, always there: no book, the page left blank. Its key is no book's.
+Reader.BLANK_BOOK, Reader.BLANK_LABEL = "blank:", "(Blank page)" -- (book keys are titles, or obj:/loc: ids)
+
 local INCOMPLETE_TIP = "Not every page of this book has been read yet. Open it in game and flip through all of its "
     .. "pages to save the rest here."
 
@@ -1703,13 +1988,15 @@ local function renderBooks()
         end
         if match then listed[#listed + 1] = book end
     end
+    local blank = selectedBook == Reader.BLANK_BOOK
     local isListed = false
     for _, book in ipairs(listed) do isListed = isListed or History.bookKey(book) == selectedBook end
-    if not isListed and listed[1] ~= nil then
+    if not isListed and not blank and listed[1] ~= nil then
         selectedBook, isListed = History.bookKey(listed[1]), true
     end
     local counts = titleCounts()
-    local entries, selectedID = {}, nil
+    local blankID = bookEntryID(Reader.BLANK_BOOK)
+    local entries, selectedID = { { label = Reader.BLANK_LABEL, id = blankID } }, blank and blankID or nil
     for _, book in ipairs(listed) do
         local key = History.bookKey(book)
         local entryID = bookEntryID(key)
@@ -1724,13 +2011,21 @@ local function renderBooks()
         end)
         suppressBookCombo = false
         local shown = isListed and findBook(selectedBook) or nil
-        if titleCover.wanted and shown ~= nil then titleCover.show(bookLabel(shown, counts)) else titleCover.hide() end
+        if titleCover.wanted and blank then
+            titleCover.show(Reader.BLANK_LABEL)
+        elseif titleCover.wanted and shown ~= nil then
+            titleCover.show(bookLabel(shown, counts))
+        else
+            titleCover.hide()
+        end
     end
 
     local flow = bookFlow
     flow:Clear()
     local book = isListed and findBook(selectedBook) or nil
-    if book == nil and #History.books > 0 then
+    if blank then
+        -- (the blank page: nothing)
+    elseif book == nil and #History.books > 0 then
         noMatches(flow, search.books, "books")
     elseif book == nil then
         flow:Add("No books yet. Open a book in game and turn its pages; every page you see is saved here.",
@@ -1835,9 +2130,11 @@ local function setSliderRange(slider, low, high, value)
     end)
 end
 
-local function confirm(title, body, onConfirm)
+-- confirmLabel: the confirming button's ("Clear" if nil).
+local function confirm(title, body, onConfirm, confirmLabel)
     local ok = pcall(function()
-        PrettyUI.Confirm.new(window.parent, { title = title, body = body, confirmLabel = "Clear", onConfirm = onConfirm })
+        PrettyUI.Confirm.new(window.parent, { title = title, body = body, confirmLabel = confirmLabel or "Clear",
+            onConfirm = onConfirm })
     end)
     if not ok then onConfirm() end
 end
@@ -1975,8 +2272,8 @@ local function buildSettings(page)
     end
 
     if section("text", "Text") then
-        -- Two fonts, each with its own size: the text's, and the names and headings' (by default the
-        -- default text font's bold, Noto Sans Bold). Each size slider goes from the smallest to the biggest size its
+        -- Two fonts, each with its own size: the text's, and the names and headings' (by default the game's
+        -- dialogue box's: Noto Sans, and Cinzel). Each size slider goes from the smallest to the biggest size its
         -- font comes in, and each menu lists every font's sizes.
         local pickers = {}
         local function entries(picker)
@@ -2073,20 +2370,30 @@ local function buildSettings(page)
             { key = "accentColour", label = v.npcNameColours == true and "Headings and book titles" or "NPC names, headings, and book titles" },
             { key = "playerColour", label = "Your name" },
             { key = "messageColour", label = "Game message and narration titles" },
-            { key = "optionColour", label = "Options you can pick now" },
+            -- (Only with "replace native dialogue UI": greyed out without it, its "i" saying so.)
+            { key = "optionColour", label = "Options you can pick now", needsReplace = true,
+                info = "The options in the dialogue you can click to pick, in the window where you pick them." },
             { key = "searchColour", label = "Search matches" },
+            { key = "activeTextColour", label = "Current dialogue window text" },
             { key = "activeBackground", label = "Current dialogue window background" },
         }
+        local replacing = v.pickOptionsInReader == true and v.gameFullScreenDialogue ~= true
         for _, entry in ipairs(colours) do
+            local off = entry.needsReplace and not replacing
             page:AddColourPicker({
                 value = v[entry.key],
                 windowTitle = entry.label,
+                disabled = off,
                 onChange = function(_, colour)
                     Settings.set(entry.key, colour)
                     requestRenderAll()
                 end,
             })
-            page:AddText({ text = entry.label, inline = true })
+            page:AddText({ text = entry.label, inline = true, colour = off and 0x8B8882FF or nil }) -- (greyed out)
+            if entry.info ~= nil then
+                info(entry.info .. (off and "<br>Only available with Replace native dialogue UI enabled "
+                    .. "(Plugin behaviour)." or ""))
+            end
         end
 
         checkbox({ { text = "Give each NPC's name a unique colour", value = "npcNameColours", selected = v.npcNameColours == true } }, {
@@ -2136,6 +2443,12 @@ local function buildSettings(page)
                 -- (not from inside this checkbox's own click)
             end,
         })
+        checkbox({ { text = "Hide continue arrow", value = "hideContinueArrow", selected = v.hideContinueArrow == true } }, {
+            onChange = function(_, _, _, selected)
+                Settings.set("hideContinueArrow", selected == true)
+                OptionButtons.onContinueChanged() -- (the dialogue in progress drawn again, with or without it)
+            end,
+        }, "With Replace native dialogue UI on, the arrow beside the dialogue in progress when you can click it to continue.")
         page:AddTitle("Windows")
         checkbox({
             { text = "Separate dialogue window", value = "separateDialogue", selected = v.separateDialogue == true },
@@ -2161,19 +2474,21 @@ local function buildSettings(page)
             { text = "Dialogue", value = "captureDialogue",
                 info = "What NPCs and your character say in the game's dialogue boxes, and the options you're offered "
                     .. "(and which one you picked), saved as conversations on the Dialogue tab." },
-            { text = "Books", value = "captureBooks",
-                info = "Books, scrolls, letters and notes you open in game: every page you turn to is saved on the Books tab." },
-            -- Outside a conversation only; saved ones are hidden while off.
+            -- Outside a conversation only; saved ones are hidden while off. (Dialogue, game messages and
+            -- narration together: all three are shown in the game's dialogue box.)
             { text = "Game messages", value = "captureMessages",
                 info = "Messages the game shows in its dialogue boxes outside a conversation." },
             { text = "Narration", value = "captureNarration",
                 info = "Text in the dialogue box with nobody named speaking, outside a conversation (a scene being "
                     .. "described)." },
+            { text = "Books", value = "captureBooks",
+                info = "Books, scrolls, letters and notes you open in game: every page you turn to is saved on the Books tab." },
             { text = "Chatbox dialogue", value = "captureChatbox",
                 info = "NPCs talking in the chatbox instead of a dialogue box, and your character's scripted lines there." },
         }
-        -- Dialogue can't be turned off while "replace native dialogue UI" is on: the dialogue in progress
-        -- is picked and continued from it (greyed out and ticked, its "i" saying why). Chatbox dialogue
+        -- Dialogue, game messages and narration can't be turned off while "replace native dialogue UI" is on:
+        -- what the game's dialogue box shows is picked and continued from them (greyed out and ticked, the
+        -- "i" saying why). Chatbox dialogue
         -- can't be read without the chat access permission: greyed out and unticked until it's granted (the
         -- setting itself kept), its "i" saying how.
         local replacing = v.pickOptionsInReader == true and v.gameFullScreenDialogue ~= true
@@ -2184,9 +2499,10 @@ local function buildSettings(page)
             if kind.value == "captureChatbox" then selected = selected ~= false end
             local explanation = kind.info
             local locked = false
-            if kind.value == "captureDialogue" and replacing then
+            local needed = { captureDialogue = "Dialogue", captureMessages = "Game message", captureNarration = "Narration" }
+            if needed[kind.value] ~= nil and replacing then
                 locked, selected = true, true
-                explanation = "Dialogue capture cannot be disabled when Replace native dialogue UI is enabled."
+                explanation = needed[kind.value] .. " capture cannot be disabled when Replace native dialogue UI is enabled."
             elseif kind.value == "captureChatbox" and noChatAccess then
                 locked, selected = true, false
                 explanation = kind.info .. "<br>Requires the optional chat access permission: to enable it, open the "
@@ -2201,6 +2517,7 @@ local function buildSettings(page)
                 end,
             }, explanation)
         end
+        page:AddTitle("History")
         checkbox({ { text = "Newest at the top", value = "newestOnTop", selected = v.newestOnTop == true } }, {
             onChange = function(_, _, _, selected)
                 Settings.set("newestOnTop", selected == true)
@@ -2208,7 +2525,6 @@ local function buildSettings(page)
                 requestRenderAll()
             end,
         }, "Reverses the order of the saved dialogue transcripts: the newest conversations (and lines) at the top instead of the bottom.")
-        page:AddTitle("History")
         -- How many finished conversations are kept: 0 to 200 (as many as the history holds).
         page:AddText("Old conversations to keep")
         -- The bingo plugin's number box, over a text field the page places.
@@ -2256,8 +2572,13 @@ local function buildSettings(page)
                 if Settings.values.gameFullScreenDialogue == true then return end
                 Settings.set(changedValue, selected == true)
                 OptionButtons.enabled = selected == true
-                -- Turned on: dialogue captured too (it can't be off meanwhile; its checkbox greyed out).
-                if selected == true and Settings.values.captureDialogue ~= true then Settings.set("captureDialogue", true) end
+                -- Turned on: dialogue, game messages and narration captured too (they can't be off meanwhile;
+                -- their checkboxes greyed out).
+                if selected == true then
+                    for _, key in ipairs({ "captureDialogue", "captureMessages", "captureNarration" }) do
+                        if Settings.values[key] ~= true then Settings.set(key, true) end
+                    end
+                end
                 sections.pending = true -- the page made again (on the next frame), Dialogue locked or not
                 requestRenderAll()
             end,
@@ -2317,6 +2638,15 @@ local function buildSettings(page)
             end
         end
     end
+    -- Every setting back to how it starts, after asking (as clearing the history does); saved dialogue and
+    -- books kept. The windows are made again from them (as for "hide title bars"), on the next frame.
+    page:AddSimpleButton("Restore default settings", function()
+        confirm("Restore default settings", "Put every setting back to its default? Saved dialogue and books are kept.",
+            function()
+                Settings.restoreDefaults()
+                titleBarsChanged = true
+            end, "Restore")
+    end)
 end
 
 -- The Settings page made again (a category opened or closed), at the same scroll position: what's on
@@ -2549,10 +2879,11 @@ local function createSeparate(parent, tab)
         y = math.max(0, math.min(y, parent.height - height))
     end)
     local own = { tab = tab }
+    local minHeight = Reader.minHeightFor("separate:" .. tab.key, WindowStyle.MIN_HEIGHT)
     own.window = PrettyUI.Window.new(parent, {
         title = Settings.values.hideTitleBars ~= true and tab.label or nil,
-        x = x, y = y, width = width, height = height,
-        minWidth = WindowStyle.MIN_WIDTH, minHeight = WindowStyle.MIN_HEIGHT,
+        x = x, y = y, width = width, height = math.max(height, minHeight),
+        minWidth = WindowStyle.MIN_WIDTH, minHeight = minHeight,
         resizable = true,
         scrollable = true,
         onClose = function() own.closed = true end,
@@ -2572,7 +2903,7 @@ local function readerMinHeight()
 end
 
 local function create()
-    local parent = WindowStyle.parentLayer()
+    local parent = WindowStyle.parentLayer("reader")
     if parent == nil then return false end
 
     local x, y, width, height = 80, 80, Settings.values.window.width, Settings.values.window.height
@@ -2590,22 +2921,32 @@ local function create()
         x = x,
         y = y,
         width = width,
-        height = math.max(height, readerMinHeight()),
+        height = math.max(height, Reader.minHeightFor("reader", readerMinHeight())),
         minWidth = WindowStyle.MIN_WIDTH,
-        minHeight = readerMinHeight(),
+        minHeight = Reader.minHeightFor("reader", readerMinHeight()),
         resizable = true,
         scrollable = false,
+        -- With more than one tab, only the tab shown is closed (until the reader's next opened: Reader.show):
+        -- the reader made again without it, on the next frame. The last one closes the reader.
         onClose = function()
+            if #tabKeys > 1 then
+                Reader.closedTabs[openTabKey] = true
+                for _, key in ipairs(tabKeys) do
+                    if not Reader.closedTabs[key] then openTabKey = key break end
+                end
+                layoutPending = true
+                return
+            end
             wantOpen = false
             Settings.set("windowOpen", false)
         end,
     })
 
-    -- The tabs in the reader; the others in windows of their own.
+    -- The tabs in the reader (not those closed with its X); the others in windows of their own.
     tabKeys, pages, separate, searchBars = {}, {}, {}, {}
     local entries, openIndex = {}, 1
     for _, tab in ipairs(TABS) do
-        if not (tab.setting and Settings.values[tab.setting] == true) then
+        if not (tab.setting and Settings.values[tab.setting] == true) and not Reader.closedTabs[tab.key] then
             -- (no hover cursor: PrettyUI's tabs would show its green "go to" arrow)
             tabKeys[#tabKeys + 1], entries[#entries + 1] = tab.key, { text = tab.label, hoverCursor = -1 }
             if tab.key == openTabKey then openIndex = #tabKeys end
@@ -2624,7 +2965,12 @@ local function create()
         activeIndex = openIndex, -- (the tab it was on, if it's been made again)
         onChange = function(_, index)
             openTabKey = tabKeys[index]
-            if openTabKey == "dialogue" then pending.dialogue = true end
+            if openTabKey == "dialogue" then
+                -- (chosen while it flashed for the dialogue waiting: shown at the end where that is)
+                local flash = Reader.flash
+                if flash ~= nil and flash.kind == "tab" and flash.thing ~= nil then pendingView = { stick = true } end
+                pending.dialogue = true
+            end
             showTabSearch()
         end,
     })
@@ -2632,7 +2978,7 @@ local function create()
     showTabSearch()
     for _, tab in ipairs(TABS) do
         if tab.setting and Settings.values[tab.setting] == true then
-            local page = createSeparate(parent, tab)
+            local page = createSeparate(WindowStyle.parentLayer("separate:" .. tab.key) or parent, tab)
             buildTab(tab.key, page, separate[tab.key].window.root)
         end
     end
@@ -2653,6 +2999,11 @@ end
 function Reader.show()
     wantOpen = true
     Settings.set("windowOpen", true)
+    -- (tabs closed with its X back: the reader made again with them)
+    if next(Reader.closedTabs) ~= nil then
+        Reader.closedTabs = {}
+        if window ~= nil then layoutPending = true end
+    end
     if window ~= nil then
         window:Show()
         WindowStyle.shown(window)
@@ -2664,6 +3015,234 @@ function Reader.show()
         return
     end
     sinceOpenAttempt = OPEN_RETRY
+end
+
+-- The smallest a window can be made: default, or, for the window the game's dialogue box is laid under
+-- ("replace native dialogue UI": the one the dialogue is picked in, by its key), DIALOGUE_BOX_HEIGHT from
+-- its top to its bottom border. Shorter than its own chat area, the game squeezes the box into it, its
+-- options' rows closing up (measured: a 40 header, 18 high buttons, 28 apart with room, closer as it
+-- shrinks); each option is matched to the button under the middle of its label, which holds while the
+-- rows are more than half a button apart. 113 leaves a five-option box's rows about 10 apart.
+function Reader.minHeightFor(key, default)
+    local DIALOGUE_BOX_HEIGHT = 113
+    if OptionButtons.enabled and key == Reader.targetKey() then
+        -- (the reader: as much again below its tab row, so the Dialogue tab has the room the box needs)
+        local tabs = key == "reader" and TABS_TOP + TAB_ROW or 0
+        return math.max(default, DIALOGUE_BOX_HEIGHT + WINDOW_BORDER + tabs)
+    end
+    return default
+end
+
+-- The narrowest a window showing the dialogue in progress can be: a character of its text (its size
+-- across) and, with the dialogue continued there, the continue arrow at its widest and its gap beside it
+-- (as it is with a scrollbar showing: addPanel), beside the room kept for a scrollbar, inside its borders
+-- and the page's and panel's padding.
+function Reader.dialogueMinWidth()
+    local arrowRoom = 0
+    if OptionButtons.enabled and Settings.values.hideContinueArrow ~= true then
+        local okLine, line = pcall(Flow.Measure, "A", Settings.font(false), 1000)
+        local tall = (okLine and line or 0) * Flow.ARROW.lines
+        arrowRoom = math.max(8, math.floor(tall * Flow.ARROW.ratio)) + Flow.ARROW.gap
+    end
+    return math.max(WindowStyle.MIN_WIDTH, (tonumber(Settings.values.size) or 0) + arrowRoom
+        + SCROLLBAR_RESERVE + PAD * 2 + PANEL_PAD * 2 + WINDOW_BORDER * 2)
+end
+
+-- A window's smallest size set (width, height; nil: left as it is), and it made at least that big if
+-- it's smaller (as when the setting calling for it was just turned on).
+function Reader.keepMinimum(w, minWidth, minHeight)
+    if w == nil then return end
+    pcall(function()
+        if minWidth ~= nil and w.minWidth ~= minWidth then
+            w.minWidth = minWidth
+            if w.resize then w.resize.minWidth = minWidth end
+        end
+        if minHeight ~= nil and w.minHeight ~= minHeight then
+            w.minHeight = minHeight
+            if w.resize then w.resize.minHeight = minHeight end
+        end
+        local width, height = w.root.width, w.root.height
+        if (minWidth ~= nil and width < minWidth) or (minHeight ~= nil and height < minHeight) then
+            w:SetSize(math.max(width, minWidth or 0), math.max(height, minHeight or 0))
+        end
+    end)
+end
+
+-- The separate dialogue window's title bar and borders flash too (tinted gold, in turn) while the dialogue
+-- waiting in it is scrolled out of view (own: that window then, else nil), until the mouse goes over the
+-- window or it's clicked: noticed, they stop, and don't start again until the dialogue's been in view or
+-- the box has gone. A see-through layer of ours over the window notices that (hooks run on see-through
+-- layers; clicks still go through it to what's under it). windowFlash: { window, saved = { part ->
+-- rgba }, time, on, noticed, overlay }.
+function Reader.tickWindowFlash(dt, own)
+    local PARTS = { "titleLeft", "titleCentreLeft", "titleCentre", "titleCentreRight", "titleRight", "titleText",
+        "topLeft", "topBorder", "topRight", "leftBorder", "rightBorder", "bottomLeft", "bottomBorder", "bottomRight" }
+    local FLASH_EVERY, FLASH_COLOUR = 0.5, 0xFAD794FF
+    local wf = Reader.windowFlash or {}
+    Reader.windowFlash = wf
+    local window = own and own.window or nil
+    if window == nil then wf.noticed = nil end -- (the dialogue seen, or the box gone: may flash again)
+    local wanted = window ~= nil and not wf.noticed
+    if wf.window ~= nil and (not wanted or wf.window ~= window) then
+        for part, colour in pairs(wf.saved or {}) do pcall(function() part.rgba = colour end) end
+        if wf.overlay ~= nil then pcall(function() wf.overlay:Destroy() end) end
+        wf.window, wf.saved, wf.overlay, wf.on = nil, nil, nil, false
+    end
+    if not wanted then return end
+    if wf.window == nil then
+        wf.window, wf.saved, wf.time, wf.on = window, {}, 0, false
+        for _, name in ipairs(PARTS) do
+            local part = window[name]
+            if part ~= nil then pcall(function() wf.saved[part] = part.rgba end) end
+        end
+        pcall(function()
+            local overlay = ui.Layer.new(window.root)
+            overlay:SetPos(0, 0)
+            overlay:SetSize(0, 0, 1.0, 1.0)
+            overlay.clickthrough = true
+            local function noticed()
+                wf.noticed = true
+                return false
+            end
+            for _, hook in ipairs({ ui.Hook.ONMOUSEOVER, ui.Hook.ONMOUSEREPEAT, ui.Hook.ONCLICK }) do
+                overlay:Subscribe(hook, noticed)
+            end
+            if dialogueFlow ~= nil then bindWheel(overlay, dialogueFlow.page) end
+            wf.overlay = overlay
+        end)
+    end
+    pcall(function() wf.overlay:MoveToFront() end)
+    wf.time = wf.time + (dt or 0)
+    local on = math.floor(wf.time / FLASH_EVERY) % 2 == 0
+    if on == wf.on then return end
+    wf.on = on
+    for part, colour in pairs(wf.saved) do pcall(function() part.rgba = on and FLASH_COLOUR or colour end) end
+end
+
+-- Every frame: while the dialogue in progress is picked in the reader's Dialogue tab (or the separate
+-- dialogue window) and waits on the game's box, but can't be seen, what leads to it flashes, twice a
+-- second: the Dialogue tab (the chosen tab's look, its name in gold) with another tab chosen; the
+-- scrollbar's arrow towards it (tinted gold) with its panel scrolled out of view. flash: { thing, kind ("tab" or "arrow"), time, on, colour }.
+function Reader.tickDialogueFlash(dt)
+    local FLASH_EVERY, FLASH_COLOUR = 0.5, 0xFAD794FF
+    local flash = Reader.flash or {}
+    Reader.flash = flash
+    local thing, kind = nil, nil
+    local target, own = Reader.targetKey(), separate.dialogue
+    local open = wantOpen and (target == "reader" or (target == "separate:dialogue" and own ~= nil and own.closed ~= true))
+    if open and OptionButtons.enabled and dialogueFlow ~= nil and Reader.boxOnScreen ~= nil and Reader.boxOnScreen() ~= nil then
+        if target == "reader" and openTabKey ~= "dialogue" then
+            pcall(function()
+                for index, key in ipairs(tabKeys) do
+                    if key == "dialogue" then thing, kind = tabs.tabs[index], "tab" end
+                end
+            end)
+        else
+            local livePanel = dialogueFlow.livePanel
+            pcall(function()
+                if livePanel == nil then return end -- (nothing waiting in it)
+                local scroll, panel = dialogueFlow.page._scroll, livePanel.background
+                local top, bottom = scroll.scrollY or 0, (scroll.scrollY or 0) + scroll.height
+                local shown = math.min(bottom, panel.y + panel.height) - math.max(top, panel.y)
+                if shown >= math.min(panel.height, 20) then return end
+                thing, kind = panel.y < top and scroll.upArrow or scroll.downArrow, "arrow"
+            end)
+        end
+    end
+    -- (the separate dialogue window's frame too, while its dialogue is scrolled out of view)
+    Reader.tickWindowFlash(dt, kind == "arrow" and target == "separate:dialogue" and own or nil)
+    -- (stopped, or something else flashing now: the one flashing back to its own look)
+    if flash.thing ~= nil and flash.thing ~= thing then
+        if flash.catcher ~= nil then pcall(function() flash.catcher:Destroy() end) end
+        flash.catcher = nil
+        local was, wasKind, colour = flash.thing, flash.kind, flash.colour
+        pcall(function()
+            if wasKind == "tab" then
+                was.label.rgba = colour
+                tabs:_UpdateTab(was)
+            else
+                was.rgba = colour
+            end
+        end)
+        flash.thing, flash.on = nil, false
+    end
+    if thing == nil then return end
+    if flash.thing == nil then
+        flash.thing, flash.kind, flash.time, flash.on = thing, kind, 0, false
+        pcall(function() flash.colour = kind == "tab" and thing.label.rgba or thing.rgba end)
+        -- A flashing arrow clicked: scrolled straight to the waiting dialogue's panel (all of it in view, from
+        -- the side it was on), not by PrettyUI's step. A layer of our own over the arrow takes the click
+        -- (kept over it as it moves; gone with the flash).
+        if kind == "arrow" then
+            local up = false
+            pcall(function() up = thing == dialogueFlow.page._scroll.upArrow end)
+            pcall(function()
+                local catcher = ui.Layer.new(thing.parent)
+                catcher.clickthrough = false
+                bindWheel(catcher, dialogueFlow.page)
+                catcher:Subscribe(ui.Hook.ONCLICK, function()
+                    pcall(function()
+                        local scroll, panel = dialogueFlow.page._scroll, dialogueFlow.livePanel.background
+                        local position = up and panel.y or panel.y + panel.height - scroll.height
+                        dialogueFlow.follow = { position = math.max(0, math.floor(position)), frames = FOLLOW_FRAMES }
+                    end)
+                    return false
+                end)
+                flash.catcher = catcher
+            end)
+        end
+    end
+    if flash.catcher ~= nil then
+        pcall(function()
+            local catcher = flash.catcher
+            if catcher.x ~= thing.x or catcher.y ~= thing.y then catcher:SetPos(thing.x, thing.y) end
+            if catcher.width ~= thing.width or catcher.height ~= thing.height then catcher:SetSize(thing.width, thing.height) end
+            catcher:MoveToFront()
+        end)
+    end
+    flash.time = flash.time + (dt or 0)
+    local on = math.floor(flash.time / FLASH_EVERY) % 2 == 0
+    if on == flash.on then return end
+    flash.on = on
+    pcall(function()
+        if kind == "arrow" then
+            thing.rgba = on and FLASH_COLOUR or flash.colour
+        elseif on then
+            for part, sprite in pairs({ left = id.Sprite.RS3_PARENT_TAB_CURRENT_LEFT,
+                middle = id.Sprite.RS3_PARENT_TAB_CURRENT_TILE, right = id.Sprite.RS3_PARENT_TAB_CURRENT_RIGHT }) do
+                thing[part].spriteID = sprite
+            end
+            thing.label.rgba, thing.label.alpha = FLASH_COLOUR, 1
+        else
+            thing.label.rgba = flash.colour
+            tabs:_UpdateTab(thing)
+        end
+    end)
+end
+
+-- Every frame: with "replace native dialogue UI" on and the current dialogue's own window off, the window
+-- the dialogue is picked in (the reader, or the separate dialogue window) kept as big as the game's box
+-- laid under it and the dialogue need (Reader.minHeightFor, Reader.dialogueMinWidth); the other windows
+-- (and with the setting off) back to their own.
+function Reader.keepDialogueMinimums()
+    local onReader = OptionButtons.enabled and Reader.targetKey() == "reader"
+    Reader.keepMinimum(window, onReader and Reader.dialogueMinWidth() or WindowStyle.MIN_WIDTH,
+        Reader.minHeightFor("reader", readerMinHeight()))
+    local own = separate.dialogue
+    if own ~= nil then
+        local onOwn = OptionButtons.enabled and Reader.targetKey() == "separate:dialogue"
+        Reader.keepMinimum(own.window, onOwn and Reader.dialogueMinWidth() or WindowStyle.MIN_WIDTH,
+            Reader.minHeightFor("separate:dialogue", WindowStyle.MIN_HEIGHT))
+    end
+end
+
+-- The key of the window the dialogue is picked and continued in (liveTarget), as the windows are made
+-- with it (WindowStyle.parentLayer): the current dialogue's own window, the separate dialogue window, or
+-- the reader.
+function Reader.targetKey()
+    if activeWindowOn() then return "active" end
+    if Settings.values.separateDialogue == true then return "separate:dialogue" end
+    return "reader"
 end
 
 -- The windows made again, in the layer WindowStyle.parentLayer gives now (the game's dialogue style
@@ -2718,6 +3297,11 @@ end
 -- chatbox dialogue setting greyed out without it, or back as it was.
 function Reader.chatAccessChanged()
     sections.pending = true
+end
+
+-- The game's box to continue shown or gone: the "click to continue" line with it.
+OptionButtons.onContinueChanged = function()
+    pending.dialogue, pending.active = true, true
 end
 
 function Reader.clickThroughChanged()
@@ -2857,15 +3441,23 @@ function Reader.tick(dt)
     if window ~= nil then tickSearch(dt) end
     if window ~= nil then NumberField.tick(dt) end -- arrows held down
     tickActive(dt)
+    Reader.keepDialogueMinimums()
+    Reader.tickDialogueFlash(dt)
+    -- The continue arrows cut to the part of their page in view (as it scrolls).
+    if dialogueFlow ~= nil then dialogueFlow:ClipChevron() end
+    if active.flow ~= nil then active.flow:ClipChevron() end
 
     -- The game's dialogue box under the window (if the setting is on), then the option buttons in it.
     -- It goes within the window's border at the sides and bottom (it would show through the border's
-    -- artwork there), but from the window's very top: an options box keeps a header strip (about 40)
-    -- where it puts no buttons, which has to sit under the title bar, not over the first option.
+    -- artwork there), but from near the window's top: an options box keeps a header strip (about 40)
+    -- where it puts no buttons, which has to sit under the title bar, not over the first option. A few
+    -- below the very top (BOX_TOP_INSET): from the very top, its frame showed as a thin line above the
+    -- window's top border.
     local target, flow, shown = liveTarget()
     local okBounds, bounds = pcall(function()
         if not shown or target.root.hidden then return nil end
-        local inside, top = target._scroll.root, target.root.xyGlobal.y
+        local BOX_TOP_INSET = 4
+        local inside, top = target._scroll.root, target.root.xyGlobal.y + BOX_TOP_INSET
         local bottom = inside.xyGlobal.y + inside.height
         return { x = inside.xyGlobal.x, y = top, width = inside.width, height = bottom - top }
     end)

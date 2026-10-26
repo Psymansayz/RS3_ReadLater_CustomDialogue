@@ -58,12 +58,12 @@ Settings.FAMILIES = {
 }
 
 -- nameFamily as saved by older versions for "same as text (bold)" (no longer offered: not every font has
--- a bold): read as the default, Noto Sans Bold.
+-- a bold): read as the default (Cinzel).
 Settings.SAME_FAMILY = 0
 
 local DEFAULTS = {
-    family = 1,
-    nameFamily = 3,             -- names and headings' font: Noto Sans Bold (the default text font's bold)
+    family = 1,                 -- the text's font: Noto Sans (the game's dialogue box text, NOTOSANS_12)
+    nameFamily = 7,             -- names and headings' font: Cinzel (the game's dialogue box speaker, CINZEL_12PT_BOLD)
     size = 20,                  -- the text's size
     nameSize = 18,              -- names and headings' size
     paragraphGap = 3,
@@ -75,6 +75,7 @@ local DEFAULTS = {
     gameColours = true,         -- lines the game colours keep their colours
     welcomeDismissed = false,   -- the "nothing here yet" panel closed (not shown again)
     hideTitleBars = false,      -- the reader and the chat head panels without title bars (not the current dialogue's)
+    hideContinueArrow = false,  -- no ">" beside the dialogue in progress while the game waits for a click to continue
     readerClickThrough = false,       -- clicks go through the reader to the game, but on its panels and controls...
     readerClickThroughChosen = false, -- ... as chosen here; until then, as the game's "click-through chatbox"
     newestOnTop = false,        -- newest conversations (and lines) at the top instead of the bottom
@@ -89,6 +90,7 @@ local DEFAULTS = {
     optionColour = 0x0007FFFF,  -- options that can be picked now (the options box open in game; blue)
     searchColour = 0xFF3333FF,  -- text matching a search, where it's shown (red)
     activeBackground = 0xCCBA9AFF, -- the current dialogue's own window's background (the game's dialogue box)
+    activeTextColour = 0x000000FF, -- ... its text (black, as the game's dialogue box has it)
     npcNameColours = true,      -- each NPC's name in a colour of its own (from its name)
     captureDialogue = true,
     captureBooks = true,
@@ -125,7 +127,7 @@ local function copy(value)
 end
 
 local COLOUR_KEYS = { "textColour", "accentColour", "playerColour", "messageColour", "optionColour", "searchColour",
-    "activeBackground" }
+    "activeBackground", "activeTextColour" }
 
 -- 0xRRGGBBAA as a Lua integer, or nil.
 local function toColour(value)
@@ -191,13 +193,30 @@ function Settings.load()
     if stored.nameSize == nil and type(stored.size) == "number" then Settings.values.nameSize = stored.size end
     -- Saved as "same as text (bold)", no longer offered: the default.
     if Settings.values.nameFamily == Settings.SAME_FAMILY then Settings.values.nameFamily = DEFAULTS.nameFamily end
-    -- "Replace native dialogue UI" on needs dialogue captured.
-    if Settings.values.pickOptionsInReader == true then Settings.values.captureDialogue = true end
+    -- "Replace native dialogue UI" on needs dialogue, game messages and narration captured.
+    if Settings.values.pickOptionsInReader == true then
+        Settings.values.captureDialogue, Settings.values.captureMessages, Settings.values.captureNarration = true, true, true
+    end
     -- Saved before the limit was 200: "keepConversations", 0 to 99, or 100 and up for all.
     local old = tonumber(stored.keepConversations)
     if stored.conversationsKept == nil and old ~= nil then
         Settings.values.conversationsKept = old >= 100 and Settings.KEEP_MAX or math.max(0, math.floor(old))
     end
+end
+
+-- Not settings, kept by Settings.restoreDefaults: whether the reader is open, the game's dialogue style as
+-- last seen, the "nothing here yet" panel closed.
+local KEPT_ON_RESTORE = { windowOpen = true, gameFullScreenDialogue = true, welcomeDismissed = true }
+
+-- Every setting back to its default (the windows' places and sizes too), saved at once.
+function Settings.restoreDefaults()
+    local kept = {}
+    for key in pairs(KEPT_ON_RESTORE) do kept[key] = Settings.values[key] end
+    Settings.values = copy(DEFAULTS)
+    for key, value in pairs(kept) do Settings.values[key] = value end
+    -- (with the game's full-screen dialogue boxes, "replace native dialogue UI" can't be on)
+    if Settings.values.gameFullScreenDialogue == true then Settings.values.pickOptionsInReader = false end
+    Settings.save()
 end
 
 function Settings.save()

@@ -92,6 +92,17 @@ local function setFullScreenDialogue(fullScreen)
     if DEBUG then print("[read_later] the game's full-screen dialogue boxes are " .. (fullScreen and "on" or "off")) end
 end
 
+-- The window kept above the game's interfaces (WindowStyle.onTop): the one the dialogue is picked in,
+-- with "replace native dialogue UI" on (the game's box laid under it); none with it off. The reader's
+-- windows are made again when that changes.
+WindowStyle.onTop = function(key) return OptionButtons.enabled and key == Reader.targetKey() end
+local onTopKey = false -- (not known yet)
+local function checkOnTop()
+    local key = OptionButtons.enabled and Reader.targetKey() or nil
+    if onTopKey ~= false and key ~= onTopKey then Reader.rebuild() end
+    onTopKey = key
+end
+
 -- The setting read as the game reports it; failing that, told by which kind of box the game shows.
 local function checkFullScreenSetting()
     local fullScreen = Capture.readFullScreenSetting()
@@ -240,6 +251,7 @@ Event.Draw.Subscribe("read_later_draw", function(e)
     Reader.tick(e.timeDeltaSecs)
     local okHeads, headsErr = pcall(ChatHeads.tick, e.timeDeltaSecs)
     if not okHeads then print("[read_later] chat head error: " .. tostring(headsErr)) end
+    checkOnTop()
     History.tick(e.timeDeltaSecs)
     Settings.tick(e.timeDeltaSecs)
 end)

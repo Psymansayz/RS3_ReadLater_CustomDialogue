@@ -1,5 +1,6 @@
 -- How the plugin's PrettyUI windows (the reader and the chat head panels) behave, shared:
---   * in the top plugin layer, above the game's own interfaces;
+--   * in the game area, under the game's own interfaces (its dialogue box takes its own clicks), but
+--     for the one the dialogue is picked in (WindowStyle.onTop), in the top plugin layer above them;
 --   * background opacity follows the game's interface transparency setting;
 --   * the game's "lock interface" setting stops moving and resizing;
 --   * resize cursors on the edges and bigger corner resize areas;
@@ -22,10 +23,15 @@ WindowStyle.MIN_HEIGHT = 32 + 8 + WindowStyle.MIN_CONTENT
 -- game's own interfaces (so behind those boxes), not in the top plugin layer above them all.
 WindowStyle.behindGame = false
 
--- The top plugin layer, above the game's own interfaces (the chatbox and its dialogue included);
--- the game area, below them, is the fallback, and the layer while WindowStyle.behindGame.
-function WindowStyle.parentLayer()
-    if not WindowStyle.behindGame then
+-- function(key) -> true for the window kept above the game's interfaces (main.lua: the one the dialogue
+-- is picked in, "replace native dialogue UI", the game's box laid under it), by the key it's made with.
+WindowStyle.onTop = nil
+
+-- The layer a window is made in: the top plugin layer, above the game's own interfaces (the chatbox and
+-- its dialogue included), for the window kept on top (WindowStyle.onTop, by key), unless
+-- WindowStyle.behindGame; else the game area, below them (also the fallback).
+function WindowStyle.parentLayer(key)
+    if not WindowStyle.behindGame and key ~= nil and WindowStyle.onTop ~= nil and WindowStyle.onTop(key) then
         local ok, layer = pcall(function() return ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP) end)
         if ok and layer ~= nil then return layer end
     end

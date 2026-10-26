@@ -430,7 +430,9 @@ end
 -- Called by capture every poll: the dialogue box shown (its interface id), or nil when none is;
 -- continue: it is continued (speech or a message, not options); key: what it says.
 function OptionButtons.showing(interfaceID, continue, key)
+    local wasContinue = showingContinue
     showingInterface, showingContinue, showingKey = interfaceID, interfaceID ~= nil and continue == true, key
+    if showingContinue ~= wasContinue and OptionButtons.onContinueChanged then pcall(OptionButtons.onContinueChanged) end
     seenSinceShowing = false
     -- Read: the while a box may stay covered unread counts again from now (a box read for long, then
     -- briefly unread as it changes, stays covered).
@@ -440,6 +442,13 @@ function OptionButtons.showing(interfaceID, continue, key)
     else
         continueFound = nil -- no box: the next one's button is looked for afresh
     end
+end
+
+-- Whether the box on screen is one to continue (not options, not none). OptionButtons.onContinueChanged,
+-- if set, is called when that changes.
+OptionButtons.onContinueChanged = nil
+function OptionButtons.continueShowing()
+    return showingContinue == true
 end
 
 -- Continue buttons by interface: seen in game (the speech boxes' is a plain 80x20 layer with no
@@ -788,6 +797,20 @@ function OptionButtons.placeAll(rects, bounds)
         end
         session.original = {}
         for _, container in ipairs(session.chain) do session.original[container] = globalRect(container) end
+        -- (debug: how much room the box takes as the game lays it out in the chat area as it is now, to
+        -- size the window it goes under: each option's button, from the chat area's top)
+        if OptionButtons.debug and not session.continue then
+            pcall(function()
+                local top = session.original[session.host]
+                local rows = {}
+                for index, button in pairs(session.buttons) do
+                    local r = globalRect(button)
+                    rows[#rows + 1] = ("%d: %d+%d"):format(index, r.y - top.y, r.height)
+                end
+                table.sort(rows)
+                log(("options box in a chat area %dx%d: buttons at %s"):format(top.width, top.height, table.concat(rows, ", ")))
+            end)
+        end
     end
     local host, chain, original = session.host, session.chain, session.original
 
