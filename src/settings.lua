@@ -192,8 +192,10 @@ function Settings.load()
     if stored.nameSize == nil and type(stored.size) == "number" then Settings.values.nameSize = stored.size end
     -- Saved as "same as text (bold)", no longer offered: the default.
     if Settings.values.nameFamily == Settings.SAME_FAMILY then Settings.values.nameFamily = DEFAULTS.nameFamily end
-    -- "Replace native dialogue UI" on needs dialogue captured.
-    if Settings.values.pickOptionsInReader == true then Settings.values.captureDialogue = true end
+    -- "Replace native dialogue UI" on needs dialogue, game messages and narration captured.
+    if Settings.values.pickOptionsInReader == true then
+        Settings.values.captureDialogue, Settings.values.captureMessages, Settings.values.captureNarration = true, true, true
+    end
     -- Saved before the limit was 200: "keepConversations", 0 to 99, or 100 and up for all.
     local old = tonumber(stored.keepConversations)
     if stored.conversationsKept == nil and old ~= nil then

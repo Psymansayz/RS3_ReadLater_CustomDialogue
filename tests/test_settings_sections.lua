@@ -102,7 +102,12 @@ local function page()
         SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
     p.SetContentHeight = function() end
     p.SetScrollPosition = function() end
-    p.AddTitle = function() return control() end
+    -- (titles and checkboxes as added, in order: pageItems)
+    p.AddTitle = function(_, text)
+        pageItems = pageItems or {}
+        pageItems[#pageItems + 1] = { title = text }
+        return control()
+    end
     p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
     -- A Settings category's header: opened at once, as a click would (so every setting is on the page).
     -- An info icon: recorded with its explanation (infoIcons).
@@ -128,6 +133,8 @@ local function page()
         c.SetDisabled = function(self, d) self.disabled = d end
         c.SetSelected = function(self, value, selected) for _, item in ipairs(self.items) do if item.value == value then item.selected = selected end end end
         checkboxes[#checkboxes + 1] = c
+        pageItems = pageItems or {}
+        pageItems[#pageItems + 1] = { value = items[1] and items[1].value }
         return c
     end
     p.AddColourPicker = function(_, o)
@@ -270,8 +277,10 @@ Reader.tick(0.1)
 assert(has("pickOptionsInReader", before) and has("captureDialogue", before) and has("newestOnTop", before), "those two")
 assert(has("activeDialogueWindow", before) and has("activeWindowAlways", before), "the current dialogue window in Plugin behaviour")
 -- Each kind of transcribed text a checkbox of its own, with what it captures in its "i".
-local kinds = { captureDialogue = "cannot be disabled when Replace native dialogue UI is enabled", -- (replace on: default)
-    captureBooks = "Books, scrolls", captureMessages = "in its dialogue boxes outside a conversation", captureNarration = "nobody named speaking",
+local kinds = { captureDialogue = "Dialogue capture cannot be disabled when Replace native dialogue UI is enabled", -- (replace on: default)
+    captureBooks = "Books, scrolls",
+    captureMessages = "Game message capture cannot be disabled when Replace native dialogue UI is enabled",
+    captureNarration = "Narration capture cannot be disabled when Replace native dialogue UI is enabled",
     captureChatbox = "in the chatbox" }
 local seenKinds = 0
 for i = #checkboxes, before, -1 do
@@ -283,6 +292,20 @@ for i = #checkboxes, before, -1 do
     end
 end
 assert(seenKinds == 5, "five kinds, each its own checkbox: " .. seenKinds)
+-- In order: the three shown in the game's dialogue box together, then books and the chatbox.
+local order = {}
+for i = before, #checkboxes do
+    local value = checkboxes[i].items[1] and checkboxes[i].items[1].value
+    if kinds[value] ~= nil then order[#order + 1] = value end
+end
+assert(table.concat(order, ",") == "captureDialogue,captureMessages,captureNarration,captureBooks,captureChatbox",
+    "in order: " .. table.concat(order, ","))
+-- "Newest at the top" under the History subheading, first there.
+local underHistory = nil
+for i = #pageItems, 2, -1 do
+    if pageItems[i].value == "newestOnTop" then underHistory = pageItems[i - 1].title break end
+end
+assert(underHistory == "History", "newest at the top under History: " .. tostring(underHistory))
 assert(not has("captureChoices", before), "no option lists setting: part of Dialogue")
 for value, words in pairs(kinds) do
     local found = false
@@ -293,12 +316,13 @@ for value, words in pairs(kinds) do
     assert(found, "an i for " .. value)
 end
 for i = #checkboxes, before, -1 do
-    if checkboxes[i].items[1].value == "captureNarration" then
-        checkboxes[i].options.onChange(checkboxes[i], nil, "captureNarration", false)
+    if checkboxes[i].items[1].value == "captureBooks" then
+        checkboxes[i].options.onChange(checkboxes[i], nil, "captureBooks", false)
         break
     end
 end
-assert(Settings.values.captureNarration == false and Settings.values.captureMessages == true, "only that one changed")
+assert(Settings.values.captureBooks == false and Settings.values.captureMessages == true, "only that one changed")
+Settings.set("captureBooks", true)
 -- "Replace native dialogue UI" on (the default): Dialogue greyed out and ticked, and can't be turned off.
 local function latest(value)
     for i = #checkboxes, 1, -1 do
@@ -309,6 +333,13 @@ local dialogueBox = latest("captureDialogue")
 assert(dialogueBox.disabled == true and dialogueBox.items[1].selected == true, "greyed out, ticked")
 dialogueBox.options.onChange(dialogueBox, nil, "captureDialogue", false)
 assert(Settings.values.captureDialogue == true, "a click getting through: ignored")
+-- Game messages and narration likewise (shown in the game's dialogue box too).
+for _, value in ipairs({ "captureMessages", "captureNarration" }) do
+    local box = latest(value)
+    assert(box.disabled == true and box.items[1].selected == true, value .. ": greyed out, ticked")
+    box.options.onChange(box, nil, value, false)
+    assert(Settings.values[value] == true, value .. ": a click getting through: ignored")
+end
 -- Replace turned off: Dialogue free again (the page made again), its own info back.
 local replaceBox = latest("pickOptionsInReader")
 replaceBox.options.onChange(replaceBox, nil, "pickOptionsInReader", false)

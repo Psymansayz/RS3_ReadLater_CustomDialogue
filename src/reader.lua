@@ -2454,19 +2454,21 @@ local function buildSettings(page)
             { text = "Dialogue", value = "captureDialogue",
                 info = "What NPCs and your character say in the game's dialogue boxes, and the options you're offered "
                     .. "(and which one you picked), saved as conversations on the Dialogue tab." },
-            { text = "Books", value = "captureBooks",
-                info = "Books, scrolls, letters and notes you open in game: every page you turn to is saved on the Books tab." },
-            -- Outside a conversation only; saved ones are hidden while off.
+            -- Outside a conversation only; saved ones are hidden while off. (Dialogue, game messages and
+            -- narration together: all three are shown in the game's dialogue box.)
             { text = "Game messages", value = "captureMessages",
                 info = "Messages the game shows in its dialogue boxes outside a conversation." },
             { text = "Narration", value = "captureNarration",
                 info = "Text in the dialogue box with nobody named speaking, outside a conversation (a scene being "
                     .. "described)." },
+            { text = "Books", value = "captureBooks",
+                info = "Books, scrolls, letters and notes you open in game: every page you turn to is saved on the Books tab." },
             { text = "Chatbox dialogue", value = "captureChatbox",
                 info = "NPCs talking in the chatbox instead of a dialogue box, and your character's scripted lines there." },
         }
-        -- Dialogue can't be turned off while "replace native dialogue UI" is on: the dialogue in progress
-        -- is picked and continued from it (greyed out and ticked, its "i" saying why). Chatbox dialogue
+        -- Dialogue, game messages and narration can't be turned off while "replace native dialogue UI" is on:
+        -- what the game's dialogue box shows is picked and continued from them (greyed out and ticked, the
+        -- "i" saying why). Chatbox dialogue
         -- can't be read without the chat access permission: greyed out and unticked until it's granted (the
         -- setting itself kept), its "i" saying how.
         local replacing = v.pickOptionsInReader == true and v.gameFullScreenDialogue ~= true
@@ -2477,9 +2479,10 @@ local function buildSettings(page)
             if kind.value == "captureChatbox" then selected = selected ~= false end
             local explanation = kind.info
             local locked = false
-            if kind.value == "captureDialogue" and replacing then
+            local needed = { captureDialogue = "Dialogue", captureMessages = "Game message", captureNarration = "Narration" }
+            if needed[kind.value] ~= nil and replacing then
                 locked, selected = true, true
-                explanation = "Dialogue capture cannot be disabled when Replace native dialogue UI is enabled."
+                explanation = needed[kind.value] .. " capture cannot be disabled when Replace native dialogue UI is enabled."
             elseif kind.value == "captureChatbox" and noChatAccess then
                 locked, selected = true, false
                 explanation = kind.info .. "<br>Requires the optional chat access permission: to enable it, open the "
@@ -2494,6 +2497,7 @@ local function buildSettings(page)
                 end,
             }, explanation)
         end
+        page:AddTitle("History")
         checkbox({ { text = "Newest at the top", value = "newestOnTop", selected = v.newestOnTop == true } }, {
             onChange = function(_, _, _, selected)
                 Settings.set("newestOnTop", selected == true)
@@ -2501,7 +2505,6 @@ local function buildSettings(page)
                 requestRenderAll()
             end,
         }, "Reverses the order of the saved dialogue transcripts: the newest conversations (and lines) at the top instead of the bottom.")
-        page:AddTitle("History")
         -- How many finished conversations are kept: 0 to 200 (as many as the history holds).
         page:AddText("Old conversations to keep")
         -- The bingo plugin's number box, over a text field the page places.
@@ -2549,8 +2552,13 @@ local function buildSettings(page)
                 if Settings.values.gameFullScreenDialogue == true then return end
                 Settings.set(changedValue, selected == true)
                 OptionButtons.enabled = selected == true
-                -- Turned on: dialogue captured too (it can't be off meanwhile; its checkbox greyed out).
-                if selected == true and Settings.values.captureDialogue ~= true then Settings.set("captureDialogue", true) end
+                -- Turned on: dialogue, game messages and narration captured too (they can't be off meanwhile;
+                -- their checkboxes greyed out).
+                if selected == true then
+                    for _, key in ipairs({ "captureDialogue", "captureMessages", "captureNarration" }) do
+                        if Settings.values[key] ~= true then Settings.set(key, true) end
+                    end
+                end
                 sections.pending = true -- the page made again (on the next frame), Dialogue locked or not
                 requestRenderAll()
             end,
