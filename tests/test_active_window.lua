@@ -53,7 +53,7 @@ package.loaded["src/option_buttons"] = {
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
     placeAll = function() placed = placed + 1 return true end,
-    placeContinue = function() return false end,
+    placeContinue = function(rect) continueRect = rect return false end,
     cover = function(bounds) covered = bounds end,
     clear = function() end,
 }
@@ -319,6 +319,53 @@ Reader.rebuild()
 tick(0.05)
 assert(windows[#windows].parent == screen, "and back on top after")
 w = windows[#windows]
+-- A box to continue: the continue arrow centred top to bottom in the dialogue's panel there.
+ui.Canvas = { new = function(parent)
+    local c = comp(parent)
+    c.isCanvas = true
+    c.AddTriangle = function() end
+    return c
+end }
+Reader.chatConversation = function() return nil end
+History.addLine({ role = "npc", speaker = "Hans", text = "Off you go." }, true)
+CONTINUE_SHOWING = true
+box = 1184
+Reader.dialogueChanged()
+tick(0.3)
+local arrow, panelBack
+for _, c in ipairs(w.content.children) do
+    if not c.destroyed then
+        if c.isCanvas then arrow = c elseif panelBack == nil and c.content == nil then panelBack = c end
+    end
+end
+assert(arrow ~= nil and panelBack ~= nil, "the arrow and the panel")
+local above, below = arrow.y - panelBack.y, panelBack.y + panelBack.height - (arrow.y + arrow.height)
+assert(math.abs(above - below) <= 1, ("centred: %d above, %d below"):format(above, below))
+-- No scrollbar: out in the room kept for one (10 in from the window's edge, past the panel's).
+assert(arrow.x + arrow.width == panelBack.x + panelBack.width + 22 + 12 - 10,
+    ("in the scrollbar's room: %d vs panel's right %d"):format(arrow.x + arrow.width, panelBack.x + panelBack.width))
+-- Too tall for the window (a scrollbar shows): left of the scrollbar, 10 in from the panel's edge.
+w._scroll.root.height = 20
+Reader.dialogueChanged()
+tick(0.3)
+arrow, panelBack = nil, nil
+for _, c in ipairs(w.content.children) do
+    if not c.destroyed then
+        if c.isCanvas then arrow = c elseif panelBack == nil and c.content == nil then panelBack = c end
+    end
+end
+assert(arrow ~= nil and arrow.x + arrow.width == panelBack.x + panelBack.width - 10,
+    ("left of the scrollbar: %d vs panel's right %d"):format(arrow and arrow.x + arrow.width or -1, panelBack.x + panelBack.width))
+for _, c in ipairs(w.content.children) do
+    if not c.destroyed and type(c.content) == "string" then
+        assert(c.x + c.width <= arrow.x, "a line clear of the arrow: " .. c.content)
+    end
+end
+-- The game's continue button under all of the window's inside, not just the panel (no dead space round it).
+assert(type(continueRect) == "table" and type(covered) == "table" and continueRect.x == math.floor(covered.x)
+    and continueRect.y == math.floor(covered.y) and continueRect.width == math.floor(covered.width)
+    and continueRect.height == math.floor(covered.height), "the continue button under the whole window")
+CONTINUE_SHOWING = false
 Settings.set("activeWindowAlways", false)
 Reader.destroy()
 assert(w.destroyed, "destroyed at logout")

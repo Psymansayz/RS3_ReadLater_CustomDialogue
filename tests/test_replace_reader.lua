@@ -292,6 +292,7 @@ ui.Canvas = { new = function(parent)
     c.AddTriangle = function(self, x0, y0, x1, y1, x2, y2, colour)
         self.triangles[#self.triangles + 1] = { x0, y0, x1, y1, x2, y2, colour = colour }
     end
+    c.Clear = function(self) self.triangles = {} end
     return c
 end }
 local function arrows()
@@ -305,6 +306,7 @@ Settings.values.activeDialogueWindow = false
 -- (a long conversation: the arrow goes with the line being spoken, not the whole of it)
 for n = 1, 8 do History.addLine({ role = "npc", speaker = "Bob", text = "More about axes, part " .. n .. "." }, false) end
 History.addLine({ role = "npc", speaker = "Bob", text = "And that's all about axes." }, false)
+pages[1]._scroll.height = 5000 -- (all of the page in view)
 CONTINUE_SHOWING = true
 OptionButtons.onContinueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
@@ -457,6 +459,34 @@ arrow, panel = arrows()[1], findPanel()
 assert(arrow ~= nil and panel ~= nil and panel.height - 16 < textLine * 5, "a short panel")
 assert(arrow.y == panel.y + 8 and arrow.y + arrow.height == panel.y + panel.height - 8,
     ("centred, 8 above and below: %d..%d in %d..%d"):format(arrow.y, arrow.y + arrow.height, panel.y, panel.y + panel.height))
+-- Scrolled so the arrow is partly out of view: only the part in view drawn (a canvas isn't cut off where
+-- the page is), drawn again as it scrolls.
+History.addLine({ role = "npc", speaker = "Hans", text = "One more thing." }, false)
+OptionButtons.onContinueChanged()
+for _ = 1, 3 do Reader.tick(0.5) end
+arrow = arrows()[1]
+local scroll = pages[1]._scroll
+local whole = #arrow.triangles
+scroll.scrollY, scroll.height = arrow.y + math.floor(arrow.height / 2), 5000
+Reader.tick(0.05)
+local inView = arrow.height - math.floor(arrow.height / 2)
+assert(#arrow.triangles > 0, "the part in view drawn")
+for _, t in ipairs(arrow.triangles) do
+    for v = 2, 6, 2 do
+        assert(t[v] >= arrow.height - inView, ("nothing above the view: %d"):format(t[v]))
+    end
+end
+scroll.scrollY, scroll.height = 0, arrow.y + 10 -- (only its top 10 in view)
+Reader.tick(0.05)
+for _, t in ipairs(arrow.triangles) do
+    for v = 2, 6, 2 do assert(t[v] <= 10, ("nothing below the view: %d"):format(t[v])) end
+end
+scroll.scrollY, scroll.height = 0, arrow.y - 50 -- (out of view)
+Reader.tick(0.05)
+assert(#arrow.triangles == 0, "out of view: nothing drawn")
+scroll.scrollY, scroll.height = 0, 5000
+Reader.tick(0.05)
+assert(#arrow.triangles == whole, "all in view again: all of it")
 -- Hidden by its setting: gone, and back when it's shown again.
 Settings.values.hideContinueArrow = true
 OptionButtons.onContinueChanged()

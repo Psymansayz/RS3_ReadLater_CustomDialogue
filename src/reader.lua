@@ -227,6 +227,7 @@ function Flow:Clear()
     end
     self.components = {}
     self.panels = {} -- (the conversation panels drawn: addPanel)
+    self.chevron = nil
     self.y = 0
 end
 
@@ -258,11 +259,13 @@ end
 -- edge, in the gold of the game's buttons and arrows that can be clicked: shaded across, dark gold at both
 -- ends and lightest just left of the middle. Each arm is a filled parallelogram (lines drawn on a slant look
 -- jagged and leave a notch where they meet); the arms share the point. Triangles can't be shaded, so it's
--- cut into narrow upright strips, each one colour, each strip's piece of an arm drawn as triangles fanned
--- from two of its corners (so no seam shows inside it). Outlined in black: the whole ">" drawn black first,
--- the gold over it shrunk in by OUTLINE all round. The outline's edge fades out (the game draws triangles'
+-- cut into narrow upright strips, each one colour. Outlined in black: the whole ">" drawn black first, the
+-- gold over it shrunk in by OUTLINE all round. The outline's edge fades out (the game draws triangles'
 -- slanted edges as hard steps): behind it, the ">" FADE larger again in see-through black, a step fainter
--- for each unit out.
+-- for each unit out. Each piece (an arm, or a strip's part of one) is drawn as triangles fanned from one
+-- corner (see-through ones: overlapping, they'd show darker), or from two (solid ones: no seam inside it).
+-- A canvas isn't cut off where the page scrolls out of view as the text is, so every piece is cut to the
+-- part of the page in view (Flow:ClipChevron, every frame), and drawn again as that changes.
 -- Clicks go through it (the game's continue button is laid under it: placeContinueButton).
 function Flow:Chevron(x, y, width, height)
     local EDGE, LIGHT, LIGHTEST_AT = 0x9D7736FF, 0xFAD794FF, 0.45 -- (LIGHTEST_AT: of the width, from the left)
@@ -271,123 +274,151 @@ function Flow:Chevron(x, y, width, height)
     local GOLD = math.max(2, math.floor(6 * size + 0.5)) -- the gold across an arm
     local OUTLINE, OUTLINE_COLOUR = math.max(1, math.floor(2 * size + 0.5)), 0x000000FF
     local FADE = size >= 0.6 and { 0x00000040, 0x00000080 } or { 0x00000060 } -- (the outermost first)
+    local thickness = GOLD + (OUTLINE + #FADE) * 2 -- across an arm, the outline and its fade included
+    local middle = height / 2
+    -- (an arm's width along the x axis, for that thickness across its slant)
+    local across = math.min(width * 0.6, thickness * math.sqrt(width * width + middle * middle) / middle)
+    local point, inner = math.floor(width), math.floor(width - across)
+    local bottom, mid, thick = math.floor(height), math.floor(middle), math.floor(across)
+    -- The whole ">" (its outer edge, clockwise from the top left), the faintest of the fade.
+    local outer = { { 0, 0 }, { thick, 0 }, { point, mid }, { thick, bottom }, { 0, bottom }, { inner, mid } }
+    -- That edge moved in by by (each side along its inward normal, the corners where the moved sides meet).
+    local function shrink(by)
+        local shrunk = {}
+        for index = 1, #outer do
+            local function moved(from, to)
+                local dx, dy = to[1] - from[1], to[2] - from[2]
+                local length = math.sqrt(dx * dx + dy * dy)
+                local nx, ny = -dy / length, dx / length -- (inwards, going clockwise on screen)
+                return from[1] + nx * by, from[2] + ny * by, dx, dy
+            end
+            local previous, current, following = outer[(index - 2) % #outer + 1], outer[index], outer[index % #outer + 1]
+            local ax, ay, adx, ady = moved(previous, current)
+            local bx, by2, bdx, bdy = moved(current, following)
+            local cross = adx * bdy - ady * bdx
+            local t = ((bx - ax) * bdy - (by2 - ay) * bdx) / cross
+            shrunk[index] = { ax + adx * t, ay + ady * t }
+        end
+        return shrunk
+    end
+    local function armsOf(shape) -- (each arm's corners, clockwise)
+        return { { shape[1], shape[2], shape[3], shape[6] }, { shape[6], shape[3], shape[4], shape[5] } }
+    end
+    local function rounded(shape)
+        local corners = {}
+        for index, corner in ipairs(shape) do corners[index] = { math.floor(corner[1] + 0.5), math.floor(corner[2] + 0.5) } end
+        return corners
+    end
+    -- A convex piece cut to where it's kept along one axis (1: x, 2: y): at least (or at most) limit.
+    local function cut(points, axis, limit, atLeast)
+        local out = {}
+        local function keep(point) if atLeast then return point[axis] >= limit end return point[axis] <= limit end
+        for index, current in ipairs(points) do
+            local previous = points[(index - 2) % #points + 1]
+            local inCurrent, inPrevious = keep(current), keep(previous)
+            if inCurrent ~= inPrevious then
+                local t = (limit - previous[axis]) / (current[axis] - previous[axis])
+                local crossing = {}
+                crossing[axis] = limit
+                local other = 3 - axis
+                crossing[other] = previous[other] + (current[other] - previous[other]) * t
+                out[#out + 1] = crossing
+            end
+            if inCurrent then out[#out + 1] = current end
+        end
+        return out
+    end
+    -- The colour at x: EDGE at both ends of the gold, LIGHT at LIGHTEST_AT across it, blended in between.
+    local goldShape = shrink(#FADE + OUTLINE)
+    local goldLeft, goldRight = math.floor(goldShape[1][1]), math.ceil(goldShape[3][1])
+    local peak = goldLeft + (goldRight - goldLeft) * LIGHTEST_AT
+    local function colourAt(at)
+        local t = at >= peak and (at - peak) / math.max(1, goldRight - peak)
+            or (peak - at) / math.max(1, peak - goldLeft)
+        t = math.min(1, math.max(0, t))
+        local colour = 0
+        for shift = 24, 8, -8 do
+            local a, b = (LIGHT >> shift) & 0xFF, (EDGE >> shift) & 0xFF
+            colour = colour | (math.floor(a + (b - a) * t + 0.5) << shift)
+        end
+        return colour | 0xFF
+    end
+    -- Every piece, in drawing order: { corners, colour, solid }.
+    local pieces = {}
+    for step, colour in ipairs(FADE) do
+        for _, arm in ipairs(armsOf(rounded(shrink(step - 1)))) do pieces[#pieces + 1] = { arm, colour, false } end
+    end
+    for _, arm in ipairs(armsOf(rounded(shrink(#FADE)))) do pieces[#pieces + 1] = { arm, OUTLINE_COLOUR, true } end
+    local stripWidth = math.max(2, math.ceil(width / 32))
+    for left = goldLeft, goldRight - 1, stripWidth do
+        local right = math.min(goldRight, left + stripWidth)
+        local colour = colourAt(right <= peak and left or left >= peak and right or peak) -- (its outer side)
+        for _, arm in ipairs(armsOf(goldShape)) do
+            local strip = cut(cut(arm, 1, left, true), 1, right, false)
+            if #strip >= 3 then pieces[#pieces + 1] = { strip, colour, true } end
+        end
+    end
+
     local ok, canvas = pcall(function()
         local c = ui.Canvas.new(self.page.content)
         c:SetPos(x, y)
         c:SetSize(width, height)
         c.clickthrough = true
         pcall(function() c.enabled = false end)
-        local thickness = GOLD + (OUTLINE + #FADE) * 2 -- across an arm, the outline and its fade included
-        local middle = height / 2
-        -- (an arm's width along the x axis, for that thickness across its slant)
-        local across = math.min(width * 0.6, thickness * math.sqrt(width * width + middle * middle) / middle)
-        local point, inner = math.floor(width), math.floor(width - across)
-        local bottom, mid, thick = math.floor(height), math.floor(middle), math.floor(across)
-        -- The whole ">" (its outer edge, clockwise from the top left), the faintest of the fade.
-        local outer = { { 0, 0 }, { thick, 0 }, { point, mid }, { thick, bottom }, { 0, bottom }, { inner, mid } }
-        -- That edge moved in by by (each side along its inward normal, the corners where the moved sides meet).
-        local function shrink(by)
-            local shrunk = {}
-            for index = 1, #outer do
-                local function moved(from, to)
-                    local dx, dy = to[1] - from[1], to[2] - from[2]
-                    local length = math.sqrt(dx * dx + dy * dy)
-                    local nx, ny = -dy / length, dx / length -- (inwards, going clockwise on screen)
-                    return from[1] + nx * by, from[2] + ny * by, dx, dy
-                end
-                local previous, current, following = outer[(index - 2) % #outer + 1], outer[index], outer[index % #outer + 1]
-                local ax, ay, adx, ady = moved(previous, current)
-                local bx, by2, bdx, bdy = moved(current, following)
-                local cross = adx * bdy - ady * bdx
-                local t = ((bx - ax) * bdy - (by2 - ay) * bdx) / cross
-                shrunk[index] = { ax + adx * t, ay + ady * t }
-            end
-            return shrunk
-        end
-        -- A ">" of shape (as outer) in colour: each arm two triangles, none overlapping (where see-through ones
-        -- overlap, they'd show darker); solid ones across both diagonals as well (no seam inside an arm).
-        local function fill(shape, colour, overlapping)
-            local corners = {}
-            for index, corner in ipairs(shape) do
-                corners[index] = { math.floor(corner[1] + 0.5), math.floor(corner[2] + 0.5) }
-            end
-            for _, arm in ipairs({ { 1, 2, 3, 6 }, { 6, 3, 4, 5 } }) do
-                local p0, p1, p2, p3 = corners[arm[1]], corners[arm[2]], corners[arm[3]], corners[arm[4]]
-                c:AddTriangle(p0[1], p0[2], p1[1], p1[2], p2[1], p2[2], colour)
-                c:AddTriangle(p0[1], p0[2], p2[1], p2[2], p3[1], p3[2], colour)
-                if overlapping then
-                    c:AddTriangle(p0[1], p0[2], p1[1], p1[2], p3[1], p3[2], colour)
-                    c:AddTriangle(p1[1], p1[2], p2[1], p2[2], p3[1], p3[2], colour)
-                end
-            end
-        end
-        for step, colour in ipairs(FADE) do fill(shrink(step - 1), colour, false) end
-        fill(shrink(#FADE), OUTLINE_COLOUR, true)
-        -- The gold, inside the outline.
-        local shrunk = shrink(#FADE + OUTLINE)
-        local arms = {
-            { shrunk[1], shrunk[2], shrunk[3], shrunk[6] }, -- the top left out to the point
-            { shrunk[6], shrunk[3], shrunk[4], shrunk[5] }, -- the point back to the bottom left
-        }
-        -- The colour at x: EDGE at both ends of the gold, LIGHT at LIGHTEST_AT across it, blended in between.
-        local goldLeft, goldRight = math.floor(shrunk[1][1]), math.ceil(shrunk[3][1])
-        local peak = goldLeft + (goldRight - goldLeft) * LIGHTEST_AT
-        local function colourAt(at)
-            local t = at >= peak and (at - peak) / math.max(1, goldRight - peak)
-                or (peak - at) / math.max(1, peak - goldLeft)
-            t = math.min(1, math.max(0, t))
-            local colour = 0
-            for shift = 24, 8, -8 do
-                local a, b = (LIGHT >> shift) & 0xFF, (EDGE >> shift) & 0xFF
-                colour = colour | (math.floor(a + (b - a) * t + 0.5) << shift)
-            end
-            return colour | 0xFF
-        end
-        -- An arm (convex) cut to left <= x <= right.
-        local function clip(polygon, left, right)
-            local function side(points, keep, cutAt)
-                local out = {}
-                for index, current in ipairs(points) do
-                    local previous = points[(index - 2) % #points + 1]
-                    local inCurrent, inPrevious = keep(current[1]), keep(previous[1])
-                    if inCurrent ~= inPrevious then
-                        local t = (cutAt - previous[1]) / (current[1] - previous[1])
-                        out[#out + 1] = { cutAt, previous[2] + (current[2] - previous[2]) * t }
-                    end
-                    if inCurrent then out[#out + 1] = current end
-                end
-                return out
-            end
-            local points = side(polygon, function(px) return px >= left end, left)
-            if #points == 0 then return points end
-            return side(points, function(px) return px <= right end, right)
-        end
-        local step = math.max(2, math.ceil(width / 32))
-        for left = goldLeft, goldRight - 1, step do
-            local right = math.min(goldRight, left + step)
-            local colour = colourAt(right <= peak and left or left >= peak and right or peak) -- (its outer side)
-            for _, polygon in ipairs(arms) do
-                local points = clip(polygon, left, right)
-                local n = #points
-                if n >= 3 then
-                    for index, p in ipairs(points) do points[index] = { math.floor(p[1] + 0.5), math.floor(p[2] + 0.5) } end
-                    for _, from in ipairs({ 1, n // 2 + 1 }) do
-                        for k = 1, n - 2 do
-                            local a = points[from]
-                            local b = points[(from + k - 1) % n + 1]
-                            local d = points[(from + k) % n + 1]
-                            c:AddTriangle(a[1], a[2], b[1], b[2], d[1], d[2], colour)
-                        end
-                    end
-                end
-            end
-        end
         return c
     end)
     if not ok then return nil end
+    -- Drawn (again) with only what's from top to bottom (down it) showing.
+    local function draw(top, bottom)
+        pcall(function() canvas:Clear() end)
+        if bottom <= top then return end -- (none of it in view)
+        for _, piece in ipairs(pieces) do
+            local points = piece[1]
+            if top > 0 then points = cut(points, 2, top, true) end
+            if #points >= 3 and bottom < height then points = cut(points, 2, bottom, false) end
+            local n = #points
+            if n >= 3 then
+                local corners = {}
+                for index, point in ipairs(points) do
+                    corners[index] = { math.floor(point[1] + 0.5), math.floor(point[2] + 0.5) }
+                end
+                for _, from in ipairs(piece[3] and { 1, n // 2 + 1 } or { 1 }) do
+                    for k = 1, n - 2 do
+                        local a = corners[from]
+                        local b = corners[(from + k - 1) % n + 1]
+                        local d = corners[(from + k) % n + 1]
+                        pcall(function() canvas:AddTriangle(a[1], a[2], b[1], b[2], d[1], d[2], piece[2]) end)
+                    end
+                end
+            end
+        end
+    end
+    self.chevron = { canvas = canvas, y = y, height = height, draw = draw, shown = nil }
+    self:ClipChevron()
     bindWheel(canvas, self.page)
     self.components[#self.components + 1] = canvas
     return canvas
+end
+
+-- The chevron (Flow:Chevron) drawn again if the part of it in view has changed (the page scrolled):
+-- only that part showing. Every frame.
+function Flow:ClipChevron()
+    local chevron = self.chevron
+    if chevron == nil then return end
+    local top, bottom = 0, chevron.height
+    pcall(function()
+        local scroll = self.page._scroll
+        local viewTop = scroll.scrollY or 0
+        local viewHeight = scroll.height
+        if type(viewHeight) == "number" and viewHeight > 0 then
+            top = math.max(0, math.min(chevron.height, viewTop - chevron.y))
+            bottom = math.max(top, math.min(chevron.height, viewTop + viewHeight - chevron.y))
+        end
+    end)
+    local key = top .. ":" .. bottom
+    if chevron.shown == key then return end
+    chevron.shown = key
+    chevron.draw(top, bottom)
 end
 
 function Flow:Width()
@@ -914,7 +945,8 @@ end
 
 -- A continue box shown (no options): the game's continue button laid under the whole of the
 -- conversation's panel (the part in view) and its continue arrow, so a click anywhere on them carries
--- on. True if in place.
+-- on; in the current dialogue's own window (nothing else in it), under all of its inside (bounds: the
+-- room round the panel too; its title bar still moves it). True if in place.
 local function placeContinueButton(target, flow, bounds)
     local livePanel = flow and flow.livePanel or nil
     if livePanel == nil or target == nil then
@@ -938,6 +970,10 @@ local function placeContinueButton(target, flow, bounds)
     if not (ok and rect) then
         OptionButtons.placeContinue(nil)
         return false
+    end
+    if target == active.window and bounds ~= nil then
+        rect = { x = math.floor(bounds.x), y = math.floor(bounds.y), width = math.floor(bounds.width),
+            height = math.floor(bounds.height) }
     end
     if OptionButtons.placeContinue(rect, bounds) then
         startPassThrough(target, flow, rect, { rect }, livePanel.background)
@@ -1094,10 +1130,11 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     local iconsWidth = bare and PANEL_PAD or PANEL_PAD + ICON_SIZE * 2 + ICON_GAP * 2
     -- Continued from here ("replace native dialogue UI": the game's continue button under it): a continue
     -- arrow (">") while the game shows a box to continue, ARROW_LINES lines of text tall, ARROW_RATIO as
-    -- wide, ARROW_SPACE from the panel's bottom (its top with "newest at the top"); in a panel shorter than
-    -- that, as tall as the panel leaves with ARROW_SPACE above and below it. Its point ARROW_GAP in from the
-    -- box's right edge (the window's, past the room kept for a scrollbar, for the current dialogue's window;
-    -- the panel's in the reader). The lines keep clear of it at its widest. (The panel has no icons while
+    -- wide, ARROW_SPACE from the panel's bottom (its top with "newest at the top"; centred in the current
+    -- dialogue's own window); in a panel shorter than that, as tall as the panel leaves with ARROW_SPACE
+    -- above and below it. Its point ARROW_GAP in from the
+    -- box's right edge (the window's, past the room kept for a scrollbar, for the current dialogue's window,
+    -- unless a scrollbar shows there; the panel's in the reader). The lines keep clear of it at its widest. (The panel has no icons while
     -- it's continued here: no X while it's going on, no expand arrow while it can't be collapsed.)
     local continueArrow = isOpen and inProgress and OptionButtons.enabled and Settings.values.hideContinueArrow ~= true
         and OptionButtons.continueShowing()
@@ -1109,11 +1146,26 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     if isOpen then
         -- Expanded, the lines name every speaker, so the panel starts straight with them; the
         -- first line leaves room for the icons.
-        if continueArrow then
-            -- (the room kept free on the right: as far as the arrow at its widest comes into the panel, and a gap)
-            flow.rightReserve = math.max(0, x + width - (arrowEdge - ARROW_GAP - arrowWidthFor(arrowMost))) + PANEL_PAD
-        end
+        -- (the room kept free on the right: as far as the arrow at its widest comes into the panel, and a gap)
+        local function reserve() return math.max(0, x + width - (arrowEdge - ARROW_GAP - arrowWidthFor(arrowMost))) + PANEL_PAD end
+        local mark, startY = #flow.components, flow.y
+        if continueArrow then flow.rightReserve = reserve() end
         addLines(flow, conversation, style, iconsWidth, bare)
+        -- In the current dialogue's window, the arrow goes in the room kept for a scrollbar, unless the lines
+        -- are too tall for the window (a scrollbar shows there): then laid out again with it left of that.
+        if continueArrow and bare then
+            local okView, viewHeight = pcall(function() return viewArea(flow.page).height end)
+            if okView and type(viewHeight) == "number" and flow.top + flow.y + PANEL_PAD + PAD > viewHeight then
+                arrowEdge = x + width
+                for index = #flow.components, mark + 1, -1 do
+                    pcall(function() flow.components[index]:Destroy() end)
+                    flow.components[index] = nil
+                end
+                flow.y, flow.liveOptions = startY, nil
+                flow.rightReserve = reserve()
+                addLines(flow, conversation, style, iconsWidth, bare)
+            end
+        end
         flow.rightReserve = nil
     else
         local title, isPlayer = conversationTitle(conversation)
@@ -1142,6 +1194,7 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
         local arrowTall = math.max(8, math.min(arrowMost, roomBottom - roomTop))
         local arrowWidth = arrowWidthFor(arrowTall)
         local arrowY = Settings.values.newestOnTop == true and roomTop or roomBottom - arrowTall
+        if bare then arrowY = math.floor(y + (height - arrowTall) / 2) end -- (the current dialogue's window: centred)
         continueArrow = flow:Chevron(arrowEdge - ARROW_GAP - arrowWidth, arrowY, arrowWidth, arrowTall)
     end
     -- Can't be collapsed: its options are picked here, or it stands in for the dialogue box.
@@ -3072,6 +3125,9 @@ function Reader.tick(dt)
     if window ~= nil then tickSearch(dt) end
     if window ~= nil then NumberField.tick(dt) end -- arrows held down
     tickActive(dt)
+    -- The continue arrows cut to the part of their page in view (as it scrolls).
+    if dialogueFlow ~= nil then dialogueFlow:ClipChevron() end
+    if active.flow ~= nil then active.flow:ClipChevron() end
 
     -- The game's dialogue box under the window (if the setting is on), then the option buttons in it.
     -- It goes within the window's border at the sides and bottom (it would show through the border's
