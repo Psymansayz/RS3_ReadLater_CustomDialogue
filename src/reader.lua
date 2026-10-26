@@ -266,15 +266,18 @@ end
 -- Clicks go through it (the game's continue button is laid under it: placeContinueButton).
 function Flow:Chevron(x, y, width, height)
     local EDGE, LIGHT, LIGHTEST_AT = 0x9D7736FF, 0xFAD794FF, 0.45 -- (LIGHTEST_AT: of the width, from the left)
-    local OUTLINE, OUTLINE_COLOUR = 2, 0x000000FF
-    local FADE = { 0x00000040, 0x00000080 } -- (the outermost first)
+    -- Its strokes at full size from 100 tall, thinner below (a line of text tall, it'd be all outline).
+    local size = math.max(0, math.min(1, height / 100))
+    local GOLD = math.max(2, math.floor(6 * size + 0.5)) -- the gold across an arm
+    local OUTLINE, OUTLINE_COLOUR = math.max(1, math.floor(2 * size + 0.5)), 0x000000FF
+    local FADE = size >= 0.6 and { 0x00000040, 0x00000080 } or { 0x00000060 } -- (the outermost first)
     local ok, canvas = pcall(function()
         local c = ui.Canvas.new(self.page.content)
         c:SetPos(x, y)
         c:SetSize(width, height)
         c.clickthrough = true
         pcall(function() c.enabled = false end)
-        local thickness = 6 + (OUTLINE + #FADE) * 2 -- across an arm, the outline and its fade included
+        local thickness = GOLD + (OUTLINE + #FADE) * 2 -- across an arm, the outline and its fade included
         local middle = height / 2
         -- (an arm's width along the x axis, for that thickness across its slant)
         local across = math.min(width * 0.6, thickness * math.sqrt(width * width + middle * middle) / middle)
@@ -641,7 +644,8 @@ local function addOtherOptions(flow, line, labelY)
         if n ~= line.chosen then others[#others + 1] = n .. ". " .. TextClean.escape(option) end
     end
     if #others == 0 or SPRITES.info == nil then return end
-    local x = PAD + flow:Width() - PANEL_PAD - INFO_SIZE
+    -- (left of the room kept for the continue arrow, if any)
+    local x = PAD + flow:Width() - math.max(PANEL_PAD, flow.rightReserve or 0) - INFO_SIZE
     local icon = flow:Sprite(SPRITES.info, x, labelY + 2, INFO_SIZE)
     if flow:Tooltip(icon, table.concat(others, "<br>")) == nil then return end
     if SPRITES.infoHover then
@@ -1014,8 +1018,9 @@ local function addLines(flow, conversation, style, firstRight, noNames)
                 lastSpeaker = nil
             end
             if chosen then
+                -- (clear of its "i", which goes left of the room kept for the continue arrow)
                 local top = speech(line.speaker, line.chosen .. ". " .. TextClean.escape(chosen), v.playerColour,
-                    PANEL_PAD + INFO_SIZE + ICON_GAP)
+                    math.max(PANEL_PAD, flow.rightReserve or 0) + INFO_SIZE + ICON_GAP)
                 addOtherOptions(flow, line, top)
             else
                 -- Left without choosing (or the pick wasn't seen): every option, one per line, under the
@@ -1087,53 +1092,28 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     flow.y = top + PANEL_PAD
     local iconsWidth = bare and PANEL_PAD or PANEL_PAD + ICON_SIZE * 2 + ICON_GAP * 2
     -- Continued from here ("replace native dialogue UI": the game's continue button under it): a continue
-    -- arrow (">") down its right side while the game shows a box to continue, as tall as the panel (in the
-    -- reader, below its icons) and ARROW_RATIO as wide, its point ARROW_GAP in from the box's right edge (the
-    -- window's, past the room kept for a scrollbar, for the current dialogue's window; the panel's in the
-    -- reader). Its width follows the panel's height, which follows how the lines wrap beside it: they're
-    -- laid out again (a few times at most) until the room they leave is enough.
+    -- arrow (">") while the game shows a box to continue, ARROW_LINES lines of text tall, ARROW_RATIO as
+    -- wide, ARROW_SPACE from the panel's bottom (its top with "newest at the top"); in a panel shorter than
+    -- that, as tall as the panel leaves with ARROW_SPACE above and below it. Its point ARROW_GAP in from the
+    -- box's right edge (the window's, past the room kept for a scrollbar, for the current dialogue's window;
+    -- the panel's in the reader). The lines keep clear of it at its widest. (The panel has no icons while
+    -- it's continued here: no X while it's going on, no expand arrow while it can't be collapsed.)
     local continueArrow = isOpen and inProgress and OptionButtons.enabled and Settings.values.hideContinueArrow ~= true
         and OptionButtons.continueShowing()
         and flow == select(2, liveTarget()) and (bare or conversation == History.currentConversation())
-    local ARROW_RATIO, ARROW_GAP = 0.4, 10
+    local ARROW_RATIO, ARROW_GAP, ARROW_LINES, ARROW_SPACE = 0.4, 10, 5, 8
     local arrowEdge = bare and x + width + SCROLLBAR_RESERVE + PAD or x + width
-    local arrowTop = bare and y or y + PANEL_PAD + ICON_SIZE
-    local function panelBottom() -- the panel's bottom on the page, for the lines laid out so far
-        local bottom = math.max(flow.y, top + PANEL_PAD + ICON_SIZE) + PANEL_PAD
-        if fill then
-            local okView, viewHeight = pcall(function() return viewArea(flow.page).height end)
-            if okView and type(viewHeight) == "number" then bottom = math.max(bottom, viewHeight - flow.top - PAD) end
-        end
-        return flow.top + bottom
-    end
-    local function arrowWidthFor(bottom) return math.max(8, math.floor((bottom - arrowTop) * ARROW_RATIO)) end
-    local arrowWidth = nil
+    local arrowMost = math.floor(Flow.Measure("A", style.body, flow:Width()) * ARROW_LINES)
+    local function arrowWidthFor(height) return math.max(8, math.floor(height * ARROW_RATIO)) end
     if isOpen then
         -- Expanded, the lines name every speaker, so the panel starts straight with them; the
         -- first line leaves room for the icons.
         if continueArrow then
-            local mark, startY = #flow.components, flow.y
-            arrowWidth = arrowWidthFor(panelBottom())
-            for attempt = 1, 3 do
-                -- (the room kept free on the right: as far as the arrow comes into the panel, and a gap)
-                flow.rightReserve = math.max(0, x + width - (arrowEdge - ARROW_GAP - arrowWidth)) + PANEL_PAD
-                addLines(flow, conversation, style, iconsWidth, bare)
-                flow.rightReserve = nil
-                local needed = arrowWidthFor(panelBottom())
-                if needed <= arrowWidth or attempt == 3 then
-                    arrowWidth = needed
-                    break
-                end
-                arrowWidth = needed -- (wider than the room left: laid out again with more)
-                for index = #flow.components, mark + 1, -1 do
-                    pcall(function() flow.components[index]:Destroy() end)
-                    flow.components[index] = nil
-                end
-                flow.y, flow.liveOptions = startY, nil
-            end
-        else
-            addLines(flow, conversation, style, iconsWidth, bare)
+            -- (the room kept free on the right: as far as the arrow at its widest comes into the panel, and a gap)
+            flow.rightReserve = math.max(0, x + width - (arrowEdge - ARROW_GAP - arrowWidthFor(arrowMost))) + PANEL_PAD
         end
+        addLines(flow, conversation, style, iconsWidth, bare)
+        flow.rightReserve = nil
     else
         local title, isPlayer = conversationTitle(conversation)
         local query = flow == dialogueFlow and searchText(search.dialogue) or ""
@@ -1157,8 +1137,11 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     if border then border:SetSize(width, height) end
     -- The continue arrow (see above).
     if continueArrow then
-        continueArrow = flow:Chevron(arrowEdge - ARROW_GAP - arrowWidth, arrowTop, arrowWidth,
-            math.max(arrowWidth, y + height - arrowTop))
+        local roomTop, roomBottom = y + ARROW_SPACE, y + height - ARROW_SPACE
+        local arrowTall = math.max(8, math.min(arrowMost, roomBottom - roomTop))
+        local arrowWidth = arrowWidthFor(arrowTall)
+        local arrowY = Settings.values.newestOnTop == true and roomTop or roomBottom - arrowTall
+        continueArrow = flow:Chevron(arrowEdge - ARROW_GAP - arrowWidth, arrowY, arrowWidth, arrowTall)
     end
     -- Can't be collapsed: its options are picked here, or it stands in for the dialogue box.
     local fixed = function() return bare or singleConversation() or isLockedOpen(conversation) end
@@ -1166,7 +1149,10 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     local deleteX = x + width - PANEL_PAD - ICON_SIZE
     local iconY = y + PANEL_PAD
     local arrowID = isOpen and SPRITES.expanded or SPRITES.collapsed
-    if arrowID and not bare and not singleConversation() then flow:Sprite(arrowID, deleteX - ICON_GAP - ICON_SIZE, iconY, ICON_SIZE) end
+    -- (none on the dialogue in progress picked here: always expanded, isLockedOpen)
+    if arrowID and not bare and not singleConversation() and not isLockedOpen(conversation) then
+        flow:Sprite(arrowID, deleteX - ICON_GAP - ICON_SIZE, iconY, ICON_SIZE)
+    end
 
     -- The background takes the panel's clicks; labels and the arrow let them through. With clicks let
     -- through the reader, one that can't be opened or closed lets them through too.

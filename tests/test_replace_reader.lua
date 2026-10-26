@@ -33,7 +33,11 @@ for line in io.lines(TESTS_DIR .. "/fonts.txt") do
 end
 config = { Font = { FromID = function(fontID)
     if fontSize[fontID] == nil then return nil end
-    return { baseline = 0, GetStringHeightAndLineCount = function() return fontSize[fontID] + 4, 1 end,
+    -- (text wrapped at 7 a character, at least 70 across, but for short text: one line)
+    return { baseline = 0, GetStringHeightAndLineCount = function(_, text, width)
+            local lines = (type(text) == "string" and #text > 200) and math.ceil(#text * 7 / math.max(70, width or 0)) or 1
+            return (fontSize[fontID] + 4) * lines, lines
+        end,
         GetStringWidth = function(_, text) return #text * 7 end }
 end } }
 Player = { GetEntity = function() return { displayName = "Zezima" } end }
@@ -298,21 +302,45 @@ local function arrows()
     return found
 end
 Settings.values.activeDialogueWindow = false
+-- (a long conversation: the arrow goes with the line being spoken, not the whole of it)
+for n = 1, 8 do History.addLine({ role = "npc", speaker = "Bob", text = "More about axes, part " .. n .. "." }, false) end
+History.addLine({ role = "npc", speaker = "Bob", text = "And that's all about axes." }, false)
 CONTINUE_SHOWING = true
 OptionButtons.onContinueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 local found = arrows()
 assert(#found == 1, "the arrow: " .. #found)
--- Down the right edge of the dialogue's panel (its stand-in background), from below its icons to its bottom.
-local panel
-for _, c in ipairs(pages[1].content.children) do
-    if not c.destroyed and c.fill == true and c.rgba == backdrop then panel = c end
+-- At the right of the dialogue's panel (its stand-in background), 8 above its bottom, 5 lines of text tall
+-- (or, in a shorter panel, all of it but 8 above and below), however long the conversation or its lines.
+local function findPanel()
+    local found
+    for _, c in ipairs(pages[1].content.children) do
+        if not c.destroyed and c.fill == true and c.rgba == backdrop then found = c end
+    end
+    return found
 end
+local function lowest(content)
+    local found
+    for _, c in ipairs(pages[1].content.children) do
+        if not c.destroyed and c.content == content and (found == nil or c.y > found.y) then found = c end
+    end
+    return found
+end
+local panel = findPanel()
 assert(panel ~= nil, "the dialogue's panel")
 local arrow = found[1]
 assert(arrow.x + arrow.width == panel.x + panel.width - 10, ("10 in from its right edge: %d vs %d"):format(arrow.x + arrow.width, panel.x + panel.width))
-assert(arrow.y == panel.y + 8 + 20, "below its icons: " .. arrow.y - panel.y)
-assert(arrow.y + arrow.height == panel.y + panel.height, "down to its bottom")
+local textLine = lowest("Axes!").height -- (one line of text)
+local function arrowTall(p) return math.min(textLine * 5, p.height - 16) end
+assert(arrow.height == arrowTall(panel), ("5 lines tall: %d vs %d"):format(arrow.height, arrowTall(panel)))
+assert(arrow.y + arrow.height == panel.y + panel.height - 8, "8 above its bottom")
+-- No expand arrow on it: it's always expanded while it's the dialogue in progress picked here.
+local expand = id.Sprite.RS3_ICON_DIRECTION_DOWN_32PX_2
+for _, c in ipairs(pages[1].content.children) do
+    if not c.destroyed and c.spriteID == expand and c.y >= panel.y and c.y < panel.y + panel.height then
+        error("an expand arrow on the dialogue in progress")
+    end
+end
 -- As wide as 0.4 of its height (so it keeps its shape however tall).
 assert(arrow.width == math.max(8, math.floor(arrow.height * 0.4)), ("0.4 of its height across: %d for %d"):format(arrow.width, arrow.height))
 -- Drawn, not a sprite: a ">" of filled triangles (no slanted lines) across its whole height, its point
@@ -322,6 +350,8 @@ assert(arrow.width == math.max(8, math.floor(arrow.height * 0.4)), ("0.4 of its 
 assert(#arrow.lines == 0 and #arrow.triangles > 8, "filled triangles: " .. #arrow.triangles)
 assert(arrow.clickthrough == true, "clicks go through it")
 local mid = math.floor(arrow.height / 2)
+-- (its strokes thinner below 100 tall: then one fade, not two)
+local fades = math.min(1, arrow.height / 100) >= 0.6 and { 0x00000040, 0x00000080 } or { 0x00000060 }
 local atPoint = 0
 local leftmost, rightmost, lightest = nil, nil, nil
 local function brightness(colour) return (colour >> 24) + ((colour >> 16) & 0xFF) + ((colour >> 8) & 0xFF) end
@@ -330,7 +360,7 @@ for _, t in ipairs(arrow.triangles) do
     assert(math.type(t[2]) == "integer" and math.type(t[4]) == "integer" and math.type(t[6]) == "integer", "whole numbers")
     for v = 1, 5, 2 do
         assert(t[v] >= 0 and t[v] <= arrow.width and t[v + 1] >= 0 and t[v + 1] <= arrow.height, "inside it")
-        if t.colour == 0x00000040 and t[v] == arrow.width and t[v + 1] == mid then atPoint = atPoint + 1 end
+        if t.colour == fades[1] and t[v] == arrow.width and t[v + 1] == mid then atPoint = atPoint + 1 end
     end
     if t.colour & 0xFFFFFF00 == 0 then
         assert(not goldStarted, "the outline behind the gold")
@@ -351,10 +381,10 @@ for _, t in ipairs(arrow.triangles) do
     end
     ::continue::
 end
-assert(black == 16 and gold > 8, ("an outline and the gold: %d, %d"):format(black, gold))
+assert(black == #fades * 4 + 8 and gold > 8, ("an outline and the gold: %d, %d"):format(black, gold))
 -- (the fade, faintest first, two triangles an arm, then the solid outline)
 for index, colour in ipairs(blacks) do
-    local expected = index <= 4 and 0x00000040 or index <= 8 and 0x00000080 or 0x000000FF
+    local expected = fades[(index - 1) // 4 + 1] or 0x000000FF
     assert(colour == expected, ("outline triangle %d: %08X"):format(index, colour))
 end
 assert(atPoint >= 2, "both arms meet at the point")
@@ -383,6 +413,50 @@ for _, c in ipairs(pages[1].content.children) do
         assert(c.x + c.width <= arrow.x, "a line clear of the arrow: " .. c.content)
     end
 end
+-- An option picked last: its "i" moved left of the arrow, its text clear of the "i".
+History.addLine({ role = "choice", speaker = "Zezima", text = "Select an Option", options = { "Yes.", "No." } }, false)
+local choice = History.currentConversation().lines[#History.currentConversation().lines]
+choice.chosen = 1
+History.touch(choice)
+Reader.dialogueChanged()
+OptionButtons.onContinueChanged()
+for _ = 1, 3 do Reader.tick(0.5) end
+arrow = arrows()[1]
+local info = id.Sprite.RS3_ICON_INFO_21PX_2
+local icon
+for _, c in ipairs(pages[1].content.children) do
+    if not c.destroyed and c.spriteID == info and (icon == nil or c.y > icon.y) then icon = c end
+end
+local picked = lowest("1. Yes.")
+assert(icon and picked, "the picked option and its i")
+assert(icon.x + icon.width <= arrow.x, ("the i left of the arrow: %d vs %d"):format(icon.x + icon.width, arrow.x))
+assert(picked.x + picked.width <= icon.x, ("the option clear of the i: %d vs %d"):format(picked.x + picked.width, icon.x))
+-- A line wrapped onto many lines (a narrow window): still 5 lines tall, against the panel's bottom.
+History.addLine({ role = "npc", speaker = "Hans", text = string.rep("Words go on and on. ", 40) }, false)
+OptionButtons.onContinueChanged()
+for _ = 1, 3 do Reader.tick(0.5) end
+arrow, panel = arrows()[1], findPanel()
+local long = lowest(string.rep("Words go on and on. ", 40))
+assert(long ~= nil and long.height > textLine * 5, "wrapped onto more than 5 lines: " .. tostring(long and long.height))
+assert(arrow.height == textLine * 5 and arrow.y + arrow.height == panel.y + panel.height - 8, "5 lines, 8 above the bottom")
+assert(arrow.width == math.max(8, math.floor(arrow.height * 0.4)), "as wide as that height calls for")
+-- "Newest at the top": 8 below the panel's top.
+Settings.values.newestOnTop = true
+OptionButtons.onContinueChanged()
+for _ = 1, 3 do Reader.tick(0.5) end
+arrow, panel = arrows()[1], findPanel()
+assert(arrow.height == textLine * 5 and arrow.y == panel.y + 8, ("8 below its top: %d vs %d"):format(arrow.y, panel.y + 8))
+Settings.values.newestOnTop = false
+OptionButtons.onContinueChanged()
+for _ = 1, 3 do Reader.tick(0.5) end
+-- A panel shorter than 5 lines (a new conversation's first line): as tall as it leaves, 8 above and below.
+History.addLine({ role = "npc", speaker = "Hans", text = "Hi." }, true)
+OptionButtons.onContinueChanged()
+for _ = 1, 3 do Reader.tick(0.5) end
+arrow, panel = arrows()[1], findPanel()
+assert(arrow ~= nil and panel ~= nil and panel.height - 16 < textLine * 5, "a short panel")
+assert(arrow.y == panel.y + 8 and arrow.y + arrow.height == panel.y + panel.height - 8,
+    ("centred, 8 above and below: %d..%d in %d..%d"):format(arrow.y, arrow.y + arrow.height, panel.y, panel.y + panel.height))
 -- Hidden by its setting: gone, and back when it's shown again.
 Settings.values.hideContinueArrow = true
 OptionButtons.onContinueChanged()
