@@ -16,8 +16,9 @@ local Capture = {}
 -- Callbacks set by main.lua.
 Capture.onLine = nil      -- function(line, startNew, separate): separate = a panel of its own that
                           -- doesn't interrupt the conversation in progress
-Capture.onBookPage = nil  -- function(title, pageNumber, paragraphs, more): more = the book goes on past
-                          -- this view (its next page arrow showing), nil if that can't be told
+Capture.onBookPage = nil  -- function(title, pageNumber, paragraphs, more, source): more = the book goes
+                          -- on past this view (its next page arrow showing), nil if that can't be told;
+                          -- source = what it was opened from ("obj:<id>", "loc:<id>"), nil if not known
 Capture.onChoiceMade = nil -- function(line): an already reported choice line got its `chosen` option
 Capture.onConversationChanged = nil -- function(): Capture.inConversation() changed
 Capture.onChatLine = nil -- function(line, group): a chatbox dialogue line outside a conversation;
@@ -450,16 +451,27 @@ local lastSubject = nil
 local SUBJECT_TICKS = 17
 local serverTicks = 0 -- Capture.poll calls (one per server tick)
 
+-- Its name, and which thing it is ("obj:<id>" for an item, "loc:<id>" for a thing in the world, nil
+-- if not known): two different items can share a name ("Notes"), and their documents are kept apart.
 local function subjectOf(entry, entryType)
-    local name = nil
-    pcall(function() name = entry.componentData.objConfig.name end) -- an item in an interface (the inventory)
-    if name == nil or name == "" then pcall(function() name = entry.objData.config.name end) end -- on the floor
-    if name == nil or name == "" then pcall(function() name = entry.locData.config.name end) end -- in the world
+    local name, source = nil, nil
+    local function from(kind, read)
+        if name ~= nil and name ~= "" then return end
+        pcall(function()
+            local config = read()
+            name = config.name
+            if config.id ~= nil then source = kind .. ":" .. tostring(config.id) end
+        end)
+    end
+    from("obj", function() return entry.componentData.objConfig end) -- an item in an interface (the inventory)
+    from("obj", function() return entry.objData.config end)           -- on the floor
+    from("loc", function() return entry.locData.config end)           -- in the world
     if (name == nil or name == "") and (entryType == ENTRY_INTERFACE or entryType == ENTRY_OBJ or entryType == ENTRY_LOC) then
         pcall(function() name = TextClean.plain(entry.subjectText) end)
     end
     name = type(name) == "string" and TextClean.plain(name) or ""
-    return name ~= "" and name or nil
+    if name == "" then return nil end
+    return name, source
 end
 
 -- Event.MiniMenuEntrySelected: a click continuing a dialogue box (and maybe picking an option), or
@@ -481,8 +493,8 @@ function Capture.onMiniMenuEntrySelected(entry)
         noteContinue()
     else
         noteInteraction()
-        local name = subjectOf(entry, entryType)
-        lastSubject = name and { name = name, at = serverTicks } or nil
+        local name, source = subjectOf(entry, entryType)
+        lastSubject = name and { name = name, source = source, at = serverTicks } or nil
     end
     Capture.requestPoll() -- the next box (or a first one) may be on its way
     if Capture.debug and conversationOpen then
@@ -1026,7 +1038,7 @@ end
 
 -- Splits lines into one or two pages by x (left and right page of an open book), each sorted by y,
 -- and reports every page with text. Skips views already reported.
-local function emitDocument(spec, title, lines, numbers, subject, more)
+local function emitDocument(spec, title, lines, numbers, subject, more, source)
     if #lines == 0 then return end
     table.sort(numbers, function(a, b) return a.x < b.x end)
     title = documentTitle(title, lines, #numbers > 0, subject)
@@ -1066,13 +1078,13 @@ local function emitDocument(spec, title, lines, numbers, subject, more)
             if Capture.debug then
                 print("[read_later] captured '" .. title .. "' page " .. tostring(page.number or 0) .. " from " .. spec.name)
             end
-            if Capture.onBookPage then Capture.onBookPage(title, page.number or 0, page.paragraphs, more) end
+            if Capture.onBookPage then Capture.onBookPage(title, page.number or 0, page.paragraphs, more, source) end
         end
     end
 end
 
--- interfaceID -> the name of what an open document was opened from (false: not known), kept while
--- it's open so every page it shows goes under the same name.
+-- interfaceID -> what an open document was opened from, { name, source } (false: not known), kept
+-- while it's open so every page it shows goes under the same name.
 local documentSubject = {}
 
 local function pollDocuments()
@@ -1082,14 +1094,19 @@ local function pollDocuments()
         if isLoaded(interfaceID) then
             if documentSubject[interfaceID] == nil then -- just opened
                 local recent = lastSubject ~= nil and serverTicks - lastSubject.at <= SUBJECT_TICKS
-                documentSubject[interfaceID] = recent and lastSubject.name or false
+                documentSubject[interfaceID] = recent and { name = lastSubject.name, source = lastSubject.source } or false
                 if Capture.debug then
-                    print("[read_later] document " .. spec.name .. " opened from: " .. tostring(documentSubject[interfaceID]))
+                    local subject = documentSubject[interfaceID]
+                    print("[read_later] document " .. spec.name .. " opened from: "
+                        .. (subject and (subject.name .. " (" .. tostring(subject.source) .. ")") or "false"))
                 end
             end
             local read = spec.firstLine ~= nil and readKnownDocument or readGenericDocument
             local title, lines, numbers, more = read(spec)
-            if lines ~= nil then emitDocument(spec, title, lines, numbers, documentSubject[interfaceID] or nil, more) end
+            local subject = documentSubject[interfaceID] or nil
+            if lines ~= nil then
+                emitDocument(spec, title, lines, numbers, subject and subject.name, more, subject and subject.source)
+            end
         else
             lastDocumentSignature[interfaceID] = nil
             documentSubject[interfaceID] = nil

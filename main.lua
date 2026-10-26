@@ -107,9 +107,10 @@ Capture.onChoiceMade = function(line)
     Reader.dialogueChanged()
 end
 
-Capture.onBookPage = function(title, number, paragraphs, more)
+Capture.onBookPage = function(title, number, paragraphs, more, source)
     if not useCurrentCharacter() then return end
-    if History.setBookPage(title, number, paragraphs, more) then Reader.bookChanged(title) end
+    local changed, key = History.setBookPage(title, number, paragraphs, more, source)
+    if changed then Reader.bookChanged(key) end
 end
 
 Settings.load()
@@ -126,6 +127,14 @@ Reader.onTitleBarsChanged = function()
     ChatHeads.rebuild()
 end
 ChatHeads.init(PrettyUI)
+-- A chat head panel closed with its X: no longer always shown (that panel's setting off).
+ChatHeads.onClosed = function(kind)
+    local key = kind == "npc" and "chatHeadsAlwaysNpc" or "chatHeadsAlwaysPlayer"
+    if Settings.values[key] == true then
+        Settings.set(key, false)
+        Reader.settingChanged(key)
+    end
+end
 ChatHeads.debug = DEBUG
 OptionButtons.enabled = replaceNativeUI()
 OptionButtons.debug = DEBUG
@@ -170,11 +179,14 @@ end)
 Event.ServerLogic.Subscribe("read_later_capture", function()
     local v = Settings.values
     Capture.enabled.dialogue = v.captureDialogue
-    Capture.enabled.choices = v.captureChoices
+    Capture.enabled.choices = v.captureDialogue -- (option lists are part of the dialogue)
     Capture.enabled.books = v.captureBooks
     Capture.enabled.messages = v.captureMessages
     Capture.enabled.narration = v.captureNarration
-    Capture.enabled.chatbox = v.captureChatbox ~= false
+    -- Chatbox dialogue: as chosen, while the chat access permission is granted (the choice itself kept, so
+    -- it applies again once it's granted again).
+    local okAccess, access = pcall(function() return Plugin.HasPermission(PluginPermissions.chatAccess) end)
+    Capture.enabled.chatbox = v.captureChatbox ~= false and okAccess and access == true
     OptionButtons.enabled = replaceNativeUI()
     local ok, err = pcall(Capture.poll)
     if not ok then print("[read_later] capture error: " .. tostring(err)) end
@@ -190,7 +202,8 @@ Event.ServerLogic.Subscribe("read_later_capture", function()
         if okPrune and pruned then Reader.dialogueChanged() end
     end
     ChatHeads.enabled = v.chatHeadPanels ~= false
-    ChatHeads.alwaysVisible = v.chatHeadsAlways == true
+    ChatHeads.alwaysVisible.npc = v.chatHeadsAlwaysNpc == true
+    ChatHeads.alwaysVisible.player = v.chatHeadsAlwaysPlayer == true
     ChatHeads.headsOnly = v.chatHeadsOnly == true
     ChatHeads.followScreen = v.chatHeadsFollow == true
     local okHeads, headsErr = pcall(ChatHeads.update, Capture.heads, Capture.dialogueShowing)
@@ -259,6 +272,7 @@ Event.OptionalPermissionChanged.Subscribe("read_later_permissions", function(e)
     if not ok or name ~= "chatAccess" then return end
     if DEBUG then print("[read_later] chat access " .. (enabled and "granted" or "revoked")) end
     if enabled then subscribeChat() end
+    Reader.chatAccessChanged() -- the setting greyed out, or back as it was
 end)
 
 Event.KeyDown.Subscribe("read_later_choice", function(e)

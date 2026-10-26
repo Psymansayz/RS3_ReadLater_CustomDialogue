@@ -2,7 +2,9 @@
 --
 -- conversations: oldest first, each { id, title, startedAt, lines = { line... } }
 --   line: { role = "npc" | "player" | "narration" | "choice", speaker, text, options, time }
--- books: most recently read first, each { id, title, updatedAt, pages = { { number, paragraphs, more }... } }
+-- books: most recently read first, each { id, title, source, updatedAt, pages = { { number, paragraphs, more }... } }
+--   (source: what it was opened from, "obj:<id>" / "loc:<id>", nil if not known: books of the same title
+--   from different things are kept apart)
 --   (more: the book went on past that page when it was read, its next page arrow showing; nil if unknown)
 --   paragraph: { text, heading }
 --
@@ -224,20 +226,35 @@ local function samePage(a, b)
     return true
 end
 
--- Stores one page of a book, keyed by title and page number (more: see books above). Returns true if
--- anything changed.
-function History.setBookPage(title, number, paragraphs, more)
-    local index = nil
+-- A book's key, telling it from others of the same title: its title, and what it came from if known.
+function History.bookKey(book)
+    if book.source == nil then return book.title end
+    return book.title .. "\1" .. book.source
+end
+
+-- Stores one page of a book, keyed by title, source and page number (more, source: see books above).
+-- A book of that title saved before its source was known takes this source. Returns true if anything
+-- changed, and the book's key.
+function History.setBookPage(title, number, paragraphs, more, source)
+    local index, unsourced = nil, nil
     for i, book in ipairs(History.books) do
-        if book.title == title then index = i break end
+        if book.title == title then
+            if book.source == source then index = i break end
+            if book.source == nil and unsourced == nil then unsourced = i end
+        end
     end
-    local book = index and History.books[index] or { title = title, pages = {} }
+    if index == nil and unsourced ~= nil and source ~= nil then
+        index = unsourced
+        History.books[index].source = source
+    end
+    local book = index and History.books[index] or { title = title, source = source, pages = {} }
+    local key = History.bookKey(book)
 
     local page = nil
     for _, existing in ipairs(book.pages) do
         if existing.number == number then page = existing break end
     end
-    if page ~= nil and samePage(page.paragraphs, paragraphs) and page.more == more and index == 1 then return false end
+    if page ~= nil and samePage(page.paragraphs, paragraphs) and page.more == more and index == 1 then return false, key end
 
     if page == nil then
         book.pages[#book.pages + 1] = { number = number, paragraphs = paragraphs, more = more }
@@ -253,7 +270,7 @@ function History.setBookPage(title, number, paragraphs, more)
     end
     while #History.books > MAX_BOOKS do forgetBook(table.remove(History.books)) end
     changedEntry(book)
-    return true
+    return true, key
 end
 
 -- A stored line was changed in place (a choice got its chosen option): its conversation is saved
