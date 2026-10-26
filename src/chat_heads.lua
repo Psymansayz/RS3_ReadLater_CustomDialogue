@@ -69,8 +69,8 @@ local function create(kind)
     local info = KINDS[kind]
     -- Where it was left, or beside the reader (Settings.headRect).
     local x, y, width, height = Settings.headRect(info.setting, parent.width, parent.height)
-    -- "Hide title bars": none (and no close button, which would sit over the head); moved by its top
-    -- edge instead (WindowStyle.addMoveGrip).
+    -- "Hide title bars": none (its close button small in the corner instead); moved by its top edge
+    -- instead (WindowStyle.addMoveGrip).
     local noTitle = Settings.values.hideTitleBars == true
     local panel = { shown = true, models = {}, keys = {}, anims = {}, noTitle = noTitle }
     local ok, err = pcall(function()
@@ -91,10 +91,13 @@ local function create(kind)
         print("[read_later] could not open the " .. info.title .. " panel: " .. tostring(err))
         return nil
     end
+    -- With no title bar, its close button small in the top right corner instead, below the move grip on
+    -- its top edge (which reaches 8 down).
     if noTitle then
         pcall(function()
-            panel.window.closeButton.hidden = true
-            panel.window.closeButton.clickthrough = true
+            local CLOSE, RIGHT, DOWN = 14, 6, 8
+            panel.window.closeButton:SetPos(-CLOSE - RIGHT, DOWN, 1.0)
+            panel.window.closeButton:SetSize(CLOSE, CLOSE)
         end)
     end
     -- Moves, resizes, fades and locks like the reader (with no title bar, moved by its top edge).

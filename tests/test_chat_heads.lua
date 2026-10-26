@@ -13,7 +13,9 @@ ui.Model = { new = function()
 local windows = {}
 local PrettyUI = { Window = { new = function(_, o)
   local w = { options = o, root = { hidden = false, x = o.x, y = o.y, width = o.width, height = o.height, MoveToFront = function() end },
-    titleDrag = { hidden = false, MoveToFront = function() end }, content = { width = 160, height = 180 }, background = {} }
+    titleDrag = { hidden = false, MoveToFront = function() end }, content = { width = 160, height = 180 }, background = {},
+    closeButton = { hidden = false, SetPos = function(self, x, y, xa) self.pos = { x, y, xa } end,
+      SetSize = function(self, width, height) self.size = { width, height } end } }
   function w:Show() self.root.hidden = false end
   function w:SetTitle(t) self.title = t end
   function w:_SyncOverlays() end
@@ -121,6 +123,26 @@ H.update({}) H.tick()
 H.enabled = false
 H.update({ npc = { { component = elen, speaker = "Elen" } } }) H.tick()
 assert(windows[1].root.hidden == true, "setting off: hidden")
+-- "Hide title bars": no title bar, but a small close button still, in the top right corner (below the move
+-- grip on its top edge), as clickable as ever.
+Settings.values.hideTitleBars = true
+-- (the move grip on its top edge: a layer)
+ui.Layer = { new = function()
+    return { hidden = false, SetPos = function() end, SetSize = function() end, Subscribe = function() end,
+        MoveToFront = function() end, Destroy = function() end, cursorConfig = {},
+        opConfig = { ClearOpCursors = function() end, SetOpCursor = function() end } }
+end }
+ui.Hook = ui.Hook or setmetatable({}, { __index = function(_, k) return k end })
+H.enabled = true
+H.update({ npc = { { component = elen, speaker = "Elen" } } }) H.tick()
+H.rebuild() -- (as the setting does: the panels made again)
+H.tick()
+local bare = windows[#windows]
+assert(bare.options.title == nil, "no title bar")
+assert(bare.closeButton.hidden ~= true and bare.closeButton.clickthrough ~= true, "its close button still there")
+assert(bare.closeButton.size[1] == 14 and bare.closeButton.size[2] == 14, "small")
+assert(bare.closeButton.pos[1] == -20 and bare.closeButton.pos[2] == 8 and bare.closeButton.pos[3] == 1.0, "in the top right corner")
+Settings.values.hideTitleBars = false
 H.destroy()
 assert(windows[1].destroyed and windows[2].destroyed)
 print("ok")
