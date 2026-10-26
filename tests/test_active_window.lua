@@ -99,6 +99,8 @@ local PrettyUI = { Window = { new = window }, Tooltip = { attach = function() re
 
 local Settings = require("src/settings")
 Settings.load()
+Settings.values.size, Settings.values.nameSize = 16, 16 -- (written when both defaulted to 16)
+Settings.values.npcNameColours = false -- (written when this defaulted to off)
 local History = require("src/history")
 History.load("x")
 local Reader = require("src/reader")

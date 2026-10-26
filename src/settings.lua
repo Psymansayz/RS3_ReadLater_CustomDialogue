@@ -57,20 +57,21 @@ Settings.FAMILIES = {
     { id = 22, label = "Scratched", named = { "LUC2_FONT_SCRATCH", "LUC2_FONT_SCRATCH_LARGE" } },
 }
 
--- nameFamily: this, the names and headings in the text's own family (its bold).
+-- nameFamily as saved by older versions for "same as text (bold)" (no longer offered: not every font has
+-- a bold): read as the default, Noto Sans Bold.
 Settings.SAME_FAMILY = 0
 
 local DEFAULTS = {
     family = 1,
-    nameFamily = 0,             -- names and headings' font (0: the text's, in bold)
-    size = 16,                  -- the text's size
-    nameSize = 16,              -- names and headings' size
-    paragraphGap = 6,
-    shadow = true,
+    nameFamily = 3,             -- names and headings' font: Noto Sans Bold (the default text font's bold)
+    size = 20,                  -- the text's size
+    nameSize = 18,              -- names and headings' size
+    paragraphGap = 3,
     chatHeadPanels = true,      -- floating panels showing who is talking (src/chat_heads.lua)
-    chatHeadsAlways = false,    -- ... shown even when nobody is talking (to arrange them)
+    chatHeadsAlwaysNpc = true,  -- ... the NPC's shown even when nobody is talking (off once its X closes it)
+    chatHeadsAlwaysPlayer = true, -- ... and yours
     chatHeadsOnly = false,      -- ... the panels invisible and click-through: only the heads show
-    chatHeadsFollow = false,    -- ... the heads turned by where their panel is on screen
+    chatHeadsFollow = true,     -- ... the heads turned by where their panel is on screen
     gameColours = true,         -- lines the game colours keep their colours
     welcomeDismissed = false,   -- the "nothing here yet" panel closed (not shown again)
     hideTitleBars = false,      -- the reader and the chat head panels without title bars (not the current dialogue's)
@@ -78,18 +79,18 @@ local DEFAULTS = {
     readerClickThroughChosen = false, -- ... as chosen here; until then, as the game's "click-through chatbox"
     newestOnTop = false,        -- newest conversations (and lines) at the top instead of the bottom
     centreNamesReader = false,  -- speakers' names centred in the reader's Dialogue tab
-    npcHeadWindow = { x = 80, y = 620, width = 180, height = 200 },
-    playerHeadWindow = { x = 280, y = 620, width = 180, height = 200 },
-    textColour = 0xE7D7B0FF,
-    accentColour = 0xF2C66DFF,  -- NPC names, headings, book titles
-    playerColour = 0x8FC3F0FF,  -- your character's name
+    -- (No x, y until moved: the NPC's starts left of the reader, yours right of it, Settings.headRect.)
+    npcHeadWindow = { width = 180, height = 200 },
+    playerHeadWindow = { width = 180, height = 200 },
+    textColour = 0xFFFF00FF,   -- yellow
+    accentColour = 0xFF00FFFF,  -- NPC names, headings, book titles (magenta)
+    playerColour = 0xCC66FFFF,  -- your character's name (purple-magenta)
     messageColour = 0xA9B7C6FF, -- "Game message" and "Narration" panel titles
-    optionColour = 0xFFFFFFFF,  -- options that can be picked now (the options box open in game)
-    searchColour = 0xFFFF00FF,  -- text matching a search, where it's shown
+    optionColour = 0x0007FFFF,  -- options that can be picked now (the options box open in game; blue)
+    searchColour = 0xFF3333FF,  -- text matching a search, where it's shown (red)
     activeBackground = 0xCCBA9AFF, -- the current dialogue's own window's background (the game's dialogue box)
-    npcNameColours = false,     -- each NPC's name in a colour of its own (from its name)
+    npcNameColours = true,      -- each NPC's name in a colour of its own (from its name)
     captureDialogue = true,
-    captureChoices = true,
     captureBooks = true,
     captureMessages = true,     -- game messages that aren't part of a conversation
     captureNarration = true,    -- narration that isn't part of a conversation
@@ -97,14 +98,14 @@ local DEFAULTS = {
     conversationsKept = 200,    -- finished conversations kept (0 to 200); older ones deleted
     gameFullScreenDialogue = false, -- the game's "use full screen dialogue boxes" is on (the last box seen was
                                     -- a full-screen one); "replace native dialogue UI" can't be used meanwhile
-    pickOptionsInReader = false, -- opt-in, "replace native dialogue UI": the game's dialogue box hidden under the
+    pickOptionsInReader = true, -- "replace native dialogue UI": the game's dialogue box hidden under the
                                  -- reader, its option buttons moved under the reader's options
-    activeDialogueWindow = false, -- the dialogue box on screen also shown in a window of its own (the speaker as its title),
+    activeDialogueWindow = true, -- the dialogue box on screen also shown in a window of its own (the speaker as its title),
                                   -- which takes the reader's place over the game's dialogue box
     activeWindowAlways = false,   -- ... shown even with no dialogue box up (to arrange it)
     activeWindow = { x = 300, y = 560, width = 520, height = 200 },
     windowOpen = true,
-    window = { x = 80, y = 80, width = 440, height = 520 },
+    window = { width = 440, height = 520 }, -- (no x, y until moved: it starts in the middle of the screen)
     separateDialogue = false,   -- the Dialogue tab a window of its own, not a tab of the reader
     separateBooks = false,      -- ... and the Books tab
     dialogueWindow = { x = 540, y = 80, width = 440, height = 520 }, -- where those windows are
@@ -144,6 +145,37 @@ local function storedColour(value)
     return (n & 0xFFFFFF00) | 0xFF
 end
 
+-- Where the reader starts: where it was left, or (never moved) in the middle of the screen, of
+-- screenWidth x screenHeight. Returns x, y, width, height.
+function Settings.readerRect(screenWidth, screenHeight)
+    local g = Settings.values.window
+    local width, height = g.width, g.height
+    if type(screenWidth) ~= "number" or type(screenHeight) ~= "number" then
+        return g.x or 80, g.y or 80, width, height -- (no screen size to centre it on)
+    end
+    local x = g.x or math.floor((screenWidth - width) / 2)
+    local y = g.y or math.floor((screenHeight - height) / 2)
+    return x, y, width, height
+end
+
+-- Where a chat head panel starts (setting: npcHeadWindow or playerHeadWindow): where it was left, or
+-- (never moved) beside the reader, half way down it: the NPC's to its left, yours to its right, kept on
+-- the screen. Returns x, y, width, height.
+local HEAD_GAP = 8
+function Settings.headRect(setting, screenWidth, screenHeight)
+    local g = Settings.values[setting]
+    local width, height = g.width, g.height
+    if g.x ~= nil and g.y ~= nil then return g.x, g.y, width, height end
+    local rx, ry, rw, rh = Settings.readerRect(screenWidth, screenHeight)
+    local x = setting == "npcHeadWindow" and rx - HEAD_GAP - width or rx + rw + HEAD_GAP
+    local y = ry + math.floor((rh - height) / 2)
+    if type(screenWidth) == "number" and type(screenHeight) == "number" then
+        x = math.max(0, math.min(x, screenWidth - width))
+        y = math.max(0, math.min(y, screenHeight - height))
+    end
+    return math.max(0, x), math.max(0, y), width, height
+end
+
 function Settings.load()
     local stored = nil
     pcall(function() stored = PersistentDB:GetStructuredData(KEY) end)
@@ -157,6 +189,10 @@ function Settings.load()
     end
     -- Saved before names had a size of their own: the text's.
     if stored.nameSize == nil and type(stored.size) == "number" then Settings.values.nameSize = stored.size end
+    -- Saved as "same as text (bold)", no longer offered: the default.
+    if Settings.values.nameFamily == Settings.SAME_FAMILY then Settings.values.nameFamily = DEFAULTS.nameFamily end
+    -- "Replace native dialogue UI" on needs dialogue captured.
+    if Settings.values.pickOptionsInReader == true then Settings.values.captureDialogue = true end
     -- Saved before the limit was 200: "keepConversations", 0 to 99, or 100 and up for all.
     local old = tonumber(stored.keepConversations)
     if stored.conversationsKept == nil and old ~= nil then
@@ -203,7 +239,7 @@ function Settings.family()
     return familyByID(Settings.values.family) or Settings.FAMILIES[1]
 end
 
--- The names and headings' font family: its own, or the text's.
+-- The names and headings' font family (the text's, should its own not be found).
 function Settings.nameFamily()
     return familyByID(Settings.values.nameFamily) or Settings.family()
 end

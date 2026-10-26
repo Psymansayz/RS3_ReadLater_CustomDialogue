@@ -73,7 +73,7 @@ H.update({ player = { { component = other, speaker = "Scrambles" } } }) H.tick()
 local found = false
 for _, mm in ipairs(models) do if not mm.destroyed and mm.set and mm.set[1] == 2 and mm.set[2] == 200 then found = true end end
 assert(found, "Scrambles' head in the player's panel, not replaced by yours")
-H.alwaysVisible = true
+H.alwaysVisible = { npc = true, player = true }
 H.update({}) H.tick()
 assert(windows[1].root.hidden == false and windows[2].root.hidden == false, "both up with nobody talking")
 local kept = 0
@@ -98,9 +98,22 @@ assert(liveNPCModels() == 1 and windows[1].title == "Elen", "back when the NPC t
 -- The dialogue goes on in a box without the NPC (your line): the NPC's head goes at once.
 H.update({ player = { { component = me, speaker = "Mage Lady" } } }, true) H.tick(0.01)
 assert(liveNPCModels() == 0 and windows[1].title == "NPC chat head", "cleared at once when another box shows")
-H.alwaysVisible = false
+H.alwaysVisible = { npc = false, player = false }
 H.update({}) H.tick()
 assert(windows[1].root.hidden == true and windows[2].root.hidden == true, "off again: hidden")
+-- Turned on again with nobody talking: the panels come up empty, not with the last heads (the bug:
+-- they stayed until the next dialogue).
+H.alwaysVisible = { npc = true, player = true }
+H.update({}) H.tick()
+assert(windows[1].root.hidden == false and liveNPCModels() == 0 and windows[1].title == "NPC chat head",
+    "up again, empty")
+-- Closed with its X: reported (so that panel's "always show" setting goes off), the other left alone.
+local closed = {}
+H.onClosed = function(kind) closed[#closed + 1] = kind end
+windows[1].options.onClose() windows[1].root.hidden = true -- (its X hides it)
+assert(#closed == 1 and closed[1] == "npc", "the NPC panel's X reported: " .. tostring(closed[1]))
+H.alwaysVisible = { npc = false, player = false }
+H.update({}) H.tick()
 H.enabled = false
 H.update({ npc = { { component = elen, speaker = "Elen" } } }) H.tick()
 assert(windows[1].root.hidden == true, "setting off: hidden")

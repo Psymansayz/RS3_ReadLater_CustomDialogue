@@ -25,7 +25,7 @@ local q = C._paragraphs({"-- Voting Hat and Counting", "Orb --", "You can change
 eq(q[1].text, "Voting Hat and Counting Orb", "wrapped heading"); eq(q[2].text, "You can change the hat colour of a well-known hat.", "hyphen join")
 
 local S = require("src/settings")
-S.load(); eq(S.values.size, 16, "default size")
+S.load(); eq(S.values.size, 20, "default size")
 local f = S.font(false); eq(f.id, 211, "font id"); eq(f.size, 16, "font size")
 eq(S.font(true).id, 171, "bold font")
 S.set("size", 40); eq(S.font(false).size, 16, "falls back to nearest existing")

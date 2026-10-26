@@ -15,7 +15,8 @@ local WindowStyle = require("src/window_style")
 local ChatHeads = {}
 
 ChatHeads.enabled = true
-ChatHeads.alwaysVisible = false -- shown even when nobody is talking (to arrange them)
+ChatHeads.alwaysVisible = { npc = false, player = false } -- kind -> shown even when nobody is talking
+ChatHeads.onClosed = nil -- function(kind): a panel closed with its X
 ChatHeads.headsOnly = false -- the panels themselves invisible and click-through: only the heads show
 ChatHeads.followScreen = false -- the heads turned by where their panel is on screen, not by the game's angle
 ChatHeads.debug = false
@@ -66,7 +67,8 @@ local function create(kind)
     local parent = WindowStyle.parentLayer()
     if parent == nil or PrettyUI == nil then return nil end
     local info = KINDS[kind]
-    local g = Settings.values[info.setting]
+    -- Where it was left, or beside the reader (Settings.headRect).
+    local x, y, width, height = Settings.headRect(info.setting, parent.width, parent.height)
     -- "Hide title bars": none (and no close button, which would sit over the head); moved by its top
     -- edge instead (WindowStyle.addMoveGrip).
     local noTitle = Settings.values.hideTitleBars == true
@@ -74,12 +76,15 @@ local function create(kind)
     local ok, err = pcall(function()
         panel.window = PrettyUI.Window.new(parent, {
             title = not noTitle and info.title or nil,
-            x = g.x, y = g.y, width = g.width, height = g.height,
+            x = x, y = y, width = width, height = height,
             minWidth = WindowStyle.MIN_WIDTH, minHeight = WindowStyle.MIN_HEIGHT,
             resizable = true,
             scrollable = false,
-            -- Closed: hidden until this side stops talking and starts again.
-            onClose = function() panel.dismissed = true panel.shown = false end,
+            -- Closed: hidden until this side stops talking and starts again (and no longer always shown).
+            onClose = function()
+                panel.dismissed, panel.shown = true, false
+                if ChatHeads.onClosed then pcall(ChatHeads.onClosed, kind) end
+            end,
         })
     end)
     if not ok then
@@ -429,8 +434,8 @@ function ChatHeads.tick(dt)
     if pending ~= nil then
         local now = pending
         pending = nil
-        local always = ChatHeads.enabled and ChatHeads.alwaysVisible
         for kind, info in pairs(KINDS) do
+            local always = ChatHeads.enabled and ChatHeads.alwaysVisible[kind] == true
             local heads = now[kind]
             local panel = panels[kind]
             if not heads and always then
@@ -454,8 +459,10 @@ function ChatHeads.tick(dt)
                 current[kind] = nil
                 if panel ~= nil then
                     hide(panel)
-                    panel.dismissed, panel.talking = false, false
-                    panel.keys, panel.anims = {}, {} -- a fresh start next time
+                    panel.dismissed, panel.talking, panel.idleFor = false, false, nil
+                    -- Emptied, so the last heads aren't there when it's next shown with nobody talking
+                    -- ("always show" turned on): a fresh start.
+                    clearHeads(panel, kind)
                 end
             else
                 current[kind] = heads

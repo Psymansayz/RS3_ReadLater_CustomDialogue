@@ -37,7 +37,7 @@ id = { Interface = setmetatable({}, { __index = function(_, k) return ({ MESSAGE
 os = nil -- (the game's Lua has none)
 local C = require("src/capture")
 local got = {}
-C.onBookPage = function(title, number, paragraphs, more) got[#got + 1] = { title = title, number = number, paragraphs = paragraphs, more = more } end
+C.onBookPage = function(title, number, paragraphs, more, source) got[#got + 1] = { title = title, number = number, paragraphs = paragraphs, more = more, source = source } end
 C.enabled = { dialogue = false, choices = false, books = true }
 print("watched: " .. table.concat(C.documentNames(), ", "))
 C.poll()
@@ -58,9 +58,9 @@ local function reopen()
   got = {}
   C.poll()
 end
-local function readItem(name)
+local function readItem(name, itemID)
   C.onMiniMenuEntrySelected({ actionEntryType = 1, actionType = 57, fullText = "Read " .. name, subjectText = name,
-    componentData = { component = { interfaceID = 1473, staticID = 5 }, objConfig = { name = name } } })
+    componentData = { component = { interfaceID = 1473, staticID = 5 }, objConfig = { name = name, id = itemID } } })
 end
 readItem("Ancient scroll")
 reopen()
@@ -113,4 +113,14 @@ C.poll()
 assert(#got == 2 and got[1].more == false, "the last pages: no more")
 reopen()
 assert(got[1].more == nil, "a scroll: can't be told")
+-- What it was opened from goes with each page, so two items of the same name keep their documents apart.
+readItem("Notes", 101)
+reopen()
+assert(got[1].title == "Notes" and got[1].source == "obj:101", "from item 101: " .. tostring(got[1].source))
+readItem("Notes", 202)
+reopen()
+assert(got[1].source == "obj:202", "from item 202: " .. tostring(got[1].source))
+C.onMiniMenuEntrySelected({ actionEntryType = 3, actionType = 3, subjectText = "Bookcase", locData = { config = { name = "Dusty bookcase", id = 77 } } })
+reopen()
+assert(got[1].source == "loc:77", "from a bookcase: " .. tostring(got[1].source))
 print("ok")

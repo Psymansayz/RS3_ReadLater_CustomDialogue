@@ -103,6 +103,21 @@ local function page()
     p.SetScrollPosition = function() end
     p.AddTitle = function() return control() end
     p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
+    -- A Settings category's header: opened at once, as a click would (so every setting is on the page).
+    -- An info icon: recorded with its explanation (infoIcons).
+    p.AddSpriteButton = function(_, name, action, o)
+        local c = control()
+        c.sprite, c.options = name, o
+        infoIcons = infoIcons or {}
+        infoIcons[#infoIcons + 1] = c
+        return c
+    end
+    p.AddCollapseButton = function(_, title, o)
+        local c = control()
+        c.title, c.options = title, o
+        if o and not o.expanded and o.onToggle then o.onToggle(c, true) end
+        return c
+    end
     p.AddCheckboxButton = function(_, items, o)
         local c = control()
         c.items, c.options, c.disabled = items, o or {}, (o or {}).disabled == true
@@ -165,6 +180,7 @@ local PrettyUI = { Window = { new = window },
     end } }
 local Settings = require("src/settings")
 Settings.load()
+Settings.values.activeDialogueWindow = false -- (written when this defaulted to off)
 CHATBOX_CLICK_THROUGH = true -- the game's "click-through chatbox" on
 local History = require("src/history")
 History.load("x")
@@ -220,8 +236,8 @@ assert(shownText(dialoguePage.content):find("friend", 1, true), "not filtered wh
 buttons[1].action()
 refresh()
 text = shownText(dialoguePage.content)
-assert(text:find("<col=ffff00>Axe</col>s!", 1, true) and not text:find("friend", 1, true), "only Bob's (ignoring case), highlighted: " .. text)
-assert(text:find("<col=ff0000>Red <col=ffff00>axe</col><col=ff0000>s</col> here", 1, true), "the game's colour kept after a match: " .. text)
+assert(text:find("<col=ff3333>Axe</col>s!", 1, true) and not text:find("friend", 1, true), "only Bob's (ignoring case), highlighted: " .. text)
+assert(text:find("<col=ff0000>Red <col=ff3333>axe</col><col=ff0000>s</col> here", 1, true), "the game's colour kept after a match: " .. text)
 -- A match in a collapsed conversation: not expanded, highlighted where it shows (the preview).
 field:type("bye")
 buttons[1].action()
@@ -232,7 +248,7 @@ field:type("there")
 buttons[1].action()
 refresh()
 text = shownText(dialoguePage.content)
-assert(text:find("Hello <col=ffff00>there</col>, friend.", 1, true), "highlighted in the preview: " .. text)
+assert(text:find("Hello <col=ff3333>there</col>, friend.", 1, true), "highlighted in the preview: " .. text)
 -- Enter too.
 field:type("hello")
 field:enter()
@@ -244,20 +260,20 @@ field:type("bob")
 buttons[1].action()
 refresh()
 text = shownText(dialoguePage.content)
-assert(text:find("<col=ffff00>Bob</col>", 1, true) and not text:find("friend", 1, true), "Bob by name: " .. text)
+assert(text:find("<col=ff3333>Bob</col>", 1, true) and not text:find("friend", 1, true), "Bob by name: " .. text)
 -- ... a collapsed panel's header (who it was with) ...
 field:type("hans")
 buttons[1].action()
 refresh()
 text = shownText(dialoguePage.content)
-assert(text:find("<col=ffff00>Hans</col>", 1, true) and text:find("friend", 1, true) and not text:find("Axe", 1, true),
+assert(text:find("<col=ff3333>Hans</col>", 1, true) and text:find("friend", 1, true) and not text:find("Axe", 1, true),
     "Hans by the header: " .. text)
 -- ... and a header with nobody's name.
 field:type("game message")
 buttons[1].action()
 refresh()
 text = shownText(dialoguePage.content)
-assert(text:find("<col=ffff00>Game message</col>", 1, true) and not text:find("friend", 1, true), "the game message: " .. text)
+assert(text:find("<col=ff3333>Game message</col>", 1, true) and not text:find("friend", 1, true), "the game message: " .. text)
 -- Nothing matching.
 field:type("dragon")
 buttons[1].action()
@@ -325,7 +341,7 @@ fields[2]:type("bronze")
 buttons[2].action()
 refresh()
 assert(#combo.entries == 1 and combo.entries[1].label == "Mining", "only Mining listed")
-assert(shownText(booksPage.content):find("Copper and tin make <col=ffff00>bronze</col>.", 1, true), "shown, highlighted: " .. shownText(booksPage.content))
+assert(shownText(booksPage.content):find("Copper and tin make <col=ff3333>bronze</col>.", 1, true), "shown, highlighted: " .. shownText(booksPage.content))
 fields[2]:type("nothing")
 buttons[2].action()
 refresh()

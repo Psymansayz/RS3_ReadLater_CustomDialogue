@@ -97,6 +97,21 @@ local function page()
     p.SetScrollPosition = function() end
     p.AddTitle = function() return control() end
     p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
+    -- A Settings category's header: opened at once, as a click would (so every setting is on the page).
+    -- An info icon: recorded with its explanation (infoIcons).
+    p.AddSpriteButton = function(_, name, action, o)
+        local c = control()
+        c.sprite, c.options = name, o
+        infoIcons = infoIcons or {}
+        infoIcons[#infoIcons + 1] = c
+        return c
+    end
+    p.AddCollapseButton = function(_, title, o)
+        local c = control()
+        c.title, c.options = title, o
+        if o and not o.expanded and o.onToggle then o.onToggle(c, true) end
+        return c
+    end
     p.AddCheckboxButton = function(_, items, o)
         local c = control()
         c.items, c.options, c.disabled = items, o or {}, (o or {}).disabled == true
@@ -203,12 +218,13 @@ assert(pages[1]._scroll.root.clickthrough == false, "and keeps it")
 pages[1]._scroll.scrollbarVisible = false
 Reader.tick(0.05)
 assert(pages[1]._scroll.root.clickthrough == true, "no scrollbar any more: clicks through")
--- The settings say so.
+-- The settings say so (in its "i").
 local said = false
-for _, t in ipairs(texts) do
-  if t.content and t.content:find("tab with a scrollbar", 1, true) then said = true end
+for _, icon in ipairs(infoIcons or {}) do
+  local tip = icon.options and icon.options.tooltip
+  if icon.sprite == "INFO" and tip and tip.text:find("screens with scroll bars", 1, true) then said = true end
 end
-assert(said, "the settings note explains the scrollbar rule")
+assert(said, "the setting's info explains the scrollbar rule")
 -- Clicks not let through the reader: every page takes the mouse.
 box.options.onChange(box, nil, "readerClickThrough", false)
 Reader.tick(0.05)

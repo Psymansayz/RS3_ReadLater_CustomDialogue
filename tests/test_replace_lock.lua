@@ -93,6 +93,21 @@ local function page()
     p.SetScrollPosition = function() end
     p.AddTitle = function() return control() end
     p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
+    -- A Settings category's header: opened at once, as a click would (so every setting is on the page).
+    -- An info icon: recorded with its explanation (infoIcons).
+    p.AddSpriteButton = function(_, name, action, o)
+        local c = control()
+        c.sprite, c.options = name, o
+        infoIcons = infoIcons or {}
+        infoIcons[#infoIcons + 1] = c
+        return c
+    end
+    p.AddCollapseButton = function(_, title, o)
+        local c = control()
+        c.title, c.options = title, o
+        if o and not o.expanded and o.onToggle then o.onToggle(c, true) end
+        return c
+    end
     p.AddCheckboxButton = function(_, items, o)
         local c = control()
         c.items, c.options, c.disabled = items, o or {}, (o or {}).disabled == true
@@ -165,11 +180,26 @@ assert(Settings.values.pickOptionsInReader == false, "can't be turned on")
 Settings.values.gameFullScreenDialogue = false
 Reader.dialogueStyleChanged()
 assert(replace.disabled == false and replace.items[1].selected == false, "unlocked, left off")
-assert(note.content == "", "the note gone")
+-- The note gone (the page made again on the next frame: an emptied note would still take its space).
+local since = #texts + 1
+Reader.tick(0.1)
+local function noteSince(from)
+  for i = from, #texts do
+    if texts[i].content and texts[i].content:find("full screen dialogue boxes", 1, true) then return texts[i] end
+  end
+end
+assert(#texts >= since, "the page made again")
+assert(noteSince(since) == nil, "the note gone")
+for i = #checkboxes, 1, -1 do
+  if checkboxes[i].items[1] and checkboxes[i].items[1].value == "pickOptionsInReader" then replace = checkboxes[i] break end
+end
 replace.options.onChange(replace, nil, "pickOptionsInReader", true)
 assert(Settings.values.pickOptionsInReader == true, "can be turned on again")
 -- Full-screen boxes again: locked again.
 Settings.values.gameFullScreenDialogue = true
 Reader.dialogueStyleChanged()
 assert(replace.disabled == true and replace.items[1].selected == false, "locked again")
+since = #texts + 1
+Reader.tick(0.1)
+assert(noteSince(since) ~= nil, "the note back")
 print("ok")

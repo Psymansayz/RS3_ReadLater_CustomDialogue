@@ -94,6 +94,20 @@ local function page()
     p.AddTitle = function() return control() end
     p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
     p.AddCheckboxButton = function() return control() end
+    -- A Settings category's header: opened at once, as a click would (so every setting is on the page).
+    -- An info icon: recorded with its explanation (infoIcons).
+    p.AddSpriteButton = function(_, name, action, o)
+        local c = control()
+        c.sprite, c.options = name, o
+        infoIcons = infoIcons or {}
+        infoIcons[#infoIcons + 1] = c
+        return c
+    end
+    p.AddCollapseButton = function(_, title, o)
+        local c = control()
+        if o and not o.expanded and o.onToggle then o.onToggle(c, true) end
+        return c
+    end
     p.AddColourPicker = function() return control() end
     p.AddSimpleButton = function() return control() end
     p.AddTextField = function() return control() end
@@ -127,6 +141,7 @@ local PrettyUI = { Window = { new = window }, Tooltip = { attach = function() re
     Tabs = { new = function() return { GetPage = function(_, i) return pages[i] end } end } }
 local Settings = require("src/settings")
 Settings.load()
+Settings.values.size, Settings.values.nameSize = 16, 16 -- (written when both defaulted to 16)
 local History = require("src/history")
 History.load("x")
 local Reader = require("src/reader")
@@ -141,8 +156,9 @@ for _ = 1, 3 do Reader.tick(0.5) end
 local textCombo, nameCombo = combos[2], combos[3]
 local textSlider, nameSlider = sliders[1], sliders[2]
 assert(textSlider.min == 9 and textSlider.max == 50, "Noto Sans: 9 to 50 (" .. textSlider.min .. "-" .. textSlider.max .. ")")
-assert(nameSlider.min == 9 and nameSlider.max == 50, "names: same as text")
-assert(textCombo.selected == 1 and nameCombo.selected == 0, "the saved fonts selected")
+assert(nameSlider.min == 10 and nameSlider.max == 50, "names: Noto Sans Bold, 10 to 50 (" .. nameSlider.min .. "-" .. nameSlider.max .. ")")
+assert(textCombo.selected == 1 and nameCombo.selected == 3, "the saved fonts selected: Noto Sans, Noto Sans Bold")
+assert(Settings.values.nameFamily == 3, "names default to Noto Sans Bold")
 -- Menu entries: the name, spaces, then the sizes in a dim colour.
 local function entryFor(combo, entryID)
     for _, e in ipairs(combo.entries) do if e.id == entryID then return e.label end end
@@ -150,7 +166,8 @@ end
 local noto = entryFor(textCombo, 1)
 assert(noto:match("^Noto Sans +9%-50$"), "entry: " .. noto)
 assert(entryFor(textCombo, 8):match(" 15$"), "one size: " .. entryFor(textCombo, 8))
-assert(entryFor(nameCombo, 0):match("^Same as text %(bold%) +9%-50$"), "same as text: " .. entryFor(nameCombo, 0))
+for _, e in ipairs(nameCombo.entries) do assert(not e.label:find("Same as text", 1, true), "no \"same as text\" any more") end
+assert(#nameCombo.entries == #textCombo.entries, "the names menu: the same fonts as the text's")
 for _, e in ipairs(textCombo.entries) do assert(not e.label:find("<", 1, true), "no tags: " .. e.label) end
 -- Pushed right: about the same total width for a short and a long name (fixed-width test font: 7 per char).
 local function width(label) return #label:gsub("<[^>]*>", "") end
@@ -167,15 +184,17 @@ assert(Settings.nameFont().size == 30 and Settings.font(false).size == 20, "font
 textCombo.options.onChange(textCombo, 5, nil, nil) -- Verdana: 11-15
 assert(Settings.values.family == 5 and textSlider.min == 11 and textSlider.max == 15, "Verdana's range")
 assert(Settings.values.size == 15 and textSlider.value == 15, "20 pulled in to 15")
-assert(entryFor(nameCombo, 0):find(" 11%-15$"), "same as text now lists Verdana's sizes")
--- Names on "same as text" follow the text's font range too.
-assert(nameSlider.min == 11 and nameSlider.max == 15 and Settings.values.nameSize == 15, "names: Verdana's range")
+-- The names' font is its own: the text's change leaves it (and its size) as it was.
+assert(Settings.values.nameFamily == 3 and nameSlider.min == 10 and nameSlider.max == 50 and Settings.values.nameSize == 30,
+    "names left alone")
 -- A one-size font: its slider can't move.
 nameCombo.options.onChange(nameCombo, 8, nil, nil) -- Museo Sans Heavy Italic: 15
 assert(nameSlider.disabled == true and Settings.values.nameSize == 15, "one size: slider off")
-for _, t in ipairs(texts) do
+for i = #texts, 1, -1 do -- (the newest: the Settings page may have been made again)
+    local t = texts[i]
     if t.content and t.content:find("^Names and headings size") then
         assert(t.content:find("comes in one size"), "note: " .. t.content)
+        break
     end
 end
 nameCombo.options.onChange(nameCombo, 7, nil, nil) -- Cinzel 12-90
@@ -214,4 +233,14 @@ press(textSlider, 1)
 assert(Settings.values.size == 18, "+ from 14: 18")
 press(textSlider, -1)
 assert(Settings.values.size == 14, "- from 18: 14")
+-- A menu entry's sizes end clear of the menu's arrow and its open list's scrollbar: 68 in from the right.
+local entry = Reader.menuEntry("Noto Sans", Settings.FAMILIES[1], 300)
+local used = #entry * 7 -- (these mocks' font: 7 a character)
+assert(used <= 300 - 68 and used > 300 - 68 - 7, ("the sizes end 68 in from the right: %d of 300"):format(used))
+-- Saved as "same as text (bold)" by an older version (0): read as the default, Noto Sans Bold.
+local realGet = PersistentDB.GetStructuredData
+PersistentDB.GetStructuredData = function() return { nameFamily = 0 } end
+Settings.load()
+PersistentDB.GetStructuredData = realGet
+assert(Settings.values.nameFamily == 3, "old same-as-text: Noto Sans Bold, got " .. tostring(Settings.values.nameFamily))
 print("ok")

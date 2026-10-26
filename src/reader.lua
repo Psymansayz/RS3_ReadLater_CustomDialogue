@@ -58,7 +58,7 @@ local dialogueFlow = nil
 local bookFlow = nil
 local bookCombo = nil
 local settingsControls = nil
-local selectedBook = nil       -- title of the book shown on the Books tab
+local selectedBook = nil       -- key of the book shown on the Books tab (History.bookKey)
 local suppressBookCombo = false
 local wantOpen = false
 local sinceOpenAttempt = OPEN_RETRY
@@ -203,8 +203,20 @@ end
 local Flow = {}
 Flow.__index = Flow
 
+-- background: the colour behind the flow's text (0xRRGGBBAA), or nil for the window's own, which is dark.
 function Flow.new(page, top)
-    return setmetatable({ page = page, top = top, components = {}, y = 0 }, Flow)
+    return setmetatable({ page = page, top = top, components = {}, y = 0, background = nil }, Flow)
+end
+
+-- Whether a colour (0xRRGGBBAA) is light: its brightness as the eye sees it, over half.
+local function isLight(colour)
+    local r, g, b = (colour >> 24) & 0xFF, (colour >> 16) & 0xFF, (colour >> 8) & 0xFF
+    return (r * 299 + g * 587 + b * 114) / 1000 > 127
+end
+
+-- Text gets a shadow only when it's light on a light background (where it needs one to stand out).
+local function needsShadow(colour, background)
+    return background ~= nil and isLight(colour) and isLight(background)
 end
 
 function Flow:Clear()
@@ -304,7 +316,7 @@ function Flow:Add(text, style)
     label:SetSize(width, height)
     label.font = font.id
     label.rgba = Settings.toColour(style.colour) or 0xFFFFFFFF
-    label.isShadowed = Settings.values.shadow == true
+    label.isShadowed = needsShadow(label.rgba, self.background)
     label.alignHorizontal = style.align or ui.AlignMode.TOPLEFT
     label.alignVertical = ui.AlignMode.TOPLEFT
     label.maxLines = style.maxLines or 0
@@ -434,7 +446,7 @@ local function highlight(text, query)
         end
     end
     local plain = table.concat(shown)
-    local colour = ("<col=%06x>"):format((Settings.values.searchColour or 0xFFFF00FF) >> 8)
+    local colour = ("<col=%06x>"):format((Settings.values.searchColour or 0xFF3333FF) >> 8)
     local out, copied, from = {}, 0, 1
     while true do
         local first, last = plain:find(query, from, true)
@@ -813,8 +825,11 @@ local function addLines(flow, conversation, style, firstRight, noNames)
             align = centred and ui.AlignMode.CENTRE or nil,
         })
     end
-    -- Space left in place of a repeated speaker's name: a fraction of a line of body text.
-    local repeatGap = math.floor(Flow.Measure("A", style.body, flow:Width()) * REPEAT_SPEAKER_GAP)
+    -- Space left in place of a repeated speaker's name: a fraction of a line of body text. Before a new
+    -- speaker's name (not the first line): a paragraph break, a blank line of body text, as well.
+    local lineHeight = Flow.Measure("A", style.body, flow:Width())
+    local repeatGap = math.floor(lineHeight * REPEAT_SPEAKER_GAP)
+    local speakerGap = gap + lineHeight
     local lastSpeaker = nil -- speaker of the line just shown, while lines keep coming from them
     -- The text as shown: with the game's colouring if it had any and the setting keeps it.
     local function shown(line)
@@ -828,7 +843,7 @@ local function addLines(flow, conversation, style, firstRight, noNames)
             if speaker == lastSpeaker then
                 textGap = gap + repeatGap
             else
-                add(TextClean.escape(speaker), style.name, nameColour, gap, nil, centreNames)
+                add(TextClean.escape(speaker), style.name, nameColour, speakerGap, nil, centreNames)
                 textGap = 0
             end
         end
@@ -870,7 +885,7 @@ local function addLines(flow, conversation, style, firstRight, noNames)
                 local name = line.speaker ~= nil and line.speaker ~= "" and line.speaker or playerNameIn(conversation)
                 local firstGap = gap
                 if name ~= "" and not noNames then
-                    add(TextClean.escape(name), style.name, v.playerColour, gap, nil, centreNames)
+                    add(TextClean.escape(name), style.name, v.playerColour, speakerGap, nil, centreNames)
                     firstGap = 0
                 end
                 -- Still open in game with "replace native dialogue UI" on: full colour, and in the
@@ -923,8 +938,10 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     -- Standing in for the game's dialogue box (the dialogue in progress, picked here: isLockedOpen): in
     -- the current dialogue window's background, fully opaque, as that window would show it.
     local panelColour = PANEL_COLOUR
+    local outerBackground = flow.background
     if not bare and flow == dialogueFlow and isLockedOpen(conversation) then
         panelColour = (v.activeBackground & 0xFFFFFF00) | 0xFF
+        flow.background = panelColour -- (behind this panel's text, for its shadow; put back after)
     end
     local background = flow:Rect(x, y, panelColour, false)
     local border = not bare and flow:Rect(x, y, PANEL_BORDER_COLOUR, true) or nil
@@ -1019,6 +1036,7 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
             return false
         end)
     end
+    flow.background = outerBackground
     flow.panels = flow.panels or {}
     flow.panels[#flow.panels + 1] = { conversation = conversation, top = y, bottom = y + height }
     return flow.top + top + height
@@ -1468,6 +1486,7 @@ end
 local function renderActive()
     local flow = active.flow
     if flow == nil then return end
+    flow.background = (Settings.values.activeBackground & 0xFFFFFF00) | 0xFF -- (its backdrop, behind the text)
     flow.liveOptions, flow.livePanel = nil, nil
     renderGeneration = renderGeneration + 1
     local style = textStyle()
@@ -1534,9 +1553,9 @@ end
 
 -- Books tab
 
-local function findBook(title)
+local function findBook(key)
     for _, book in ipairs(History.books) do
-        if book.title == title then return book end
+        if History.bookKey(book) == key then return book end
     end
     return nil
 end
@@ -1544,14 +1563,14 @@ end
 -- Dropdown ids that stay with a book. The list is ordered by when each book was last read, so
 -- position-based ids would shift whenever a book moves to the top, and the dropdown would keep
 -- showing the old title under the reused id.
-local bookIDs, bookTitles, nextBookID = {}, {}, 1
+local bookIDs, bookKeys, nextBookID = {}, {}, 1
 
-local function bookEntryID(title)
-    local entryID = bookIDs[title]
+local function bookEntryID(key)
+    local entryID = bookIDs[key]
     if entryID == nil then
         entryID = nextBookID
         nextBookID = nextBookID + 1
-        bookIDs[title], bookTitles[entryID] = entryID, title
+        bookIDs[key], bookKeys[entryID] = entryID, key
     end
     return entryID
 end
@@ -1629,9 +1648,37 @@ local function bookIncomplete(book)
     return last ~= nil and last.more == true
 end
 
--- How a book is listed in the dropdown: its title, marked if not every page has been read.
-local function bookLabel(book)
-    return book.title .. (bookIncomplete(book) and " (incomplete)" or "")
+-- A book's first few words (of its first page's first paragraph), for telling books of the same title
+-- apart.
+local FIRST_WORDS = 4
+local function firstWords(book)
+    local page = book.pages[1]
+    local paragraph = page and page.paragraphs[1]
+    local text = paragraph and TextClean.plain(paragraph.text) or ""
+    local words = {}
+    for word in text:gmatch("%S+") do
+        if #words == FIRST_WORDS then return table.concat(words, " ") .. "..." end
+        words[#words + 1] = word
+    end
+    return table.concat(words, " ")
+end
+
+-- How many books of each title there are.
+local function titleCounts()
+    local counts = {}
+    for _, book in ipairs(History.books) do counts[book.title] = (counts[book.title] or 0) + 1 end
+    return counts
+end
+
+-- How a book is listed in the dropdown: its title (with its first few words when another book has the
+-- same title), marked if not every page has been read.
+local function bookLabel(book, counts)
+    local label = book.title
+    if (counts or titleCounts())[book.title] > 1 then
+        local words = firstWords(book)
+        if words ~= "" then label = label .. " (" .. words .. ")" end
+    end
+    return label .. (bookIncomplete(book) and " (incomplete)" or "")
 end
 
 local INCOMPLETE_TIP = "Not every page of this book has been read yet. Open it in game and flip through all of its "
@@ -1657,15 +1704,17 @@ local function renderBooks()
         if match then listed[#listed + 1] = book end
     end
     local isListed = false
-    for _, book in ipairs(listed) do isListed = isListed or book.title == selectedBook end
+    for _, book in ipairs(listed) do isListed = isListed or History.bookKey(book) == selectedBook end
     if not isListed and listed[1] ~= nil then
-        selectedBook, isListed = listed[1].title, true
+        selectedBook, isListed = History.bookKey(listed[1]), true
     end
+    local counts = titleCounts()
     local entries, selectedID = {}, nil
     for _, book in ipairs(listed) do
-        local entryID = bookEntryID(book.title)
-        entries[#entries + 1] = { label = bookLabel(book), id = entryID }
-        if book.title == selectedBook then selectedID = entryID end
+        local key = History.bookKey(book)
+        local entryID = bookEntryID(key)
+        entries[#entries + 1] = { label = bookLabel(book, counts), id = entryID }
+        if key == selectedBook then selectedID = entryID end
     end
     if bookCombo ~= nil then
         suppressBookCombo = true
@@ -1675,7 +1724,7 @@ local function renderBooks()
         end)
         suppressBookCombo = false
         local shown = isListed and findBook(selectedBook) or nil
-        if titleCover.wanted and shown ~= nil then titleCover.show(bookLabel(shown)) else titleCover.hide() end
+        if titleCover.wanted and shown ~= nil then titleCover.show(bookLabel(shown, counts)) else titleCover.hide() end
     end
 
     local flow = bookFlow
@@ -1753,7 +1802,7 @@ end
 -- entry as one line of plain text in one font, so the sizes can't be smaller: they are pushed right
 -- with spaces, measured in the menu's font. (No colour tag: the closed menu shows tags as text.)
 local MENU_FONT = "MUSEO_SANS_15PT_REGULAR" -- PrettyUI's combo box font
-local MENU_INSIDE = 16 + 28 -- the menu's text margins and its arrow
+local MENU_INSIDE = 16 + 28 + 24 -- the menu's text margins, its arrow, and its open list's scrollbar (with a gap)
 
 local function menuEntry(label, family, width)
     local range = rangeText(family)
@@ -1802,8 +1851,12 @@ end
 local FULL_SCREEN_NOTE = "Not available while the game's \"Use full screen dialogue boxes\" setting is on (in the "
     .. "game's settings). Turn that off to use it; this unlocks once a dialogue box shows in the game's other style."
 
+-- The Settings tab's categories (see buildSettings).
+local sections = { open = {}, pending = false } -- open: key -> true (open); pending: to be made again
+
 -- The "replace native dialogue UI" checkbox as the game's dialogue style allows: locked (and unticked)
--- with full-screen boxes, its note shown only then.
+-- with full-screen boxes, its note there only then (the page made again when that changes: an emptied
+-- note would still take its lines' space).
 local function refreshReplaceOption()
     if settingsControls == nil or settingsControls.replace == nil then return end
     local locked = Settings.values.gameFullScreenDialogue == true
@@ -1811,335 +1864,490 @@ local function refreshReplaceOption()
         settingsControls.replace:SetDisabled(locked)
         if locked then settingsControls.replace:SetSelected("pickOptionsInReader", false, false) end
     end)
-    pcall(function() settingsControls.replaceNote.content = locked and FULL_SCREEN_NOTE or "" end)
+    if (settingsControls.replaceNote ~= nil) ~= locked then sections.pending = true end
+end
+
+-- The Settings tab's categories, each opened and closed by its header like the Dialogue tab's
+-- conversations (all closed to start; kept while the plugin runs). Clicking a header makes the page
+-- again on the next frame (not inside its click), with the open ones' settings (rebuildSettings).
+
+-- The categories' headers as tall as the font menus (PrettyUI's combo box, 30): PrettyUI makes them 20,
+-- so their three pieces of artwork and their label are made taller, and the height the page lays out
+-- for them with it.
+local function sizeSectionHeader(header)
+    local h = 30
+    pcall(function()
+        header.left:SetSize(h, h)
+        header.middle:SetPos(h, 0)
+        header.middle:SetSize(-h * 2, h, 1.0)
+        -- Stretched, not tiled (PrettyUI tiles it, to repeat across): tiled, its picture repeated
+        -- downwards too, so its bottom edge stayed 20 down with a cut-off copy below it.
+        header.middle.isTiling = false
+        header.right:SetPos(-h, 0, 1.0)
+        header.right:SetSize(h, h)
+        header.label:SetSize(-12 - h, h, 1.0)
+        header._ExpandedHeight = function() return h end -- (it never holds anything itself)
+        header:_Resize()
+    end)
 end
 
 local function buildSettings(page)
     local v = Settings.values
     settingsControls = {}
-
-    page:AddTitle("Text")
-    -- Two fonts, each with its own size: the text's, and the names and headings' (by default the
-    -- text's own font, in bold). Each size slider goes from the smallest to the biggest size its
-    -- font comes in, and each menu lists every font's sizes.
-    local pickers = {}
-    local function entries(picker)
-        local width = nil
-        pcall(function() width = picker.combo.root.width end)
-        local list = {}
-        if picker.names then
-            list[1] = { label = menuEntry("Same as text (bold)", Settings.family(), width), id = Settings.SAME_FAMILY }
-        end
-        for _, family in ipairs(Settings.FAMILIES) do
-            list[#list + 1] = { label = menuEntry(family.label, family, width), id = family.id }
-        end
-        return list
+    -- An "i" after the last thing added (on its row): its explanation shown while the mouse is over it.
+    local function info(text)
+        local ok, err = pcall(function()
+            page:AddSpriteButton("INFO", nil, { inline = true, size = 20, offsetY = 1,
+                tooltip = { text = text, maxWidth = TOOLTIP_WIDTH } })
+        end)
+        if not ok then print("[read_later] settings info icon: " .. tostring(err)) end
     end
-    -- After a font change: the sizes kept inside the new fonts' ranges, the sliders and notes set
-    -- to match, and the menus relabelled ("same as text" lists the text font's sizes).
-    local function refreshSizes()
-        for _, picker in ipairs(pickers) do
-            local family = picker.names and Settings.nameFamily() or Settings.family()
-            local low, high = Settings.sizeRange(family)
-            local current = Settings.values[picker.sizeKey]
-            local size = Settings.snapSize(family, current, current, true)
-            if size ~= Settings.values[picker.sizeKey] then Settings.set(picker.sizeKey, size) end
-            setSliderRange(picker.slider, low, high, size)
-            picker.note.content = sizeNote(picker.names)
-            pcall(function() picker.combo:SetEntries(entries(picker), Settings.values[picker.key]) end)
-        end
+    -- PrettyUI's checkbox rows are one line (22 high), cut off when the page is narrow: each row is made
+    -- as tall as its label wrapped to the room there is, measured in the checkbox's font.
+    local ROW, LABEL_X, INFO_ROOM = 22, 22, 28 -- (PrettyUI's row and label inset; the "i" and its gap)
+    local checkFont = nil
+    pcall(function() checkFont = { config = config.Font.FromID(id.Font.MUSEO_SANS_15PT_REGULAR), size = 15 } end)
+    local function room()
+        local layout = page._flowLayout
+        local width = page.contentWidth or page.root.width
+        return width - ((layout and layout.paddingLeft) or 14) - ((layout and layout.paddingRight) or 14)
     end
-    settingsControls.refreshFonts = refreshSizes
-    local function fontPicker(label, key, sizeKey, names)
-        local picker = { key = key, sizeKey = sizeKey, names = names }
-        pickers[#pickers + 1] = picker
-        page:AddText(label)
-        picker.combo = page:AddComboBox({
-            entries = {},
-            onChange = function(_, entryID, _, eventType)
-                if not isSelected(eventType) or entryID == Settings.values[key] then return end
-                Settings.set(key, entryID)
-                refreshSizes()
-                requestRenderAll()
-            end,
-        })
-        picker.note = page:AddText(sizeNote(names))
-        local family = names and Settings.nameFamily() or Settings.family()
-        local low, high = Settings.sizeRange(family)
-        picker.slider = page:AddSlider({
-            min = low,
-            max = math.max(high, low + 1),
-            step = 1,
-            value = v[sizeKey],
-            -- Only sizes the font has: + and - go to the next one, a click or drag to the nearest.
-            onChange = function(slider, value)
-                local family = names and Settings.nameFamily() or Settings.family()
-                local dragging = slider ~= nil and slider.dragStart ~= nil
-                local size = Settings.snapSize(family, math.floor(value + 0.5), Settings.values[sizeKey], dragging)
-                if size ~= value then pcall(function() slider:SetValue(size, false) end) end
-                if size == Settings.values[sizeKey] then return end
-                Settings.set(sizeKey, size)
-                picker.note.content = sizeNote(names)
-                requestRenderAll()
-            end,
-        })
-    end
-    fontPicker("Text font", "family", "size", false)
-    fontPicker("Names and headings font", "nameFamily", "nameSize", true)
-    refreshSizes()
-    settingsControls.gap = page:AddText("Paragraph spacing: " .. v.paragraphGap)
-    page:AddSlider({
-        min = 0,
-        max = 24,
-        step = 1,
-        value = v.paragraphGap,
-        onChange = function(_, value)
-            Settings.set("paragraphGap", math.floor(value + 0.5))
-            settingsControls.gap.content = "Paragraph spacing: " .. Settings.values.paragraphGap
-            requestRenderAll()
-        end,
-    })
-    page:AddCheckboxButton({ { text = "Text shadow", value = "shadow", selected = v.shadow } }, {
-        onChange = function(_, _, _, selected)
-            Settings.set("shadow", selected == true)
-            requestRenderAll()
-        end,
-    })
-    page:AddCheckboxButton({ { text = "Chat head panels", value = "chatHeadPanels", selected = v.chatHeadPanels ~= false } }, {
-        onChange = function(_, _, _, selected)
-            Settings.set("chatHeadPanels", selected == true)
-        end,
-    })
-    page:AddCheckboxButton({ { text = "Always show chat head panels", value = "chatHeadsAlways", selected = v.chatHeadsAlways == true } }, {
-        onChange = function(_, _, _, selected)
-            Settings.set("chatHeadsAlways", selected == true)
-        end,
-    })
-    page:AddCheckboxButton({ { text = "Only show the heads (panels invisible and click-through)", value = "chatHeadsOnly", selected = v.chatHeadsOnly == true } }, {
-        onChange = function(_, _, _, selected)
-            Settings.set("chatHeadsOnly", selected == true)
-        end,
-    })
-    page:AddText("To move or resize the panels, turn this off for a moment.")
-    page:AddCheckboxButton({ { text = "Hide title bars", value = "hideTitleBars", selected = v.hideTitleBars == true } }, {
-        onChange = function(_, _, _, selected)
-            Settings.set("hideTitleBars", selected == true)
-            titleBarsChanged = true -- the windows made again, with or without them, on the next frame
-            -- (not from inside this checkbox's own click)
-        end,
-    })
-    page:AddText("On the reader, its separate windows and the chat head panels (not the current dialogue window). "
-        .. "Without them, move a window by its top edge; its other edges and corners still resize it.")
-    page:AddTitle("Windows")
-    page:AddCheckboxButton({
-        { text = "Separate dialogue window", value = "separateDialogue", selected = v.separateDialogue == true },
-        { text = "Separate books window", value = "separateBooks", selected = v.separateBooks == true },
-    }, {
-        onChange = function(_, _, changedValue, selected)
-            Settings.set(changedValue, selected == true)
-            layoutPending = true -- the windows made again on the next frame (not inside this click)
-        end,
-    })
-    page:AddText("Each a window of its own instead of a tab here. Closing one closes it until the reader is opened again "
-        .. "(\"Open reader\" in the Plugins window).")
-    page:AddCheckboxButton({ { text = "Heads turn by where their panel is on screen", value = "chatHeadsFollow", selected = v.chatHeadsFollow == true } }, {
-        onChange = function(_, _, _, selected)
-            Settings.set("chatHeadsFollow", selected == true)
-        end,
-    })
-    page:AddText("They look towards the middle of the screen: there they face you; to the left they look right, higher up they look down, and so on.")
-    page:AddCheckboxButton({ { text = "Let clicks through the reader", value = "readerClickThrough", selected = readerClickThrough() } }, {
-        onChange = function(_, _, _, selected)
-            Settings.set("readerClickThrough", selected == true)
-            Settings.set("readerClickThroughChosen", true)
-            Reader.clickThroughChanged()
-        end,
-    })
-    page:AddText("Clicks on the reader reach the game, except on conversations that open and close and on its controls, "
-        .. "and on a tab with a scrollbar: there the reader keeps the mouse, so the wheel scrolls it rather than "
-        .. "zooming the camera. Starts as your game's \"Click-through chatbox\" setting.")
-    page:AddCheckboxButton({ { text = "Newest at the top", value = "newestOnTop", selected = v.newestOnTop == true } }, {
-        onChange = function(_, _, _, selected)
-            Settings.set("newestOnTop", selected == true)
-            firstDialogueRender = true -- jump to where the new things now are
-            requestRenderAll()
-        end,
-    })
-    page:AddCheckboxButton({
-        { text = "Centre names in the reader", value = "centreNamesReader", selected = v.centreNamesReader == true },
-    }, {
-        onChange = function(_, _, changedValue, selected)
-            Settings.set(changedValue, selected == true)
-            requestRenderAll()
-        end,
-    })
-    page:AddCheckboxButton({ { text = "Keep the game's text colours", value = "gameColours", selected = v.gameColours ~= false } }, {
-        onChange = function(_, _, _, selected)
-            Settings.set("gameColours", selected == true)
-            requestRenderAll()
-        end,
-    })
-
-    page:AddTitle("Colours")
-    local colours = {
-        { key = "textColour", label = "Text" },
-        { key = "accentColour", label = "NPC names and headings" },
-        { key = "playerColour", label = "Your name" },
-        { key = "messageColour", label = "Game message and narration titles" },
-        { key = "optionColour", label = "Options you can pick now" },
-        { key = "searchColour", label = "Search matches" },
-        { key = "activeBackground", label = "Current dialogue window background" },
-    }
-    for _, entry in ipairs(colours) do
-        page:AddColourPicker({
-            value = v[entry.key],
-            windowTitle = entry.label,
-            onChange = function(_, colour)
-                Settings.set(entry.key, colour)
-                requestRenderAll()
-            end,
-        })
-        page:AddText({ text = entry.label, inline = true })
-    end
-
-    page:AddCheckboxButton({ { text = "Give each NPC's name its own colour", value = "npcNameColours", selected = v.npcNameColours == true } }, {
-        onChange = function(_, _, _, selected)
-            Settings.set("npcNameColours", selected == true)
-            requestRenderAll()
-        end,
-    })
-    page:AddText("Worked out from the name, so the same NPC always has the same colour.")
-
-    page:AddTitle("Capture")
-    page:AddCheckboxButton({
-        { text = "Dialogue", value = "captureDialogue", selected = v.captureDialogue },
-        { text = "Option lists", value = "captureChoices", selected = v.captureChoices },
-        { text = "Books", value = "captureBooks", selected = v.captureBooks },
-        -- Outside a conversation only; saved ones are hidden while off.
-        { text = "Game messages", value = "captureMessages", selected = v.captureMessages },
-        { text = "Narration", value = "captureNarration", selected = v.captureNarration },
-        { text = "Chatbox dialogue", value = "captureChatbox", selected = v.captureChatbox ~= false },
-    }, {
-        onChange = function(_, _, changedValue, selected)
-            Settings.set(changedValue, selected == true)
-            requestRenderAll()
-        end,
-    })
-    local okPermission, granted = pcall(function() return Plugin.HasPermission(PluginPermissions.chatAccess) end)
-    page:AddText(okPermission and granted
-        and "Chatbox dialogue: chat access is granted."
-        or "Chatbox dialogue needs the optional chat access permission, granted in the client's plugin list.")
-
-    page:AddTitle("Dialogue box")
-    page:AddText("The reader takes the place of the game's dialogue box: while one is up, it sits hidden under the "
-        .. "reader, the same size and shape. Pick options by clicking them in the reader, and click anywhere on "
-        .. "the conversation to continue; the game's own buttons are moved under the reader, so the game handles "
-        .. "the click as usual. Number keys and the space bar still work.")
-    -- Not with the game's full-screen dialogue boxes (they can't be laid under the reader): turned off
-    -- and locked while the game shows those (refreshReplaceOption).
-    settingsControls.replace = page:AddCheckboxButton({
-        { text = "Replace native dialogue UI", value = "pickOptionsInReader",
-            selected = v.pickOptionsInReader == true and v.gameFullScreenDialogue ~= true },
-    }, {
-        disabled = v.gameFullScreenDialogue == true,
-        onChange = function(_, _, changedValue, selected)
-            if Settings.values.gameFullScreenDialogue == true then return end
-            Settings.set(changedValue, selected == true)
-            OptionButtons.enabled = selected == true
-            requestRenderAll()
-        end,
-    })
-    settingsControls.replaceNote = page:AddText(FULL_SCREEN_NOTE)
-    refreshReplaceOption()
-    page:AddCheckboxButton({
-        { text = "Show the current dialogue in its own window", value = "activeDialogueWindow", selected = v.activeDialogueWindow == true },
-        { text = "Always show that window", value = "activeWindowAlways", selected = v.activeWindowAlways == true },
-    }, {
-        onChange = function(_, _, changedValue, selected)
-            Settings.set(changedValue, selected == true)
-            requestRenderAll()
-        end,
-    })
-    page:AddText("A window holding just the game's dialogue box on screen (not the chatbox), titled with "
-        .. "who is speaking, shown while one is up. The whole conversation is still saved here. "
-        .. "Move it by its title bar and resize it from its edges (while the interface is unlocked). With \"Replace native dialogue UI\" on, the game's box sits under that window instead, "
-        .. "and options are picked there.")
-
-    page:AddTitle("History")
-    page:AddText("Saved separately for each character.")
-    -- How many finished conversations are kept: 0 to 200 (as many as the history holds).
-    page:AddText("Old conversations to keep (0 deletes each one when it ends; at most " .. Settings.KEEP_MAX
-        .. ", after which the oldest goes):")
-    -- The bingo plugin's number box, over a text field the page places.
-    local KEEP_WIDTH, KEEP_HEIGHT = 64, 26
-    local keepField = page:AddTextField({ width = KEEP_WIDTH, height = KEEP_HEIGHT })
-    local okKeep, keepErr = pcall(NumberField.wrap, keepField, {
-        width = KEEP_WIDTH, height = KEEP_HEIGHT,
-        value = math.floor(tonumber(Settings.values.conversationsKept) or Settings.KEEP_MAX),
-        min = 0, max = Settings.KEEP_MAX, maxLength = 3,
-        onChange = function(number)
-            if number ~= Settings.values.conversationsKept then
-                local wasSingle = singleConversation()
-                Settings.set("conversationsKept", number)
-                if singleConversation() ~= wasSingle then renderSoon("dialogue") end -- filling the tab or not
+    local function rowHeights(items, width)
+        local heights, total = {}, 0
+        for index, item in ipairs(items) do
+            local height = ROW
+            if checkFont ~= nil and checkFont.config ~= nil then
+                local ok, measured = pcall(Flow.Measure, item.text, checkFont, math.max(1, width - LABEL_X))
+                if ok and type(measured) == "number" then height = math.max(ROW, measured) end
             end
-        end,
-    })
-    if not okKeep then print("[read_later] number box: " .. tostring(keepErr)) end
-    page:AddSimpleButton("Clear dialogue", function()
-        confirm("Clear dialogue", "Delete all saved dialogue for this character?", function()
-            History.clearDialogue()
-            requestRenderAll()
-        end)
-    end)
-    page:AddSimpleButton("Clear books", function()
-        confirm("Clear books", "Delete all saved books for this character?", function()
-            History.clearBooks()
-            selectedBook = nil
-            requestRenderAll()
-        end)
-    end, { inline = true, columnGap = 8 })
-
-    if Reader.onProbe ~= nil then
-        page:AddTitle("Debug")
-        page:AddText("Watch prints new text from any game interface, and every variable that changes, to the console (ALT + `).")
-        page:AddSimpleButton("Watch", function(_, active) Reader.onWatch(active) end, { toggleable = true })
-        page:AddSimpleButton("Probe", function() Reader.onProbe() end, { inline = true, columnGap = 8 })
+            heights[index], total = height, total + height
+        end
+        return heights, total
     end
-    if Reader.headCameras ~= nil then
-        page:AddTitle("Chat head cameras (debug)")
-        page:AddText("Match the panels to the dialogue box's heads, then note the numbers (also printed to the console).")
-        local CONTROLS = {
-            { key = "yaw", label = "camera turn", min = 0, max = 60, step = 1, unit = " degrees" },
-            { key = "size", label = "size", min = 25, max = 400, step = 5, unit = "%", percent = true },
-            { key = "pitch", label = "camera height (tilt)", min = -45, max = 45, step = 1, unit = " degrees" },
-            { key = "shift", label = "left/right", min = -500, max = 500, step = 5, unit = "" },
-            { key = "height", label = "up/down", min = -500, max = 500, step = 5, unit = "" },
-        }
-        for _, side in ipairs({ { "npc", "NPC heads " }, { "player", "Your head " } }) do
-            local camera = Reader.headCameras[side[1]]
-            for _, control in ipairs(CONTROLS) do
-                local name = side[2] .. control.label
-                local function shown()
-                    local value = camera[control.key]
-                    return control.percent and math.floor(value * 100 + 0.5) or value
+    -- A checkbox (or group of them), its labels wrapped to fit; with an explanation, only as wide as its
+    -- labels (and the room left for the "i"), an "i" just after it.
+    local function checkbox(items, options, explanation)
+        local okRoom, available = pcall(room)
+        available = okRoom and type(available) == "number" and available > 0 and available or nil
+        if explanation ~= nil and options.width == nil then
+            pcall(function() options.width = PrettyUI.CheckboxButton.getSize(items) end)
+            if available ~= nil and options.width ~= nil then options.width = math.min(options.width, available - INFO_ROOM) end
+        end
+        local heights, total = nil, nil
+        if available ~= nil then
+            heights, total = rowHeights(items, options.width or available)
+            options.height = total -- (the room the page leaves for it)
+        end
+        local control = page:AddCheckboxButton(items, options)
+        if heights ~= nil then
+            pcall(function()
+                local y = 0
+                for index, item in ipairs(control.items) do
+                    item.row:SetPos(0, y)
+                    item.row:SetHeight(heights[index])
+                    item.label:SetHeight(heights[index])
+                    item.label.maxLines = 0
+                    y = y + heights[index]
                 end
-                local text = page:AddText(name .. ": " .. shown() .. control.unit)
-                page:AddSlider({
-                    min = control.min,
-                    max = control.max,
-                    step = control.step,
-                    value = shown(),
-                    onChange = function(_, value)
-                        local stepped = math.floor(value / control.step + 0.5) * control.step
-                        camera[control.key] = control.percent and stepped / 100 or stepped
-                        text.content = name .. ": " .. shown() .. control.unit
-                        Reader.onHeadCamera()
-                    end,
-                })
+                control.root:SetHeight(total)
+            end)
+        end
+        if explanation ~= nil then info(explanation) end
+        return control
+    end
+    -- A category's header; true if it's open (as it was when the page was made: a click changes it for
+    -- the next time).
+    -- After an open category's last setting, a line's space before the next header.
+    local previousOpen = false
+    local function section(key, title)
+        local open = sections.open[key] == true
+        local header = page:AddCollapseButton(title, {
+            expanded = open,
+            marginTop = previousOpen and 20 or nil,
+            onToggle = function(_, expanded)
+                sections.open[key] = expanded == true
+                sections.pending = true
+            end,
+        })
+        sizeSectionHeader(header)
+        previousOpen = open
+        return open
+    end
+
+    if section("text", "Text") then
+        -- Two fonts, each with its own size: the text's, and the names and headings' (by default the
+        -- default text font's bold, Noto Sans Bold). Each size slider goes from the smallest to the biggest size its
+        -- font comes in, and each menu lists every font's sizes.
+        local pickers = {}
+        local function entries(picker)
+            local width = nil
+            pcall(function() width = picker.combo.root.width end)
+            local list = {}
+            for _, family in ipairs(Settings.FAMILIES) do
+                list[#list + 1] = { label = menuEntry(family.label, family, width), id = family.id }
+            end
+            return list
+        end
+        -- After a font change: the sizes kept inside the new fonts' ranges, the sliders and notes set
+        -- to match, and the menus relabelled.
+        local function refreshSizes()
+            for _, picker in ipairs(pickers) do
+                local family = picker.names and Settings.nameFamily() or Settings.family()
+                local low, high = Settings.sizeRange(family)
+                local current = Settings.values[picker.sizeKey]
+                local size = Settings.snapSize(family, current, current, true)
+                if size ~= Settings.values[picker.sizeKey] then Settings.set(picker.sizeKey, size) end
+                setSliderRange(picker.slider, low, high, size)
+                picker.note.content = sizeNote(picker.names)
+                pcall(function() picker.combo:SetEntries(entries(picker), Settings.values[picker.key]) end)
+            end
+        end
+        settingsControls.refreshFonts = refreshSizes
+        local function fontPicker(label, key, sizeKey, names)
+            local picker = { key = key, sizeKey = sizeKey, names = names }
+            pickers[#pickers + 1] = picker
+            page:AddText(label)
+            picker.combo = page:AddComboBox({
+                entries = {},
+                onChange = function(_, entryID, _, eventType)
+                    if not isSelected(eventType) or entryID == Settings.values[key] then return end
+                    Settings.set(key, entryID)
+                    refreshSizes()
+                    requestRenderAll()
+                end,
+            })
+            picker.note = page:AddText(sizeNote(names))
+            local family = names and Settings.nameFamily() or Settings.family()
+            local low, high = Settings.sizeRange(family)
+            picker.slider = page:AddSlider({
+                min = low,
+                max = math.max(high, low + 1),
+                step = 1,
+                value = v[sizeKey],
+                -- Only sizes the font has: + and - go to the next one, a click or drag to the nearest.
+                onChange = function(slider, value)
+                    local family = names and Settings.nameFamily() or Settings.family()
+                    local dragging = slider ~= nil and slider.dragStart ~= nil
+                    local size = Settings.snapSize(family, math.floor(value + 0.5), Settings.values[sizeKey], dragging)
+                    if size ~= value then pcall(function() slider:SetValue(size, false) end) end
+                    if size == Settings.values[sizeKey] then return end
+                    Settings.set(sizeKey, size)
+                    picker.note.content = sizeNote(names)
+                    requestRenderAll()
+                end,
+            })
+        end
+        fontPicker("Text font", "family", "size", false)
+        fontPicker("Names and headings font", "nameFamily", "nameSize", true)
+        refreshSizes()
+        settingsControls.gap = page:AddText("Paragraph spacing: " .. v.paragraphGap)
+        page:AddSlider({
+            min = 0,
+            max = 24,
+            step = 1,
+            value = v.paragraphGap,
+            onChange = function(_, value)
+                Settings.set("paragraphGap", math.floor(value + 0.5))
+                settingsControls.gap.content = "Paragraph spacing: " .. Settings.values.paragraphGap
+                requestRenderAll()
+            end,
+        })
+        checkbox({
+            { text = "Centre names in the reader", value = "centreNamesReader", selected = v.centreNamesReader == true },
+        }, {
+            onChange = function(_, _, changedValue, selected)
+                Settings.set(changedValue, selected == true)
+                requestRenderAll()
+            end,
+        })
+        checkbox({ { text = "Keep the game's colours on specially coloured words", value = "gameColours", selected = v.gameColours ~= false } }, {
+            onChange = function(_, _, _, selected)
+                Settings.set("gameColours", selected == true)
+                requestRenderAll()
+            end,
+        }, "Text the game displays in a unique colour retains that colour (usually warnings or important phrases).")
+        page:AddTitle("Colours")
+        local colours = {
+            { key = "textColour", label = "Text" },
+            -- (With each NPC's name in a colour of its own, this colour is only for the headings and titles.)
+            { key = "accentColour", label = v.npcNameColours == true and "Headings and book titles" or "NPC names, headings, and book titles" },
+            { key = "playerColour", label = "Your name" },
+            { key = "messageColour", label = "Game message and narration titles" },
+            { key = "optionColour", label = "Options you can pick now" },
+            { key = "searchColour", label = "Search matches" },
+            { key = "activeBackground", label = "Current dialogue window background" },
+        }
+        for _, entry in ipairs(colours) do
+            page:AddColourPicker({
+                value = v[entry.key],
+                windowTitle = entry.label,
+                onChange = function(_, colour)
+                    Settings.set(entry.key, colour)
+                    requestRenderAll()
+                end,
+            })
+            page:AddText({ text = entry.label, inline = true })
+        end
+
+        checkbox({ { text = "Give each NPC's name a unique colour", value = "npcNameColours", selected = v.npcNameColours == true } }, {
+            onChange = function(_, _, _, selected)
+                Settings.set("npcNameColours", selected == true)
+                requestRenderAll()
+                sections.pending = true -- the page made again, the colour above relabelled (on the next frame)
+            end,
+        }, "Derived from the NPC's name, so the same NPC always has the same colour.")
+    end
+    local headsOpen = section("heads", "Chat heads")
+    if headsOpen then
+        checkbox({ { text = "Show chat heads during dialogue", value = "chatHeadPanels", selected = v.chatHeadPanels ~= false } }, {
+            onChange = function(_, _, _, selected)
+                Settings.set("chatHeadPanels", selected == true)
+                sections.pending = true -- the page made again: the rest shown only with this on (next frame)
+            end,
+        })
+    end
+    -- The rest of the chat head settings only matter with the heads shown.
+    if headsOpen and v.chatHeadPanels ~= false then
+        settingsControls.headsAlways = checkbox({
+            { text = "Always show the NPC chat head panel", value = "chatHeadsAlwaysNpc", selected = v.chatHeadsAlwaysNpc == true },
+            { text = "Always show your chat head panel", value = "chatHeadsAlwaysPlayer", selected = v.chatHeadsAlwaysPlayer == true },
+        }, {
+            onChange = function(_, _, changedValue, selected)
+                Settings.set(changedValue, selected == true)
+            end,
+        }, "Shown even with nobody talking, so you can move and resize the panels where you want them. "
+            .. "Closing a panel with its X disables this setting.")
+        checkbox({ { text = "Transparent chat head panels", value = "chatHeadsOnly", selected = v.chatHeadsOnly == true } }, {
+            onChange = function(_, _, _, selected)
+                Settings.set("chatHeadsOnly", selected == true)
+            end,
+        }, "Makes the chat head panels invisible and click-through so only the chat heads show.")
+        checkbox({ { text = "Chat heads always look towards the centre of the screen", value = "chatHeadsFollow", selected = v.chatHeadsFollow == true } }, {
+            onChange = function(_, _, _, selected)
+                Settings.set("chatHeadsFollow", selected == true)
+            end,
+        })
+    end
+    if section("interfaces", "Interfaces") then
+        checkbox({ { text = "Hide title bars", value = "hideTitleBars", selected = v.hideTitleBars == true } }, {
+            onChange = function(_, _, _, selected)
+                Settings.set("hideTitleBars", selected == true)
+                titleBarsChanged = true -- the windows made again, with or without them, on the next frame
+                -- (not from inside this checkbox's own click)
+            end,
+        })
+        page:AddTitle("Windows")
+        checkbox({
+            { text = "Separate dialogue window", value = "separateDialogue", selected = v.separateDialogue == true },
+            { text = "Separate books window", value = "separateBooks", selected = v.separateBooks == true },
+        }, {
+            onChange = function(_, _, changedValue, selected)
+                Settings.set(changedValue, selected == true)
+                layoutPending = true -- the windows made again on the next frame (not inside this click)
+            end,
+        }, "Each a window of its own instead of a tab here. Closing one closes it until the reader is opened again "
+            .. "(\"Open reader\" in the Plugins window).")
+        checkbox({ { text = "Let clicks through the reader", value = "readerClickThrough", selected = readerClickThrough() } }, {
+            onChange = function(_, _, _, selected)
+                Settings.set("readerClickThrough", selected == true)
+                Settings.set("readerClickThroughChosen", true)
+                Reader.clickThroughChanged()
+            end,
+        }, "Clicks on the reader reach the game. Will not work on screens with scroll bars due to implementation limitations.")
+    end
+    if section("captured", "Transcribed text") then
+        -- Each kind of text, with what it captures in its "i".
+        local captured = {
+            { text = "Dialogue", value = "captureDialogue",
+                info = "What NPCs and your character say in the game's dialogue boxes, and the options you're offered "
+                    .. "(and which one you picked), saved as conversations on the Dialogue tab." },
+            { text = "Books", value = "captureBooks",
+                info = "Books, scrolls, letters and notes you open in game: every page you turn to is saved on the Books tab." },
+            -- Outside a conversation only; saved ones are hidden while off.
+            { text = "Game messages", value = "captureMessages",
+                info = "Messages the game shows in its dialogue boxes outside a conversation." },
+            { text = "Narration", value = "captureNarration",
+                info = "Text in the dialogue box with nobody named speaking, outside a conversation (a scene being "
+                    .. "described)." },
+            { text = "Chatbox dialogue", value = "captureChatbox",
+                info = "NPCs talking in the chatbox instead of a dialogue box, and your character's scripted lines there." },
+        }
+        -- Dialogue can't be turned off while "replace native dialogue UI" is on: the dialogue in progress
+        -- is picked and continued from it (greyed out and ticked, its "i" saying why). Chatbox dialogue
+        -- can't be read without the chat access permission: greyed out and unticked until it's granted (the
+        -- setting itself kept), its "i" saying how.
+        local replacing = v.pickOptionsInReader == true and v.gameFullScreenDialogue ~= true
+        local okPermission, granted = pcall(function() return Plugin.HasPermission(PluginPermissions.chatAccess) end)
+        local noChatAccess = not (okPermission and granted)
+        for _, kind in ipairs(captured) do
+            local selected = v[kind.value]
+            if kind.value == "captureChatbox" then selected = selected ~= false end
+            local explanation = kind.info
+            local locked = false
+            if kind.value == "captureDialogue" and replacing then
+                locked, selected = true, true
+                explanation = "Dialogue capture cannot be disabled when Replace native dialogue UI is enabled."
+            elseif kind.value == "captureChatbox" and noChatAccess then
+                locked, selected = true, false
+                explanation = kind.info .. "<br>Requires the optional chat access permission: to enable it, open the "
+                    .. "client's plugin list, select Read Later and grant it chat access."
+            end
+            checkbox({ { text = kind.text, value = kind.value, selected = selected } }, {
+                disabled = locked,
+                onChange = function(_, _, changedValue, on)
+                    if locked then return end
+                    Settings.set(changedValue, on == true)
+                    requestRenderAll()
+                end,
+            }, explanation)
+        end
+        checkbox({ { text = "Newest at the top", value = "newestOnTop", selected = v.newestOnTop == true } }, {
+            onChange = function(_, _, _, selected)
+                Settings.set("newestOnTop", selected == true)
+                firstDialogueRender = true -- jump to where the new things now are
+                requestRenderAll()
+            end,
+        }, "Reverses the order of the saved dialogue transcripts: the newest conversations (and lines) at the top instead of the bottom.")
+        page:AddTitle("History")
+        -- How many finished conversations are kept: 0 to 200 (as many as the history holds).
+        page:AddText("Old conversations to keep")
+        -- The bingo plugin's number box, over a text field the page places.
+        local KEEP_WIDTH, KEEP_HEIGHT = 64, 26
+        local keepField = page:AddTextField({ width = KEEP_WIDTH, height = KEEP_HEIGHT })
+        local okKeep, keepErr = pcall(function() settingsControls.keep = NumberField.wrap(keepField, {
+            width = KEEP_WIDTH, height = KEEP_HEIGHT,
+            value = math.floor(tonumber(Settings.values.conversationsKept) or Settings.KEEP_MAX),
+            min = 0, max = Settings.KEEP_MAX, maxLength = 3,
+            onChange = function(number)
+                if number ~= Settings.values.conversationsKept then
+                    local wasSingle = singleConversation()
+                    Settings.set("conversationsKept", number)
+                    if singleConversation() ~= wasSingle then renderSoon("dialogue") end -- filling the tab or not
+                end
+            end,
+        }) end)
+        if not okKeep then print("[read_later] number box: " .. tostring(keepErr)) end
+        info("0 deletes each conversation when it ends; at most " .. Settings.KEEP_MAX .. ", after which the oldest "
+            .. "goes. Saved separately for each character.")
+        page:AddSimpleButton("Clear dialogue", function()
+            confirm("Clear dialogue", "Delete all saved dialogue for this character?", function()
+                History.clearDialogue()
+                requestRenderAll()
+            end)
+        end)
+        page:AddSimpleButton("Clear books", function()
+            confirm("Clear books", "Delete all saved books for this character?", function()
+                History.clearBooks()
+                selectedBook = nil
+                requestRenderAll()
+            end)
+        end, { inline = true, columnGap = 8 })
+    end
+    if section("behaviour", "Plugin behaviour") then
+        page:AddTitle("Dialogue box")
+        -- Not with the game's full-screen dialogue boxes (they can't be laid under the reader): turned off
+        -- and locked while the game shows those (refreshReplaceOption).
+        settingsControls.replace = checkbox({
+            { text = "Replace native dialogue UI", value = "pickOptionsInReader",
+                selected = v.pickOptionsInReader == true and v.gameFullScreenDialogue ~= true },
+        }, {
+            disabled = v.gameFullScreenDialogue == true,
+            onChange = function(_, _, changedValue, selected)
+                if Settings.values.gameFullScreenDialogue == true then return end
+                Settings.set(changedValue, selected == true)
+                OptionButtons.enabled = selected == true
+                -- Turned on: dialogue captured too (it can't be off meanwhile; its checkbox greyed out).
+                if selected == true and Settings.values.captureDialogue ~= true then Settings.set("captureDialogue", true) end
+                sections.pending = true -- the page made again (on the next frame), Dialogue locked or not
+                requestRenderAll()
+            end,
+        }, "Hides the game's dialogue box: pick options and continue conversations by clicking them in the reader "
+            .. "instead. Number keys and the space bar still work.")
+        if v.gameFullScreenDialogue == true then settingsControls.replaceNote = page:AddText(FULL_SCREEN_NOTE) end
+        refreshReplaceOption()
+        checkbox({
+            { text = "Show the current dialogue in its own window", value = "activeDialogueWindow", selected = v.activeDialogueWindow == true },
+            { text = "Always show that window", value = "activeWindowAlways", selected = v.activeWindowAlways == true },
+        }, {
+            onChange = function(_, _, changedValue, selected)
+                Settings.set(changedValue, selected == true)
+                requestRenderAll()
+            end,
+        }, "Shows the dialogue box's current line in a window of its own, titled with who is speaking, while a "
+            .. "dialogue is going on. With Replace native dialogue UI on, pick options and continue in that window "
+            .. "instead. \"Always show that window\" keeps it up with no dialogue, so you can move and resize it.")
+        if Reader.onProbe ~= nil then
+            page:AddTitle("Debug")
+            page:AddText("Watch prints new text from any game interface, and every variable that changes, to the console (ALT + `).")
+            page:AddSimpleButton("Watch", function(_, active) Reader.onWatch(active) end, { toggleable = true })
+            page:AddSimpleButton("Probe", function() Reader.onProbe() end, { inline = true, columnGap = 8 })
+        end
+        if Reader.headCameras ~= nil then
+            page:AddTitle("Chat head cameras (debug)")
+            page:AddText("Match the panels to the dialogue box's heads, then note the numbers (also printed to the console).")
+            local CONTROLS = {
+                { key = "yaw", label = "camera turn", min = 0, max = 60, step = 1, unit = " degrees" },
+                { key = "size", label = "size", min = 25, max = 400, step = 5, unit = "%", percent = true },
+                { key = "pitch", label = "camera height (tilt)", min = -45, max = 45, step = 1, unit = " degrees" },
+                { key = "shift", label = "left/right", min = -500, max = 500, step = 5, unit = "" },
+                { key = "height", label = "up/down", min = -500, max = 500, step = 5, unit = "" },
+            }
+            for _, side in ipairs({ { "npc", "NPC heads " }, { "player", "Your head " } }) do
+                local camera = Reader.headCameras[side[1]]
+                for _, control in ipairs(CONTROLS) do
+                    local name = side[2] .. control.label
+                    local function shown()
+                        local value = camera[control.key]
+                        return control.percent and math.floor(value * 100 + 0.5) or value
+                    end
+                    local text = page:AddText(name .. ": " .. shown() .. control.unit)
+                    page:AddSlider({
+                        min = control.min,
+                        max = control.max,
+                        step = control.step,
+                        value = shown(),
+                        onChange = function(_, value)
+                            local stepped = math.floor(value / control.step + 0.5) * control.step
+                            camera[control.key] = control.percent and stepped / 100 or stepped
+                            text.content = name .. ": " .. shown() .. control.unit
+                            Reader.onHeadCamera()
+                        end,
+                    })
+                end
             end
         end
     end
+end
+
+-- The Settings page made again (a category opened or closed), at the same scroll position: what's on
+-- it destroyed, as PrettyUI does for a page (its layout's managed components, the flow started over),
+-- and the number box's arrows, which aren't in the layout.
+local function rebuildSettings()
+    local page = pages.settings
+    if page == nil then return end
+    local scrollY = page._scroll and page._scroll.scrollY or 0
+    pcall(function()
+        if settingsControls and settingsControls.keep then
+            settingsControls.keep.up.destroy()
+            settingsControls.keep.down.destroy()
+        end
+    end)
+    local ok, err = pcall(function()
+        local entries = page._managedFlowEntries or {}
+        page._destroyingManagedFlow = true
+        for index = #entries, 1, -1 do pcall(function() entries[index].component:Destroy() end) end
+        page._destroyingManagedFlow = nil
+        page._managedFlowEntries = {}
+        local layout = page._flowLayout
+        if layout ~= nil then
+            layout.nextY, layout.row, layout.hasItems = layout.startY, nil, false
+            page:SetContentHeight(layout.minimumContentHeight or 0)
+        end
+    end)
+    if not ok then print("[read_later] settings not cleared: " .. tostring(err)) end
+    buildSettings(page)
+    refreshScroll(page)
+    pcall(function() page:SetScrollPosition(scrollY) end)
 end
 
 -- Window
@@ -2305,9 +2513,9 @@ local function buildTab(key, page, host)
             entries = {},
             onChange = function(_, entryID, _, eventType)
                 if suppressBookCombo or not isSelected(eventType) then return end
-                local title = bookTitles[entryID]
-                if title ~= nil and title ~= selectedBook then
-                    selectedBook = title
+                local key = bookKeys[entryID]
+                if key ~= nil and key ~= selectedBook then
+                    selectedBook = key
                     pending.books = true
                 end
             end,
@@ -2367,9 +2575,9 @@ local function create()
     local parent = WindowStyle.parentLayer()
     if parent == nil then return false end
 
-    local g = Settings.values.window
-    local x, y, width, height = g.x, g.y, g.width, g.height
+    local x, y, width, height = 80, 80, Settings.values.window.width, Settings.values.window.height
     pcall(function()
+        x, y, width, height = Settings.readerRect(parent.width, parent.height) -- (the middle until moved)
         width = math.min(width, parent.width)
         height = math.min(height, parent.height)
         x = math.max(0, math.min(x, parent.width - width))
@@ -2506,6 +2714,12 @@ function Reader.dialogueStyleChanged()
 end
 
 -- "Let clicks through the reader" changed (here, or the game's "click-through chatbox" it follows).
+-- The chat access permission granted or revoked: the Settings page made again (on the next frame), the
+-- chatbox dialogue setting greyed out without it, or back as it was.
+function Reader.chatAccessChanged()
+    sections.pending = true
+end
+
 function Reader.clickThroughChanged()
     applyClickThrough()
     requestRenderAll() -- (its panels)
@@ -2517,8 +2731,18 @@ function Reader.dialogueChanged()
 end
 
 -- A page was captured: show that book.
-function Reader.bookChanged(title)
-    selectedBook = title
+-- A setting changed from elsewhere (a chat head panel's X turned "always show" off): its checkbox
+-- in the Settings tab shown as it is now.
+function Reader.settingChanged(key)
+    if settingsControls == nil or settingsControls.headsAlways == nil then return end
+    if key == "chatHeadsAlwaysNpc" or key == "chatHeadsAlwaysPlayer" then
+        pcall(function() settingsControls.headsAlways:SetSelected(key, Settings.values[key] == true, false) end)
+    end
+end
+
+-- A book page saved: that book shown. key: History.bookKey (a book with no source known: its title).
+function Reader.bookChanged(key)
+    selectedBook = key
     titleCover.wanted = true -- (the dropdown's box shows its title: titleCover)
     pending.books = true
 end
@@ -2578,6 +2802,8 @@ local function tickReader(dt)
             for _, key in ipairs(tabKeys) do refreshScroll(pages[key]) end
             if width ~= lastWidth then
                 requestRenderAll()
+                -- Resized (not just opened): the Settings page made again once it stops changing, its labels re-wrapped.
+                if lastWidth ~= nil then sections.rewrapIn = 0.25 end
                 if settingsControls and settingsControls.refreshFonts then settingsControls.refreshFonts() end
             end
             -- A conversation filling the tab follows its height.
@@ -2609,6 +2835,15 @@ end
 -- Called every frame: the reader and the current dialogue's window, the game's dialogue box laid
 -- under whichever of them the dialogue is picked in, and the tabs waiting to be rebuilt.
 function Reader.tick(dt)
+    -- A Settings category opened or closed (not from inside its header's click): the page made again.
+    if sections.rewrapIn ~= nil then
+        sections.rewrapIn = sections.rewrapIn - (dt or 0)
+        if sections.rewrapIn <= 0 then sections.rewrapIn, sections.pending = nil, true end
+    end
+    if sections.pending then
+        sections.pending = false
+        rebuildSettings()
+    end
     -- A tab made separate or put back (not from inside its checkbox's click): the windows made again.
     if layoutPending then
         layoutPending = false

@@ -1,0 +1,499 @@
+-- "Show the current dialogue in its own window": shown with a dialogue box (or always), takes the
+-- game's box and the option picking from the reader, and shows only the dialogue in progress.
+local CompMT = {}
+CompMT.__index = {
+    SetPos = function(s, x, y) s.x, s.y = x, y; s.xyGlobal = { x = x, y = y } end,
+    SetSize = function(s, w, h, wa, ha)
+        if not wa or wa == 0 then s.width = w end
+        if not ha or ha == 0 then s.height = h end
+    end,
+    Subscribe = function(s, hook, a, b) s.hooks = s.hooks or {} s.hooks[hook] = b or a end,
+    Destroy = function(s) s.destroyed = true end, MoveToFront = function() end,
+    IterateDynamicComponents = function() end,
+}
+local function comp(parent)
+    local c = setmetatable({ x = 0, y = 0, width = 100, height = 100, hidden = false, visibleGlobal = true,
+        parent = parent, xyGlobal = { x = 0, y = 0 }, children = {} }, CompMT)
+    if parent and parent.children then parent.children[#parent.children + 1] = c end
+    return c
+end
+local names = setmetatable({}, { __index = function(_, k) return k end })
+ui = { InputFieldActionResult = names, AlignMode = names, Hook = names, SelectionChangeEvent = names,
+    Text = { new = comp }, Rectangle = { new = comp }, Sprite = { new = comp }, Layer = { new = comp } }
+-- Fonts: an id per name; a font's line is its size + 4 high.
+local fontSize, nextFont = {}, 1000
+-- Sprites by name: each a number of its own (so the panels' icons are drawn).
+local spriteNames, nextSprite = {}, 0
+id = { Font = {}, Sprite = setmetatable({}, { __index = function(t, k)
+  nextSprite = nextSprite + 1 rawset(t, k, nextSprite) spriteNames[nextSprite] = k return nextSprite end }) }
+local function addFont(name, size) nextFont = nextFont + 1 id.Font[name] = nextFont fontSize[nextFont] = size end
+for line in io.lines(TESTS_DIR .. "/fonts.txt") do
+    local _, name = line:match("^(%d+) (%S+)")
+    if name then addFont(name, tonumber(name:match("_(%d+)PT") or name:match("_(%d+)$") or 15)) end
+end
+config = { Font = { FromID = function(fontID)
+    if fontSize[fontID] == nil then return nil end
+    return { baseline = 0, GetStringHeightAndLineCount = function() return fontSize[fontID] + 4, 1 end,
+        GetStringWidth = function(_, text) return #text * 7 end }
+end } }
+Player = { GetEntity = function() return { displayName = "Zezima" } end }
+PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
+
+local covered = "unset"
+local placed = 0
+package.loaded["src/option_buttons"] = {
+    enabled = true,
+    isOpen = function() return true end, isLive = function() return true end,
+    placeAll = function() placed = placed + 1 return true end,
+    placeContinue = function() return false end,
+    cover = function(bounds) covered = bounds end,
+    clear = function() end,
+}
+package.loaded["src/number_field"] = { tick = function() end, wrap = function() end }
+local screen = comp(nil)
+screen.width, screen.height = 1920, 1080
+package.loaded["src/window_style"] = {
+    parentLayer = function() return screen end,
+    bringToFront = function() end, attach = function() end, detach = function() end,
+    shown = function() end, refresh = function() end, setGhost = function() end,
+    chatboxClickThrough = function() return CHATBOX_CLICK_THROUGH end,
+    setClickThrough = function(w, on) w.clickThroughOn = on end,
+    MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
+}
+
+local windows = {}
+local function window(parent, o)
+    local w = { parent = parent, title = o.title, options = o }
+    -- A window holds controls as a tab page does (PrettyUI's Add... methods).
+    if MAKE_PAGE then
+        for k, f in pairs(MAKE_PAGE()) do if type(f) == "function" and k:find("^Add") then w[k] = f end end
+    end
+    w.SetTitle = function(self, t) self.title = t end
+    w.titleText = comp(w.root)
+    w.root = comp(parent)
+    w.root:SetPos(o.x, o.y)
+    w.root.width, w.root.height = o.width, o.height
+    w.content = comp(w.root)
+    w.closeButton = comp(w.root)
+    w._scroll = { root = comp(w.root), viewport = comp(w.root), content = w.content, scrollY = 0, scrollHeight = 0, height = 100,
+        Refresh = function() end, SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
+    w._scroll.root:SetPos(8, 32)
+    w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
+    w.Show = function(self) self.root.hidden = false end
+    w.SetContentHeight = function() end
+    w.SetScrollPosition = function() end
+    w._SyncOverlays = function() end
+    w.Destroy = function(self) self.destroyed = true end
+    windows[#windows + 1] = w
+    return w
+end
+-- The reader's Settings tab: font menus and size sliders.
+local sliders, combos, texts, checkboxes = {}, {}, {}, {}
+local function control(kind)
+    local c = comp(nil)
+    c.root = comp(nil)
+    c.root.width = 400
+    return c
+end
+local function page()
+    local p = { root = comp(nil), content = comp(nil) }
+    p._scroll = { root = comp(p.root), viewport = comp(nil), content = p.content, scrollY = 0, scrollHeight = 0, height = 100, Refresh = function() end,
+        SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
+    p.SetContentHeight = function() end
+    p.SetScrollPosition = function() end
+    p.AddTitle = function() return control() end
+    p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
+    -- A Settings category's header: opened at once, as a click would (so every setting is on the page).
+    -- An info icon: recorded with its explanation (infoIcons).
+    p.AddSpriteButton = function(_, name, action, o)
+        local c = control()
+        c.sprite, c.options = name, o
+        infoIcons = infoIcons or {}
+        infoIcons[#infoIcons + 1] = c
+        return c
+    end
+    p.AddCollapseButton = function(_, title, o)
+        local c = control()
+        c.title, c.options = title, o
+        c.left, c.middle, c.right, c.label = comp(nil), comp(nil), comp(nil), comp(nil)
+        c._Resize = function(self) self.laidOut = self:_ExpandedHeight() end
+        headers[#headers + 1] = c
+        return c
+    end
+    p.AddCheckboxButton = function(_, items, o)
+        local c = control()
+        c.items, c.options, c.disabled = items, o or {}, (o or {}).disabled == true
+        for _, item in ipairs(items) do item.row, item.label = comp(nil), comp(nil) end
+        c.SetDisabled = function(self, d) self.disabled = d end
+        c.SetSelected = function(self, value, selected) for _, item in ipairs(self.items) do if item.value == value then item.selected = selected end end end
+        checkboxes[#checkboxes + 1] = c
+        return c
+    end
+    p.AddColourPicker = function() return control() end
+    p.AddSimpleButton = function() return control() end
+    p.AddTextField = function() return control() end
+    p.AddComboBox = function(_, o)
+        local c = control()
+        c.options = o
+        c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
+        c.GetSelectedID = function(self) return self.selected end
+        c.GetSelectedLabel = function(self) for _, e in ipairs(self.entries or {}) do if e.id == self.selected then return e.label end end end
+        c.Select = function(self, entryID) self.selected = entryID end
+        -- (nativeCombo: the game's combo field, filled and selected directly)
+        c.root.Clear = function(r) c.entries = {} r.numEntries = 0 r.entries = {} end
+        c.root.Add = function(r, label, entryID) c.entries[#c.entries + 1] = { label = label, id = entryID } r.entries[#r.entries + 1] = { text = label, id = entryID } r.numEntries = #r.entries end
+        c.root.Select = function(r, entryID) c.selected = entryID r.selectedID = entryID for _, e in ipairs(r.entries) do if e.id == entryID then r.selectedLabel = e.text end end end
+        combos[#combos + 1] = c
+        return c
+    end
+    p.AddSlider = function(_, o)
+        local s = control()
+        s.min, s.max, s.value, s.options = o.min, o.max, o.value, o
+        s.SetValue = function(self, value) self.value = math.max(self.min, math.min(self.max, value)) end
+        s.SetDisabled = function(self, d) self.disabled = d end
+        assert(o.max > o.min, "a slider needs max > min")
+        sliders[#sliders + 1] = s
+        return s
+    end
+    return p
+end
+local pages = { page(), page(), page() }
+MAKE_PAGE = page
+tabsMade = {}
+fields, buttons = {}, {}
+headers = {}
+local PrettyUI = { Window = { new = window },
+    TextField = { new = function(parent, o)
+        local f = { root = comp(parent), o = o, text = o.text or "" }
+        f.GetText = function(self) return self.text end
+        f.type = function(self, text) self.text = text o.onChange(self, "CHANGE", text) end
+        f.enter = function(self) o.onSubmit(self, self.text) end
+        fields[#fields + 1] = f
+        return f
+    end },
+    SpriteButton = { new = function(parent, name, action, o)
+        local b = { root = comp(parent), name = name, action = action, o = o }
+        buttons[#buttons + 1] = b
+        return b
+    end }, Tooltip = { attach = function() return nil end },
+    Tabs = { new = function(_, values, o)
+      o.values = values
+      tabsMade[#tabsMade + 1] = o
+      tabsRoot = comp(nil)
+      return { GetPage = function(_, i) return pages[i] end, root = tabsRoot }
+    end } }
+local Settings = require("src/settings")
+Settings.load()
+Settings.values.activeDialogueWindow = false -- (written when this defaulted to off)
+CHATBOX_CLICK_THROUGH = true -- the game's "click-through chatbox" on
+local History = require("src/history")
+History.load("x")
+History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
+History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
+History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
+local Reader = require("src/reader")
+Reader.init(PrettyUI)
+Reader.conversationInProgress = function() return false end
+Reader.chatConversation = function() return nil end
+Reader.lastChatConversation = function() return nil end
+
+-- The Settings tab in categories, each opened and closed by its header (all closed to start); the page
+-- made again on the next frame with the open ones' settings.
+Reader.show()
+for _ = 1, 3 do Reader.tick(0.5) end
+local function titles(from)
+    local t = {}
+    for i = from or 1, #headers do t[#t + 1] = headers[i].title end
+    return table.concat(t, ",")
+end
+assert(titles() == "Text,Chat heads,Interfaces,Transcribed text,Plugin behaviour", "the categories: " .. titles())
+for _, h in ipairs(headers) do assert(h.options.expanded == false, "closed to start: " .. h.title) end
+-- As tall as the font menus (30): its artwork, label and the height laid out for it.
+local h = headers[1]
+assert(h.left.height == 30 and h.right.height == 30 and h.middle.height == 30 and h.label.height == 30, "30 high")
+assert(h.right.width == 30 and h.middle.x == 30, "its ends 30 wide")
+assert(h.laidOut == 30, "laid out 30 high: " .. tostring(h.laidOut))
+assert(h.middle.isTiling == false, "its middle stretched, not tiled (or its bottom edge stays 20 down)")
+local function has(value, since)
+    for i = #checkboxes, since or 1, -1 do
+        for _, item in ipairs(checkboxes[i].items) do if item.value == value then return true end end
+    end
+    return false
+end
+assert(not has("separateDialogue") and not has("chatHeadPanels"), "no settings showing")
+local function header(title)
+    for i = #headers, 1, -1 do if headers[i].title == title then return headers[i] end end
+end
+-- Interfaces opened: its settings, not the others'.
+local before, headersBefore = #checkboxes + 1, #headers + 1
+header("Interfaces").options.onToggle(header("Interfaces"), true)
+assert(not has("separateDialogue", before), "not made again inside the click")
+Reader.tick(0.1)
+assert(has("separateDialogue", before) and has("hideTitleBars", before) and has("readerClickThrough", before), "Interfaces' settings")
+assert(not has("activeDialogueWindow", before), "the current dialogue window isn't in Interfaces")
+assert(not has("chatHeadPanels", before) and not has("captureDialogue", before), "not the other categories'")
+assert(titles(headersBefore) == "Text,Chat heads,Interfaces,Transcribed text,Plugin behaviour", "every header again")
+assert(header("Interfaces").options.expanded == true and header("Text").options.expanded == false, "shown open and closed")
+-- A line's space before the header after an open category, none after a closed one.
+assert(header("Transcribed text").options.marginTop == 20, "space after the open Interfaces")
+assert(header("Interfaces").options.marginTop == nil and header("Chat heads").options.marginTop == nil
+    and header("Plugin behaviour").options.marginTop == nil, "none after closed ones")
+-- Chat heads opened too: both open.
+before = #checkboxes + 1
+header("Chat heads").options.onToggle(header("Chat heads"), true)
+Reader.tick(0.1)
+assert(has("chatHeadPanels", before) and has("chatHeadsFollow", before) and has("separateDialogue", before), "both open")
+-- Interfaces closed again: only chat heads.
+before = #checkboxes + 1
+header("Interfaces").options.onToggle(header("Interfaces"), false)
+Reader.tick(0.1)
+assert(has("chatHeadPanels", before) and not has("separateDialogue", before), "Interfaces closed")
+-- Plugin behaviour: replace native dialogue UI; Transcribed text: what's captured.
+before = #checkboxes + 1
+header("Plugin behaviour").options.onToggle(header("Plugin behaviour"), true)
+header("Transcribed text").options.onToggle(header("Transcribed text"), true)
+Reader.tick(0.1)
+assert(has("pickOptionsInReader", before) and has("captureDialogue", before) and has("newestOnTop", before), "those two")
+assert(has("activeDialogueWindow", before) and has("activeWindowAlways", before), "the current dialogue window in Plugin behaviour")
+-- Each kind of transcribed text a checkbox of its own, with what it captures in its "i".
+local kinds = { captureDialogue = "cannot be disabled when Replace native dialogue UI is enabled", -- (replace on: default)
+    captureBooks = "Books, scrolls", captureMessages = "in its dialogue boxes outside a conversation", captureNarration = "nobody named speaking",
+    captureChatbox = "in the chatbox" }
+local seenKinds = 0
+for i = #checkboxes, before, -1 do
+    local box = checkboxes[i]
+    local value = box.items[1] and box.items[1].value
+    if kinds[value] ~= nil then
+        assert(#box.items == 1, "on its own: " .. value)
+        seenKinds = seenKinds + 1
+    end
+end
+assert(seenKinds == 5, "five kinds, each its own checkbox: " .. seenKinds)
+assert(not has("captureChoices", before), "no option lists setting: part of Dialogue")
+for value, words in pairs(kinds) do
+    local found = false
+    for _, icon in ipairs(infoIcons or {}) do
+        local tip = icon.options and icon.options.tooltip
+        if tip and tip.text:find(words, 1, true) then found = true end
+    end
+    assert(found, "an i for " .. value)
+end
+for i = #checkboxes, before, -1 do
+    if checkboxes[i].items[1].value == "captureNarration" then
+        checkboxes[i].options.onChange(checkboxes[i], nil, "captureNarration", false)
+        break
+    end
+end
+assert(Settings.values.captureNarration == false and Settings.values.captureMessages == true, "only that one changed")
+-- "Replace native dialogue UI" on (the default): Dialogue greyed out and ticked, and can't be turned off.
+local function latest(value)
+    for i = #checkboxes, 1, -1 do
+        if checkboxes[i].items[1] and checkboxes[i].items[1].value == value then return checkboxes[i] end
+    end
+end
+local dialogueBox = latest("captureDialogue")
+assert(dialogueBox.disabled == true and dialogueBox.items[1].selected == true, "greyed out, ticked")
+dialogueBox.options.onChange(dialogueBox, nil, "captureDialogue", false)
+assert(Settings.values.captureDialogue == true, "a click getting through: ignored")
+-- Replace turned off: Dialogue free again (the page made again), its own info back.
+local replaceBox = latest("pickOptionsInReader")
+replaceBox.options.onChange(replaceBox, nil, "pickOptionsInReader", false)
+Reader.tick(0.1)
+dialogueBox = latest("captureDialogue")
+assert(dialogueBox.disabled == false, "free with replace off")
+dialogueBox.options.onChange(dialogueBox, nil, "captureDialogue", false)
+assert(Settings.values.captureDialogue == false, "turned off")
+-- Replace turned on again: dialogue captured again, and locked.
+replaceBox = latest("pickOptionsInReader")
+replaceBox.options.onChange(replaceBox, nil, "pickOptionsInReader", true)
+assert(Settings.values.captureDialogue == true, "turned on with it")
+Reader.tick(0.1)
+dialogueBox = latest("captureDialogue")
+assert(dialogueBox.disabled == true and dialogueBox.items[1].selected == true, "locked again")
+-- Chatbox dialogue without the chat access permission (none here): greyed out and unticked (the setting kept),
+-- its "i" its description, then that the permission is needed and how to grant it.
+local function lastInfo(words)
+    for i = #infoIcons, 1, -1 do
+        local tip = infoIcons[i].options and infoIcons[i].options.tooltip
+        if tip and tip.text:find(words, 1, true) then return tip.text end
+    end
+end
+local chatBox = latest("captureChatbox")
+assert(chatBox.disabled == true and chatBox.items[1].selected == false, "greyed out and unticked")
+assert(Settings.values.captureChatbox ~= false, "the setting itself kept")
+local tip = lastInfo("NPCs talking in the chatbox")
+assert(tip and tip:find("scripted lines there%.<br>Requires the optional chat access permission: to enable it"), "how to grant it: " .. tostring(tip))
+chatBox.options.onChange(chatBox, nil, "captureChatbox", false)
+assert(Settings.values.captureChatbox ~= false, "a click getting through: ignored")
+-- Granted (the permission changing tells the reader): free again, as it was chosen, just its description.
+Plugin = { HasPermission = function() return true end }
+PluginPermissions = { chatAccess = 1 }
+Reader.chatAccessChanged()
+Reader.tick(0.1)
+chatBox = latest("captureChatbox")
+assert(chatBox.disabled == false and chatBox.items[1].selected == true, "free with the permission, ticked as chosen")
+tip = lastInfo("NPCs talking in the chatbox")
+assert(not tip:find("Requires", 1, true), "just its description: " .. tip)
+-- Chosen off, then revoked and granted again: off, as chosen.
+chatBox.options.onChange(chatBox, nil, "captureChatbox", false)
+Plugin, PluginPermissions = nil, nil
+Reader.chatAccessChanged()
+Reader.tick(0.1)
+chatBox = latest("captureChatbox")
+assert(chatBox.disabled == true and chatBox.items[1].selected == false, "revoked: greyed out")
+Plugin = { HasPermission = function() return true end }
+PluginPermissions = { chatAccess = 1 }
+Reader.chatAccessChanged()
+Reader.tick(0.1)
+chatBox = latest("captureChatbox")
+assert(chatBox.disabled == false and chatBox.items[1].selected == false and Settings.values.captureChatbox == false,
+    "granted again: off, as it was chosen")
+Plugin, PluginPermissions = nil, nil
+-- Made again: what PrettyUI laid out on the page destroyed and its layout started over (as PrettyUI does
+-- for a page), and the number box's arrows (not in the layout) destroyed too.
+local settingsPage = pages[3]
+local old = { destroyed = false }
+old.Destroy = function(self)
+    assert(settingsPage._destroyingManagedFlow == true, "destroyed as PrettyUI does (not reflowed one by one)")
+    self.destroyed = true
+end
+settingsPage._managedFlowEntries = { { component = old } }
+settingsPage._flowLayout = { startY = 12, nextY = 900, row = {}, hasItems = true, minimumContentHeight = 0 }
+local heights = {}
+settingsPage.SetContentHeight = function(_, h) heights[#heights + 1] = h end
+-- The number box (in Transcribed text, open): arrows that note being destroyed.
+local arrowsGone = 0
+local function arrow() return { destroy = function() arrowsGone = arrowsGone + 1 end } end
+package.loaded["src/number_field"].wrap = function() return { up = arrow(), down = arrow() } end
+header("Text").options.onToggle(header("Text"), true)
+Reader.tick(0.1)
+assert(old.destroyed, "the old controls destroyed")
+assert(settingsPage._flowLayout.nextY == 12 and settingsPage._flowLayout.row == nil, "the layout started over")
+assert(heights[1] == 0, "its height back to nothing first")
+assert(arrowsGone == 0, "(its arrows made this time)")
+header("Text").options.onToggle(header("Text"), false)
+Reader.tick(0.1)
+assert(arrowsGone == 2, "the number box's arrows destroyed when made again: " .. arrowsGone)
+-- The game's colours setting, saying which colours it means.
+local found = false
+for i = #checkboxes, 1, -1 do
+    for _, item in ipairs(checkboxes[i].items) do
+        if item.value == "gameColours" then found = item.text break end
+    end
+    if found then break end
+end
+assert(found == "Keep the game's colours on specially coloured words", "its label: " .. tostring(found))
+local noted = false
+for _, icon in ipairs(infoIcons or {}) do
+    local tip = icon.options and icon.options.tooltip
+    if icon.sprite == "INFO" and tip and tip.text:find("displays in a unique colour", 1, true) then noted = true end
+end
+assert(noted, 'and what it means, in its "i"')
+-- Unique NPC name colours: explained in an "i", not a note on the page.
+local npcInfo = false
+for _, icon in ipairs(infoIcons or {}) do
+    local tip = icon.options and icon.options.tooltip
+    if tip and tip.text:find("Derived from the NPC's name", 1, true) then npcInfo = true end
+end
+assert(npcInfo, "unique NPC colours: an i")
+for _, t in ipairs(texts) do
+    assert(not (type(t.content) == "string" and t.content:find("Derived from the NPC's name", 1, true)), "not a note on the page")
+end
+-- Each NPC's name a unique colour (on by default): the accent colour is then only for headings and
+-- book titles, and says so; turned off, it's for NPC names again.
+header("Text").options.onToggle(header("Text"), true)
+Reader.tick(0.1)
+local function lastLabel(...)
+    local wanted = { ... }
+    for i = #texts, 1, -1 do
+        for _, w in ipairs(wanted) do if texts[i].content == w then return w end end
+    end
+end
+assert(lastLabel("Headings and book titles", "NPC names, headings, and book titles") == "Headings and book titles", "with unique colours")
+local npcBox
+for i = #checkboxes, 1, -1 do
+    for _, item in ipairs(checkboxes[i].items) do if item.value == "npcNameColours" then npcBox = checkboxes[i] npcName = item.text end end
+    if npcBox then break end
+end
+assert(npcName == "Give each NPC's name a unique colour", "its name: " .. tostring(npcName))
+npcBox.options.onChange(npcBox, nil, "npcNameColours", false)
+Reader.tick(0.1)
+assert(lastLabel("Headings and book titles", "NPC names, headings, and book titles") == "NPC names, headings, and book titles", "turned off: NPC names again")
+-- "Show chat heads during dialogue" off: the rest of the chat head settings hidden (they'd do nothing).
+before = #checkboxes + 1
+header("Chat heads").options.onToggle(header("Chat heads"), true)
+Reader.tick(0.1)
+assert(has("chatHeadsAlwaysNpc", before) and has("chatHeadsFollow", before), "with it on: all of them")
+local headsBox
+for i = #checkboxes, 1, -1 do
+    for _, item in ipairs(checkboxes[i].items) do
+        if item.value == "chatHeadPanels" then headsBox, headsName = checkboxes[i], item.text end
+    end
+    if headsBox then break end
+end
+assert(headsName == "Show chat heads during dialogue", "its name: " .. tostring(headsName))
+headsBox.options.onChange(headsBox, nil, "chatHeadPanels", false)
+before = #checkboxes + 1
+Reader.tick(0.1)
+assert(has("chatHeadPanels", before), "the setting itself still there")
+assert(not has("chatHeadsAlwaysNpc", before) and not has("chatHeadsOnly", before) and not has("chatHeadsFollow", before),
+    "the rest hidden")
+headsBox = checkboxes[#checkboxes]
+for i = #checkboxes, before, -1 do
+    for _, item in ipairs(checkboxes[i].items) do if item.value == "chatHeadPanels" then headsBox = checkboxes[i] end end
+end
+headsBox.options.onChange(headsBox, nil, "chatHeadPanels", true)
+before = #checkboxes + 1
+Reader.tick(0.1)
+assert(has("chatHeadsAlwaysNpc", before) and has("chatHeadsFollow", before), "back on: the rest back")
+-- Labels wrapped to the page's width (PrettyUI's checkbox rows are one line): each row as tall as its
+-- label needs, the checkbox as tall as its rows. A font that wraps at 7 a character, 18 a line.
+CompMT.__index.SetHeight = function(self, h) self.height = h end
+local realFromID = config.Font.FromID
+config.Font.FromID = function(fontID)
+    if fontID ~= id.Font.MUSEO_SANS_15PT_REGULAR then return realFromID(fontID) end
+    return { baseline = 0, GetStringHeightAndLineCount = function(_, text, width)
+        local lines = math.max(1, math.ceil(#text * 7 / width))
+        return lines * 18, lines
+    end }
+end
+-- PrettyUI's measure of a checkbox: its widest label and the box before it.
+PrettyUI.CheckboxButton = { getSize = function(items)
+    local widest = 0
+    for _, item in ipairs(items) do widest = math.max(widest, #item.text * 7 + 22) end
+    return widest
+end }
+settingsPage.contentWidth = 300 -- (narrow: 272 inside its padding)
+before = #checkboxes + 1
+header("Chat heads").options.onToggle(header("Chat heads"), true)
+header("Interfaces").options.onToggle(header("Interfaces"), false)
+Reader.tick(0.1)
+local always
+for i = #checkboxes, before, -1 do
+    if checkboxes[i].items[1].value == "chatHeadsAlwaysNpc" then always = checkboxes[i] end
+end
+assert(always ~= nil, "the always-show pair")
+-- With its "i", as wide as fits beside it: 272 - 28 = 244; labels 222 wide.
+local first, second = always.items[1], always.items[2]
+local function lines(text) return math.max(1, math.ceil(#text * 7 / 222)) end
+assert(first.label.maxLines == 0, "may take several lines")
+assert(first.row.height == math.max(22, lines(first.text) * 18 + 2), "first row as tall as its label: " .. tostring(first.row.height))
+assert(second.row.y == first.row.height, "the next row below it")
+assert(always.options.height == first.row.height + second.row.height, "room left for both")
+assert(always.root.height == always.options.height, "and the checkbox that tall")
+assert(first.row.height > 22, "(it did wrap)")
+-- The reader made wider: wrapped again once it stops changing.
+settingsPage.contentWidth = 2000
+before = #checkboxes + 1
+local reader
+for i = #windows, 1, -1 do if not windows[i].destroyed and windows[i].title == "Read Later" then reader = windows[i] break end end
+reader.root.width = reader.root.width + 1
+Reader.tick(0.1)
+Reader.tick(0.1)
+assert(#checkboxes < before, "not while it's changing")
+Reader.tick(0.3)
+for i = #checkboxes, before, -1 do
+    if checkboxes[i].items[1].value == "chatHeadsAlwaysNpc" then always = checkboxes[i] end
+end
+assert(always.items[1].row.height == 22, "one line again when wide: " .. tostring(always.items[1].row.height))
+print("ok")
