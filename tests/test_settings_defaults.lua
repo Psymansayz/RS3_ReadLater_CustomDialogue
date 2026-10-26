@@ -62,4 +62,25 @@ assert(Settings.values.captureDialogue == true, "dialogue captured with replace 
 store.settings = { pickOptionsInReader = false, captureDialogue = false }
 Settings.load()
 assert(Settings.values.captureDialogue == false, "left off with replace off")
+-- Restored to the defaults: every setting (window places too), saved at once; whether the reader is
+-- open, the game's dialogue style as seen and the closed welcome panel kept.
+Settings.set("textColour", 0x112233FF)
+Settings.set("size", 30)
+Settings.set("window", { x = 5, y = 6, width = 700, height = 800 })
+Settings.set("separateDialogue", true)
+Settings.set("windowOpen", false)
+Settings.set("welcomeDismissed", true)
+Settings.restoreDefaults()
+v = Settings.values
+assert(v.textColour == 0xFFFF00FF and v.size == 20 and v.separateDialogue == false, "back to the defaults")
+assert(v.window.x == nil and v.window.width == 440, "the reader's place and size too")
+assert(v.windowOpen == false and v.welcomeDismissed == true, "the reader's open state and the welcome panel kept")
+assert(store[next(store)] ~= nil, "saved")
+Settings.load()
+assert(Settings.values.size == 20 and Settings.values.windowOpen == false, "saved as restored")
+-- With the game's full-screen dialogue boxes: "replace native dialogue UI" left off.
+Settings.set("gameFullScreenDialogue", true)
+Settings.set("pickOptionsInReader", false)
+Settings.restoreDefaults()
+assert(Settings.values.gameFullScreenDialogue == true and Settings.values.pickOptionsInReader == false, "replace stays off")
 print("ok")

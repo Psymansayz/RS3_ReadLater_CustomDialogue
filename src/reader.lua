@@ -2009,9 +2009,11 @@ local function setSliderRange(slider, low, high, value)
     end)
 end
 
-local function confirm(title, body, onConfirm)
+-- confirmLabel: the confirming button's ("Clear" if nil).
+local function confirm(title, body, onConfirm, confirmLabel)
     local ok = pcall(function()
-        PrettyUI.Confirm.new(window.parent, { title = title, body = body, confirmLabel = "Clear", onConfirm = onConfirm })
+        PrettyUI.Confirm.new(window.parent, { title = title, body = body, confirmLabel = confirmLabel or "Clear",
+            onConfirm = onConfirm })
     end)
     if not ok then onConfirm() end
 end
@@ -2497,6 +2499,15 @@ local function buildSettings(page)
             end
         end
     end
+    -- Every setting back to how it starts, after asking (as clearing the history does); saved dialogue and
+    -- books kept. The windows are made again from them (as for "hide title bars"), on the next frame.
+    page:AddSimpleButton("Restore default settings", function()
+        confirm("Restore default settings", "Put every setting back to its default? Saved dialogue and books are kept.",
+            function()
+                Settings.restoreDefaults()
+                titleBarsChanged = true
+            end, "Restore")
+    end)
 end
 
 -- The Settings page made again (a category opened or closed), at the same scroll position: what's on

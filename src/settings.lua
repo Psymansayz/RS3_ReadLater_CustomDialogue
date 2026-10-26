@@ -201,6 +201,21 @@ function Settings.load()
     end
 end
 
+-- Not settings, kept by Settings.restoreDefaults: whether the reader is open, the game's dialogue style as
+-- last seen, the "nothing here yet" panel closed.
+local KEPT_ON_RESTORE = { windowOpen = true, gameFullScreenDialogue = true, welcomeDismissed = true }
+
+-- Every setting back to its default (the windows' places and sizes too), saved at once.
+function Settings.restoreDefaults()
+    local kept = {}
+    for key in pairs(KEPT_ON_RESTORE) do kept[key] = Settings.values[key] end
+    Settings.values = copy(DEFAULTS)
+    for key, value in pairs(kept) do Settings.values[key] = value end
+    -- (with the game's full-screen dialogue boxes, "replace native dialogue UI" can't be on)
+    if Settings.values.gameFullScreenDialogue == true then Settings.values.pickOptionsInReader = false end
+    Settings.save()
+end
+
 function Settings.save()
     dirty = false
     local data = copy(Settings.values)

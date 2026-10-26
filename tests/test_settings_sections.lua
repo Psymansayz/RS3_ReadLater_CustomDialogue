@@ -131,7 +131,13 @@ local function page()
         return c
     end
     p.AddColourPicker = function() return control() end
-    p.AddSimpleButton = function() return control() end
+    p.AddSimpleButton = function(_, label, action)
+        local c = control()
+        c.label, c.action = label, action
+        simpleButtons = simpleButtons or {}
+        simpleButtons[#simpleButtons + 1] = c
+        return c
+    end
     p.AddTextField = function() return control() end
     p.AddComboBox = function(_, o)
         local c = control()
@@ -163,7 +169,8 @@ MAKE_PAGE = page
 tabsMade = {}
 fields, buttons = {}, {}
 headers = {}
-local PrettyUI = { Window = { new = window },
+local confirmations = {}
+local PrettyUI = { Window = { new = window }, Confirm = { new = function(_, o) confirmations[#confirmations + 1] = o end },
     TextField = { new = function(parent, o)
         local f = { root = comp(parent), o = o, text = o.text or "" }
         f.GetText = function(self) return self.text end
@@ -497,4 +504,23 @@ for i = #checkboxes, before, -1 do
     if checkboxes[i].items[1].value == "chatHeadsAlwaysNpc" then always = checkboxes[i] end
 end
 assert(always.items[1].row.height == 22, "one line again when wide: " .. tostring(always.items[1].row.height))
+-- "Restore default settings": asked first, as clearing the history is; then every setting back to its
+-- default.
+local restore
+for _, c in ipairs(simpleButtons or {}) do if c.label == "Restore default settings" then restore = c end end
+assert(restore ~= nil, "a restore default settings button")
+local clear
+for _, c in ipairs(simpleButtons or {}) do if c.label == "Clear dialogue" then clear = c end end
+Settings.set("size", 31)
+restore.action()
+local asked = confirmations[#confirmations]
+assert(asked ~= nil and asked.title == "Restore default settings" and asked.confirmLabel == "Restore", "asked first")
+assert(Settings.values.size == 31, "not yet")
+if clear then
+    clear.action()
+    local clearAsked = confirmations[#confirmations]
+    assert(clearAsked.confirmLabel == "Clear" and clearAsked.onConfirm ~= nil, "as clearing the history asks")
+end
+asked.onConfirm()
+assert(Settings.values.size == 20, "restored once confirmed")
 print("ok")
