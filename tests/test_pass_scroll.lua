@@ -190,6 +190,14 @@ local Reader = require("src/reader")
 Reader.init(PrettyUI)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
+-- The window the dialogue is picked in, by the key its layer is chosen by: the current dialogue's own
+-- window, else the separate dialogue window, else the reader.
+Settings.values.activeDialogueWindow, Settings.values.separateDialogue = true, true
+assert(Reader.targetKey() == "active", "the current dialogue's window")
+Settings.values.activeDialogueWindow = false
+assert(Reader.targetKey() == "separate:dialogue", "the separate dialogue window")
+Settings.values.separateDialogue = false
+assert(Reader.targetKey() == "reader", "the reader")
 Reader.lastChatConversation = function() return nil end
 
 -- The dialogue in progress, picked in the reader (no window of its own), on a page with a scrollbar:

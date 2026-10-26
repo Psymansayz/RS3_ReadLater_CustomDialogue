@@ -1424,7 +1424,7 @@ local function windowPage(w)
 end
 
 local function createActive()
-    local parent = WindowStyle.parentLayer()
+    local parent = WindowStyle.parentLayer("active")
     if parent == nil then return false end
     local g = Settings.values.activeWindow
     local ok, err = pcall(function()
@@ -2766,7 +2766,7 @@ local function readerMinHeight()
 end
 
 local function create()
-    local parent = WindowStyle.parentLayer()
+    local parent = WindowStyle.parentLayer("reader")
     if parent == nil then return false end
 
     local x, y, width, height = 80, 80, Settings.values.window.width, Settings.values.window.height
@@ -2826,7 +2826,7 @@ local function create()
     showTabSearch()
     for _, tab in ipairs(TABS) do
         if tab.setting and Settings.values[tab.setting] == true then
-            local page = createSeparate(parent, tab)
+            local page = createSeparate(WindowStyle.parentLayer("separate:" .. tab.key) or parent, tab)
             buildTab(tab.key, page, separate[tab.key].window.root)
         end
     end
@@ -2858,6 +2858,15 @@ function Reader.show()
         return
     end
     sinceOpenAttempt = OPEN_RETRY
+end
+
+-- The key of the window the dialogue is picked and continued in (liveTarget), as the windows are made
+-- with it (WindowStyle.parentLayer): the current dialogue's own window, the separate dialogue window, or
+-- the reader.
+function Reader.targetKey()
+    if activeWindowOn() then return "active" end
+    if Settings.values.separateDialogue == true then return "separate:dialogue" end
+    return "reader"
 end
 
 -- The windows made again, in the layer WindowStyle.parentLayer gives now (the game's dialogue style
