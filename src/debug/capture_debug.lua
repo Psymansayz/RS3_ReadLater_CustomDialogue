@@ -1,45 +1,10 @@
 -- Capture's debug hooks (Capture.debug), debug builds only: what capture reads from the game's
--- interfaces, logged to the console (ALT + `), and the scan that finds document interfaces by name.
+-- interfaces, logged to the console (ALT + `).
 
 local CaptureDebug = {}
 
 function CaptureDebug.log(message)
     print("[read_later] " .. message)
-end
-
--- The scan behind src/data/document_interfaces.lua: every interface whose id.Interface name has one of
--- these words in it and none of the excluded ones, beyond those already watched, as { interfaceID, name }.
--- Each one missing from the saved list is printed as a line to paste into it.
-local DOCUMENT_WORDS = { "BOOK", "SCROLL", "PARCHMENT", "LETTER", "JOURNAL", "DIARY", "TOME" }
-local DOCUMENT_EXCLUDE = { "ABILITY_BOOK", "SPELLBOOK", "TOPLEVEL", "DROPDOWN", "TOOLTIP", "BOOKCASE", "SCROLLBAR" }
-
-local function containsAny(name, words)
-    for _, word in ipairs(words) do
-        if string.find(name, word, 1, true) then return true end
-    end
-    return false
-end
-
-function CaptureDebug.documentScan(watched)
-    local found = {}
-    pcall(function()
-        -- (iterating id.Interface yields number -> name; either order is accepted)
-        for k, v in pairs(id.Interface) do
-            local value, name = k, v
-            if type(k) ~= "number" then value, name = v, k end
-            name = tostring(name)
-            if type(value) == "number" and not watched[value]
-                and containsAny(name, DOCUMENT_WORDS) and not containsAny(name, DOCUMENT_EXCLUDE) then
-                found[#found + 1] = { interfaceID = value, name = name }
-            end
-        end
-    end)
-    table.sort(found, function(a, b) return a.interfaceID < b.interfaceID end)
-    for _, spec in ipairs(found) do
-        CaptureDebug.log(("document interface not in src/data/document_interfaces.lua:    [%d] = true, -- %s"):format(
-            spec.interfaceID, spec.name))
-    end
-    return found
 end
 
 -- Where each label of a layout not yet verified sits, once per distinct view, to pin the layout down.

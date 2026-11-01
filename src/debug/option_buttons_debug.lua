@@ -57,31 +57,6 @@ function OptionButtonsDebug.dump(interfaceID, component)
     end
 end
 
--- Continue buttons the game's own component names call continue buttons (id.Component ..._CONTINUE...),
--- by interface, read once: the static id for interfaceID, or nil. Each one found is logged, to be added
--- to KNOWN_CONTINUE in src/game/option_buttons.lua (the release reads no component names).
-local namedContinue = nil -- interfaceID -> static id
-function OptionButtonsDebug.continueByName(interfaceID)
-    if namedContinue == nil then
-        namedContinue = {}
-        pcall(function()
-            for name, value in pairs(id.Component) do
-                if type(name) == "string" and name:find("CONTINUE", 1, true) then
-                    pcall(function()
-                        local control = ui.Interfaces:GetComponent(value)
-                        if control ~= nil and namedContinue[control.interfaceID] == nil then
-                            namedContinue[control.interfaceID] = control.staticID
-                            OptionButtonsDebug.log(("continue button named %s: [%d] = %d, -- add to KNOWN_CONTINUE")
-                                :format(name, control.interfaceID, control.staticID))
-                        end
-                    end)
-                end
-            end
-        end)
-    end
-    return namedContinue[interfaceID]
-end
-
 -- Where the game lays out an options box's buttons in its chat area as it is now (each button's top and
 -- height from the chat area's top): measured to size the window the box goes under.
 -- host: the chat area's rect; buttons: option index -> button; globalRect(control): its screen rect.

@@ -8,17 +8,19 @@ game's plugin API, measurements, and problems that are still open.
 | Folder | What it holds | Review |
 |---|---|---|
 | `src/game/` | Reads from the game: dialogue and books (`capture`), the game's dialogue buttons moved under the reader (`option_buttons`), the game's settings (`game_settings`), chat heads (`heads`), the player (`player`). Every read of the game's components is guarded: they can change under us. | Depends on the game's interface ids and behaviour (fixed ids, seen in game). |
-| `src/data/` | Saved state: `history`, `settings`, text cleaning (`text_clean`), and generated data: `document_interfaces` (the document interfaces read generically, by id; found by the debug build's name scan and pasted in). | |
+| `src/data/` | Saved state: `history`, `settings`, and text cleaning (`text_clean`). | |
 | `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab`, `books_tab`, `settings_page`, `active_window` (the current dialogue's own window) and `pass_through` (clicks let through to the game's buttons). There are also `chat_heads`, `window_style` (shared window behaviour: show, hide, lock, opacity, grips) and `number_field`. | |
-| `src/debug/` | Debug-only tools: logging, the interface probe, debug settings, and the scans that produce saved data (document interfaces, continue buttons by name). | Never on `main`. |
+| `src/debug/` | Debug-only tools: logging, the interface probe, and debug settings. | Never on `main`. |
 
 ### Style
 
 The code follows the `rsplugin` skill (the user's rules for every plugin): nothing runs every frame unless
 it must; the plugin's own components and data are trusted (`pcall` only round the game's components, its
-variable, font, sprite and cursor tables, PersistentDB, and making a PrettyUI window); ids are compared,
-never names; scanned data is saved in `src/data/`; dev-only code stays on `dev`. `main.lua` catches an
-error once per event handler and prints each distinct message once.
+variable, font, sprite and cursor tables, PersistentDB, and making a PrettyUI window); ids are preferred to
+names, and name-derived data is made static when it is stable or costly to derive (the two name scans here,
+document interfaces and continue buttons, run once over a few hundred names and the set changes with game
+updates, so they stay at runtime); dev-only code stays on `dev`. `main.lua` catches an error once per
+event handler and prints each distinct message once.
 
 What runs every frame (`Event.Draw` in `main.lua`): the move grips (none with title bars shown), the fast
 dialogue polls for a moment after a box changes, one scan for the dialogue box on screen (shared by the
@@ -30,11 +32,7 @@ clipping, the game's box and buttons under the window, pending renders) and the 
 
 `main.lua` has `local DEBUG = true`. When it's on, `src/debug/debug.lua` installs a `debug` hook table on
 each module (`Capture.debug`, `OptionButtons.debug`, `ChatHeads.debug`, `WindowStyle.debug`, `Reader.debug`).
-Modules call their local `log()`, which does nothing when no hook is set. The debug build also scans
-`id.Interface` for document words (`Capture.debug.documentScan`) and `id.Component` for continue buttons
-(`OptionButtons.debug.continueByName`), watching what it finds and printing lines to paste into
-`src/data/document_interfaces.lua` and `KNOWN_CONTINUE` (`src/game/option_buttons.lua`); the release reads
-only those saved ids.
+Modules call their local `log()`, which does nothing when no hook is set.
 
 The release (`main`) has no `DEBUG` flag and no `src/debug/`: `main.lua` differs between the branches there,
 so edits to it are applied to each. (At the time of writing `main` still carries both; stripping them is

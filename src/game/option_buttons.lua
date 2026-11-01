@@ -455,8 +455,8 @@ function OptionButtons.continueShowing()
     return showingContinue == true
 end
 
--- Continue buttons by interface, seen in game (saved data: the debug build also finds buttons by their
--- id.Component names, OptionButtonsDebug.continueByName, and logs them to be added here).
+-- Continue buttons by interface, seen in game, and any the game's component names call continue buttons
+-- (id.Component ..._CONTINUE...), read once on first use (the game's id table is the boundary: guarded).
 -- Workaround: the speech boxes' button is a plain 80x20 layer with no text or op names a plugin can
 -- read, so nothing else finds it.
 local KNOWN_CONTINUE = {
@@ -464,6 +464,28 @@ local KNOWN_CONTINUE = {
     [1191] = 15, -- CHAT_V2_RIGHT (the same layout)
     [1189] = 20, -- OBJBOX_V2 (the same layout, seen in its components)
 }
+local namedContinue = nil -- interfaceID -> static id
+
+local function continueByName(interfaceID)
+    if namedContinue == nil then
+        namedContinue = {}
+        pcall(function()
+            for name, value in pairs(id.Component) do
+                if type(name) == "string" and name:find("CONTINUE", 1, true) then
+                    pcall(function()
+                        local control = ui.Interfaces:GetComponent(value)
+                        if control ~= nil and namedContinue[control.interfaceID] == nil then
+                            namedContinue[control.interfaceID] = control.staticID
+                            log("continue button named " .. name .. ": " .. control.interfaceID .. "/"
+                                .. control.staticID)
+                        end
+                    end)
+                end
+            end
+        end)
+    end
+    return namedContinue[interfaceID]
+end
 
 -- Workaround: a box not listed above has no button a plugin can name; the known boxes' layout finds it:
 -- the button is drawn by a layer holding its state layers (normal, hover, pressed), and beside it in the
@@ -506,13 +528,12 @@ local function continueByLayout(interfaceID)
     return best
 end
 
--- A continue box's button: a known one (above; in debug builds also one named by the game), the visible
--- component with a "Continue" op, one laid out like the known ones, or else the one under its "Click here
--- to continue" text (the text itself if nothing else holds it).
+-- A continue box's button: a known one (above), the visible component with a "Continue" op, one
+-- laid out like the known ones, or else the one under its "Click here to continue" text (the text
+-- itself if nothing else holds it).
 local function findContinue(interfaceID)
     LABEL = LABEL or ui.ComponentType.LABEL
-    local staticID = KNOWN_CONTINUE[interfaceID]
-    if staticID == nil and OptionButtons.debug then staticID = OptionButtons.debug.continueByName(interfaceID) end
+    local staticID = KNOWN_CONTINUE[interfaceID] or continueByName(interfaceID)
     if staticID ~= nil then
         local control = component(interfaceID, staticID)
         local ok, shown = pcall(function() return control.visibleGlobal == true end)

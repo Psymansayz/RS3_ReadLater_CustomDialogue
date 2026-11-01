@@ -12,7 +12,6 @@
 
 local GamePlayer = require("src/game/player")
 local TextClean = require("src/data/text_clean")
-local DocumentInterfaces = require("src/data/document_interfaces")
 local OptionButtons = require("src/game/option_buttons")
 
 local Capture = {}
@@ -851,16 +850,21 @@ end
 -- BOOK_BIG has a known layout. Every other document window is read generically: all visible
 -- labels, minus the frame title and buttons, split into pages by x and sorted into lines by y.
 -- The frame title of these windows sits in dynamic child 0.14 (seen on BOOK_BIG and MESSAGESCROLL).
--- Which interfaces those are is saved data (src/data/document_interfaces.lua), found by the debug
--- build's scan of the interface names (Capture.debug.documentScan). A generic read only counts once it
--- holds MIN_DOCUMENT_CHARS of text, so a menu among them is ignored.
 
 local KNOWN_DOCUMENTS = {
     -- (75: its next page arrow, bottom right: shown while there are more pages, not on the last ones.
     -- Seen in its layout at pages 1-2, 3-4 and 5-6 of two books.)
     { interfaceID = 960, name = "BOOK_BIG", titleID = 79, pageNumberIDs = { 77, 78 }, firstLine = 30, lastLine = 59,
         nextPageID = 75 },
+    { interfaceID = 220, name = "MESSAGESCROLL" },
 }
+
+-- Other interfaces are watched when their name contains one of these words and none of the excluded
+-- ones: a scan of the interface names once, on the first poll (a few hundred names; the set changes with
+-- game updates, so it isn't saved data). A generic read only counts once it holds MIN_DOCUMENT_CHARS of
+-- text, so menus that merely share a word with books are ignored.
+local DOCUMENT_WORDS = { "BOOK", "SCROLL", "PARCHMENT", "LETTER", "JOURNAL", "DIARY", "TOME" }
+local DOCUMENT_EXCLUDE = { "ABILITY_BOOK", "SPELLBOOK", "TOPLEVEL", "DROPDOWN", "TOOLTIP", "BOOKCASE", "SCROLLBAR" }
 local MIN_DOCUMENT_CHARS = 40
 local MAX_DOCUMENT_SCAN_ID = 200
 local MAX_DOCUMENT_GAP = 60
@@ -875,8 +879,15 @@ local SHORT_TITLE_LENGTH = 40
 local documents = nil              -- specs being watched, built on the first poll
 local lastDocumentSignature = {}   -- interfaceID -> signature of the last captured view
 
--- The known layouts, then the saved generic ones; in debug builds, also every interface the name scan
--- finds (so a document kind new to the list is still captured there, and reported to be added).
+local function containsAny(name, words)
+    for _, word in ipairs(words) do
+        if string.find(name, word, 1, true) then return true end
+    end
+    return false
+end
+
+-- The known documents, then every interface whose name has a document word in it (the game's id table
+-- is the boundary: its iteration is guarded).
 local function buildDocuments()
     documents = {}
     local watched = {}
@@ -884,15 +895,19 @@ local function buildDocuments()
         watched[spec.interfaceID] = true
         documents[#documents + 1] = spec
     end
-    for documentID in pairs(DocumentInterfaces) do
-        if not watched[documentID] then
-            watched[documentID] = true
-            documents[#documents + 1] = { interfaceID = documentID, name = tostring(documentID) }
+    pcall(function()
+        -- (iterating id.Interface yields number -> name; either order is accepted)
+        for k, v in pairs(id.Interface) do
+            local value, name = k, v
+            if type(k) ~= "number" then value, name = v, k end
+            name = tostring(name)
+            if type(value) == "number" and not watched[value]
+                and containsAny(name, DOCUMENT_WORDS) and not containsAny(name, DOCUMENT_EXCLUDE) then
+                watched[value] = true
+                documents[#documents + 1] = { name = name, interfaceID = value }
+            end
         end
-    end
-    if Capture.debug then
-        for _, found in ipairs(Capture.debug.documentScan(watched)) do documents[#documents + 1] = found end
-    end
+    end)
     table.sort(documents, function(a, b) return a.interfaceID < b.interfaceID end)
 end
 
