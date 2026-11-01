@@ -38,10 +38,10 @@ local dirty = false
 local current = nil -- the conversation new lines go to (not always the newest: see addLine)
 local sinceChange = 0
 
--- Workaround: the game's Lua has no os library, so in game lines and books have no time (nil).
+-- Workaround: the game's Lua has no os library, so in game lines and books have no time (nil); the
+-- offline tests have one, and set os to nil where timing matters.
 local function now()
-    local ok, t = pcall(function() return os.time() end)
-    return ok and t or nil
+    return os ~= nil and os.time() or nil
 end
 
 local function markDirty()
@@ -255,7 +255,8 @@ function History.setBookPage(title, number, paragraphs, more, source)
     for _, existing in ipairs(book.pages) do
         if existing.number == number then page = existing break end
     end
-    if page ~= nil and samePage(page.paragraphs, paragraphs) and page.more == more and index == 1 then return false, key end
+    local unchanged = page ~= nil and samePage(page.paragraphs, paragraphs) and page.more == more
+    if unchanged and index == 1 then return false, key end
 
     if page == nil then
         book.pages[#book.pages + 1] = { number = number, paragraphs = paragraphs, more = more }

@@ -21,17 +21,21 @@ end
 -- Ids are saved in the settings: never reuse or renumber one.
 Settings.FAMILIES = {
     { id = 1, label = "Noto Sans", regular = "NOTOSANS_%d", bold = "NOTOSANS_BOLD_%d", sizes = range(9, 50) },
-    { id = 2, label = "Noto Sans Semibold", regular = "NOTOSANS_SEMIBOLD_%d", bold = "NOTOSANS_BOLD_%d", sizes = range(10, 50) },
-    { id = 3, label = "Noto Sans Bold", regular = "NOTOSANS_BOLD_%d", bold = "NOTOSANS_BOLD_%d", sizes = range(10, 50) },
+    { id = 2, label = "Noto Sans Semibold", regular = "NOTOSANS_SEMIBOLD_%d", bold = "NOTOSANS_BOLD_%d",
+        sizes = range(10, 50) },
+    { id = 3, label = "Noto Sans Bold", regular = "NOTOSANS_BOLD_%d", bold = "NOTOSANS_BOLD_%d",
+        sizes = range(10, 50) },
     { id = 9, label = "Noto Sans Outline",
         regular = { [9] = "NOTO_SANS_09PT_REGULAR_OUTLINE" },
-        bold = { [11] = "NOTO_SANS_11PT_BOLD_OUTLINE", [13] = "NOTO_SANS_13PT_BOLD_OUTLINE", [21] = "NOTO_SANS_21PT_BOLD_OUTLINE" },
+        bold = { [11] = "NOTO_SANS_11PT_BOLD_OUTLINE", [13] = "NOTO_SANS_13PT_BOLD_OUTLINE",
+            [21] = "NOTO_SANS_21PT_BOLD_OUTLINE" },
         sizes = { 9, 11, 13, 21 } },
     { id = 10, label = "Noto Sans Shadow",
         regular = { [9] = "NOTO_SANS_09PT_REGULAR_SHADOW" },
         bold = { [11] = "NOTO_SANS_11PT_BOLD_SHADOW", [21] = "NOTO_SANS_21PT_BOLD_SHADOW" },
         sizes = { 9, 11, 21 } },
-    { id = 4, label = "Museo Sans", regular = "MUSEO_SANS_%dPT_REGULAR", bold = "MUSEO_SANS_%dPT_BOLD", sizes = { 11, 13, 15, 17, 19, 21, 24, 27 } },
+    { id = 4, label = "Museo Sans", regular = "MUSEO_SANS_%dPT_REGULAR", bold = "MUSEO_SANS_%dPT_BOLD",
+        sizes = { 11, 13, 15, 17, 19, 21, 24, 27 } },
     { id = 8, label = "Museo Sans Heavy Italic", regular = { [15] = "MUSEO_SANS_15PT_HEAVY_ITALIC" }, sizes = { 15 } },
     { id = 5, label = "Verdana", regular = "VERDANA_%dPT_REGULAR", bold = "VERDANA_%dPT_BOLD", sizes = { 11, 13, 15 } },
     { id = 6, label = "Palatino", regular = "PALATINO_LINOTYPE_%dPT_REGULAR", sizes = { 14, 18 } },
@@ -176,7 +180,8 @@ function Settings.load()
     migrate(Settings.values, stored)
     -- "Replace native dialogue UI" needs dialogue, game messages and narration captured.
     if Settings.values.pickOptionsInReader == true then
-        Settings.values.captureDialogue, Settings.values.captureMessages, Settings.values.captureNarration = true, true, true
+        local values = Settings.values
+        values.captureDialogue, values.captureMessages, values.captureNarration = true, true, true
     end
 end
 
@@ -218,16 +223,14 @@ end
 
 -- Where windows start
 
--- The reader: where it was left, or (never moved) in the middle of a screenWidth x screenHeight screen.
--- Returns x, y, width, height.
+-- The reader: where it was left, or (never moved) in the middle of a screenWidth x screenHeight screen
+-- (at 80,80 with no screen size known). Returns x, y, width, height.
 function Settings.readerRect(screenWidth, screenHeight)
-    local g = Settings.values.window
-    local width, height = g.width, g.height
-    if type(screenWidth) ~= "number" or type(screenHeight) ~= "number" then
-        return g.x or 80, g.y or 80, width, height
-    end
-    local x = g.x or math.floor((screenWidth - width) / 2)
-    local y = g.y or math.floor((screenHeight - height) / 2)
+    local saved = Settings.values.window
+    local width, height = saved.width, saved.height
+    if screenWidth == nil or screenHeight == nil then return saved.x or 80, saved.y or 80, width, height end
+    local x = saved.x or math.floor((screenWidth - width) / 2)
+    local y = saved.y or math.floor((screenHeight - height) / 2)
     return x, y, width, height
 end
 
@@ -236,13 +239,13 @@ end
 -- Returns x, y, width, height.
 local HEAD_GAP = 8
 function Settings.headRect(setting, screenWidth, screenHeight)
-    local g = Settings.values[setting]
-    local width, height = g.width, g.height
-    if g.x ~= nil and g.y ~= nil then return g.x, g.y, width, height end
-    local rx, ry, rw, rh = Settings.readerRect(screenWidth, screenHeight)
-    local x = setting == "npcHeadWindow" and rx - HEAD_GAP - width or rx + rw + HEAD_GAP
-    local y = ry + math.floor((rh - height) / 2)
-    if type(screenWidth) == "number" and type(screenHeight) == "number" then
+    local saved = Settings.values[setting]
+    local width, height = saved.width, saved.height
+    if saved.x ~= nil and saved.y ~= nil then return saved.x, saved.y, width, height end
+    local readerX, readerY, readerWidth, readerHeight = Settings.readerRect(screenWidth, screenHeight)
+    local x = setting == "npcHeadWindow" and readerX - HEAD_GAP - width or readerX + readerWidth + HEAD_GAP
+    local y = readerY + math.floor((readerHeight - height) / 2)
+    if screenWidth ~= nil and screenHeight ~= nil then
         x = math.max(0, math.min(x, screenWidth - width))
         y = math.max(0, math.min(y, screenHeight - height))
     end
@@ -268,12 +271,24 @@ function Settings.nameFamily()
     return familyByID(Settings.values.nameFamily) or Settings.family()
 end
 
+-- The game's font by its id.Font name: { id, config }, or nil if the game has no such font. Looked up in the
+-- game once per name (the fonts don't change) as a font is asked for on every render and, for the
+-- dialogue window's minimum width, every frame.
+local fontsByName = {} -- name -> { id, config }, or false for a name the game doesn't have
+
 local function fontByName(name)
-    local ok, fontID = pcall(function() return id.Font[name] end)
-    if not ok or type(fontID) ~= "number" then return nil end
-    local okConfig, fontConfig = pcall(function() return config.Font.FromID(fontID) end)
-    if not okConfig or fontConfig == nil then return nil end
-    return { id = fontID, config = fontConfig }
+    local known = fontsByName[name]
+    if known == nil then
+        known = false
+        local ok, fontID = pcall(function() return id.Font[name] end)
+        if ok and type(fontID) == "number" then
+            local okConfig, fontConfig = pcall(function() return config.Font.FromID(fontID) end)
+            if okConfig and fontConfig ~= nil then known = { id = fontID, config = fontConfig } end
+        end
+        fontsByName[name] = known
+    end
+    if not known then return nil end
+    return { id = known.id, config = known.config }
 end
 
 -- The height of a line of text in a font (fontByName's), or nil.
