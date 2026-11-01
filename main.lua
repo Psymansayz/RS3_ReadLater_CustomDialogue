@@ -175,6 +175,7 @@ local function hasChatAccess()
     return ok and granted == true
 end
 local chatAccess = hasChatAccess()
+Reader.hasChatAccess = function() return chatAccess end
 
 -- Leaving the game (lobby, login screen, world hop) saves everything and closes the window, which
 -- has no game screen to sit on; it reopens when the game screen is back.

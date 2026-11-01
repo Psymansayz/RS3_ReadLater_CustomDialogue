@@ -8,7 +8,7 @@ CompMT.__index = {
         if not ha or ha == 0 then s.height = h end
     end,
     Subscribe = function(s, hook, a, b) s.hooks = s.hooks or {} s.hooks[hook] = b or a end,
-    Destroy = function(s) s.destroyed = true end, MoveToFront = function() end,
+    Destroy = function(s) s.destroyed = true end, SetHeight = function(s, h) s.height = h end, MoveToFront = function() end,
     IterateDynamicComponents = function() end,
 }
 local function comp(parent)
@@ -184,7 +184,7 @@ tabsMade = {}
 fields, buttons = {}, {}
 headers = {}
 local confirmations = {}
-local PrettyUI = { Window = { new = window }, Confirm = { new = function(_, o) confirmations[#confirmations + 1] = o end },
+local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = function() return 200 end }, Confirm = { new = function(_, o) confirmations[#confirmations + 1] = o end },
     TextField = { new = function(parent, o)
         local f = { root = comp(parent), o = o, text = o.text or "" }
         f.GetText = function(self) return self.text end
@@ -372,8 +372,7 @@ assert(tip and tip:find("scripted lines there%.<br>Requires the optional chat ac
 chatBox.options.onChange(chatBox, nil, "captureChatbox", false)
 assert(Settings.values.captureChatbox ~= false, "a click getting through: ignored")
 -- Granted (the permission changing tells the reader): free again, as it was chosen, just its description.
-Plugin = { HasPermission = function() return true end }
-PluginPermissions = { chatAccess = 1 }
+Reader.hasChatAccess = function() return true end -- (granted, as main.lua reports it)
 Reader.chatAccessChanged()
 Reader.tick(0.1)
 chatBox = latest("captureChatbox")
@@ -382,19 +381,18 @@ tip = lastInfo("NPCs talking in the chatbox")
 assert(not tip:find("Requires", 1, true), "just its description: " .. tip)
 -- Chosen off, then revoked and granted again: off, as chosen.
 chatBox.options.onChange(chatBox, nil, "captureChatbox", false)
-Plugin, PluginPermissions = nil, nil
+Reader.hasChatAccess = function() return false end -- (revoked)
 Reader.chatAccessChanged()
 Reader.tick(0.1)
 chatBox = latest("captureChatbox")
 assert(chatBox.disabled == true and chatBox.items[1].selected == false, "revoked: greyed out")
-Plugin = { HasPermission = function() return true end }
-PluginPermissions = { chatAccess = 1 }
+Reader.hasChatAccess = function() return true end -- (granted, as main.lua reports it)
 Reader.chatAccessChanged()
 Reader.tick(0.1)
 chatBox = latest("captureChatbox")
 assert(chatBox.disabled == false and chatBox.items[1].selected == false and Settings.values.captureChatbox == false,
     "granted again: off, as it was chosen")
-Plugin, PluginPermissions = nil, nil
+Reader.hasChatAccess = function() return false end -- (revoked)
 -- Made again: what PrettyUI laid out on the page destroyed and its layout started over (as PrettyUI does
 -- for a page), and the number box's arrows (not in the layout) destroyed too.
 local settingsPage = pages[3]
@@ -495,13 +493,12 @@ assert(has("chatHeadsAlwaysNpc", before) and has("chatHeadsFollow", before), "ba
 -- Labels wrapped to the page's width (PrettyUI's checkbox rows are one line): each row as tall as its
 -- label needs, the checkbox as tall as its rows. A font that wraps at 7 a character, 18 a line.
 CompMT.__index.SetHeight = function(self, h) self.height = h end
-local realFromID = config.Font.FromID
-config.Font.FromID = function(fontID)
-    if fontID ~= id.Font.MUSEO_SANS_15PT_REGULAR then return realFromID(fontID) end
-    return { baseline = 0, GetStringHeightAndLineCount = function(_, text, width)
-        local lines = math.max(1, math.ceil(#text * 7 / width))
-        return lines * 18, lines
-    end }
+-- (the Settings page keeps the game's fonts once looked up: the measure is swapped on that font itself)
+local measuredFont = require("src/data/settings").gameFont("MUSEO_SANS_15PT_REGULAR").config
+local realMeasure = measuredFont.GetStringHeightAndLineCount
+measuredFont.GetStringHeightAndLineCount = function(_, text, width)
+    local lines = math.max(1, math.ceil(#text * 7 / width))
+    return lines * 18, lines
 end
 -- PrettyUI's measure of a checkbox: its widest label and the box before it.
 PrettyUI.CheckboxButton = { getSize = function(items)

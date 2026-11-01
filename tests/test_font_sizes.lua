@@ -7,7 +7,7 @@ CompMT.__index = {
         if not wa or wa == 0 then s.width = w end
         if not ha or ha == 0 then s.height = h end
     end,
-    Subscribe = function() end, Destroy = function(s) s.destroyed = true end, MoveToFront = function() end,
+    Subscribe = function() end, Destroy = function(s) s.destroyed = true end, SetHeight = function(s, h) s.height = h end, MoveToFront = function() end,
     IterateDynamicComponents = function() end,
 }
 local function comp(parent)
@@ -95,7 +95,16 @@ local function page()
     p.SetScrollPosition = function() end
     p.AddTitle = function() return control() end
     p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
-    p.AddCheckboxButton = function() return control() end
+    p.AddCheckboxButton = function(_, items)
+        local c = control()
+        c.items = items
+        c.SetDisabled = function(self, d) self.disabled = d end
+        c.SetSelected = function(self, value, selected)
+            for _, item in ipairs(self.items) do if item.value == value then item.selected = selected end end
+        end
+        for _, item in ipairs(items) do item.row, item.label = comp(c.root), comp(c.root) end -- (each row's parts)
+        return c
+    end
     -- A Settings category's header: opened at once, as a click would (so every setting is on the page).
     -- An info icon: recorded with its explanation (infoIcons).
     p.AddSpriteButton = function(_, name, action, o)
@@ -107,6 +116,8 @@ local function page()
     end
     p.AddCollapseButton = function(_, title, o)
         local c = control()
+        c.left, c.middle, c.right, c.label = comp(c.root), comp(c.root), comp(c.root), comp(c.root) -- (its parts)
+        c._Resize = function() end
         if o and not o.expanded and o.onToggle then o.onToggle(c, true) end
         return c
     end
@@ -139,7 +150,14 @@ local function page()
     return p
 end
 local pages = { page(), page(), page() }
-local PrettyUI = { Window = { new = window }, Tooltip = { attach = function() return nil end },
+local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = function() return 200 end }, Tooltip = { attach = function() return nil end },
+    -- (the search bar: a text field and the glass)
+    TextField = { new = function(parent, o)
+        local f = { root = comp(parent), o = o, text = o.text or "" }
+        f.GetText = function(self) return self.text end
+        return f
+    end },
+    SpriteButton = { new = function(parent, name) return { root = comp(parent), name = name } end },
     Tabs = { new = function() return { GetPage = function(_, i) return pages[i] end } end } }
 local Settings = require("src/data/settings")
 Settings.load()

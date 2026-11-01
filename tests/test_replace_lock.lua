@@ -7,7 +7,7 @@ CompMT.__index = {
         if not wa or wa == 0 then s.width = w end
         if not ha or ha == 0 then s.height = h end
     end,
-    Subscribe = function() end, Destroy = function(s) s.destroyed = true end, MoveToFront = function() end,
+    Subscribe = function() end, Destroy = function(s) s.destroyed = true end, SetHeight = function(s, h) s.height = h end, MoveToFront = function() end,
     IterateDynamicComponents = function() end,
 }
 local function comp(parent)
@@ -107,12 +107,15 @@ local function page()
     p.AddCollapseButton = function(_, title, o)
         local c = control()
         c.title, c.options = title, o
+        c.left, c.middle, c.right, c.label = comp(c.root), comp(c.root), comp(c.root), comp(c.root) -- (its parts)
+        c._Resize = function() end
         if o and not o.expanded and o.onToggle then o.onToggle(c, true) end
         return c
     end
     p.AddCheckboxButton = function(_, items, o)
         local c = control()
         c.items, c.options, c.disabled = items, o or {}, (o or {}).disabled == true
+        for _, item in ipairs(items) do item.row, item.label = comp(c.root), comp(c.root) end -- (each row's parts)
         c.SetDisabled = function(self, d) self.disabled = d end
         c.SetSelected = function(self, value, selected) for _, item in ipairs(self.items) do if item.value == value then item.selected = selected end end end
         checkboxes[#checkboxes + 1] = c
@@ -147,7 +150,14 @@ local function page()
     return p
 end
 local pages = { page(), page(), page() }
-local PrettyUI = { Window = { new = window }, Tooltip = { attach = function() return nil end },
+local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = function() return 200 end }, Tooltip = { attach = function() return nil end },
+    -- (the search bar: a text field and the glass)
+    TextField = { new = function(parent, o)
+        local f = { root = comp(parent), o = o, text = o.text or "" }
+        f.GetText = function(self) return self.text end
+        return f
+    end },
+    SpriteButton = { new = function(parent, name) return { root = comp(parent), name = name } end },
     Tabs = { new = function() return { GetPage = function(_, i) return pages[i] end } end } }
 local Settings = require("src/data/settings")
 Settings.load()

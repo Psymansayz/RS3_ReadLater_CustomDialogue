@@ -1,64 +1,64 @@
--- The reader's state shared by its modules (src/ui/reader*.lua and the ones it's split into): its windows
+-- The reader's state shared by its modules (src/ui/reader.lua and the ones it's split into): its windows
 -- and tabs, the flows drawn on them, what's waiting to be drawn again, and the Reader table itself (its
 -- public functions and the hooks main.lua sets on it).
 
-local S = {}
+local State = {}
 
 -- The public module: what main.lua and the tests use, and the hooks they set on it.
-S.Reader = {}
+State.Reader = {}
 
-S.RENDER_INTERVAL = 0.15 -- at most one rebuild of a tab per this many seconds (e.g. while dragging a slider)
-S.OPEN_RETRY = 1.0       -- seconds between attempts to make the reader while it can't be made yet
+State.RENDER_INTERVAL = 0.15 -- at most one rebuild of a tab per this many seconds (e.g. while dragging a slider)
+State.OPEN_RETRY = 1.0       -- seconds between attempts to make the reader while it can't be made yet
 
-S.PrettyUI = nil
-S.window = nil           -- the reader's window
-S.tabs = nil             -- its tabs
-S.pages = {}             -- key -> the page a tab's contents are built on (in the reader's tabs, or its own window)
-S.tabKeys = {}           -- the reader's tab index -> key
-S.separate = {}          -- key -> { window, tab, size, closed }: a tab in a window of its own
-S.openTabKey = "dialogue" -- the reader's tab shown (kept when it's made again)
-S.wantOpen = false       -- the reader should be open (made again when it can be)
-S.sinceOpenAttempt = S.OPEN_RETRY
-S.layoutPending = false  -- a tab made separate or put back, or closed: the windows made again on the next frame
-S.titleBarsChanged = false -- "hide title bars" changed: the windows made again on the next frame
-S.lastWidth, S.lastHeight = nil, nil -- the reader's size last laid out
+State.PrettyUI = nil
+State.window = nil           -- the reader's window
+State.tabs = nil             -- its tabs
+State.pages = {}             -- key -> the page a tab's contents are built on (in the reader's tabs, or its own window)
+State.tabKeys = {}           -- the reader's tab index -> key
+State.separate = {}          -- key -> { window, tab, size, closed }: a tab in a window of its own
+State.openTabKey = "dialogue" -- the reader's tab shown (kept when it's made again)
+State.wantOpen = false       -- the reader should be open (made again when it can be)
+State.sinceOpenAttempt = State.OPEN_RETRY
+State.layoutPending = false  -- a tab made separate or put back, or closed: the windows made again on the next frame
+State.titleBarsChanged = false -- "hide title bars" changed: the windows made again on the next frame
+State.lastWidth, State.lastHeight = nil, nil -- the reader's size last laid out
 
 -- What each page is filtered by ("": not filtered), kept when the windows are made again.
-S.search = { dialogue = "", books = "" }
+State.search = { dialogue = "", books = "" }
 
-S.dialogueFlow = nil     -- the Dialogue tab's flow
-S.bookFlow = nil         -- the Books tab's flow
-S.bookCombo = nil        -- the Books tab's dropdown
-S.selectedBook = nil     -- key of the book shown on the Books tab (History.bookKey, or Reader.BLANK_BOOK)
-S.suppressBookCombo = false -- the dropdown being filled: its change events ignored
-S.settingsControls = nil -- the Settings page's controls changed from elsewhere
+State.dialogueFlow = nil     -- the Dialogue tab's flow
+State.bookFlow = nil         -- the Books tab's flow
+State.bookCombo = nil        -- the Books tab's dropdown
+State.selectedBook = nil     -- key of the book shown on the Books tab (History.bookKey, or Reader.BLANK_BOOK)
+State.suppressBookCombo = false -- the dropdown being filled: its change events ignored
+State.settingsControls = nil -- the Settings page's controls changed from elsewhere
 
 -- Tabs (and the current dialogue's window) waiting to be drawn again, and how long since the last time.
-S.pending = { dialogue = false, books = false, active = false }
-S.sinceRender = S.RENDER_INTERVAL
+State.pending = { dialogue = false, books = false, active = false }
+State.sinceRender = State.RENDER_INTERVAL
 
 -- The Dialogue tab's view: firstDialogueRender, the window just made (start at the end where new things
 -- are); savedView, where it was being read, kept while the windows are made again; pendingView, that
 -- view for the first rebuild of the new window.
-S.firstDialogueRender = true
-S.savedView = nil
-S.pendingView = nil
+State.firstDialogueRender = true
+State.savedView = nil
+State.pendingView = nil
 
 -- "Show the current dialogue in its own window": that window's state. { window, flow, shown, size, title,
 -- bands, backdrop, ... }
-S.active = {}
+State.active = {}
 
 -- Clicks let through the windows to the game's dialogue buttons laid under them (src/ui/pass_through.lua),
 -- and the Dialogue tab's rebuild count it's checked against.
-S.passThrough = nil
-S.renderGeneration = 0
+State.passThrough = nil
+State.renderGeneration = 0
 
 local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
 local WindowStyle = require("src/ui/window_style")
-local Reader = S.Reader
+local Reader = State.Reader
 
-local RENDER_INTERVAL = S.RENDER_INTERVAL
+local RENDER_INTERVAL = State.RENDER_INTERVAL
 
 -- Layout
 
@@ -133,8 +133,8 @@ local function hsvColour(hue, saturation, value)
 end
 
 local function npcColour(name)
-    local v = Settings.values
-    if not v.npcNameColours or name == nil or name == "" then return v.accentColour end
+    local values = Settings.values
+    if not values.npcNameColours or name == nil or name == "" then return values.accentColour end
     return hsvColour(nameHue(name:lower()), NAME_SATURATION, NAME_VALUE)
 end
 Reader.npcColour = npcColour -- for tests
@@ -145,35 +145,36 @@ Reader.npcColour = npcColour -- for tests
 -- and close and its controls: as chosen in its settings, or until then, as the game's "click-through
 -- chatbox" setting.
 local function readerClickThrough()
-    local v = Settings.values
-    if v.readerClickThroughChosen == true then return v.readerClickThrough == true end
+    local values = Settings.values
+    if values.readerClickThroughChosen == true then return values.readerClickThrough == true end
     return WindowStyle.chatboxClickThrough() == true
 end
 
 -- The reader's own parts let clicks through, or take them again (its tab pages: tickPageInput).
 local function applyClickThrough()
-    if S.window == nil then return end
-    WindowStyle.setClickThrough(S.window, readerClickThrough())
-    for _, own in pairs(S.separate) do WindowStyle.setClickThrough(own.window, readerClickThrough()) end
+    if State.window == nil then return end
+    WindowStyle.setClickThrough(State.window, readerClickThrough())
+    for _, own in pairs(State.separate) do WindowStyle.setClickThrough(own.window, readerClickThrough()) end
 end
 
--- Every frame: a tab page with a scrollbar always takes the mouse, so the wheel over it scrolls it and
--- never zooms the camera; one that fits lets clicks through with the rest of the reader. A page clicks
--- are being let through to the game's dialogue buttons on (S.passThrough) is left as that has it.
+-- Every frame while the reader is up: a tab page with a scrollbar always takes the mouse, so the wheel
+-- over it scrolls it and never zooms the camera; one that fits lets clicks through with the rest of the
+-- reader. A page clicks are being let through to the game's dialogue buttons on (State.passThrough) is
+-- left as that has it.
 -- Limitation: the game has one switch for clicks and the wheel together, and the wheel can't be caught
 -- before it acts (the first notch would always zoom), so a page can't let one through and keep the other.
 local function tickPageInput()
-    if S.window == nil then return end
+    if State.window == nil then return end
     local through = readerClickThrough()
-    local passing = S.passThrough ~= nil and S.passThrough.flow ~= nil and S.passThrough.flow.page or nil
-    for _, page in pairs(S.pages) do
-        if page ~= passing then pcall(function()
+    local passing = State.passThrough ~= nil and State.passThrough.flow ~= nil and State.passThrough.flow.page or nil
+    for _, page in pairs(State.pages) do
+        if page ~= passing then
             local scroll = page._scroll
             local let = through and scroll.scrollbarVisible ~= true
             if scroll.root.clickthrough ~= let then
                 scroll.root.clickthrough, scroll.viewport.clickthrough, scroll.content.clickthrough = let, let, let
             end
-        end) end
+        end
     end
 end
 
@@ -185,21 +186,23 @@ end
 -- the current dialogue's own window when that's on, else the reader. Returns its window, its flow
 -- and whether it's on screen.
 local function liveTarget()
-    if activeWindowOn() then return S.active.window, S.active.flow, S.active.shown == true end
-    local own = S.separate.dialogue
-    if own ~= nil then return own.window, S.dialogueFlow, S.wantOpen and own.closed ~= true end
+    if activeWindowOn() then return State.active.window, State.active.flow, State.active.shown == true end
+    local own = State.separate.dialogue
+    if own ~= nil then return own.window, State.dialogueFlow, State.wantOpen and own.closed ~= true end
     -- (the Dialogue tab closed with the reader's X: not shown; the game's box comes back)
-    return S.window, S.dialogueFlow, S.wantOpen and S.window ~= nil and S.dialogueFlow ~= nil
+    return State.window, State.dialogueFlow, State.wantOpen and State.window ~= nil and State.dialogueFlow ~= nil
 end
 
+-- The page's scroll wheel handler bound to one of our components on it (PrettyUI's own forwarding id), so
+-- the wheel over it scrolls the page.
 local function bindWheel(component, page)
     local handler = page._onScrollWheel
     if handler == nil then return end
-    pcall(function() component:Subscribe(ui.Hook.ONSCROLLWHEEL, "prettyui_scroll_forward", handler) end)
+    component:Subscribe(ui.Hook.ONSCROLLWHEEL, "prettyui_scroll_forward", handler)
 end
 
 local function refreshScroll(page)
-    pcall(function() page._scroll:Refresh() end)
+    page._scroll:Refresh()
 end
 
 -- The part of a page on screen: its scroll area (a tab page's own layer also holds its search bar).
@@ -218,7 +221,7 @@ end
 -- case. Tags are stepped over (<lt> and <gt> are a character each); the game's colour a match cuts
 -- through is left out of the match and put back after it. query: lower case, as searchText makes it.
 local function highlight(text, query)
-    if query == nil or query == "" or type(text) ~= "string" then return text end
+    if query == nil or query == "" then return text end
     local shown, starts, ends = {}, {}, {}
     local i = 1
     while i <= #text do
@@ -235,7 +238,7 @@ local function highlight(text, query)
         end
     end
     local plain = table.concat(shown)
-    local colour = ("<col=%06x>"):format((Settings.values.searchColour or 0xFF3333FF) >> 8)
+    local colour = ("<col=%06x>"):format(Settings.values.searchColour >> 8)
     local out, copied, from = {}, 0, 1
     while true do
         local first, last = plain:find(query, from, true)
@@ -258,8 +261,9 @@ end
 
 -- Search: a conversation matches if the searched text is in its title (the panel's header: who it was
 -- with, or "Game message", "Narration"...), a speaker's name, or a line (its options too), ignoring case.
+-- text may be nil (a line with no speaker).
 local function lineMatches(text, query)
-    return type(text) == "string" and searchText(text):find(query, 1, true) ~= nil
+    return text ~= nil and searchText(text):find(query, 1, true) ~= nil
 end
 
 local function noMatches(flow, query, what)
@@ -269,6 +273,7 @@ end
 
 -- Sprites and drawing again
 
+-- The game's sprite by its id.Sprite name, or nil (the game's sprite table is the boundary here).
 local function spriteID(name)
     local ok, value = pcall(function() return id.Sprite[name] end)
     return ok and value or nil
@@ -285,46 +290,46 @@ local SPRITES = {
 
 -- A tab (or "active": the current dialogue's window) drawn again on the next render.
 local function renderSoon(what)
-    S.pending[what] = true
-    if what == "dialogue" then S.pending.active = true end -- its own window shows it too
-    S.sinceRender = RENDER_INTERVAL
+    State.pending[what] = true
+    if what == "dialogue" then State.pending.active = true end -- its own window shows it too
+    State.sinceRender = RENDER_INTERVAL
 end
 
 -- Everything drawn again (a setting that changes how it all looks).
 local function requestRenderAll()
-    S.pending.dialogue = true
-    S.pending.books = true
-    S.pending.active = true
+    State.pending.dialogue = true
+    State.pending.books = true
+    State.pending.active = true
 end
 
-S.ICON_SIZE = ICON_SIZE
-S.OPTION_HIT_PAD = OPTION_HIT_PAD
-S.PAD = PAD
-S.PANEL_PAD = PANEL_PAD
-S.SCROLLBAR_RESERVE = SCROLLBAR_RESERVE
-S.SPRITES = SPRITES
-S.TABS = TABS
-S.TABS_TOP = TABS_TOP
-S.TAB_ROW = TAB_ROW
-S.TITLE_BAR = TITLE_BAR
-S.TOOLTIP_WIDTH = TOOLTIP_WIDTH
-S.activeWindowOn = activeWindowOn
-S.applyClickThrough = applyClickThrough
-S.bindWheel = bindWheel
-S.dimmed = dimmed
-S.highlight = highlight
-S.lineMatches = lineMatches
-S.liveTarget = liveTarget
-S.noMatches = noMatches
-S.npcColour = npcColour
-S.readerClickThrough = readerClickThrough
-S.refreshScroll = refreshScroll
-S.renderSoon = renderSoon
-S.requestRenderAll = requestRenderAll
-S.searchText = searchText
-S.shifted = shifted
-S.textStyle = textStyle
-S.tickPageInput = tickPageInput
-S.viewArea = viewArea
+State.ICON_SIZE = ICON_SIZE
+State.OPTION_HIT_PAD = OPTION_HIT_PAD
+State.PAD = PAD
+State.PANEL_PAD = PANEL_PAD
+State.SCROLLBAR_RESERVE = SCROLLBAR_RESERVE
+State.SPRITES = SPRITES
+State.TABS = TABS
+State.TABS_TOP = TABS_TOP
+State.TAB_ROW = TAB_ROW
+State.TITLE_BAR = TITLE_BAR
+State.TOOLTIP_WIDTH = TOOLTIP_WIDTH
+State.activeWindowOn = activeWindowOn
+State.applyClickThrough = applyClickThrough
+State.bindWheel = bindWheel
+State.dimmed = dimmed
+State.highlight = highlight
+State.lineMatches = lineMatches
+State.liveTarget = liveTarget
+State.noMatches = noMatches
+State.npcColour = npcColour
+State.readerClickThrough = readerClickThrough
+State.refreshScroll = refreshScroll
+State.renderSoon = renderSoon
+State.requestRenderAll = requestRenderAll
+State.searchText = searchText
+State.shifted = shifted
+State.textStyle = textStyle
+State.tickPageInput = tickPageInput
+State.viewArea = viewArea
 
-return S
+return State

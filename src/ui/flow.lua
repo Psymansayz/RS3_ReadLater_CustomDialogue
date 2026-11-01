@@ -3,10 +3,10 @@
 -- Clear destroys them all.
 
 local Settings = require("src/data/settings")
-local S = require("src/ui/reader_state")
-local PAD = S.PAD
-local SCROLLBAR_RESERVE = S.SCROLLBAR_RESERVE
-local TOOLTIP_WIDTH = S.TOOLTIP_WIDTH
+local State = require("src/ui/reader_state")
+local PAD = State.PAD
+local SCROLLBAR_RESERVE = State.SCROLLBAR_RESERVE
+local TOOLTIP_WIDTH = State.TOOLTIP_WIDTH
 
 local Flow = {}
 Flow.__index = Flow
@@ -32,12 +32,9 @@ local function needsShadow(colour, background)
     return background ~= nil and isLight(colour) and isLight(background)
 end
 
+-- Destroys every component, newest first (so a tooltip goes before the component it is attached to).
 function Flow:Clear()
-    -- Newest first, so a tooltip goes before the component it is attached to.
-    for index = #self.components, 1, -1 do
-        local component = self.components[index]
-        pcall(function() component:Destroy() end)
-    end
+    for index = #self.components, 1, -1 do self.components[index]:Destroy() end
     self.components = {}
     self.panels = {} -- (the conversation panels drawn: addPanel)
     self.chevron = nil
@@ -52,7 +49,7 @@ function Flow:Rect(x, y, colour, outline)
     if outline then rect.outlineThickness = 1 end
     rect.rgba = colour
     rect.clickthrough = true
-    S.bindWheel(rect, self.page)
+    State.bindWheel(rect, self.page)
     self.components[#self.components + 1] = rect
     return rect
 end
@@ -63,7 +60,7 @@ function Flow:Sprite(spriteID, x, y, size)
     sprite:SetPos(x, y)
     sprite:SetSize(size, size)
     sprite.clickthrough = true
-    S.bindWheel(sprite, self.page)
+    State.bindWheel(sprite, self.page)
     self.components[#self.components + 1] = sprite
     return sprite
 end
@@ -71,10 +68,10 @@ end
 -- A ">" drawn on a canvas to fill x, y, width, height, its point at the very right edge: the gold of the
 -- game's clickable arrows, shaded across, outlined in black. Clicks go through it (the game's continue
 -- button is laid under it: placeContinueButton). How it's built: docs/NOTES.md, "Continue arrow".
--- Workaround: the game draws triangles' slanted edges as hard steps and can't shade them, so each arm is
+-- Workaround: the game draws triangles' slanted edges as hard steps and can't shade them; so each arm is
 -- a filled parallelogram cut into upright strips of one colour, and the outline fades out in see-through
 -- black rings behind it.
--- Workaround: a canvas isn't cut off where the page scrolls out of view as text is, so every piece is cut
+-- Workaround: a canvas isn't cut off where the page scrolls out of view as text is; so every piece is cut
 -- to the part of the page in view (Flow:ClipChevron, every frame).
 function Flow:Chevron(x, y, width, height)
     local EDGE, LIGHT, LIGHTEST_AT = 0x9D7736FF, 0xFAD794FF, 0.45 -- (LIGHTEST_AT: of the width, from the left)
@@ -101,7 +98,8 @@ function Flow:Chevron(x, y, width, height)
                 local nx, ny = -dy / length, dx / length -- (inwards, going clockwise on screen)
                 return from[1] + nx * by, from[2] + ny * by, dx, dy
             end
-            local previous, current, following = outer[(index - 2) % #outer + 1], outer[index], outer[index % #outer + 1]
+            local previous, current = outer[(index - 2) % #outer + 1], outer[index]
+            local following = outer[index % #outer + 1]
             local ax, ay, adx, ady = moved(previous, current)
             local bx, by2, bdx, bdy = moved(current, following)
             local cross = adx * bdy - ady * bdx
@@ -115,7 +113,9 @@ function Flow:Chevron(x, y, width, height)
     end
     local function rounded(shape)
         local corners = {}
-        for index, corner in ipairs(shape) do corners[index] = { math.floor(corner[1] + 0.5), math.floor(corner[2] + 0.5) } end
+        for index, corner in ipairs(shape) do
+            corners[index] = { math.floor(corner[1] + 0.5), math.floor(corner[2] + 0.5) }
+        end
         return corners
     end
     -- A convex piece cut to where it's kept along one axis (1: x, 2: y): at least (or at most) limit.
@@ -168,35 +168,31 @@ function Flow:Chevron(x, y, width, height)
         end
     end
 
-    local ok, canvas = pcall(function()
-        local c = ui.Canvas.new(self.page.content)
-        c:SetPos(x, y)
-        c:SetSize(width, height)
-        c.clickthrough = true
-        pcall(function() c.enabled = false end)
-        return c
-    end)
-    if not ok then return nil end
+    local canvas = ui.Canvas.new(self.page.content)
+    canvas:SetPos(x, y)
+    canvas:SetSize(width, height)
+    canvas.clickthrough = true
+    canvas.enabled = false
     -- Drawn (again) with only what's from top to bottom (down it) showing.
-    local function draw(top, bottom)
-        pcall(function() canvas:Clear() end)
-        if bottom <= top then return end -- (none of it in view)
+    local function draw(top, bottomEdge)
+        canvas:Clear()
+        if bottomEdge <= top then return end -- (none of it in view)
         for _, piece in ipairs(pieces) do
             local points = piece[1]
             if top > 0 then points = cut(points, 2, top, true) end
-            if #points >= 3 and bottom < height then points = cut(points, 2, bottom, false) end
+            if #points >= 3 and bottomEdge < height then points = cut(points, 2, bottomEdge, false) end
             local n = #points
             if n >= 3 then
                 local corners = {}
-                for index, point in ipairs(points) do
-                    corners[index] = { math.floor(point[1] + 0.5), math.floor(point[2] + 0.5) }
+                for index, pt in ipairs(points) do
+                    corners[index] = { math.floor(pt[1] + 0.5), math.floor(pt[2] + 0.5) }
                 end
                 for _, from in ipairs(piece[3] and { 1, n // 2 + 1 } or { 1 }) do
                     for k = 1, n - 2 do
                         local a = corners[from]
                         local b = corners[(from + k - 1) % n + 1]
                         local d = corners[(from + k) % n + 1]
-                        pcall(function() canvas:AddTriangle(a[1], a[2], b[1], b[2], d[1], d[2], piece[2]) end)
+                        canvas:AddTriangle(a[1], a[2], b[1], b[2], d[1], d[2], piece[2])
                     end
                 end
             end
@@ -204,39 +200,39 @@ function Flow:Chevron(x, y, width, height)
     end
     self.chevron = { canvas = canvas, y = y, height = height, draw = draw, shown = nil }
     self:ClipChevron()
-    S.bindWheel(canvas, self.page)
+    State.bindWheel(canvas, self.page)
     self.components[#self.components + 1] = canvas
     return canvas
 end
 
 -- The chevron (Flow:Chevron) drawn again if the part of it in view has changed (the page scrolled):
--- only that part showing. Every frame.
+-- only that part showing. Every frame while a flow has one.
 function Flow:ClipChevron()
     local chevron = self.chevron
     if chevron == nil then return end
     local top, bottom = 0, chevron.height
-    pcall(function()
-        local scroll = self.page._scroll
-        local viewTop = scroll.scrollY or 0
-        local viewHeight = scroll.height
-        if type(viewHeight) == "number" and viewHeight > 0 then
-            top = math.max(0, math.min(chevron.height, viewTop - chevron.y))
-            bottom = math.max(top, math.min(chevron.height, viewTop + viewHeight - chevron.y))
-        end
-    end)
+    local scroll = self.page._scroll
+    local viewTop = scroll.scrollY or 0
+    local viewHeight = scroll.height
+    if viewHeight ~= nil and viewHeight > 0 then
+        top = math.max(0, math.min(chevron.height, viewTop - chevron.y))
+        bottom = math.max(top, math.min(chevron.height, viewTop + viewHeight - chevron.y))
+    end
     local key = top .. ":" .. bottom
     if chevron.shown == key then return end
     chevron.shown = key
     chevron.draw(top, bottom)
 end
 
+-- The width text can take on the page (its scrollbar's room and margins left out).
 function Flow:Width()
-    local ok, width = pcall(function() return self.page.root.width end)
-    if not ok or type(width) ~= "number" or width <= 0 then width = 400 end
+    local width = self.page.root.width
+    if width <= 0 then width = 400 end -- (not laid out yet)
     return math.max(60, width - SCROLLBAR_RESERVE - PAD * 2)
 end
 
--- Height of text wrapped to width in font, at most maxLines lines if given.
+-- Height of text wrapped to width in font, at most maxLines lines if given. The game's font measuring is
+-- the boundary here: a font without a config (or a failed measure) gets a guess from its size.
 function Flow.Measure(text, font, width, maxLines)
     if font.config ~= nil then
         local ok, h, lines = pcall(function()
@@ -278,8 +274,8 @@ function Flow.WrappedWidth(text, font, width)
     return math.min(longest, width)
 end
 
--- Adds a label below the last. style: { font (from Settings.font), colour, gap (space above), indent,
--- right (space kept free on the right), align, maxLines (cut longer text short) }
+-- Adds a label below the last. style: { font (from Settings.font), colour (0xRRGGBBAA), gap (space above),
+-- indent, right (space kept free on the right), align, maxLines (cut longer text short) }
 function Flow:Add(text, style)
     local font = style.font
     local indent = style.indent or 0
@@ -291,31 +287,31 @@ function Flow:Add(text, style)
     label:SetPos(PAD + indent, self.top + self.y)
     label:SetSize(width, height)
     label.font = font.id
-    label.rgba = Settings.toColour(style.colour) or 0xFFFFFFFF
-    label.isShadowed = needsShadow(label.rgba, self.background)
+    label.rgba = style.colour
+    label.isShadowed = needsShadow(style.colour, self.background)
     label.alignHorizontal = style.align or ui.AlignMode.TOPLEFT
     label.alignVertical = ui.AlignMode.TOPLEFT
     label.maxLines = style.maxLines or 0
     label.content = text
     label.clickthrough = true
-    S.bindWheel(label, self.page)
+    State.bindWheel(label, self.page)
     self.components[#self.components + 1] = label
     self.y = self.y + height
     return label, self.top + self.y - height
 end
 
--- A PrettyUI tooltip on target: a floating panel shown while the mouse is over it.
+-- A PrettyUI tooltip on target: a floating panel shown while the mouse is over it, or nil if PrettyUI
+-- made none.
 function Flow:Tooltip(target, text)
-    local ok, tooltip = pcall(function()
-        return S.PrettyUI.Tooltip.attach(target, self.page.content, { text = text, maxWidth = TOOLTIP_WIDTH, placement = "left" })
-    end)
-    if not ok or tooltip == nil then return nil end
+    local tooltip = State.PrettyUI.Tooltip.attach(target, self.page.content,
+        { text = text, maxWidth = TOOLTIP_WIDTH, placement = "left" })
+    if tooltip == nil then return nil end
     self.components[#self.components + 1] = tooltip
     return tooltip
 end
 
 function Flow:Finish()
-    pcall(function() self.page:SetContentHeight(self.top + self.y + PAD) end)
+    self.page:SetContentHeight(self.top + self.y + PAD)
 end
 
 return Flow

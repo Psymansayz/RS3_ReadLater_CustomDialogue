@@ -185,7 +185,9 @@ function Probe.saveLayers()
     for value, name in pairs(idNames(id.Component)) do
         if name:find("PLUGIN", 1, true) or name:find("^TOPLEVEL_V2__") then
             local ok, component = pcall(function() return ui.Interfaces:GetComponent(value) end)
-            lines[#lines + 1] = name .. " = " .. ((ok and component) and (where(component) .. " in " .. parents(component)) or "(none)")
+            local found = ok and component ~= nil
+            local place = found and (where(component) .. " in " .. parents(component)) or "(none)"
+            lines[#lines + 1] = name .. " = " .. place
         end
     end
     table.sort(lines)
@@ -330,7 +332,9 @@ function Probe.open(PrettyUI)
         return true
     end
     -- The top plugin layer, like the reader: above the game's own interfaces.
-    local okLayer, parent = pcall(function() return ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP) end)
+    local okLayer, parent = pcall(function()
+        return ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP)
+    end)
     if not okLayer or parent == nil then parent = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA) end
     if parent == nil then return false end
 
@@ -433,7 +437,9 @@ end
 function Probe.saveScrollInfo()
     local chats = {}
     for interfaceID, name in pairs(interfaceNames or {}) do
-        if name:find("CHAT", 1, true) and ui.Interfaces:GetInterface(interfaceID) ~= nil then chats[#chats + 1] = interfaceID end
+        if name:find("CHAT", 1, true) and ui.Interfaces:GetInterface(interfaceID) ~= nil then
+            chats[#chats + 1] = interfaceID
+        end
     end
     if #chats == 0 then return false end
     table.sort(chats)
@@ -459,8 +465,8 @@ function Probe.saveScrollInfo()
         end
     end)
     table.sort(listed)
-    local pairsLine = "pairs on the game area (" .. #listed .. (okPairs and "" or ", stopped: " .. tostring(errPairs)) .. "): "
-        .. table.concat(listed, " ")
+    local pairsLine = "pairs on the game area (" .. #listed
+        .. (okPairs and "" or ", stopped: " .. tostring(errPairs)) .. "): " .. table.concat(listed, " ")
     print("[read_later] " .. pairsLine)
     pcall(function() PersistentDB:SetString("debug:pairs", pairsLine) end)
     lines[#lines + 1] = pairsLine

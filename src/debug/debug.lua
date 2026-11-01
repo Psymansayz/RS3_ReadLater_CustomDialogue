@@ -22,7 +22,7 @@ function Debug.install(modules)
     modules.Capture.debug = require("src/debug/capture_debug")
     modules.OptionButtons.debug = require("src/debug/option_buttons_debug")
     modules.ChatHeads.debug = { log = function(message) Debug.log("chat heads: " .. message) end }
-    if modules.WindowStyle then modules.WindowStyle.debug = { log = function(message) Debug.log("windows: " .. message) end } end
+    modules.WindowStyle.debug = { log = function(message) Debug.log("windows: " .. message) end }
     modules.Reader.debug = require("src/debug/reader_debug").new(modules.PrettyUI, modules.ChatHeads, Probe)
     Debug.log("watching for documents in: " .. table.concat(modules.Capture.documentNames(), ", "))
 

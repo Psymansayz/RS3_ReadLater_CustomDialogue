@@ -309,6 +309,7 @@ local function fontByName(name)
     if not known then return nil end
     return { id = known.id, config = known.config }
 end
+Settings.gameFont = fontByName
 
 -- The height of a line of text in a font (fontByName's), or nil.
 local function lineHeight(font)

@@ -14,14 +14,16 @@ function ReaderDebug.new(prettyUI, chatHeads, probe)
     -- Added at the end of the Settings page's Plugin behaviour section.
     function hooks.settings(page)
         page:AddTitle("Debug")
-        page:AddText("Watch prints new text from any game interface, and every variable that changes, to the console (ALT + `).")
+        page:AddText("Watch prints new text from any game interface, and every variable that changes, to the "
+            .. "console (ALT + `).")
         page:AddSimpleButton("Watch", function(_, active) probe.watch(active) end, { toggleable = true })
         page:AddSimpleButton("Probe", function() probe.open(prettyUI) end, { inline = true, columnGap = 8 })
 
         -- The cameras round the chat heads, matched to the game's heads by eye; the numbers are printed to
         -- be written into src/ui/chat_heads.lua.
         page:AddTitle("Chat head cameras (debug)")
-        page:AddText("Match the panels to the dialogue box's heads, then note the numbers (also printed to the console).")
+        page:AddText("Match the panels to the dialogue box's heads, then note the numbers (also printed to the "
+            .. "console).")
         local CONTROLS = {
             { key = "yaw", label = "camera turn", min = 0, max = 60, step = 1, unit = " degrees" },
             { key = "size", label = "size", min = 25, max = 400, step = 5, unit = "%", percent = true },

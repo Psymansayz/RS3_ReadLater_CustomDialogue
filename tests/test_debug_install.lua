@@ -19,7 +19,7 @@ print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
 local modules = { Capture = { documentNames = function() return { "BOOK_BIG (960)" } end }, OptionButtons = {},
     ChatHeads = { cameras = { npc = { yaw = 30, pitch = 10, size = 0.5, shift = -200, height = 100 },
         player = { yaw = 23, pitch = 5, size = 0.65, shift = 250, height = 200 } }, refreshCameras = function() end },
-    Reader = {}, PrettyUI = {} }
+    Reader = {}, PrettyUI = {}, WindowStyle = {} }
 local Debug = require("src/debug/debug")
 Debug.install(modules)
 print = realPrint

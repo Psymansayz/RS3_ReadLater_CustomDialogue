@@ -3,11 +3,11 @@
 local History = require("src/data/history")
 local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
-local S = require("src/ui/reader_state")
-local Reader = S.Reader
-local ICON_SIZE = S.ICON_SIZE
-local PAD = S.PAD
-local SPRITES = S.SPRITES
+local State = require("src/ui/reader_state")
+local Reader = State.Reader
+local ICON_SIZE = State.ICON_SIZE
+local PAD = State.PAD
+local SPRITES = State.SPRITES
 
 local BooksTab = {}
 
@@ -18,9 +18,9 @@ local function findBook(key)
     return nil
 end
 
--- Workaround: dropdown ids that stay with a book. The list is ordered by when each book was last read, so
--- position-based ids would shift whenever a book moves to the top, and the dropdown would keep
--- showing the old title under the reused id.
+-- Workaround: the dropdown's list is ordered by when each book was last read, so position-based ids would
+-- shift whenever a book moves to the top, and the dropdown would keep showing the old title under the
+-- reused id; so each book gets an id of its own that stays with it.
 local bookIDs, bookKeys, nextBookID = {}, {}, 1
 
 local function bookEntryID(key)
@@ -33,62 +33,54 @@ local function bookEntryID(key)
     return entryID
 end
 
--- The books dropdown's closed box, made to show the title of the book opened in game, without changing
--- what's selected in it (that never took reliably): while it's on, the box's own text is made invisible
--- and a label of ours is laid over it, with the open book's title. The player clicking the dropdown
--- open puts it back as it was, so its list is as usual. (Not on its change events: it can send those
--- on its own after its list is given.)
+-- The books dropdown's closed box, made to show the title of the book opened in game.
+-- Workaround: selecting that book in the dropdown by code never took reliably (docs/NOTES.md lists what
+-- was tried); so while the cover is on, the box's own text is made invisible and a label of ours is laid
+-- over it with the open book's title. The player clicking the dropdown open puts it back as it was, so its
+-- list is as usual. (Not on its change events: it can send those on its own after its list is given.)
 local titleCover = { wanted = false, label = nil, saved = nil }
 
 function titleCover.hide()
     local saved = titleCover.saved
     titleCover.saved = nil
-    pcall(function()
-        if titleCover.label ~= nil then titleCover.label.hidden = true end
-        if saved ~= nil and S.bookCombo ~= nil then
-            local root = S.bookCombo.root
-            root.entryText.rgba, root.selectedForegroundRGBA, root.mouseoverForegroundRGBA = saved[1], saved[2], saved[3]
-            root.entryText.alpha, root.entryText.isShadowed = saved.alpha, saved.isShadowed
-        end
-    end)
+    if titleCover.label ~= nil then titleCover.label.hidden = true end
+    if saved ~= nil and State.bookCombo ~= nil then
+        local root = State.bookCombo.root
+        root.entryText.rgba, root.selectedForegroundRGBA, root.mouseoverForegroundRGBA = saved[1], saved[2], saved[3]
+        root.entryText.alpha, root.entryText.isShadowed = saved.alpha, saved.isShadowed
+    end
 end
 
 function titleCover.show(title)
-    if S.bookCombo == nil or title == nil then return titleCover.hide() end
-    local ok, err = pcall(function()
-        local root = S.bookCombo.root
-        if titleCover.saved == nil then
-            -- Invisible: its colours, and its own alpha and shadow too (seen: with only the colours
-            -- cleared, the old title still showed, in black).
-            titleCover.saved = { root.entryText.rgba, root.selectedForegroundRGBA, root.mouseoverForegroundRGBA,
-                alpha = root.entryText.alpha, isShadowed = root.entryText.isShadowed }
-            root.entryText.rgba, root.selectedForegroundRGBA, root.mouseoverForegroundRGBA = 0, 0, 0
-            root.entryText.alpha, root.entryText.isShadowed = 0, false
-        end
-        local label = titleCover.label
-        if label == nil then
-            label = ui.Text.new(root.parent)
-            label.clickthrough = true
-            label.maxLines = 1
-            label.alignHorizontal = ui.AlignMode.TOPLEFT
-            label.alignVertical = ui.AlignMode.CENTRE
-            titleCover.label = label
-        end
-        -- Where the box's own text goes: its 8 inset at the left, clear of its arrow button (as wide
-        -- as the box is high) at the right; in its font and colour.
-        label:SetPos(root.x + 8, root.y)
-        label:SetSize(math.max(1, root.width - 8 - root.height), root.height)
-        label.font = root.entryText.font
-        label.rgba = titleCover.saved[1]
-        label.isShadowed = titleCover.saved.isShadowed
-        label.content = TextClean.escape(title)
-        label.hidden = false
-        label:MoveToFront()
-    end)
-    if not ok then
-        print("[read_later] books dropdown title not shown: " .. tostring(err))
-        titleCover.hide()
+    if State.bookCombo == nil or title == nil then return titleCover.hide() end
+    local root = State.bookCombo.root
+    if titleCover.saved == nil then
+        -- Invisible: its colours, and its own alpha and shadow too (seen: with only the colours
+        -- cleared, the old title still showed, in black).
+        titleCover.saved = { root.entryText.rgba, root.selectedForegroundRGBA, root.mouseoverForegroundRGBA,
+            alpha = root.entryText.alpha, isShadowed = root.entryText.isShadowed }
+        root.entryText.rgba, root.selectedForegroundRGBA, root.mouseoverForegroundRGBA = 0, 0, 0
+        root.entryText.alpha, root.entryText.isShadowed = 0, false
     end
+    local label = titleCover.label
+    if label == nil then
+        label = ui.Text.new(root.parent)
+        label.clickthrough = true
+        label.maxLines = 1
+        label.alignHorizontal = ui.AlignMode.TOPLEFT
+        label.alignVertical = ui.AlignMode.CENTRE
+        titleCover.label = label
+    end
+    -- Where the box's own text goes: its 8 inset at the left, clear of its arrow button (as wide
+    -- as the box is high) at the right; in its font and colour.
+    label:SetPos(root.x + 8, root.y)
+    label:SetSize(math.max(1, root.width - 8 - root.height), root.height)
+    label.font = root.entryText.font
+    label.rgba = titleCover.saved[1]
+    label.isShadowed = titleCover.saved.isShadowed
+    label.content = TextClean.escape(title)
+    label.hidden = false
+    label:MoveToFront()
 end
 
 -- A book with pages not read yet: a gap between pages seen (books always open at page 1, so the first
@@ -146,29 +138,29 @@ local INCOMPLETE_TIP = "Not every page of this book has been read yet. Open it i
     .. "pages to save the rest here."
 
 local function renderBooks()
-    if S.bookFlow == nil then return end
-    local v = Settings.values
+    if State.bookFlow == nil then return end
+    local values = Settings.values
     local body = Settings.font(false)
     local headingFont = Settings.nameFont()
-    local gap = v.paragraphGap
+    local gap = values.paragraphGap
 
     -- Searching: only the books with the text in a paragraph (or the title), the one shown among them.
-    local query = S.searchText(S.search.books)
+    local query = State.searchText(State.search.books)
     local listed = {}
     for _, book in ipairs(History.books) do
-        local match = query == "" or S.lineMatches(book.title, query)
+        local match = query == "" or State.lineMatches(book.title, query)
         for _, page in ipairs(book.pages) do
             for _, paragraph in ipairs(page.paragraphs) do
-                match = match or S.lineMatches(paragraph.text, query)
+                match = match or State.lineMatches(paragraph.text, query)
             end
         end
         if match then listed[#listed + 1] = book end
     end
-    local blank = S.selectedBook == Reader.BLANK_BOOK
+    local blank = State.selectedBook == Reader.BLANK_BOOK
     local isListed = false
-    for _, book in ipairs(listed) do isListed = isListed or History.bookKey(book) == S.selectedBook end
+    for _, book in ipairs(listed) do isListed = isListed or History.bookKey(book) == State.selectedBook end
     if not isListed and not blank and listed[1] ~= nil then
-        S.selectedBook, isListed = History.bookKey(listed[1]), true
+        State.selectedBook, isListed = History.bookKey(listed[1]), true
     end
     local counts = titleCounts()
     local blankID = bookEntryID(Reader.BLANK_BOOK)
@@ -177,16 +169,15 @@ local function renderBooks()
         local key = History.bookKey(book)
         local entryID = bookEntryID(key)
         entries[#entries + 1] = { label = bookLabel(book, counts), id = entryID }
-        if key == S.selectedBook then selectedID = entryID end
+        if key == State.selectedBook then selectedID = entryID end
     end
-    if S.bookCombo ~= nil then
-        S.suppressBookCombo = true
-        pcall(function()
-            S.bookCombo:SetEntries(entries, selectedID)
-            if selectedID ~= nil and S.bookCombo:GetSelectedID() ~= selectedID then S.bookCombo:Select(selectedID, false) end
-        end)
-        S.suppressBookCombo = false
-        local shown = isListed and findBook(S.selectedBook) or nil
+    local combo = State.bookCombo
+    if combo ~= nil then
+        State.suppressBookCombo = true
+        combo:SetEntries(entries, selectedID)
+        if selectedID ~= nil and combo:GetSelectedID() ~= selectedID then combo:Select(selectedID, false) end
+        State.suppressBookCombo = false
+        local shown = isListed and findBook(State.selectedBook) or nil
         if titleCover.wanted and blank then
             titleCover.show(Reader.BLANK_LABEL)
         elseif titleCover.wanted and shown ~= nil then
@@ -196,18 +187,19 @@ local function renderBooks()
         end
     end
 
-    local flow = S.bookFlow
+    local flow = State.bookFlow
     flow:Clear()
-    local book = isListed and findBook(S.selectedBook) or nil
+    local book = isListed and findBook(State.selectedBook) or nil
     if blank then
         -- (the blank page: nothing)
     elseif book == nil and #History.books > 0 then
-        S.noMatches(flow, S.search.books, "books")
+        State.noMatches(flow, State.search.books, "books")
     elseif book == nil then
         flow:Add("No books yet. Open a book in game and turn its pages; every page you see is saved here.",
-            { font = body, colour = S.dimmed(v.textColour) })
+            { font = body, colour = State.dimmed(values.textColour) })
     else
-        flow:Add(S.highlight(TextClean.escape(book.title), query), { font = headingFont, colour = v.accentColour, align = ui.AlignMode.CENTRE })
+        flow:Add(State.highlight(TextClean.escape(book.title), query),
+            { font = headingFont, colour = values.accentColour, align = ui.AlignMode.CENTRE })
         local previous = nil
         for _, page in ipairs(book.pages) do
             if page.number ~= nil and page.number > 0 then
@@ -215,14 +207,15 @@ local function renderBooks()
                 if previous ~= nil and previous > 0 and page.number > previous + 1 then
                     label = "Pages " .. (previous + 1) .. "-" .. (page.number - 1) .. " not read yet  |  " .. label
                 end
-                flow:Add(label, { font = body, colour = S.dimmed(v.textColour), gap = gap * 2 + 10, align = ui.AlignMode.CENTRE })
+                flow:Add(label, { font = body, colour = State.dimmed(values.textColour), gap = gap * 2 + 10,
+                    align = ui.AlignMode.CENTRE })
             end
             previous = page.number
             for _, paragraph in ipairs(page.paragraphs) do
                 local heading = paragraph.heading == true
-                flow:Add(S.highlight(TextClean.escape(paragraph.text), query), {
+                flow:Add(State.highlight(TextClean.escape(paragraph.text), query), {
                     font = heading and headingFont or body,
-                    colour = heading and v.accentColour or v.textColour,
+                    colour = heading and values.accentColour or values.textColour,
                     gap = heading and gap + 6 or gap,
                 })
             end

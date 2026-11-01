@@ -8,7 +8,7 @@ CompMT.__index = {
         if not ha or ha == 0 then s.height = h end
     end,
     Subscribe = function(s, hook, a, b) s.hooks = s.hooks or {} s.hooks[hook] = b or a end,
-    Destroy = function(s) s.destroyed = true end, MoveToFront = function() end,
+    Destroy = function(s) s.destroyed = true end, SetHeight = function(s, h) s.height = h end, MoveToFront = function() end,
     IterateDynamicComponents = function() end,
 }
 local function comp(parent)
@@ -118,12 +118,15 @@ local function page()
     p.AddCollapseButton = function(_, title, o)
         local c = control()
         c.title, c.options = title, o
+        c.left, c.middle, c.right, c.label = comp(c.root), comp(c.root), comp(c.root), comp(c.root) -- (its parts)
+        c._Resize = function() end
         if o and not o.expanded and o.onToggle then o.onToggle(c, true) end
         return c
     end
     p.AddCheckboxButton = function(_, items, o)
         local c = control()
         c.items, c.options, c.disabled = items, o or {}, (o or {}).disabled == true
+        for _, item in ipairs(items) do item.row, item.label = comp(c.root), comp(c.root) end -- (each row's parts)
         c.SetDisabled = function(self, d) self.disabled = d end
         c.SetSelected = function(self, value, selected) for _, item in ipairs(self.items) do if item.value == value then item.selected = selected end end end
         checkboxes[#checkboxes + 1] = c
@@ -161,7 +164,7 @@ local pages = { page(), page(), page() }
 MAKE_PAGE = page
 tabsMade = {}
 fields, buttons = {}, {}
-local PrettyUI = { Window = { new = window },
+local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = function() return 200 end },
     TextField = { new = function(parent, o)
         local f = { root = comp(parent), o = o, text = o.text or "" }
         f.GetText = function(self) return self.text end

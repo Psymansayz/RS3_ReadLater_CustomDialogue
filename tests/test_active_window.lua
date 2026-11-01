@@ -7,7 +7,7 @@ local methods = {
         if not wa or wa == 0 then s.width = w end
         if not ha or ha == 0 then s.height = h end
     end,
-    Subscribe = function() end, Destroy = function(s) s.destroyed = true end, MoveToFront = function() end,
+    Subscribe = function() end, Destroy = function(s) s.destroyed = true end, SetHeight = function(s, h) s.height = h end, MoveToFront = function() end,
     MoveToBack = function(s) s.movedToBack = true end,
     IterateDynamicComponents = function() end,
 }
@@ -97,7 +97,13 @@ local function window(parent, o)
     windows[#windows + 1] = w
     return w
 end
-local PrettyUI = { Window = { new = window }, Tooltip = { attach = function() return nil end } }
+local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = function() return 200 end }, Tooltip = { attach = function() return nil end },
+    TextField = { new = function(parent, o)
+        local f = { root = comp(parent), o = o, text = o.text or "" }
+        f.GetText = function(self) return self.text end
+        return f
+    end },
+    SpriteButton = { new = function(parent, name, action, o) return { root = comp(parent), name = name } end } }
 
 local Settings = require("src/data/settings")
 Settings.load()
@@ -381,6 +387,7 @@ ui.Canvas = { new = function(parent)
     local c = comp(parent)
     c.isCanvas = true
     c.AddTriangle = function() end
+    c.Clear = function() end
     return c
 end }
 Reader.chatConversation = function() return nil end

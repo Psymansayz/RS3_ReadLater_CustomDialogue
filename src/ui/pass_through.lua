@@ -4,8 +4,8 @@
 local OptionButtons = require("src/game/option_buttons")
 local Settings = require("src/data/settings")
 local WindowStyle = require("src/ui/window_style")
-local S = require("src/ui/reader_state")
-local Reader = S.Reader
+local State = require("src/ui/reader_state")
+local Reader = State.Reader
 
 local PassThrough = {}
 
@@ -23,17 +23,15 @@ local MIN_OPTION_HEIGHT = 6 -- an option line with less than this in view isn't 
 -- The option under the mouse (reported by its game button) goes bold; in a font with no bold (the
 -- bold one is the same font), it changes colour instead: the options' colour, shifted.
 OptionButtons.onHover = function(index, over)
-    local liveOptions = liveOptionsOf(select(2, S.liveTarget()))
+    local liveOptions = liveOptionsOf(select(2, State.liveTarget()))
     local label = liveOptions and liveOptions.labels[index]
     if label == nil then return end
-    pcall(function()
-        if liveOptions.bold.id ~= liveOptions.body.id then
-            label.font = (over and liveOptions.bold or liveOptions.body).id
-        else
-            local colour = Settings.toColour(Settings.values.optionColour) or 0xFFFFFFFF
-            label.rgba = over and S.shifted(colour) or colour
-        end
-    end)
+    if liveOptions.bold.id ~= liveOptions.body.id then
+        label.font = (over and liveOptions.bold or liveOptions.body).id
+    else
+        local colour = Settings.values.optionColour
+        label.rgba = over and State.shifted(colour) or colour
+    end
 end
 
 -- How far a scrolled page's content is drawn above where its components report themselves.
@@ -42,86 +40,70 @@ end
 -- content layer reports the viewport's position while scrolled, the offset is missing and is
 -- subtracted; if it reports a position moved by the scroll, xyGlobal already includes it.
 local function scrollShift(page)
-    local ok, shift = pcall(function()
-        local scroll = page._scroll
-        local scrollY = scroll.scrollY or 0
-        if scrollY == 0 then return 0 end
-        local moved = scroll.viewport.xyGlobal.y - scroll.content.xyGlobal.y
-        if math.abs(moved - scrollY) <= 1 then return 0 end -- already in xyGlobal
-        return scrollY
-    end)
-    return ok and shift or 0
+    local scroll = page._scroll
+    local scrollY = scroll.scrollY or 0
+    if scrollY == 0 then return 0 end
+    local moved = scroll.viewport.xyGlobal.y - scroll.content.xyGlobal.y
+    if math.abs(moved - scrollY) <= 1 then return 0 end -- already in xyGlobal
+    return scrollY
 end
-
--- Bumped on every Dialogue tab rebuild: new components there (a panel's background) take clicks
--- again, so the pass-through is rebuilt too.
 
 -- Clicks on the option lines must reach the game's buttons laid under them (OptionButtons).
 -- Workaround: a component's clickthrough is all or nothing, so while the options are live the
 -- components under the lines (the window, its scroll layers, the panel) let clicks through, and
 -- invisible blockers behind the window catch clicks everywhere else in it, so empty reader space never
--- clicks the game world.
+-- clicks the game world. State.renderGeneration is bumped on every Dialogue tab rebuild: new components
+-- there (a panel's background) take clicks again, so the pass-through is rebuilt too.
 
 local function stopPassThrough()
-    if S.passThrough == nil then return end
-    for component, previous in pairs(S.passThrough.changed) do
-        pcall(function() component.clickthrough = previous end)
-    end
-    for _, blocker in ipairs(S.passThrough.blockers) do pcall(function() blocker:Destroy() end) end
-    S.passThrough = nil
+    if State.passThrough == nil then return end
+    for component, previous in pairs(State.passThrough.changed) do component.clickthrough = previous end
+    for _, blocker in ipairs(State.passThrough.blockers) do blocker:Destroy() end
+    State.passThrough = nil
 end
 
 local function overlaps(component, block)
-    local ok, result = pcall(function()
-        local p = component.xyGlobal
-        return p.x < block.x + block.width and block.x < p.x + component.width
-            and p.y < block.y + block.height and block.y < p.y + component.height
-    end)
-    return ok and result
+    local position = component.xyGlobal
+    return position.x < block.x + block.width and block.x < position.x + component.width
+        and position.y < block.y + block.height and block.y < position.y + component.height
 end
 
 -- target, flow: the window where the dialogue is picked and its flow (liveTarget).
 -- block: the area of all the option rects; rects: { option index -> rect } where clicks go through.
 local function startPassThrough(target, flow, block, rects, label)
-    local okWindow, area = pcall(function()
-        local root = target.root
-        return { x = root.xyGlobal.x, y = root.xyGlobal.y, width = root.width, height = root.height }
-    end)
-    if not okWindow then return end
+    local root = target.root
+    local area = { x = root.xyGlobal.x, y = root.xyGlobal.y, width = root.width, height = root.height }
     local rows = {}
     for _, rect in pairs(rects) do rows[#rows + 1] = rect end
     table.sort(rows, function(a, b) return a.y < b.y end)
-    local parts = { S.renderGeneration .. ":" .. ("%d,%d,%d,%d"):format(area.x, area.y, area.width, area.height) }
+    local parts = { State.renderGeneration .. ":" .. ("%d,%d,%d,%d"):format(area.x, area.y, area.width, area.height) }
     for _, r in ipairs(rows) do parts[#parts + 1] = ("%d,%d,%d,%d"):format(r.x, r.y, r.width, r.height) end
     local key = table.concat(parts, "/")
-    if S.passThrough ~= nil and S.passThrough.key == key then return end
+    if State.passThrough ~= nil and State.passThrough.key == key then return end
     stopPassThrough()
-    S.passThrough = { key = key, changed = {}, blockers = {} }
-    local changed = S.passThrough.changed
+    State.passThrough = { key = key, changed = {}, blockers = {} }
+    local changed = State.passThrough.changed
     local function letThrough(component)
-        pcall(function()
-            if changed[component] == nil and component.clickthrough ~= true then
-                changed[component] = component.clickthrough
-                component.clickthrough = true
-            end
-        end)
+        if changed[component] == nil and component.clickthrough ~= true then
+            changed[component] = component.clickthrough
+            component.clickthrough = true
+        end
     end
 
     -- Every container from the line out to the window, and whatever inside them covers the lines.
     local chain, inChain = {}, {}
-    pcall(function()
-        local component = label.parent
-        while component ~= nil do
-            chain[#chain + 1] = component
-            inChain[component] = true
-            if component == target.root then
-                S.passThrough.reachedRoot = true
-                break
-            end
-            component = component.parent
+    local component = label.parent
+    while component ~= nil do
+        chain[#chain + 1] = component
+        inChain[component] = true
+        if component == target.root then
+            State.passThrough.reachedRoot = true
+            break
         end
-    end)
-    S.passThrough.generation, S.passThrough.flow, S.passThrough.chainLength = S.renderGeneration, flow, #chain
+        component = component.parent
+    end
+    State.passThrough.generation, State.passThrough.flow = State.renderGeneration, flow
+    State.passThrough.chainLength = #chain
     -- Components inside the scrolled content report unscrolled positions (see scrollShift), so the
     -- lines are compared with them at the same, unscrolled, place.
     local content = flow and flow.page.content or nil
@@ -129,12 +111,10 @@ local function startPassThrough(target, flow, block, rects, label)
     local unscrolled = { x = block.x, y = block.y + shift, width = block.width, height = block.height }
     for _, container in ipairs(chain) do
         letThrough(container)
-        local area = container == content and unscrolled or block
-        pcall(function()
-            container:IterateDynamicComponents(function(child)
-                if not inChain[child] and overlaps(child, area) then letThrough(child) end
-                return false
-            end)
+        local covered = container == content and unscrolled or block
+        container:IterateDynamicComponents(function(child)
+            if not inChain[child] and overlaps(child, covered) then letThrough(child) end
+            return false
         end)
     end
 
@@ -147,8 +127,8 @@ local function startPassThrough(target, flow, block, rects, label)
         layer:SetPos(x - origin.x, y - origin.y)
         layer:SetSize(width, height)
         layer.clickthrough = false
-        if flow ~= nil then S.bindWheel(layer, flow.page) end
-        S.passThrough.blockers[#S.passThrough.blockers + 1] = layer
+        if flow ~= nil then State.bindWheel(layer, flow.page) end
+        State.passThrough.blockers[#State.passThrough.blockers + 1] = layer
     end
     local right, bottom = area.x + area.width, area.y + area.height
     local above = area.y
@@ -173,21 +153,16 @@ local function placeOptionButtons(target, flow, bounds)
     end
     local page = flow.page
     -- The tab page's own box is what's on screen; its content scrolls inside it.
-    local okView, viewTop, viewBottom = pcall(function()
-        local area = S.viewArea(page)
-        return area.xyGlobal.y, area.xyGlobal.y + area.height
-    end)
+    local area = State.viewArea(page)
+    local viewTop, viewBottom = area.xyGlobal.y, area.xyGlobal.y + area.height
     local shift = scrollShift(page)
     local rects, block, anyLabel = {}, nil, nil
     for index, label in pairs(liveOptions.labels) do
-        local ok, x, y, width, height, visible = pcall(function()
-            local position = label.xyGlobal
-            return position.x, position.y - shift, label.width, label.height, label.visibleGlobal == true
-        end)
+        local position = label.xyGlobal
+        local x, y, width, height = position.x, position.y - shift, label.width, label.height
         -- Only the part of the line in view can be clicked (the rest is scrolled off).
-        local top = ok and okView and math.max(y, viewTop) or nil
-        local bottom = ok and okView and math.min(y + height, viewBottom) or nil
-        if ok and visible and okView and bottom - top >= MIN_OPTION_HEIGHT then
+        local top, bottom = math.max(y, viewTop), math.min(y + height, viewBottom)
+        if label.visibleGlobal == true and bottom - top >= MIN_OPTION_HEIGHT then
             -- Fitted to the option's text: every line it takes, as wide as the longest of them.
             local textWidth = liveOptions.textWidths and liveOptions.textWidths[index] or width
             local rect = {
@@ -207,9 +182,10 @@ local function placeOptionButtons(target, flow, bounds)
         elseif Reader.debug and not (liveOptions.reported or {})[index] then
             liveOptions.reported = liveOptions.reported or {}
             liveOptions.reported[index] = true
-            Reader.debug.log(("option buttons: option %d line not in view: line %s,%s %sx%s visible=%s; view %s..%s; scrolled %s (subtracted %s)"):format(
-                index, tostring(x), tostring(y), tostring(width), tostring(height), tostring(visible),
-                tostring(viewTop), tostring(viewBottom), tostring(page._scroll and page._scroll.scrollY), tostring(shift)))
+            Reader.debug.log(("option buttons: option %d line not in view: line %s,%s %sx%s visible=%s; "
+                .. "view %s..%s; scrolled %s (subtracted %s)"):format(index, tostring(x), tostring(y),
+                tostring(width), tostring(height), tostring(label.visibleGlobal), tostring(viewTop),
+                tostring(viewBottom), tostring(page._scroll.scrollY), tostring(shift)))
         end
     end
     if block ~= nil and OptionButtons.placeAll(rects, bounds) then
@@ -231,23 +207,20 @@ local function placeContinueButton(target, flow, bounds)
     end
     local page = flow.page
     local shift = scrollShift(page)
-    local ok, rect = pcall(function()
-        local area, panel = S.viewArea(page), livePanel.background
-        local position = panel.xyGlobal
-        local top = math.max(position.y - shift, area.xyGlobal.y)
-        local bottom = math.min(position.y - shift + panel.height, area.xyGlobal.y + area.height)
-        if panel.visibleGlobal ~= true or bottom - top < MIN_OPTION_HEIGHT then return nil end
-        local right = position.x + panel.width
-        local arrow = livePanel.arrow
-        if arrow ~= nil then right = math.max(right, arrow.xyGlobal.x + arrow.width) end
-        return { x = math.floor(position.x), y = math.floor(top), width = math.floor(right - position.x),
-            height = math.floor(bottom - top) }
-    end)
-    if not (ok and rect) then
+    local area, panel = State.viewArea(page), livePanel.background
+    local position = panel.xyGlobal
+    local top = math.max(position.y - shift, area.xyGlobal.y)
+    local bottom = math.min(position.y - shift + panel.height, area.xyGlobal.y + area.height)
+    if panel.visibleGlobal ~= true or bottom - top < MIN_OPTION_HEIGHT then
         OptionButtons.placeContinue(nil)
         return false
     end
-    if target == S.active.window and bounds ~= nil then
+    local right = position.x + panel.width
+    local arrow = livePanel.arrow
+    if arrow ~= nil then right = math.max(right, arrow.xyGlobal.x + arrow.width) end
+    local rect = { x = math.floor(position.x), y = math.floor(top), width = math.floor(right - position.x),
+        height = math.floor(bottom - top) }
+    if target == State.active.window and bounds ~= nil then
         rect = { x = math.floor(bounds.x), y = math.floor(bounds.y), width = math.floor(bounds.width),
             height = math.floor(bounds.height) }
     end
