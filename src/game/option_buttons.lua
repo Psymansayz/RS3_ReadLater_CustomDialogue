@@ -69,9 +69,9 @@ local function globalRect(control)
     return { x = position.x, y = position.y, width = control.width, height = control.height }
 end
 
--- Workaround: placement uses plain offsets from the parent's top-left: SetPos/SetSize with explicit
--- zero anchors, or a component the game anchored to its parent's centre or far edge would shift as the
--- (resized) parent changes. The saved state keeps the original anchors for the restore.
+-- Workaround: a component the game anchored to its parent's centre or far edge would shift as the
+-- (resized) parent changes; so placement uses plain offsets from the parent's top-left (SetPos/SetSize
+-- with explicit zero anchors). The saved state keeps the original anchors for the restore.
 local function place(control, x, y, width, height)
     control:SetPos(x, y, 0, 0, 0, 0)
     if width ~= nil then control:SetSize(width, height, 0, 0) end
@@ -91,8 +91,8 @@ local function union(a, b)
     }
 end
 
-local function rectText(r)
-    return ("%d,%d %dx%d"):format(r.x, r.y, r.width, r.height)
+local function rectText(rect)
+    return ("%d,%d %dx%d"):format(rect.x, rect.y, rect.width, rect.height)
 end
 
 -- Whether `control` sits somewhere inside `container`.
@@ -227,9 +227,9 @@ end
 
 -- The containers to lay over the reader, from the button's own out to the chat area's outermost:
 -- the first whose parent covers (nearly) the whole screen, so it can go anywhere uncut.
--- Workaround: while the chat area is laid under the reader, always out to it: a container inside it is
--- placed from its parent's position, which lags a frame behind the chat area's move (the box showed
--- outside the reader for that frame).
+-- Workaround: a container inside the chat area is placed from its parent's position, which lags a frame
+-- behind the chat area's move (the box showed outside the reader for that frame); so while the chat area
+-- is laid under the reader, the chain always goes out to it.
 local function findChain(button)
     local okScreen, screen = pcall(function()
         local layer = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
@@ -764,9 +764,9 @@ function OptionButtons.placeAll(rects, bounds)
     local target = { [host] = { x = bounds.x, y = bounds.y, width = bounds.width, height = bounds.height } }
     for index = #chain - 1, 1, -1 do
         local container, parentContainer = chain[index], chain[index + 1]
-        local o, parentOriginal, parent = original[container], original[parentContainer], target[parentContainer]
-        local x = parent.x + (o.x - parentOriginal.x)
-        local y = parent.y + (o.y - parentOriginal.y)
+        local was, parentWas, parent = original[container], original[parentContainer], target[parentContainer]
+        local x = parent.x + (was.x - parentWas.x)
+        local y = parent.y + (was.y - parentWas.y)
         target[container] = {
             x = x, y = y,
             width = math.max(1, parent.x + parent.width - x),
@@ -809,9 +809,9 @@ function OptionButtons.placeAll(rects, bounds)
             target = rectText(hostTarget) }
         for index = #chain - 1, 1, -1 do
             local container, parent = chain[index], target[chain[index + 1]]
-            local t = target[container]
+            local goal = target[container]
             remember(container)
-            place(container, t.x - parent.x, t.y - parent.y, t.width, t.height)
+            place(container, goal.x - parent.x, goal.y - parent.y, goal.width, goal.height)
         end
         local holder = target[chain[1]]
         for index, button in pairs(session.buttons) do

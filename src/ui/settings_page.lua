@@ -104,18 +104,20 @@ end
 -- Workaround: PrettyUI makes a category's header 20 high, shorter than the font menus (its combo box, 30)
 -- it sits among; so its three pieces of artwork and its label are made 30 high, and the height the page
 -- lays out for it with them.
+local HEADER_HEIGHT = 30
+
 local function sizeSectionHeader(header)
-    local h = 30
-    header.left:SetSize(h, h)
-    header.middle:SetPos(h, 0)
-    header.middle:SetSize(-h * 2, h, 1.0)
-    -- Stretched, not tiled (PrettyUI tiles it, to repeat across): tiled, its picture repeated
-    -- downwards too, so its bottom edge stayed 20 down with a cut-off copy below it.
+    local height = HEADER_HEIGHT
+    header.left:SetSize(height, height)
+    header.middle:SetPos(height, 0)
+    header.middle:SetSize(-height * 2, height, 1.0)
+    -- Tiled (as PrettyUI has it, to repeat across), its picture repeated downwards too, so its bottom edge
+    -- stayed 20 down with a cut-off copy below it; so it is stretched instead.
     header.middle.isTiling = false
-    header.right:SetPos(-h, 0, 1.0)
-    header.right:SetSize(h, h)
-    header.label:SetSize(-12 - h, h, 1.0)
-    header._ExpandedHeight = function() return h end -- (it never holds anything itself)
+    header.right:SetPos(-height, 0, 1.0)
+    header.right:SetSize(height, height)
+    header.label:SetSize(-12 - height, height, 1.0)
+    header._ExpandedHeight = function() return height end -- (it never holds anything itself)
     header:_Resize()
 end
 

@@ -19,7 +19,8 @@ function TextClean.plain(text)
     text = text:gsub("<[lL][tT]>", "\4"):gsub("<[gG][tT]>", "\5")
     text = text:gsub("<[^>]*>", "")
     text = text:gsub("\4", "<"):gsub("\5", ">")
-    -- Workaround: not %s, which on some locales also matches byte 160, part of UTF-8 letters such as "à".
+    -- Workaround: on some locales %s also matches byte 160, part of UTF-8 letters such as "à"; so the
+    -- whitespace is spelt out.
     text = text:gsub("[ \t\r\n]+", " ")
     return (text:gsub("^ ", ""):gsub(" $", ""))
 end

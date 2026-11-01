@@ -118,13 +118,14 @@ local function refreshResize(self, raise)
     local drag = self.dragState
     local expanded = drag and drag.captureExpanded
     local localVisible = visible and not expanded
-    local b = RESIZE_BORDER
+    local border = RESIZE_BORDER
     -- Corners never take more than half of a side, so tiny windows keep some edge.
-    local corner = math.max(b * 2, math.min(CORNER_SIZE, (width + b * 2) // 2, (height + b * 2) // 2))
-    local left, top = x - b, y - b
-    local right, bottom = x + width + b - corner, y + height + b - corner
-    local horizontal = math.max(0, width + b * 2 - corner * 2)
-    local vertical = math.max(0, height + b * 2 - corner * 2)
+    local corner = math.max(border * 2,
+        math.min(CORNER_SIZE, (width + border * 2) // 2, (height + border * 2) // 2))
+    local left, top = x - border, y - border
+    local right, bottom = x + width + border - corner, y + height + border - corner
+    local horizontal = math.max(0, width + border * 2 - corner * 2)
+    local vertical = math.max(0, height + border * 2 - corner * 2)
     for _, key in ipairs(HANDLE_ORDER) do
         if not expanded or key ~= drag.edge then
             local edge = EDGES[key]
@@ -132,9 +133,9 @@ local function refreshResize(self, raise)
             if (edge.north or edge.south) and (edge.east or edge.west) then
                 hx, hy, hw, hh = edge.west and left or right, edge.north and top or bottom, corner, corner
             elseif edge.north or edge.south then
-                hx, hy, hw, hh = left + corner, edge.north and top or y + height - b, horizontal, b * 2
+                hx, hy, hw, hh = left + corner, edge.north and top or y + height - border, horizontal, border * 2
             else
-                hx, hy, hw, hh = edge.west and left or x + width - b, top + corner, b * 2, vertical
+                hx, hy, hw, hh = edge.west and left or x + width - border, top + corner, border * 2, vertical
             end
             -- A window moved by its top edge (a move grip) has no top resize handle there.
             placeHandle(self, key, hx, hy, hw, hh, localVisible and not (key == "n" and self.moveByTop), raise)

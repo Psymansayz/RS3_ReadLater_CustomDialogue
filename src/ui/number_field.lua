@@ -43,18 +43,18 @@ local function roundedBox(parent, width, height, fillColour)
     local layers = {}
     local function shape(inset)
         local rectangles = {}
-        local function add(x, y, w, h)
+        local function add(x, y, rectWidth, rectHeight)
             local rectangle = ui.Rectangle.new(parent)
             rectangle.fill = true
             rectangle.clickthrough = true
             rectangle:SetPos(x, y)
-            rectangle:SetSize(w, h)
+            rectangle:SetSize(rectWidth, rectHeight)
             rectangles[#rectangles + 1] = rectangle
         end
-        local w, h = width - 2 * inset, height - 2 * inset
-        add(inset + radius, inset, w - 2 * radius, h)
-        add(inset, inset + radius, w, h - 2 * radius)
-        if radius == 2 then add(inset + 1, inset + 1, w - 2, h - 2) end
+        local inner, tall = width - 2 * inset, height - 2 * inset
+        add(inset + radius, inset, inner - 2 * radius, tall)
+        add(inset, inset + radius, inner, tall - 2 * radius)
+        if radius == 2 then add(inset + 1, inset + 1, inner - 2, tall - 2) end
         return rectangles
     end
     layers[1] = { rectangles = shape(0), factor = nil }

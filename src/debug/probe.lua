@@ -309,12 +309,12 @@ local function RLVarSnapshot()
 end
 
 -- While watching, every variable that actually changes is printed.
-local function onVarTransmit(e)
-    if not watching or e.oldValue == e.newValue then return end
+local function onVarTransmit(event)
+    if not watching or event.oldValue == event.newValue then return end
     local ok, name = pcall(function()
-        return tostring(e.var.configName) .. (e.var.isVarBit and " [varbit]" or "")
+        return tostring(event.var.configName) .. (event.var.isVarBit and " [varbit]" or "")
     end)
-    print("[read_later] var " .. (ok and name or "?") .. ": " .. tostring(e.oldValue) .. " -> " .. tostring(e.newValue))
+    print("[read_later] var " .. (ok and name or "?") .. ": " .. tostring(event.oldValue) .. " -> " .. tostring(event.newValue))
 end
 
 local function listLoaded()

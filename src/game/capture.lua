@@ -984,7 +984,9 @@ local function readGenericDocument(spec)
     local function add(component, isTitle)
         if not isVisibleLabel(component) then return true end
         local text = TextClean.plain(rawContent(component))
-        if text == "X" then return true end -- Workaround: usually a close button here, not a placeholder
+        -- Workaround: an "X" label in a document window is its close button, not the placeholder a dialogue
+        -- box shows; so it is skipped, not taken as "still loading".
+        if text == "X" then return true end
         if PLACEHOLDERS[text] then return false end
         local x, y = globalPos(component)
         if isTitle then
@@ -1194,14 +1196,14 @@ local function chatTick()
     end
 end
 
-function Capture.onChatMessage(e)
-    local okType, chatType = pcall(function() return tonumber(e.chatType) end)
-    local okText, raw = pcall(function() return e.chatMessage end)
+function Capture.onChatMessage(event)
+    local okType, chatType = pcall(function() return tonumber(event.chatType) end)
+    local okText, raw = pcall(function() return event.chatMessage end)
     if not (okType and okText) then return end
     local sender, unfiltered, filtered = "", "", ""
-    pcall(function() sender = TextClean.plain(e.senderNameSimple) end)
-    pcall(function() unfiltered = tostring(e.senderNameUnfiltered) end)
-    pcall(function() filtered = tostring(e.senderNameFiltered) end)
+    pcall(function() sender = TextClean.plain(event.senderNameSimple) end)
+    pcall(function() unfiltered = tostring(event.senderNameUnfiltered) end)
+    pcall(function() filtered = tostring(event.senderNameFiltered) end)
     if Capture.debug then
         log(("chat message type %s from '%s' (unfiltered '%s', filtered '%s'): %s"):format(
             tostring(chatType), sender, unfiltered, filtered, tostring(raw)))
