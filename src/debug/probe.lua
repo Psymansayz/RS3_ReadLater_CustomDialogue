@@ -314,7 +314,8 @@ local function onVarTransmit(event)
     local ok, name = pcall(function()
         return tostring(event.var.configName) .. (event.var.isVarBit and " [varbit]" or "")
     end)
-    print("[read_later] var " .. (ok and name or "?") .. ": " .. tostring(event.oldValue) .. " -> " .. tostring(event.newValue))
+    print("[read_later] var " .. (ok and name or "?") .. ": " .. tostring(event.oldValue) .. " -> "
+        .. tostring(event.newValue))
 end
 
 local function listLoaded()
