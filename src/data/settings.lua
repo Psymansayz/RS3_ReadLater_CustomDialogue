@@ -221,7 +221,27 @@ function Settings.flush()
     if dirty then Settings.save() end
 end
 
--- Where windows start
+-- Where windows start, and where they are left
+
+-- A window's place and size kept on a screenWidth x screenHeight screen: no bigger than it, and inside it.
+-- Returns x, y, width, height.
+function Settings.fitToScreen(x, y, width, height, screenWidth, screenHeight)
+    width, height = math.min(width, screenWidth), math.min(height, screenHeight)
+    x = math.max(0, math.min(x, screenWidth - width))
+    y = math.max(0, math.min(y, screenHeight - height))
+    return x, y, width, height
+end
+
+-- Remembers where a window (its root component) was moved or resized to, in the setting `key` (a
+-- { x, y, width, height } table), when that differs from what's saved. Returns true if it was saved.
+function Settings.trackWindow(key, root)
+    local saved = Settings.values[key]
+    if root.x == saved.x and root.y == saved.y and root.width == saved.width and root.height == saved.height then
+        return false
+    end
+    Settings.set(key, { x = root.x, y = root.y, width = root.width, height = root.height })
+    return true
+end
 
 -- The reader: where it was left, or (never moved) in the middle of a screenWidth x screenHeight screen
 -- (at 80,80 with no screen size known). Returns x, y, width, height.
@@ -246,8 +266,7 @@ function Settings.headRect(setting, screenWidth, screenHeight)
     local x = setting == "npcHeadWindow" and readerX - HEAD_GAP - width or readerX + readerWidth + HEAD_GAP
     local y = readerY + math.floor((readerHeight - height) / 2)
     if screenWidth ~= nil and screenHeight ~= nil then
-        x = math.max(0, math.min(x, screenWidth - width))
-        y = math.max(0, math.min(y, screenHeight - height))
+        return Settings.fitToScreen(x, y, width, height, screenWidth, screenHeight)
     end
     return math.max(0, x), math.max(0, y), width, height
 end

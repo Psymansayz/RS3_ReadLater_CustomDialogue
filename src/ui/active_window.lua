@@ -31,63 +31,62 @@ local function activeConversation()
 end
 
 -- A flow's page over a window's scroll area (what Flow expects of a tab page).
-local function windowPage(w)
+local function windowPage(window)
     return {
-        content = w.content,
-        root = w._scroll.root,
-        _scroll = w._scroll,
-        _onScrollWheel = w._onScrollWheel,
-        SetContentHeight = function(_, height) w:SetContentHeight(height) end,
-        SetScrollPosition = function(_, position) w:SetScrollPosition(position) end,
+        content = window.content,
+        root = window._scroll.root,
+        _scroll = window._scroll,
+        _onScrollWheel = window._onScrollWheel,
+        SetContentHeight = function(_, height) window:SetContentHeight(height) end,
+        SetScrollPosition = function(_, position) window:SetScrollPosition(position) end,
     }
 end
 
 local function createActive()
     local parent = WindowStyle.parentLayer("active")
     if parent == nil then return false end
-    local g = Settings.values.activeWindow
-    local ok, err = pcall(function()
-        -- Moved by its title bar, which names the speaker; no close button (it comes and goes with
-        -- the dialogue box, or stays with "always show").
-        local w = S.PrettyUI.Window.new(parent, {
-            title = ACTIVE_TITLE,
-            x = g.x, y = g.y, width = g.width, height = g.height,
-            minWidth = WindowStyle.MIN_WIDTH, minHeight = WindowStyle.MIN_HEIGHT,
-            resizable = true,
-            scrollable = true,
-        })
-        pcall(function()
-            w.closeButton.hidden = true
-            w.closeButton.clickthrough = true
-        end)
-        S.active.window = w
-        -- Its background in a colour of its own (the game's dialogue box's).
-        -- Workaround: PrettyUI's background is a dark texture a tint can't lighten, so it's hidden and a plain rectangle drawn behind
-        -- everything instead, always fully opaque (see tickActive).
-        local backdrop = ui.Rectangle.new(w.root)
-        backdrop.fill = true
-        backdrop.clickthrough = true
-        backdrop:SetPos(8, 24) -- (placed again with the title bar: placeHeader)
-        backdrop:SetSize(-16, -32, 1.0, 1.0)
-        backdrop:MoveToBack()
-        S.active.backdrop = backdrop
-        pcall(function() w.background.hidden = true end)
-        S.active.flow = Flow.new(windowPage(w), PAD)
-        S.active.flow.first = true
-        WindowStyle.attach(w)
-    end)
+    local saved = Settings.values.activeWindow
+    -- Moved by its title bar, which names the speaker; no close button (it comes and goes with
+    -- the dialogue box, or stays with "always show").
+    local ok, window = pcall(S.PrettyUI.Window.new, parent, {
+        title = ACTIVE_TITLE,
+        x = saved.x, y = saved.y, width = saved.width, height = saved.height,
+        minWidth = WindowStyle.MIN_WIDTH, minHeight = WindowStyle.MIN_HEIGHT,
+        resizable = true,
+        scrollable = true,
+    })
     if not ok then
-        print("[read_later] could not open the current dialogue window: " .. tostring(err))
+        print("[read_later] could not open the current dialogue window: " .. tostring(window))
         return false
     end
+    window.closeButton.hidden = true
+    window.closeButton.clickthrough = true
+    S.active.window = window
+    -- Its background in a colour of its own (the game's dialogue box's).
+    -- Workaround: PrettyUI's background is a dark texture a tint can't lighten; so it's hidden and a plain
+    -- rectangle drawn behind everything instead, always fully opaque (see tickActive).
+    local backdrop = ui.Rectangle.new(window.root)
+    backdrop.fill = true
+    backdrop.clickthrough = true
+    backdrop:SetPos(8, 24) -- (placed again with the title bar: placeHeader)
+    backdrop:SetSize(-16, -32, 1.0, 1.0)
+    backdrop:MoveToBack()
+    S.active.backdrop = backdrop
+    window.background.hidden = true
+    S.active.flow = Flow.new(windowPage(window), PAD)
+    S.active.flow.first = true
+    WindowStyle.attach(window)
     S.active.shown, S.active.size, S.active.title = true, nil, ACTIVE_TITLE
     return true
 end
 
+-- The window's own parts destroyed first (the flow's components and the backdrop), then the window.
 local function destroyActive()
     if S.active.window ~= nil then
+        if S.active.flow ~= nil then S.active.flow:Clear() end
+        if S.active.backdrop ~= nil then S.active.backdrop:Destroy() end
         WindowStyle.detach(S.active.window)
-        pcall(function() S.active.window:Destroy() end)
+        S.active.window:Destroy()
     end
     S.active = {}
 end
@@ -97,24 +96,13 @@ local function showActive()
     S.active.shown = true
     S.active.flow.first = true -- starts at the newest line
     S.pending.active = true
-    pcall(function() S.active.window:Show() end)
-    WindowStyle.shown(S.active.window)
+    WindowStyle.show(S.active.window)
 end
 
--- Workaround: ends any move or resize first, as the chat head panels do, or its outlines would stay on
--- screen.
 local function hideActive()
     if not S.active.shown then return end
     S.active.shown = false
-    local w = S.active.window
-    pcall(function() if w._stopDrag then w._stopDrag() end end)
-    pcall(function() if w.resize then w.resize:Cancel() end end)
-    pcall(function()
-        w.root.hidden = true
-        if w.titleDrag then w.titleDrag.hidden = true end
-        w:_SyncOverlays(true)
-    end)
-    WindowStyle.refresh(w)
+    WindowStyle.hide(S.active.window)
 end
 
 -- The window's title: who is speaking in the box on screen, coloured as their name is in the
@@ -122,16 +110,16 @@ end
 -- player's; a box with nobody speaking, narration or a game message. Returns the title and its
 -- colour (nil: PrettyUI's own title colour).
 local function boxTitle(conversation, line)
-    local v = Settings.values
+    local values = Settings.values
     local isPlayer = line.role == "player" or line.role == "choice"
     local name = line.speaker
     if (name == nil or name == "") and isPlayer then name = DialogueTab.playerNameIn(conversation) end
     if name ~= nil and name ~= "" then
-        return name, isPlayer and v.playerColour or S.npcColour(name)
+        return name, isPlayer and values.playerColour or S.npcColour(name)
     end
-    if line.role == "narration" and line.source == "dialogue" then return "Narration", v.messageColour end
+    if line.role == "narration" and line.source == "dialogue" then return "Narration", values.messageColour end
     if line.role == "npc" or isPlayer then return ACTIVE_TITLE, nil end
-    return "Game message", v.messageColour
+    return "Game message", values.messageColour
 end
 
 local ACTIVE_TITLE_COLOUR = 0xF4E4B8FF -- PrettyUI's window title colour
@@ -151,44 +139,43 @@ local function headerHeight(title, font)
     return math.max(TITLE_BAR, Flow.Measure(title, font, width) + TITLE_PAD * 2)
 end
 
-local function keepDragArea(w)
+local function keepDragArea(window)
     local height = S.active.header or TITLE_BAR
-    pcall(function()
-        local drag = w.titleDrag
-        if drag == nil or w.dragFeedback ~= nil then return end -- (while dragging it covers the screen)
-        local width = w.root.width -- (no close button to stop short of)
-        if drag.height ~= height or drag.width ~= width then drag:SetSize(width, height) end
-    end)
+    local drag = window.titleDrag
+    if drag == nil or window.dragFeedback ~= nil then return end -- (while dragging it covers the screen)
+    local width = window.root.width -- (no close button to stop short of)
+    if drag.height ~= height or drag.width ~= width then drag:SetSize(width, height) end
 end
 
--- Workaround: the title bar is drawn in three bands, so a taller one keeps its edges as thick as PrettyUI's: the
--- artwork's top half (its top edge) at the top, its bottom half (its bottom edge) at the bottom, and
--- between them a few of its middle rows stretched to fill. Each band is a layer showing part of
--- full-size copies of the bar's pieces (a layer clips what's inside it); PrettyUI's own pieces are
--- hidden. With no close button there's no frame for one either: PrettyUI's right end (64 wide, drawn
--- with the button's frame) is replaced by the left end mirrored, the middle widened to meet it.
+-- Workaround: PrettyUI's title bar is one 32-high strip, so stretched taller its edges would stretch
+-- too; it is drawn in three bands instead, each keeping its edges as thick as PrettyUI's: the artwork's
+-- top half (its top edge) at the top, its bottom half (its bottom edge) at the bottom, and between them
+-- a few of its middle rows stretched to fill. Each band is a layer showing part of full-size copies of
+-- the bar's pieces (a layer clips what's inside it); PrettyUI's own pieces are hidden. With no close
+-- button there's no frame for one either: PrettyUI's right end (64 wide, drawn with the button's frame)
+-- is replaced by the left end mirrored, the middle widened to meet it.
 local TITLE_EDGE = TITLE_BAR / 2
 local MIDDLE_ROWS = 2 -- how many of the artwork's middle rows the middle band stretches
 local BANDS = { "top", "middle", "bottom" }
 
-local function titlePieces(w)
+local function titlePieces(window)
     return {
-        { sprite = w.titleLeft, x = 0, width = TITLE_LEFT },
-        { sprite = w.titleCentreLeft, x = TITLE_LEFT, width = TITLE_INNER },
-        { sprite = w.titleCentre, x = TITLE_LEFT + TITLE_INNER, width = -(TITLE_LEFT * 2 + TITLE_INNER * 2),
+        { sprite = window.titleLeft, x = 0, width = TITLE_LEFT },
+        { sprite = window.titleCentreLeft, x = TITLE_LEFT, width = TITLE_INNER },
+        { sprite = window.titleCentre, x = TITLE_LEFT + TITLE_INNER, width = -(TITLE_LEFT * 2 + TITLE_INNER * 2),
             widthAnchor = 1.0, tiled = true },
-        { sprite = w.titleCentreRight, x = -(TITLE_LEFT + TITLE_INNER), xAnchor = 1.0, width = TITLE_INNER },
-        { sprite = w.titleLeft, x = -TITLE_LEFT, xAnchor = 1.0, width = TITLE_LEFT, flipped = true },
+        { sprite = window.titleCentreRight, x = -(TITLE_LEFT + TITLE_INNER), xAnchor = 1.0, width = TITLE_INNER },
+        { sprite = window.titleLeft, x = -TITLE_LEFT, xAnchor = 1.0, width = TITLE_LEFT, flipped = true },
     }
 end
 
-local function makeTitleBands(w)
+local function makeTitleBands(window)
     local bands = {}
     for _, name in ipairs(BANDS) do
-        local layer = ui.Layer.new(w.root)
+        local layer = ui.Layer.new(window.root)
         layer.clickthrough = true
         local band = { layer = layer, sprites = {} }
-        for index, piece in ipairs(titlePieces(w)) do
+        for index, piece in ipairs(titlePieces(window)) do
             local sprite = ui.Sprite.new(layer)
             sprite.spriteID = piece.sprite.spriteID
             sprite.isFlippedHorizontally = piece.flipped == true
@@ -200,100 +187,90 @@ local function makeTitleBands(w)
         bands[name] = band
     end
     for _, part in ipairs({ "titleLeft", "titleCentreLeft", "titleCentre", "titleCentreRight", "titleRight" }) do
-        pcall(function() w[part].hidden = true end)
+        window[part].hidden = true
     end
-    pcall(function() w.titleText:MoveToFront() end)
+    window.titleText:MoveToFront()
     return bands
 end
 
-local function placeTitleBands(bands, w, height)
+local function placeTitleBands(bands, window, height)
     local middle = math.max(0, height - TITLE_EDGE * 2)
     local middleSprite = math.max(TITLE_BAR, math.floor(middle * TITLE_BAR / MIDDLE_ROWS))
     local layout = {
         top = { y = 0, height = TITLE_EDGE, spriteY = 0, spriteHeight = TITLE_BAR },
-        middle = { y = TITLE_EDGE, height = middle, spriteY = -math.floor((middleSprite - middle) / 2), spriteHeight = middleSprite },
+        middle = { y = TITLE_EDGE, height = middle, spriteY = -math.floor((middleSprite - middle) / 2),
+            spriteHeight = middleSprite },
         bottom = { y = height - TITLE_EDGE, height = TITLE_EDGE, spriteY = -TITLE_EDGE, spriteHeight = TITLE_BAR },
     }
     for _, name in ipairs(BANDS) do
         local band, at = bands[name], layout[name]
-        pcall(function()
-            band.layer.hidden = at.height <= 0
-            band.layer:SetPos(0, at.y)
-            band.layer:SetSize(0, math.max(1, at.height), 1.0)
-            for index, piece in ipairs(titlePieces(w)) do
-                local sprite = band.sprites[index]
-                sprite:SetPos(piece.x, at.spriteY, piece.xAnchor or 0)
-                sprite:SetSize(piece.width, at.spriteHeight, piece.widthAnchor or 0)
-            end
-        end)
+        band.layer.hidden = at.height <= 0
+        band.layer:SetPos(0, at.y)
+        band.layer:SetSize(0, math.max(1, at.height), 1.0)
+        for index, piece in ipairs(titlePieces(window)) do
+            local sprite = band.sprites[index]
+            sprite:SetPos(piece.x, at.spriteY, piece.xAnchor or 0)
+            sprite:SetSize(piece.width, at.spriteHeight, piece.widthAnchor or 0)
+        end
     end
 end
 Reader.titleBandsFor = function() return S.active.bands end -- for tests
 
-local function placeHeader(w, height)
-    local function size(component, ...)
-        if component ~= nil then pcall(component.SetSize, component, ...) end
-    end
-    if S.active.bands == nil then -- made with the first title, over everything else in the window
-        local okBands, bands = pcall(makeTitleBands, w)
-        if okBands then S.active.bands = bands else print("[read_later] title bar bands: " .. tostring(bands)) end
-    end
-    if S.active.bands ~= nil then placeTitleBands(S.active.bands, w, height) end
-    size(w.titleText, -TITLE_TEXT_NARROWER, height - TITLE_TEXT_Y * 2, 1.0)
-    pcall(function()
-        w.titleText:SetPos(TITLE_TEXT_X, TITLE_TEXT_Y)
-        w.titleText.maxLines = 0 -- a long name goes onto more lines
-        w.background:SetPos(WINDOW_BORDER, height)
-        w.leftBorder:SetPos(0, height)
-        w.rightBorder:SetPos(-WINDOW_BORDER, height, 1.0)
-        w._scroll.root:SetPos(WINDOW_BORDER, height)
-    end)
-    size(w.background, -WINDOW_BORDER * 2, -height - WINDOW_BORDER, 1.0, 1.0)
-    if S.active.backdrop ~= nil then
-        -- Starting a little up behind the title bar, whose artwork isn't solid all the way down.
-        pcall(function() S.active.backdrop:SetPos(WINDOW_BORDER, height - BACKDROP_UNDER_TITLE) end)
-        size(S.active.backdrop, -WINDOW_BORDER * 2, -height + BACKDROP_UNDER_TITLE - WINDOW_BORDER, 1.0, 1.0)
-    end
-    size(w.leftBorder, WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
-    size(w.rightBorder, WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
-    pcall(function() w._scroll:SetSize(-WINDOW_BORDER * 2, -height - WINDOW_BORDER, 1.0, 1.0) end)
+local function placeHeader(window, height)
+    if S.active.bands == nil then S.active.bands = makeTitleBands(window) end -- made with the first title
+    placeTitleBands(S.active.bands, window, height)
+    window.titleText:SetSize(-TITLE_TEXT_NARROWER, height - TITLE_TEXT_Y * 2, 1.0)
+    window.titleText:SetPos(TITLE_TEXT_X, TITLE_TEXT_Y)
+    window.titleText.maxLines = 0 -- a long name goes onto more lines
+    window.background:SetPos(WINDOW_BORDER, height)
+    window.background:SetSize(-WINDOW_BORDER * 2, -height - WINDOW_BORDER, 1.0, 1.0)
+    window.leftBorder:SetPos(0, height)
+    window.leftBorder:SetSize(WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
+    window.rightBorder:SetPos(-WINDOW_BORDER, height, 1.0)
+    window.rightBorder:SetSize(WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
+    window._scroll.root:SetPos(WINDOW_BORDER, height)
+    window._scroll:SetSize(-WINDOW_BORDER * 2, -height - WINDOW_BORDER, 1.0, 1.0)
+    -- Starting a little up behind the title bar, whose artwork isn't solid all the way down.
+    S.active.backdrop:SetPos(WINDOW_BORDER, height - BACKDROP_UNDER_TITLE)
+    S.active.backdrop:SetSize(-WINDOW_BORDER * 2, -height + BACKDROP_UNDER_TITLE - WINDOW_BORDER, 1.0, 1.0)
     -- Never shorter than its title bar and bottom border (whatever the title bar's height now); with the
     -- game's dialogue box laid under it, never shorter than that needs (Reader.minHeightFor), and no
     -- more (a long title is cut short to fit instead: setActiveTitle).
     local boxMinimum = Reader.minHeightFor("active", 0)
     local minimum = boxMinimum > 0 and math.max(WindowStyle.MIN_HEIGHT, boxMinimum)
         or math.max(WindowStyle.MIN_HEIGHT, height + WINDOW_BORDER + WindowStyle.MIN_CONTENT)
-    pcall(function()
-        w.minHeight = minimum
-        if w.resize then w.resize.minHeight = minimum end
-        if w.root.height < minimum then w:SetSize(w.root.width, minimum) end
-    end)
-    keepDragArea(w)
+    window.minHeight = minimum
+    if window.resize then window.resize.minHeight = minimum end
+    if window.root.height < minimum then window:SetSize(window.root.width, minimum) end
+    keepDragArea(window)
+end
+
+-- Where each character of `title` ends (so a cut never splits one): by UTF-8 where the game's Lua has the
+-- library, else by byte.
+local function characterEnds(title)
+    local ends = {}
+    if utf8 ~= nil then
+        for at in utf8.codes(title) do ends[#ends + 1] = (utf8.offset(title, 2, at) or (#title + 1)) - 1 end
+    else
+        for at = 1, #title do ends[at] = at end
+    end
+    return ends
 end
 
 local function setActiveTitle(title, colour)
     local font = Settings.nameFont()
     if font.id ~= S.active.titleFont then
         S.active.titleFont = font.id
-        pcall(function() S.active.window.titleText.font = font.id end)
+        S.active.window.titleText.font = font.id
     end
     -- With the game's dialogue box laid under it (its height kept down to what that needs, placeHeader),
     -- a title too tall for the window as it is (leaving its bottom border and some room for the text) is
     -- cut short, ending in "...", to the most of it that fits; in a window so narrow a line holds only a
     -- few characters, to one line (the "..." left off if it doesn't fit).
     if Reader.minHeightFor("active", 0) > 0 then
-        local okRoom, room = pcall(function()
-            return math.max(TITLE_BAR, S.active.window.root.height - WINDOW_BORDER - WindowStyle.MIN_CONTENT)
-        end)
-        if okRoom and headerHeight(title, font) > room then
-            local ends = {} -- (where each character ends, so a cut never splits one)
-            local okChars = pcall(function()
-                for at in utf8.codes(title) do ends[#ends + 1] = (utf8.offset(title, 2, at) or (#title + 1)) - 1 end
-            end)
-            if not okChars then
-                ends = {}
-                for at = 1, #title do ends[at] = at end
-            end
+        local room = math.max(TITLE_BAR, S.active.window.root.height - WINDOW_BORDER - WindowStyle.MIN_CONTENT)
+        if headerHeight(title, font) > room then
+            local ends = characterEnds(title)
             local function cut(count, dots)
                 return (title:sub(1, count > 0 and ends[count] or 0):gsub("%s+$", "")) .. (dots and "..." or "")
             end
@@ -325,11 +302,11 @@ local function setActiveTitle(title, colour)
     colour = colour or ACTIVE_TITLE_COLOUR
     if title ~= S.active.title then
         S.active.title = title
-        pcall(function() S.active.window:SetTitle(title) end)
+        S.active.window:SetTitle(title)
     end
     if colour ~= S.active.titleColour then
         S.active.titleColour = colour
-        pcall(function() S.active.window.titleText.rgba = colour end)
+        S.active.window.titleText.rgba = colour
     end
     Reader.keepMinimum(S.active.window, Reader.dialogueMinWidth(), nil)
 end
@@ -362,10 +339,14 @@ end
 -- Every frame: opens, shows and hides the window, keeps its place and size saved, and its text
 -- fitted and following the newest line.
 local function tickActive(dt)
-    local v = Settings.values
+    local values = Settings.values
     local boxShown = Reader.boxOnScreen ~= nil and Reader.boxOnScreen() ~= nil
-    if boxShown then S.active.boxGoneFor = 0 else S.active.boxGoneFor = (S.active.boxGoneFor or ACTIVE_HIDE_DELAY) + dt end
-    local wanted = S.activeWindowOn() and (v.activeWindowAlways == true or S.active.boxGoneFor < ACTIVE_HIDE_DELAY)
+    if boxShown then
+        S.active.boxGoneFor = 0
+    else
+        S.active.boxGoneFor = (S.active.boxGoneFor or ACTIVE_HIDE_DELAY) + dt
+    end
+    local wanted = S.activeWindowOn() and (values.activeWindowAlways == true or S.active.boxGoneFor < ACTIVE_HIDE_DELAY)
     if not wanted then
         if S.active.window ~= nil then hideActive() end
         return
@@ -375,29 +356,19 @@ local function tickActive(dt)
         S.pending.active = true
     end
     showActive()
-    keepDragArea(S.active.window) -- the whole of a taller title bar drags it
+    local window = S.active.window
+    keepDragArea(window) -- the whole of a taller title bar drags it
     -- The backdrop's colour, always fully opaque (whatever the interface transparency setting or the
-    -- colour picked). Workaround: the game's dialogue box laid under this window can't be made invisible (the game
-    -- keeps making it again), so this window has to hide it.
-    pcall(function()
-        local colour = (v.activeBackground & 0xFFFFFF00) | 0xFF
-        if S.active.backdrop.rgba ~= colour then S.active.backdrop.rgba = colour end
-    end)
-    local ok, x, y, width, height = pcall(function()
-        local root = S.active.window.root
-        return root.x, root.y, root.width, root.height
-    end)
-    if ok then
-        local g = v.activeWindow
-        if x ~= g.x or y ~= g.y or width ~= g.width or height ~= g.height then
-            Settings.set("activeWindow", { x = x, y = y, width = width, height = height })
-        end
-        local size = width .. "x" .. height
-        if size ~= S.active.size then
-            S.active.size = size
-            S.refreshScroll(S.active.flow.page)
-            S.pending.active = true -- rewrapped, and its panel refilled to the new height
-        end
+    -- colour picked). Workaround: the game keeps making its dialogue box again, so the box laid under this
+    -- window can't be made invisible: this window has to hide it.
+    local colour = (values.activeBackground & 0xFFFFFF00) | 0xFF
+    if S.active.backdrop.rgba ~= colour then S.active.backdrop.rgba = colour end
+    Settings.trackWindow("activeWindow", window.root)
+    local size = window.root.width .. "x" .. window.root.height
+    if size ~= S.active.size then
+        S.active.size = size
+        S.refreshScroll(S.active.flow.page)
+        S.pending.active = true -- rewrapped, and its panel refilled to the new height
     end
     DialogueTab.applyFollow(S.active.flow)
 end

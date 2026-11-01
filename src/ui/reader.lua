@@ -248,14 +248,9 @@ end
 -- A separate tab's window, where it was (kept on the screen). Its X closes it till the reader is next
 -- opened (Reader.show).
 local function createSeparate(parent, tab)
-    local g = Settings.values[tab.geometry]
-    local x, y, width, height = g.x, g.y, g.width, g.height
-    pcall(function()
-        width = math.min(width, parent.width)
-        height = math.min(height, parent.height)
-        x = math.max(0, math.min(x, parent.width - width))
-        y = math.max(0, math.min(y, parent.height - height))
-    end)
+    local saved = Settings.values[tab.geometry]
+    local x, y, width, height = Settings.fitToScreen(saved.x, saved.y, saved.width, saved.height,
+        parent.width, parent.height)
     local own = { tab = tab }
     local minHeight = Reader.minHeightFor("separate:" .. tab.key, WindowStyle.MIN_HEIGHT)
     own.window = S.PrettyUI.Window.new(parent, {
@@ -283,14 +278,9 @@ local function create()
     local parent = WindowStyle.parentLayer("reader")
     if parent == nil then return false end
 
-    local x, y, width, height = 80, 80, Settings.values.window.width, Settings.values.window.height
-    pcall(function()
-        x, y, width, height = Settings.readerRect(parent.width, parent.height) -- (the middle until moved)
-        width = math.min(width, parent.width)
-        height = math.min(height, parent.height)
-        x = math.max(0, math.min(x, parent.width - width))
-        y = math.max(0, math.min(y, parent.height - height))
-    end)
+    -- Where it was left (the middle of the screen until moved), kept on the screen.
+    local x, y, width, height = Settings.readerRect(parent.width, parent.height)
+    x, y, width, height = Settings.fitToScreen(x, y, width, height, parent.width, parent.height)
 
     S.window = S.PrettyUI.Window.new(parent, {
         -- "Hide title bars": none (it can still be resized from its edges, but not moved).
@@ -382,12 +372,10 @@ function Reader.show()
         if S.window ~= nil then S.layoutPending = true end
     end
     if S.window ~= nil then
-        S.window:Show()
-        WindowStyle.shown(S.window)
+        WindowStyle.show(S.window)
         for _, own in pairs(S.separate) do
             own.closed = false
-            pcall(function() own.window:Show() end)
-            WindowStyle.shown(own.window)
+            WindowStyle.show(own.window)
         end
         return
     end
@@ -598,43 +586,32 @@ local function tickReader(dt)
         if not (ok and created) then return end
     end
 
-    local ok, x, y, width, height = pcall(function()
-        local root = S.window.root
-        return root.x, root.y, root.width, root.height
-    end)
-    if ok then
-        local g = Settings.values.window
-        if x ~= g.x or y ~= g.y or width ~= g.width or height ~= g.height then
-            Settings.set("window", { x = x, y = y, width = width, height = height })
+    local root = S.window.root
+    Settings.trackWindow("window", root)
+    local width, height = root.width, root.height
+    if width ~= S.lastWidth or height ~= S.lastHeight then
+        for _, key in ipairs(S.tabKeys) do S.refreshScroll(S.pages[key]) end
+        if width ~= S.lastWidth then
+            S.requestRenderAll()
+            -- Resized (not just opened): the Settings page made again once it stops changing, its labels
+            -- re-wrapped.
+            if S.lastWidth ~= nil then SettingsPage.sections.rewrapIn = 0.25 end
+            if S.settingsControls and S.settingsControls.refreshFonts then S.settingsControls.refreshFonts() end
         end
-        if width ~= S.lastWidth or height ~= S.lastHeight then
-            for _, key in ipairs(S.tabKeys) do S.refreshScroll(S.pages[key]) end
-            if width ~= S.lastWidth then
-                S.requestRenderAll()
-                -- Resized (not just opened): the Settings page made again once it stops changing, its labels re-wrapped.
-                if S.lastWidth ~= nil then SettingsPage.sections.rewrapIn = 0.25 end
-                if S.settingsControls and S.settingsControls.refreshFonts then S.settingsControls.refreshFonts() end
-            end
-            -- A conversation filling the tab follows its height.
-            if height ~= S.lastHeight and DialogueTab.singleConversation() then S.renderSoon("dialogue") end
-            S.lastWidth, S.lastHeight = width, height
-        end
+        -- A conversation filling the tab follows its height.
+        if height ~= S.lastHeight and DialogueTab.singleConversation() then S.renderSoon("dialogue") end
+        S.lastWidth, S.lastHeight = width, height
     end
     -- Separate tabs' windows: where they are kept, and their text fitted as they're resized.
     for key, own in pairs(S.separate) do
-        pcall(function()
-            local root, setting = own.window.root, own.tab.geometry
-            local g = Settings.values[setting]
-            if root.x ~= g.x or root.y ~= g.y or root.width ~= g.width or root.height ~= g.height then
-                Settings.set(setting, { x = root.x, y = root.y, width = root.width, height = root.height })
-            end
-            local size = root.width .. "x" .. root.height
-            if size ~= own.size then
-                own.size = size
-                S.refreshScroll(S.pages[key])
-                S.requestRenderAll()
-            end
-        end)
+        local ownRoot = own.window.root
+        Settings.trackWindow(own.tab.geometry, ownRoot)
+        local size = ownRoot.width .. "x" .. ownRoot.height
+        if size ~= own.size then
+            own.size = size
+            S.refreshScroll(S.pages[key])
+            S.requestRenderAll()
+        end
     end
     DialogueTab.applyFollow(S.dialogueFlow)
     S.tickPageInput()

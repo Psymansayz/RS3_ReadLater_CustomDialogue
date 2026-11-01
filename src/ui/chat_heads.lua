@@ -5,8 +5,8 @@
 --
 -- Workaround: a model's rotation can't be read or set by plugins, so each head is drawn in a model
 -- group whose camera goes round the head to see it from the game's angle (CAMERAS, matched by eye).
--- Workaround: nothing from the game is kept or passed across (copying the game's engine objects onto
--- these models crashed the game): on the server tick the heads are read into plain numbers
+-- Workaround: copying the game's engine objects onto these models crashed the game, so nothing from the
+-- game is kept or passed across: on the server tick the heads are read into plain numbers
 -- (src/game/heads.lua), and on the next frame the panels are built and updated from those.
 
 local Settings = require("src/data/settings")
@@ -45,28 +45,17 @@ local function log(message)
     if ChatHeads.debug then ChatHeads.debug.log(message) end
 end
 
--- Hidden when that side stops talking.
--- Workaround: it may be in the middle of being moved or resized: the drag is ended first (as PrettyUI's
--- own Close does), or its outlines would stay on screen.
+-- Hidden when that side stops talking; shown again when it starts.
 local function hide(panel)
     if not panel.shown then return end
     panel.shown = false
-    local window = panel.window
-    pcall(function() if window._stopDrag then window._stopDrag() end end)
-    pcall(function() if window.resize then window.resize:Cancel() end end)
-    pcall(function()
-        window.root.hidden = true
-        if window.titleDrag then window.titleDrag.hidden = true end
-        window:_SyncOverlays(true)
-    end)
-    WindowStyle.refresh(window) -- ending a drag turns resizing back on, even while locked
+    WindowStyle.hide(panel.window)
 end
 
 local function show(panel)
     if panel.shown then return end
     panel.shown = true
-    pcall(function() panel.window:Show() end)
-    WindowStyle.shown(panel.window) -- the interface lock applies again
+    WindowStyle.show(panel.window)
 end
 
 local function create(kind)
@@ -78,7 +67,7 @@ local function create(kind)
     -- "Hide title bars": none (its close button small in the corner instead); moved by its top edge
     -- instead (WindowStyle.addMoveGrip).
     local noTitle = Settings.values.hideTitleBars == true
-    local panel = { shown = true, models = {}, keys = {}, anims = {}, noTitle = noTitle }
+    local panel = { shown = true, models = {}, orbits = {}, keys = {}, anims = {}, noTitle = noTitle }
     local ok, err = pcall(function()
         panel.window = PrettyUI.Window.new(parent, {
             title = not noTitle and info.title or nil,
@@ -89,7 +78,7 @@ local function create(kind)
             -- Closed: hidden until this side stops talking and starts again (and no longer always shown).
             onClose = function()
                 panel.dismissed, panel.shown = true, false
-                if ChatHeads.onClosed then pcall(ChatHeads.onClosed, kind) end
+                if ChatHeads.onClosed then ChatHeads.onClosed(kind) end
             end,
         })
     end)
@@ -100,19 +89,15 @@ local function create(kind)
     -- With no title bar, its close button small in the top right corner instead, below the move grip on
     -- its top edge (which reaches 8 down).
     if noTitle then
-        pcall(function()
-            local CLOSE, RIGHT, DOWN = 14, 6, 8
-            panel.window.closeButton:SetPos(-CLOSE - RIGHT, DOWN, 1.0)
-            panel.window.closeButton:SetSize(CLOSE, CLOSE)
-        end)
+        local CLOSE, RIGHT, DOWN = 14, 6, 8
+        panel.window.closeButton:SetPos(-CLOSE - RIGHT, DOWN, 1.0)
+        panel.window.closeButton:SetSize(CLOSE, CLOSE)
     end
     -- Moves, resizes, fades and locks like the reader (with no title bar, moved by its top edge).
     WindowStyle.attach(panel.window)
     -- Clicks always go through it to the game (the dialogue's buttons under it among them); its title bar,
     -- close button and resize edges still take them. (Before setGhost, which keeps what this sets.)
-    local inside = {}
-    for _, name in ipairs({ "viewport", "content" }) do inside[#inside + 1] = panel.window[name] end
-    WindowStyle.setClickThrough(panel.window, true, inside)
+    WindowStyle.setClickThrough(panel.window, true, { "viewport", "content" })
     if noTitle then WindowStyle.addMoveGrip(panel.window, info.title) end
     WindowStyle.setGhost(panel.window, ChatHeads.headsOnly)
     panel.headsOnly = ChatHeads.headsOnly
@@ -120,9 +105,8 @@ local function create(kind)
 end
 
 local function contentSize(panel)
-    local ok, width, height = pcall(function() return panel.window.content.width, panel.window.content.height end)
-    if ok and type(width) == "number" and type(height) == "number" then return width, height end
-    return nil
+    local content = panel.window.content
+    return content.width, content.height
 end
 
 -- The camera round a head. The game's dialogue box shows heads turned towards the text: the NPC's
@@ -148,27 +132,28 @@ local DEFAULT_DISTANCE = 2150 -- the game's usual view distance for a chat head
 -- -1 right (as the NPC's), 0 facing the screen, 1 left (as the player's). slot.tilt, likewise, how
 -- far it looks down (up if less than 0) beyond its pitch.
 local function placeCamera(slot)
-    local c = slot.headType == PLAYER_HEAD and CAMERAS.player or CAMERAS.npc
+    local camera = slot.headType == PLAYER_HEAD and CAMERAS.player or CAMERAS.npc
     local side = SIDE[slot.side] or 0
     local turn = slot.turn or side
     local tilt = (slot.tilt or 0) * (slot.headType == PLAYER_HEAD and PLAYER_TILT or 1)
-    local yaw, pitch = math.rad(c.yaw * turn), math.rad(c.pitch + c.yaw * tilt)
-    local distance = (slot.view or DEFAULT_DISTANCE) / math.max(0.01, c.size) * (slot.fit or 1)
+    local yaw, pitch = math.rad(camera.yaw * turn), math.rad(camera.pitch + camera.yaw * tilt)
+    local distance = (slot.view or DEFAULT_DISTANCE) / math.max(0.01, camera.size) * (slot.fit or 1)
     slot.distance = distance
     -- Sideways, across the camera's view: (cos yaw, 0, sin yaw). The shift centres the head turned
     -- its panel's way, so it goes with the turn: none facing the screen, the other way turned back.
-    local shift = side ~= 0 and c.shift * turn / side or c.shift
+    local shift = side ~= 0 and camera.shift * turn / side or camera.shift
     local x, z = shift * math.cos(yaw), shift * math.sin(yaw)
-    local camera = slot.camera
-    camera:SetFOV(FOV, 0)
-    camera:SetLookAt(Vector3.new(x, c.height, z), 0)
+    local view = slot.camera
+    view:SetFOV(FOV, 0)
+    view:SetLookAt(Vector3.new(x, camera.height, z), 0)
     -- As if the head had nodded by pitch (round its own ear-to-ear axis) and then turned by yaw, as
     -- the game's heads are: the camera goes round by the reverse, the yaw first, then the pitch round
     -- the head's ear-to-ear axis (x). Rising straight up instead (a tilt round the screen's axis)
     -- would look different on a turned head.
-    camera:SetPosition(Vector3.new(x + distance * math.sin(yaw), c.height + distance * math.cos(yaw) * math.sin(pitch),
+    view:SetPosition(Vector3.new(x + distance * math.sin(yaw),
+        camera.height + distance * math.cos(yaw) * math.sin(pitch),
         z - distance * math.cos(yaw) * math.cos(pitch)), 0)
-    slot.group:UpdateCamera(slot.cameraID, camera) -- the group keeps its own copy
+    slot.group:UpdateCamera(slot.cameraID, view) -- the group keeps its own copy
 end
 
 -- Workaround: the camera type is documented as ui.ModelCamera, but this client calls it
@@ -178,10 +163,13 @@ local function newCamera()
     return maker.new()
 end
 
--- A model in a model group of its own, with a camera round it: { group, camera, model }.
+-- A model in a model group of its own, with a camera round it: { group, camera, model }, or nil and the
+-- error. The camera API is the one engine boundary here (its type and enum differ from the docs), so
+-- making it is guarded; nothing half-made is left in the panel.
 local function orbitSlot(parent)
-    local group = ui.ModelGroup.new(parent)
+    local group = nil
     local ok, slot = pcall(function()
+        group = ui.ModelGroup.new(parent)
         group.clickthrough = true
         local camera = newCamera()
         camera.clearColour = Vector4.new(0.0, 0.0, 0.0, 0.0)
@@ -195,17 +183,19 @@ local function orbitSlot(parent)
         return { group = group, camera = camera, cameraID = cameraID, model = model }
     end)
     if not ok then
-        pcall(function() group:Destroy() end) -- nothing half-made left in the panel
-        error(slot, 0)
+        if group ~= nil then group:Destroy() end
+        return nil, slot
     end
     return slot
 end
 
+-- The slot's components destroyed, leaves first (the model, then its group): left to the window's
+-- Destroy, components make the client pause at unload.
 local function destroySlot(panel, index)
     local model, slot = panel.models[index], panel.orbits[index]
-    pcall(function() model:Destroy() end)
-    if slot then pcall(function() slot.group:Destroy() end) end
-    panel.orbits[index] = nil
+    if model ~= nil then model:Destroy() end
+    if slot ~= nil then slot.group:Destroy() end
+    panel.models[index], panel.orbits[index] = nil, nil
 end
 
 local function plainSlot(parent)
@@ -222,10 +212,10 @@ local orbitFailed = false
 local function useOrbit(panel, index, wanted)
     wanted = wanted and not orbitFailed
     if (panel.orbits[index] ~= nil) == wanted then return false end
-    local ok, made = pcall(wanted and orbitSlot or plainSlot, panel.window.content)
-    if not ok then
-        log("couldn't make " .. (wanted and "the camera round the head" or "the head's model") .. ": " .. tostring(made))
-        if wanted then orbitFailed = true end
+    local made, err = (wanted and orbitSlot or plainSlot)(panel.window.content)
+    if made == nil then
+        print("[read_later] couldn't make the camera round a chat head (drawn plainly instead): " .. tostring(err))
+        orbitFailed = true
         return false
     end
     destroySlot(panel, index)
@@ -237,41 +227,32 @@ end
 
 -- Makes the panel hold `count` models, side by side across its content.
 local function layoutModels(panel, count)
-    panel.orbits = panel.orbits or {}
     while #panel.models < count do
-        local ok, model = pcall(function()
-            local model = ui.Model.new(panel.window.content)
-            model.clickthrough = true
-            return model
-        end)
-        if not ok then return end
+        local model = ui.Model.new(panel.window.content)
+        model.clickthrough = true
         panel.models[#panel.models + 1] = model
     end
     while #panel.models > count do
         local index = #panel.models
         destroySlot(panel, index)
-        panel.models[index] = nil
         panel.keys[index], panel.anims[index] = nil, nil
     end
     local width, height = contentSize(panel)
-    if width == nil then return end
     local layout = count .. ":" .. width .. "x" .. height
     if layout == panel.layout then return end
     panel.layout = layout
     local share = width / math.max(1, count)
     for index, model in ipairs(panel.models) do
-        pcall(function()
-            local slot = panel.orbits[index]
-            local box = slot and slot.group or model
-            box:SetPos(math.floor((index - 1) * share), 0)
-            box:SetSize(math.floor(share), height)
-            if slot then
-                model:SetPos(0, 0)
-                model:SetSize(math.floor(share), height)
-                slot.fit = height / math.max(1, math.min(share, height))
-                if slot.side ~= nil then placeCamera(slot) end
-            end
-        end)
+        local slot = panel.orbits[index]
+        local box = slot and slot.group or model
+        box:SetPos(math.floor((index - 1) * share), 0)
+        box:SetSize(math.floor(share), height)
+        if slot then
+            model:SetPos(0, 0)
+            model:SetSize(math.floor(share), height)
+            slot.fit = height / math.max(1, math.min(share, height))
+            if slot.side ~= nil then placeCamera(slot) end
+        end
     end
 end
 
@@ -284,40 +265,35 @@ local function mirror(panel, heads, kind)
     end
     if rebuilt then layoutModels(panel, #heads) end
     local width, height = contentSize(panel)
-    local share = width and math.min(width / math.max(1, #heads), height) or BASE_SIZE
+    local share = math.min(width / math.max(1, #heads), height)
     for index, values in ipairs(heads) do
         local model = panel.models[index]
-        if model ~= nil then
-            pcall(function()
-                local key = tostring(values.modelType) .. ":" .. tostring(values.id)
-                if key ~= panel.keys[index] then
-                    -- No secondary id: it only means something for PLAYER_HEAD_NOWORN.
-                    model:SetModel(values.modelType, values.id)
-                    panel.keys[index], panel.anims[index] = key, nil
-                end
-                if values.anim ~= panel.anims[index] then
-                    model.animID = values.anim
-                    panel.anims[index] = values.anim
-                end
-                model.orthographic = values.ortho
-                local slot = panel.orbits[index]
-                if slot ~= nil then
-                    -- Its camera, for this kind of head in this panel.
-                    local view = type(values.view) == "number" and values.view or nil
-                    local headType = tonumber(values.modelType)
-                    if slot.side ~= kind or slot.headType ~= headType or slot.view ~= view or slot.id ~= values.id then
-                        slot.side, slot.headType, slot.view, slot.id = kind, headType, view, values.id
-                        placeCamera(slot)
-                        log(("camera for %s (%s %s): the game's view distance %s, ours %d"):format(
-                            tostring(values.speaker), headType == PLAYER_HEAD and "player" or "NPC", tostring(values.id),
-                            tostring(view), math.floor(slot.distance or 0)))
-                    end
-                elseif type(values.view) == "number" then
-                    -- Drawn plainly (no camera of its own): closer as the panel grows, so the head
-                    -- grows with it, facing the screen.
-                    model.viewDistance = math.floor(values.view * BASE_SIZE / math.max(1, share))
-                end
-            end)
+        local key = tostring(values.modelType) .. ":" .. tostring(values.id)
+        if key ~= panel.keys[index] then
+            -- No secondary id: it only means something for PLAYER_HEAD_NOWORN.
+            model:SetModel(values.modelType, values.id)
+            panel.keys[index], panel.anims[index] = key, nil
+        end
+        if values.anim ~= panel.anims[index] then
+            model.animID = values.anim
+            panel.anims[index] = values.anim
+        end
+        model.orthographic = values.ortho
+        local slot = panel.orbits[index]
+        if slot ~= nil then
+            -- Its camera, for this kind of head in this panel.
+            if slot.side ~= kind or slot.headType ~= values.modelType or slot.view ~= values.view
+                or slot.id ~= values.id then
+                slot.side, slot.headType, slot.view, slot.id = kind, values.modelType, values.view, values.id
+                placeCamera(slot)
+                log(("camera for %s (%s %s): the game's view distance %s, ours %d"):format(
+                    tostring(values.speaker), values.modelType == PLAYER_HEAD and "player" or "NPC",
+                    tostring(values.id), tostring(values.view), math.floor(slot.distance or 0)))
+            end
+        elseif values.view ~= nil then
+            -- Drawn plainly (no camera of its own): closer as the panel grows, so the head
+            -- grows with it, facing the screen.
+            model.viewDistance = math.floor(values.view * BASE_SIZE / math.max(1, share))
         end
     end
 end
@@ -331,42 +307,27 @@ local FOLLOW_RATE = 1.25
 local DOWN_SHARE = 0.7
 
 local function screenTurn(panel)
-    local ok, turn, tilt = pcall(function()
-        local root, screen = panel.window.root, WindowStyle.parentLayer()
-        local function towards(start, size, whole)
-            local half = whole / 2
-            return math.max(-1, math.min(1, (start + size / 2 - half) / math.max(1, half))) * FOLLOW_RATE
-        end
-        local function stepped(t) return math.floor(t * 100 + 0.5) / 100 end
-        local tilt = -towards(root.y, root.height, screen.height)
-        if tilt > 0 then tilt = tilt * DOWN_SHARE end
-        return stepped(towards(root.x, root.width, screen.width)), stepped(tilt)
-    end)
-    if ok and type(turn) == "number" and type(tilt) == "number" then return turn, tilt end
-    return nil
+    local root, screen = panel.window.root, WindowStyle.parentLayer()
+    local function towards(start, size, whole)
+        local half = whole / 2
+        return math.max(-1, math.min(1, (start + size / 2 - half) / math.max(1, half))) * FOLLOW_RATE
+    end
+    local function stepped(t) return math.floor(t * 100 + 0.5) / 100 end
+    local tilt = -towards(root.y, root.height, screen.height)
+    if tilt > 0 then tilt = tilt * DOWN_SHARE end
+    return stepped(towards(root.x, root.width, screen.width)), stepped(tilt)
 end
 
 -- Turns a panel's heads by where it is (or back to their panel's way when not following).
 local function followScreen(panel)
     local turn, tilt
     if ChatHeads.followScreen then turn, tilt = screenTurn(panel) end
-    for _, slot in pairs(panel.orbits or {}) do
+    for _, slot in pairs(panel.orbits) do
         if slot.turn ~= turn or slot.tilt ~= tilt then
             slot.turn, slot.tilt = turn, tilt
-            if slot.side ~= nil then pcall(placeCamera, slot) end
+            if slot.side ~= nil then placeCamera(slot) end
         end
     end
-end
-
--- Remembers where a panel was moved or resized to.
-local function trackGeometry(panel, kind)
-    pcall(function()
-        local root = panel.window.root
-        local g = Settings.values[KINDS[kind].setting]
-        if root.x ~= g.x or root.y ~= g.y or root.width ~= g.width or root.height ~= g.height then
-            Settings.set(KINDS[kind].setting, { x = root.x, y = root.y, width = root.width, height = root.height })
-        end
-    end)
 end
 
 function ChatHeads.init(prettyui)
@@ -396,25 +357,26 @@ local function titleOf(heads, fallback)
     return #names > 0 and table.concat(names, ", ") or fallback
 end
 
+local function setTitle(panel, title)
+    if title == panel.title or panel.noTitle then return end
+    panel.window:SetTitle(title)
+    panel.title = title
+end
+
 -- Empties a panel kept up with nobody talking: no heads, the default title.
 local function clearHeads(panel, kind)
     layoutModels(panel, 0)
     panel.keys, panel.anims, panel.layout = {}, {}, nil
     current[kind] = nil
-    local title = KINDS[kind].title
-    if panel.title ~= title and not panel.noTitle then
-        pcall(function() panel.window:SetTitle(title) end)
-        panel.title = title
-    end
+    setTitle(panel, KINDS[kind].title)
 end
 
 -- Called every frame: opens, shows, hides and updates the panels from the last tick's reading, and
--- keeps the heads fitted to their panels as they are resized.
+-- keeps the heads fitted to their panels as they are resized. With no panel made, only the box check runs.
 function ChatHeads.tick(dt)
     -- The dialogue box gone for HIDE_DELAY: nobody talking from now, without waiting for the server tick.
     if ChatHeads.boxOnScreen ~= nil then
-        local ok, shown = pcall(ChatHeads.boxOnScreen)
-        boxGoneFor = (ok and shown) and 0 or boxGoneFor + (dt or 0)
+        boxGoneFor = ChatHeads.boxOnScreen() and 0 or boxGoneFor + (dt or 0)
         if boxGoneFor >= HIDE_DELAY and pending == nil and next(current) ~= nil then
             pending = { dialogueShowing = false, npc = false, player = false }
         end
@@ -478,17 +440,15 @@ function ChatHeads.tick(dt)
                     panel = create(kind)
                     panels[kind] = panel
                 end
-                -- Closed with its X: back when this side next starts talking.
-                if panel ~= nil and not panel.talking then panel.dismissed = false end
-                if panel ~= nil then panel.talking, panel.idleFor = true, nil end
-                if panel ~= nil and not panel.dismissed then
-                    show(panel)
-                    local title = titleOf(heads, info.title)
-                    if title ~= panel.title and not panel.noTitle then
-                        pcall(function() panel.window:SetTitle(title) end)
-                        panel.title = title
+                if panel ~= nil then
+                    -- Closed with its X: back when this side next starts talking.
+                    if not panel.talking then panel.dismissed = false end
+                    panel.talking, panel.idleFor = true, nil
+                    if not panel.dismissed then
+                        show(panel)
+                        setTitle(panel, titleOf(heads, info.title))
+                        mirror(panel, heads, kind)
                     end
-                    mirror(panel, heads, kind)
                 end
             end
         end
@@ -498,13 +458,13 @@ function ChatHeads.tick(dt)
             local heads = current[kind]
             if panel.shown and heads ~= nil then
                 local width, height = contentSize(panel)
-                if width ~= nil and panel.layout ~= (#heads .. ":" .. width .. "x" .. height) then mirror(panel, heads, kind) end
+                if panel.layout ~= (#heads .. ":" .. width .. "x" .. height) then mirror(panel, heads, kind) end
             end
         end
     end
     for kind, panel in pairs(panels) do
         if panel.shown then
-            trackGeometry(panel, kind)
+            Settings.trackWindow(KINDS[kind].setting, panel.window.root)
             followScreen(panel)
         end
     end
@@ -518,12 +478,13 @@ function ChatHeads.rebuild()
     for kind in pairs(KINDS) do pending[kind] = heads[kind] or false end
 end
 
--- Logout or shutdown.
+-- Logout or shutdown: each panel's models and groups destroyed first, then its window.
 function ChatHeads.destroy()
     pending, current = nil, {}
     for kind, panel in pairs(panels) do
+        layoutModels(panel, 0)
         WindowStyle.detach(panel.window)
-        pcall(function() panel.window:Destroy() end)
+        panel.window:Destroy()
         panels[kind] = nil
     end
 end
@@ -536,8 +497,8 @@ ChatHeads.cameras = CAMERAS
 -- The cameras were changed: placed again on screen at once.
 function ChatHeads.refreshCameras()
     for _, panel in pairs(panels) do
-        for _, slot in pairs(panel.orbits or {}) do
-            if slot.side ~= nil then pcall(placeCamera, slot) end
+        for _, slot in pairs(panel.orbits) do
+            if slot.side ~= nil then placeCamera(slot) end
         end
     end
 end

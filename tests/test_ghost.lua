@@ -42,7 +42,8 @@ assert(told == 1, "another variable: not told")
 -- A window letting clicks through: its frame, background and scroll area (and the extras), not its
 -- controls; then back as it was.
 local extra = c()
-W.setClickThrough(win, true, { extra })
+win.extraPart = extra
+W.setClickThrough(win, true, { "extraPart" })
 assert(win.root.clickthrough and win.background.clickthrough and win.titleCentre.clickthrough and win._scroll.root.clickthrough
   and extra.clickthrough, "lets clicks through")
 assert(win.closeButton.clickthrough == false and win.titleDrag.clickthrough == false and win._scroll.track.clickthrough == false,

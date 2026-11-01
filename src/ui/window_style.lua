@@ -4,8 +4,11 @@
 --   * background opacity follows the game's interface transparency setting;
 --   * the game's "lock interface" setting stops moving and resizing;
 --   * resize cursors on the edges and bigger corner resize areas;
---   * optionally invisible and click-through, all but their contents (the chat head panels).
+--   * optionally invisible and click-through, all but their contents (the chat head panels);
+--   * shown and hidden as they come and go (WindowStyle.show, WindowStyle.hide).
 -- Windows are attached once created; Event.VarTransmit (wired in main.lua) updates them all.
+-- PrettyUI's version is pinned (plugin.json), so its windows' parts (root, titleDrag, resize, _scroll...)
+-- are used as they are, without guards.
 
 local GameSettings = require("src/game/game_settings")
 
@@ -23,8 +26,8 @@ end
 -- The smallest a window can be made: its frame (PrettyUI 1.2.0's): its two 16-wide corners across, its
 -- 32-high title bar and 8-high bottom border down, and at least 30 of contents (MIN_CONTENT). (Left out,
 -- PrettyUI would use 220 by 140.)
--- Workaround: shrunk to none (or nearly), the game's dialogue box laid under it would be too small, and
--- the game keeps making it again.
+-- Workaround: the game's dialogue box laid under a window shrunk to none (or nearly) would be too small,
+-- and the game keeps making it again; so the contents never go below MIN_CONTENT.
 WindowStyle.MIN_CONTENT = 30
 WindowStyle.MIN_WIDTH = 16 * 2
 WindowStyle.MIN_HEIGHT = 32 + 8 + WindowStyle.MIN_CONTENT
@@ -46,7 +49,9 @@ WindowStyle.onTop = nil
 -- WindowStyle.behindGame; else the game area, below them (also the fallback).
 function WindowStyle.parentLayer(key)
     if not WindowStyle.behindGame and key ~= nil and WindowStyle.onTop ~= nil and WindowStyle.onTop(key) then
-        local ok, layer = pcall(function() return ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP) end)
+        local ok, layer = pcall(function()
+            return ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP)
+        end)
         if ok and layer ~= nil then return layer end
     end
     return ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
@@ -56,10 +61,10 @@ end
 -- Workaround: PrettyUI's title drag area and resize handles are the window's siblings, above it; they are
 -- raised again after it, or the window would cover them and could no longer be dragged or resized.
 function WindowStyle.bringToFront(window)
-    pcall(function() window.root:MoveToFront() end)
-    pcall(function() if window.titleDrag ~= nil then window.titleDrag:MoveToFront() end end)
-    pcall(function() if window.resize ~= nil then window.resize:Refresh() end end) -- raises the handles
-    pcall(function() if window.moveGrip ~= nil then window.moveGrip.layer:MoveToFront() end end)
+    window.root:MoveToFront()
+    if window.titleDrag ~= nil then window.titleDrag:MoveToFront() end
+    if window.resize ~= nil then window.resize:Refresh() end -- raises the handles
+    if window.moveGrip ~= nil then window.moveGrip.layer:MoveToFront() end
 end
 
 -- Native resize cursors for PrettyUI's eight edge handles (window.resize.handles). Which diagonal
@@ -144,8 +149,8 @@ local function refreshResize(self, raise)
 end
 
 local function enlargeResizeCorners(window)
-    local resize = window and window.resize
-    if resize == nil or resize.handles == nil or type(resize._Refresh) ~= "function" then return end
+    local resize = window.resize
+    if resize == nil or resize.handles == nil then return end
     local original = resize._Refresh
     -- PrettyUI refreshes every window's handles in one loop; on any error go back to its own layout.
     resize._Refresh = function(self, raise)
@@ -156,25 +161,19 @@ local function enlargeResizeCorners(window)
             return original(self, raise)
         end
     end
-    pcall(function() resize:Refresh() end)
+    resize:Refresh()
 end
 
+-- The game's cursor by name, or nil (the game's cursor table is the boundary here).
 local function cursorID(name)
     local ok, value = pcall(function() return config.Cursor[name].id end)
     return ok and type(value) == "number" and value or nil
 end
 
--- The game's "lock interface" setting (src/game/game_settings.lua).
-local function isLayoutLocked()
-    return GameSettings.interfaceLocked()
-end
-
 local function setHandleCursor(handle, cursor)
-    pcall(function()
-        handle.opConfig:ClearOpCursors()
-        handle.cursorConfig.mouseOverCursor = cursor or -1
-        if cursor then handle.opConfig:SetOpCursor(0, cursor) end
-    end)
+    handle.opConfig:ClearOpCursors()
+    handle.cursorConfig.mouseOverCursor = cursor or -1
+    if cursor then handle.opConfig:SetOpCursor(0, cursor) end
 end
 
 -- Locked: no resizing, no moving by the title bar, no cursors. Unlocked: both back on and resize cursors
@@ -186,16 +185,16 @@ local function applyLayoutLock(window, state, force)
     local resize = window.resize
     if resize == nil or resize.handles == nil then return end
     -- An invisible window can't be moved or resized either: there is nothing to take hold of.
-    local locked = isLayoutLocked() or state.ghost == true
+    local locked = GameSettings.interfaceLocked() or state.ghost == true
     local titleDrag = window.titleDrag
     if locked then
         if resize.enabled then resize:SetEnabled(false) end
-        if titleDrag ~= nil and titleDrag.hidden ~= true then pcall(function() titleDrag.hidden = true end) end
+        if titleDrag ~= nil and titleDrag.hidden ~= true then titleDrag.hidden = true end
     end
     if not force and locked == state.lock then return end
     if not locked then
         if state.lock == true then resize:SetEnabled(true) end
-        if titleDrag ~= nil then pcall(function() titleDrag.hidden = window.root.hidden == true end) end
+        if titleDrag ~= nil then titleDrag.hidden = window.root.hidden == true end
     end
     state.lock = locked
     for key, name in pairs(RESIZE_CURSORS) do
@@ -217,7 +216,7 @@ local function applyOpacity(window, state, force)
     local alpha = state.opaque == true and 1 or backgroundAlpha()
     if not force and alpha == state.alpha then return end
     state.alpha = alpha
-    pcall(function() window.background.alpha = alpha end)
+    window.background.alpha = alpha
 end
 
 -- Invisible: everything PrettyUI draws for the window itself (background, borders, title bar,
@@ -258,26 +257,20 @@ local function applyGhost(window, state, on)
         local saved = {}
         local hidden, through = ghostComponents(window)
         for _, component in ipairs(hidden) do
-            pcall(function()
-                saved[component] = saved[component] or {}
-                saved[component].hidden = component.hidden
-                component.hidden = true
-            end)
+            saved[component] = saved[component] or {}
+            saved[component].hidden = component.hidden
+            component.hidden = true
         end
         for _, component in ipairs(through) do
-            pcall(function()
-                saved[component] = saved[component] or {}
-                saved[component].clickthrough = component.clickthrough
-                component.clickthrough = true
-            end)
+            saved[component] = saved[component] or {}
+            saved[component].clickthrough = component.clickthrough
+            component.clickthrough = true
         end
         state.saved = saved
     else
         for component, was in pairs(state.saved or {}) do
-            pcall(function()
-                if was.hidden ~= nil then component.hidden = was.hidden end
-                if was.clickthrough ~= nil then component.clickthrough = was.clickthrough end
-            end)
+            if was.hidden ~= nil then component.hidden = was.hidden end
+            if was.clickthrough ~= nil then component.clickthrough = was.clickthrough end
         end
         state.saved = nil
     end
@@ -301,7 +294,6 @@ end
 
 -- A newly created window takes on the shared behaviour.
 function WindowStyle.attach(window)
-    if window == nil then return end
     local state = {}
     windows[window] = state
     WindowStyle.bringToFront(window)
@@ -310,22 +302,35 @@ function WindowStyle.attach(window)
     applyOpacity(window, state, true)
 end
 
--- After window:Show(), which shows the title drag layer again even while the interface is locked.
-function WindowStyle.shown(window)
-    local state = windows[window]
-    if state == nil then return end
-    WindowStyle.bringToFront(window)
-    applyLayoutLock(window, state, true)
-end
-
 -- After something (like ending a drag) may have changed what the interface lock allows.
 function WindowStyle.refresh(window)
     local state = windows[window]
     if state ~= nil then applyLayoutLock(window, state, true) end
 end
 
+-- Shows an attached window (PrettyUI's Show), raised, with the interface lock applied again.
+-- Workaround: Window:Show shows the title drag layer even while the interface is locked.
+function WindowStyle.show(window)
+    window:Show()
+    WindowStyle.bringToFront(window)
+    WindowStyle.refresh(window)
+end
+
+-- Hides an attached window that comes and goes (the chat head panels, the current dialogue's window).
+-- Workaround: hidden in the middle of a move or resize, its drag outlines stayed on screen; so the drag
+-- is ended first, as PrettyUI's own Close does. Ending a drag turns resizing back on, even while locked,
+-- so the lock is applied again.
+function WindowStyle.hide(window)
+    if window._stopDrag ~= nil then window._stopDrag() end
+    if window.resize ~= nil then window.resize:Cancel() end
+    window.root.hidden = true
+    if window.titleDrag ~= nil then window.titleDrag.hidden = true end
+    window:_SyncOverlays(true)
+    WindowStyle.refresh(window)
+end
+
+-- Before the window is destroyed: the grip (ours) goes first, and the window is forgotten.
 function WindowStyle.detach(window)
-    if window == nil then return end
     if window.moveGrip ~= nil then window.moveGrip:Destroy() end
     windows[window] = nil
 end
@@ -353,28 +358,23 @@ end
 
 function Grip:Update()
     if self.drag ~= nil then return end
-    local ok, err = pcall(function()
-        local state = windows[self.window]
-        local off = self.window.root.hidden == true or (state ~= nil and (state.lock == true or state.ghost == true))
-        if self.layer.hidden ~= off then self.layer.hidden = off end
-        if not off then
-            self:_Place()
-            -- Workaround: raised every frame, as PrettyUI raises its resize handles every tick: something
-            -- in the window's layer covered the grip (Your chat head panel's) while its corners still worked.
-            self.layer:MoveToFront()
-        end
-        if WindowStyle.debug and off ~= self.loggedOff then
-            self.loggedOff = off
-            local layer = self.layer
-            log(("move grip of %s %s (window hidden %s, locked %s, invisible %s); at %d,%d %dx%d"):format(
-                self.name, off and "off" or "on", tostring(self.window.root.hidden == true),
-                tostring(state ~= nil and state.lock == true), tostring(state ~= nil and state.ghost == true),
-                layer.x, layer.y, layer.width, layer.height))
-        end
-    end)
-    if not ok and WindowStyle.debug and not self.loggedError then
-        self.loggedError = true
-        log("move grip of " .. self.name .. " not updated: " .. tostring(err))
+    local state = windows[self.window]
+    local off = self.window.root.hidden == true or (state ~= nil and (state.lock == true or state.ghost == true))
+    if self.layer.hidden ~= off then self.layer.hidden = off end
+    if not off then
+        self:_Place()
+        -- Workaround: something in the window's layer covered the grip (Your chat head panel's) while its
+        -- corners still worked; so it is raised every frame, as PrettyUI raises its resize handles every
+        -- tick.
+        self.layer:MoveToFront()
+    end
+    if WindowStyle.debug and off ~= self.loggedOff then
+        self.loggedOff = off
+        local layer = self.layer
+        log(("move grip of %s %s (window hidden %s, locked %s, invisible %s); at %d,%d %dx%d"):format(
+            self.name, off and "off" or "on", tostring(self.window.root.hidden == true),
+            tostring(state ~= nil and state.lock == true), tostring(state ~= nil and state.ghost == true),
+            layer.x, layer.y, layer.width, layer.height))
     end
 end
 
@@ -383,41 +383,42 @@ function Grip:Stop()
     log(("move grip of %s let go after %d holds; window at %d,%d"):format(self.name, self.drag.holds or 0,
         self.window.root.x, self.window.root.y))
     self.drag = nil
-    pcall(function() if self.window.dragBounds then self.window.dragBounds:RememberPosition() end end)
-    pcall(function() self:_Place() end)
+    if self.window.dragBounds ~= nil then self.window.dragBounds:RememberPosition() end
+    self:_Place()
     return false
 end
 
 function Grip:Destroy()
     self.drag = nil
     grips[self] = nil
-    pcall(function() self.layer:Destroy() end)
-    pcall(function()
-        self.window.moveGrip = nil
-        if self.window.resize then
-            self.window.resize.moveByTop = nil
-            self.window.resize:Refresh()
-        end
-    end)
+    self.layer:Destroy()
+    self.window.moveGrip = nil
+    if self.window.resize ~= nil then
+        self.window.resize.moveByTop = nil
+        self.window.resize:Refresh()
+    end
 end
 
 -- name: what the window is, for the debug log.
 function WindowStyle.addMoveGrip(window, name)
-    if window == nil or window.moveGrip ~= nil then return window and window.moveGrip end
+    if window.moveGrip ~= nil then return window.moveGrip end
     local parent = window.parent
     local layer = ui.Layer.new(parent)
     layer.clickthrough = false
     setHandleCursor(layer, cursorID("TOPLEVEL_V2_MOVE"))
     local grip = setmetatable({ window = window, layer = layer, name = name or "a window" }, Grip)
     if WindowStyle.debug then
-        layer:Subscribe(ui.Hook.ONMOUSEOVER, function() log("mouse over the move grip of " .. grip.name) return false end)
+        layer:Subscribe(ui.Hook.ONMOUSEOVER, function()
+            log("mouse over the move grip of " .. grip.name)
+            return false
+        end)
     end
     window.moveGrip = grip
     grips[grip] = true
-    pcall(function()
+    if window.resize ~= nil then
         window.resize.moveByTop = true
         window.resize:Refresh()
-    end)
+    end
     layer:Subscribe(ui.Hook.ONCLICK, function(component, x, y)
         local raw = Mouse.GetPosition()
         log("move grip of " .. grip.name .. " pressed" .. (raw == nil and " (no mouse position)" or ""))
@@ -458,7 +459,7 @@ function WindowStyle.addMoveGrip(window, name)
         if root.x ~= nextX or root.y ~= nextY then
             if drag.holds <= 3 then log(("move grip of %s: window moved to %d,%d"):format(grip.name, nextX, nextY)) end
             root:SetPos(nextX, nextY)
-            pcall(function() window:_SyncOverlays(false) end) -- (the resize handles follow)
+            window:_SyncOverlays(false) -- (the resize handles follow)
         end
         return false
     end)
@@ -468,7 +469,7 @@ function WindowStyle.addMoveGrip(window, name)
     return grip
 end
 
--- Every frame: the move grips kept on their windows' top borders.
+-- Every frame: the move grips kept on their windows' top borders (none: nothing runs).
 function WindowStyle.tick()
     for grip in pairs(grips) do grip:Update() end
 end
@@ -482,34 +483,39 @@ function WindowStyle.chatboxClickThrough()
 end
 
 -- A window's own parts letting clicks through to the game (or taking them again): its frame and
--- background, its scroll area, and `extra` (more components, e.g. its tab pages' scroll areas). Its
--- controls (title drag, close button, scroll bar) and whatever is in it keep their own. What each part
--- was is kept, to put back.
+-- background, its scroll area, and `extraNames` (more of the window's parts by name, e.g. "viewport"
+-- and "content"). Its controls (title drag, close button, scroll bar) and whatever is in it keep their
+-- own. What each part was is kept, to put back.
 local CLICK_THROUGH_PARTS = {
     "root", "background", "leftBorder", "rightBorder", "bottomBorder", "bottomLeft", "bottomRight",
     "topBorder", "topLeft", "topRight", "titleLeft", "titleCentreLeft", "titleCentre", "titleCentreRight",
     "titleRight", "titleText",
 }
 
-function WindowStyle.setClickThrough(window, on, extra)
+function WindowStyle.setClickThrough(window, on, extraNames)
     local state = windows[window]
     if state == nil or (state.clickThrough == true) == (on == true) then return end
     if on then
         local parts = {}
-        for _, name in ipairs(CLICK_THROUGH_PARTS) do parts[#parts + 1] = window[name] end
+        local function add(component)
+            if component ~= nil then parts[#parts + 1] = component end
+        end
+        for _, name in ipairs(CLICK_THROUGH_PARTS) do add(window[name]) end
+        for _, name in ipairs(extraNames or {}) do add(window[name]) end
         local scroll = window._scroll
-        if scroll ~= nil then parts[#parts + 1], parts[#parts + 2], parts[#parts + 3] = scroll.root, scroll.viewport, scroll.content end
-        for _, component in ipairs(extra or {}) do parts[#parts + 1] = component end
+        if scroll ~= nil then
+            add(scroll.root)
+            add(scroll.viewport)
+            add(scroll.content)
+        end
         local saved = {}
-        for _, component in pairs(parts) do
-            pcall(function()
-                if saved[component] == nil then saved[component] = component.clickthrough == true end
-                component.clickthrough = true
-            end)
+        for _, component in ipairs(parts) do
+            if saved[component] == nil then saved[component] = component.clickthrough == true end
+            component.clickthrough = true
         end
         state.clickSaved = saved
     else
-        for component, was in pairs(state.clickSaved or {}) do pcall(function() component.clickthrough = was end) end
+        for component, was in pairs(state.clickSaved or {}) do component.clickthrough = was end
         state.clickSaved = nil
     end
     state.clickThrough = on == true

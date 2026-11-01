@@ -40,7 +40,7 @@ end
 local parent = comp(nil)
 parent.width, parent.height = 1920, 1080
 local refreshed = 0
-local window = { parent = parent, root = comp(parent),
+local window = { parent = parent, root = comp(parent), background = comp(parent),
     resize = { Refresh = function() refreshed = refreshed + 1 end },
     _SyncOverlays = function(self) self.synced = true end,
     dragBounds = { RememberPosition = function(self) self.remembered = true end } }
@@ -106,4 +106,5 @@ check(src:find("{ text = tab.label, hoverCursor = -1 }", 1, true) ~= nil, "tabs 
 check(select(2, src:gsub("WindowStyle.addMoveGrip", "")) == 2, "reader and separate windows get grips")
 local heads = io.open(ROOT .. "/src/ui/chat_heads.lua"):read("a")
 check(heads:find("if noTitle then WindowStyle.addMoveGrip(panel.window, info.title) end", 1, true) ~= nil, "chat heads get grips")
-print(fails == 0 and "ALL OK" or ("FAILS: " .. fails))
+assert(fails == 0, fails .. " checks failed")
+print("ALL OK")
