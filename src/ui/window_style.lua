@@ -516,11 +516,9 @@ function WindowStyle.setClickThrough(window, on, extra)
 end
 
 -- Event.VarTransmit: the lock and transparency settings, for every attached window.
-function WindowStyle.onVarTransmit(e)
-    local ok, name = pcall(function() return e.var.configName end)
-    if not ok then return end
-    local changed = GameSettings.changed(name)
-    if changed.chatbox and WindowStyle.onSkinsChanged then pcall(WindowStyle.onSkinsChanged) end
+function WindowStyle.onVarTransmit(event)
+    local changed = GameSettings.changed(event.var.id)
+    if changed.chatbox and WindowStyle.onSkinsChanged then WindowStyle.onSkinsChanged() end
     if next(windows) == nil then return end
     if changed.lock then
         for window, state in pairs(windows) do applyLayoutLock(window, state, false) end

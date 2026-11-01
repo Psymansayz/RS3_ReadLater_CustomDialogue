@@ -10,8 +10,8 @@ local ChatHeads = require("src/ui/chat_heads")
 local WindowStyle = require("src/ui/window_style")
 local GamePlayer = require("src/game/player")
 
--- Debug builds install the tools in src/debug (logging, the discovery probe, debug settings). For a release,
--- set this to false, or delete src/debug and the lines here that use DEBUG or Debug.
+-- Debug builds install the tools in src/debug (logging, the discovery probe, debug settings). The release
+-- (the main branch) has neither this flag nor src/debug.
 local DEBUG = true
 local Debug = DEBUG and require("src/debug/debug") or nil
 
@@ -19,12 +19,25 @@ local function debugLog(message)
     if Debug then Debug.log(message) end
 end
 
+-- An error escaping an event handler is printed once per distinct message: a failing frame handler would
+-- otherwise fill the console (about 1000 lines are kept) before its first line could be read. This is the
+-- only place errors are caught; the modules let them through.
+local reported = {}
+local function guarded(tag, handler)
+    return function(...)
+        local ok, err = pcall(handler, ...)
+        if ok then return end
+        local message = tag .. ": " .. tostring(err)
+        if reported[message] then return end
+        reported[message] = true
+        print("[read_later] " .. message)
+    end
+end
+
 local GAME_STATE_GAME = 30
 
 local PrettyUI = prettyui
 local launcher = nil
-
-local characterName = GamePlayer.name
 
 -- History is kept per character. The plugin runs from client start, through the lobby and across
 -- character switches, so the history is (re)loaded whenever the current name differs from the
@@ -32,7 +45,7 @@ local characterName = GamePlayer.name
 local character = nil
 
 local function useCurrentCharacter()
-    local name = characterName()
+    local name = GamePlayer.name()
     if name == "" then return false end
     if name ~= character then
         character = name
@@ -54,12 +67,13 @@ end
 Reader.conversationInProgress = Capture.inConversation
 Reader.chatConversation = Capture.chatConversation
 Reader.lastChatConversation = Capture.lastChatConversation
-Reader.boxOnScreen = function()
-    local ok, box = pcall(Capture.boxOnScreen)
-    return ok and box or nil
-end
 Capture.onConversationChanged = function() Reader.dialogueChanged() end -- shows or hides its X
-ChatHeads.boxOnScreen = function() return Reader.boxOnScreen() ~= nil end
+
+-- The game's dialogue box on screen this frame (its interface id, or nil): read once per frame (onDraw)
+-- and shared by everything that asks, as the read scans every dialogue interface.
+local boxOnScreen = nil
+Reader.boxOnScreen = function() return boxOnScreen end
+ChatHeads.boxOnScreen = function() return boxOnScreen ~= nil end
 
 Capture.chatIconKnown = function() return useCurrentCharacter() and History.chatIcon end
 Capture.onChatIconSeen = function() if useCurrentCharacter() then History.setChatIcon() end end
@@ -75,8 +89,8 @@ end
 -- "Replace native dialogue UI" works only with the game's legacy dialogue boxes (not with its "use full
 -- screen dialogue boxes", which can't be laid under the reader).
 local function replaceNativeUI()
-    local v = Settings.values
-    return v.pickOptionsInReader == true and v.gameFullScreenDialogue ~= true
+    local values = Settings.values
+    return values.pickOptionsInReader == true and values.gameFullScreenDialogue ~= true
 end
 
 -- The game's dialogue style (full-screen boxes or legacy): "replace native dialogue UI" off and locked
@@ -155,132 +169,127 @@ if Debug then
         PrettyUI = PrettyUI, WindowStyle = WindowStyle })
 end
 
+-- The optional chat access permission, as last reported (Event.OptionalPermissionChanged keeps it current).
+local function hasChatAccess()
+    local ok, granted = pcall(function() return Plugin.HasPermission(PluginPermissions.chatAccess) end)
+    return ok and granted == true
+end
+local chatAccess = hasChatAccess()
+
 -- Leaving the game (lobby, login screen, world hop) saves everything and closes the window, which
 -- has no game screen to sit on; it reopens when the game screen is back.
-Event.GameStateChanged.Subscribe("read_later_state", function(e)
-    if e.newState == GAME_STATE_GAME then
+Event.GameStateChanged.Subscribe("read_later_state", guarded("game state", function(event)
+    if event.newState == GAME_STATE_GAME then
         useCurrentCharacter()
         checkFullScreenSetting()
         Reader.restore()
-    elseif e.oldState == GAME_STATE_GAME then
+    elseif event.oldState == GAME_STATE_GAME then
         History.flush()
         Settings.flush()
         Reader.destroy()
         ChatHeads.destroy()
     end
-end)
+end))
 
--- Dialogue and books only exist in game, so capture needs no login check.
-Event.ServerLogic.Subscribe("read_later_capture", function()
-    local v = Settings.values
-    Capture.enabled.dialogue = v.captureDialogue
-    Capture.enabled.choices = v.captureDialogue -- (option lists are part of the dialogue)
-    Capture.enabled.books = v.captureBooks
-    Capture.enabled.messages = v.captureMessages
-    Capture.enabled.narration = v.captureNarration
+-- Once per server tick: what the game's interfaces show (dialogue, books, chat heads), as the settings
+-- allow. Dialogue and books only exist in game, so capture needs no login check.
+Event.ServerLogic.Subscribe("read_later_capture", guarded("capture", function()
+    local values = Settings.values
+    Capture.enabled.dialogue = values.captureDialogue
+    Capture.enabled.choices = values.captureDialogue -- (option lists are part of the dialogue)
+    Capture.enabled.books = values.captureBooks
+    Capture.enabled.messages = values.captureMessages
+    Capture.enabled.narration = values.captureNarration
     -- Chatbox dialogue: as chosen, while the chat access permission is granted (the choice itself kept, so
     -- it applies again once it's granted again).
-    local okAccess, access = pcall(function() return Plugin.HasPermission(PluginPermissions.chatAccess) end)
-    Capture.enabled.chatbox = v.captureChatbox ~= false and okAccess and access == true
+    Capture.enabled.chatbox = values.captureChatbox ~= false and chatAccess
     OptionButtons.enabled = replaceNativeUI()
-    local ok, err = pcall(Capture.poll)
-    if not ok then print("[read_later] capture error: " .. tostring(err)) end
+    Capture.poll()
     -- Old conversations past the number kept are deleted (Settings > History); at the most, the
     -- history itself drops the oldest past its 200.
-    local keep = tonumber(v.conversationsKept) or Settings.KEEP_MAX
+    local keep = values.conversationsKept
     if keep < Settings.KEEP_MAX then
-        local okPrune, pruned = pcall(History.prune, math.max(0, math.floor(keep)), function(conversation)
+        local pruned = History.prune(math.max(0, math.floor(keep)), function(conversation)
             -- Kept while it can still go on (a few seconds, or until the player does something else).
             return (conversation == History.currentConversation() and Capture.conversationGoing())
                 or conversation == Capture.chatConversation()
         end)
-        if okPrune and pruned then Reader.dialogueChanged() end
+        if pruned then Reader.dialogueChanged() end
     end
-    ChatHeads.enabled = v.chatHeadPanels ~= false
-    ChatHeads.alwaysVisible.npc = v.chatHeadsAlwaysNpc == true
-    ChatHeads.alwaysVisible.player = v.chatHeadsAlwaysPlayer == true
-    ChatHeads.headsOnly = v.chatHeadsOnly == true
-    ChatHeads.followScreen = v.chatHeadsFollow == true
-    local okHeads, headsErr = pcall(ChatHeads.update, Capture.heads, Capture.dialogueShowing)
-    if not okHeads then print("[read_later] chat head error: " .. tostring(headsErr)) end
-end)
+    ChatHeads.enabled = values.chatHeadPanels ~= false
+    ChatHeads.alwaysVisible.npc = values.chatHeadsAlwaysNpc == true
+    ChatHeads.alwaysVisible.player = values.chatHeadsAlwaysPlayer == true
+    ChatHeads.headsOnly = values.chatHeadsOnly == true
+    ChatHeads.followScreen = values.chatHeadsFollow == true
+    ChatHeads.update(Capture.heads, Capture.dialogueShowing)
+end))
 
-Event.Draw.Subscribe("read_later_draw", function(e)
-    pcall(WindowStyle.tick) -- (windows without title bars: their move grips kept in place)
-    -- A dialogue box about to change is read every frame for a moment (Capture.requestPoll).
-    local okFast, polled = pcall(Capture.pollFast)
-    if not okFast then
-        print("[read_later] capture error: " .. tostring(polled))
-    elseif polled then
-        pcall(ChatHeads.update, Capture.heads, Capture.dialogueShowing)
-    end
-    if OptionButtons.enabled then
-        local okBox, box = pcall(Capture.boxOnScreen)
-        OptionButtons.seen(okBox and box or nil) -- a new box under the reader before its text is read
-    end
-    Reader.tick(e.timeDeltaSecs)
-    local okHeads, headsErr = pcall(ChatHeads.tick, e.timeDeltaSecs)
-    if not okHeads then print("[read_later] chat head error: " .. tostring(headsErr)) end
+-- Every frame. What runs here, and why it can't wait for a server tick:
+--   * the move grips of windows without title bars are raised over PrettyUI's parts (WindowStyle.tick);
+--   * a dialogue box about to change is read every frame for a moment (Capture.pollFast, after
+--     Capture.requestPoll), and the box on screen is told before its text is read (OptionButtons.seen);
+--   * the reader and the chat head panels follow the mouse (drags, resizes, hovers) and the game's box
+--     under them is kept in place (Reader.tick, ChatHeads.tick);
+--   * the delayed saves of the history and the settings (History.tick, Settings.tick).
+Event.Draw.Subscribe("read_later_draw", guarded("draw", function(event)
+    local deltaSeconds = event.timeDeltaSecs
+    WindowStyle.tick()
+    if Capture.pollFast() then ChatHeads.update(Capture.heads, Capture.dialogueShowing) end
+    boxOnScreen = Capture.boxOnScreen()
+    if OptionButtons.enabled then OptionButtons.seen(boxOnScreen) end
+    Reader.tick(deltaSeconds)
+    ChatHeads.tick(deltaSeconds)
     checkOnTop()
-    History.tick(e.timeDeltaSecs)
-    Settings.tick(e.timeDeltaSecs)
-end)
+    History.tick(deltaSeconds)
+    Settings.tick(deltaSeconds)
+end))
 
 -- Which dialogue option was picked: by click or by number key.
-Event.MiniMenuEntrySelected.Subscribe("read_later_choice", function(e)
-    local ok, err = pcall(Capture.onMiniMenuEntrySelected, e.entry)
-    if not ok then print("[read_later] choice error: " .. tostring(err)) end
-end)
+Event.MiniMenuEntrySelected.Subscribe("read_later_choice", guarded("choice", function(event)
+    Capture.onMiniMenuEntrySelected(event.entry)
+end))
+
+Event.KeyDown.Subscribe("read_later_keys", guarded("key", function(event)
+    if not event.isRepeat then Capture.onKeyDown(event.gameKey) end
+end))
 
 -- Chatbox dialogue (only received with the optional chatAccess permission). Read, never changed.
 -- Subscribed again whenever the permission is granted, so granting it needs no reload.
-local function hasChatAccess()
-    local ok, granted = pcall(function() return Plugin.HasPermission(PluginPermissions.chatAccess) end)
-    return ok and granted == true
-end
-
 local function subscribeChat()
-    Event.ChatMessage.Subscribe("read_later_chat", function(e)
-        local ok, err = pcall(Capture.onChatMessage, e)
-        if not ok then print("[read_later] chat capture error: " .. tostring(err)) end
-    end)
+    Event.ChatMessage.Subscribe("read_later_chat", guarded("chat", function(event)
+        Capture.onChatMessage(event)
+    end))
 end
 
 subscribeChat()
-debugLog("chat access: " .. (hasChatAccess() and "granted" or "not granted"))
+debugLog("chat access: " .. (chatAccess and "granted" or "not granted"))
 
-Event.OptionalPermissionChanged.Subscribe("read_later_permissions", function(e)
-    local ok, name, enabled = pcall(function() return e.permissionName, e.enabled end)
-    if not ok or name ~= "chatAccess" then return end
-    debugLog("chat access " .. (enabled and "granted" or "revoked"))
-    if enabled then subscribeChat() end
+Event.OptionalPermissionChanged.Subscribe("read_later_permissions", guarded("permissions", function(event)
+    if event.permissionName ~= "chatAccess" then return end
+    chatAccess = event.enabled == true
+    debugLog("chat access " .. (chatAccess and "granted" or "revoked"))
+    if chatAccess then subscribeChat() end
     Reader.chatAccessChanged() -- the setting greyed out, or back as it was
-end)
+end))
 
-Event.KeyDown.Subscribe("read_later_choice", function(e)
-    if not e.isRepeat then pcall(Capture.onKeyDown, e.gameKey) end
-end)
-
--- The game sets this var as a dialogue box changes: read it at once rather than on the next tick.
-local DIALOGUE_UPDATE_VAR = "CHAT_V3_UPDATE_INTERFACE"
-
-Event.VarTransmit.Subscribe("read_later_vars", function(e)
-    WindowStyle.onVarTransmit(e) -- lock and transparency, for the reader and the chat head panels
-    local ok, name = pcall(function() return e.var.configName end)
-    if ok and name == DIALOGUE_UPDATE_VAR then Capture.requestPoll() end
-    if ok and name == Capture.FULL_SCREEN_VAR then checkFullScreenSetting() end
-end)
+-- The game's variables as they change: the interface lock, transparency and click-through chatbox (for
+-- the windows), a dialogue box about to change (read at once), the full-screen dialogue setting.
+Event.VarTransmit.Subscribe("read_later_vars", guarded("vars", function(event)
+    WindowStyle.onVarTransmit(event)
+    if Capture.onVarTransmit(event) then checkFullScreenSetting() end
+end))
 
 -- Ribbon icon page in the client's Plugins window: a way back to the reader after closing it.
-Event.ContentLayerReady.Subscribe("read_later_content", function(e)
-    if launcher ~= nil then pcall(function() launcher:Destroy() end) end
-    local parent = e.component
+Event.ContentLayerReady.Subscribe("read_later_content", guarded("ribbon page", function(event)
+    if launcher ~= nil then launcher:Destroy() end
+    local parent = event.component
     launcher = PrettyUI.SimpleView.new(parent, { width = parent.width, height = parent.height })
     launcher:AddTitle("Read Later")
     launcher:AddText("Dialogue and books you read are saved here to read again later.")
-    launcher:AddText(#History.conversations .. " conversations, " .. #History.books .. " books saved for this character.")
+    launcher:AddText(#History.conversations .. " conversations, " .. #History.books
+        .. " books saved for this character.")
     launcher:AddSimpleButton("Open reader", function() Reader.show() end)
-end)
+end))
 
 useCurrentCharacter()
 checkFullScreenSetting()
@@ -293,7 +302,7 @@ function PluginShutdown()
     Event.MiniMenuEntrySelected.Unsubscribe("read_later_choice")
     Event.ChatMessage.Unsubscribe("read_later_chat")
     Event.OptionalPermissionChanged.Unsubscribe("read_later_permissions")
-    Event.KeyDown.Unsubscribe("read_later_choice")
+    Event.KeyDown.Unsubscribe("read_later_keys")
     Event.VarTransmit.Unsubscribe("read_later_vars")
     Event.ContentLayerReady.Unsubscribe("read_later_content")
     History.flush()
@@ -301,6 +310,9 @@ function PluginShutdown()
     Reader.destroy()
     ChatHeads.destroy()
     OptionButtons.finish(true) -- every moved game button, and the dialogue box, back in place
-    if launcher ~= nil then pcall(function() launcher:Destroy() end) launcher = nil end
+    if launcher ~= nil then
+        launcher:Destroy()
+        launcher = nil
+    end
     if Debug then Debug.shutdown() end
 end

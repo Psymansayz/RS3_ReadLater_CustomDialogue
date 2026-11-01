@@ -1,7 +1,8 @@
 var = { VarPlayer = setmetatable({}, { __index = function() return { value = 0 } end }) } -- unlocked, opaque
 config = { Cursor = setmetatable({}, { __index = function() return { id = 1 } end }) }
 ui = { Interfaces = { GetComponent = function() return {} end, GetInterface = function() return {} end } }
-id = { Component = {} }
+id = { Component = {}, VarPlayer = { TOPLEVEL_V2_SKINS_VARP = 3, TOPLEVEL_V2_CUSTOMIZATION_LOCK = -4,
+  TOPLEVEL_V2_TRANSPARENCY = 5 } }
 local W = require("src/ui/window_style")
 local function c(t) return t or { hidden = false, clickthrough = false, MoveToFront = function() end } end
 local win = {}
@@ -34,8 +35,10 @@ assert(W.chatboxClickThrough() == true, "27: on, with the lock")
 -- Its change reported, even with no window to restyle.
 local told = 0
 W.onSkinsChanged = function() told = told + 1 end
-W.onVarTransmit({ var = { configName = "TOPLEVEL_V2_SKINS_VARP" } })
+W.onVarTransmit({ var = { id = id.VarPlayer.TOPLEVEL_V2_SKINS_VARP } }) -- (compared by id, not name)
 assert(told == 1, "told when it changes")
+W.onVarTransmit({ var = { id = id.VarPlayer.TOPLEVEL_V2_TRANSPARENCY } })
+assert(told == 1, "another variable: not told")
 -- A window letting clicks through: its frame, background and scroll area (and the extras), not its
 -- controls; then back as it was.
 local extra = c()

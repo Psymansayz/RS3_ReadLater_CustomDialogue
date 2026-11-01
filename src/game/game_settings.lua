@@ -1,14 +1,15 @@
 -- The game's own interface settings, read from its variables (var.VarPlayer): the interface lock,
--- interface transparency and "click-through chatbox". Each read fails safe if its variable can't be read.
+-- interface transparency and "click-through chatbox". Each read fails safe if its variable can't be read
+-- (the game's variables are the one boundary here, so those reads are guarded).
 --
--- The game reports a change through Event.VarTransmit, by the variable's config name: changed(name)
--- says which of these it touches.
+-- The game reports a change through Event.VarTransmit: changed(varID) says which of these the variable
+-- with that id touches (ids are resolved once from id.VarPlayer; nothing compares a name at runtime).
 
 local GameSettings = {}
 
--- Workaround: the lock is the varbit TOPLEVEL_V2_CUSTOMIZATION_LOCK, or failing that bit value 2 of
--- TOPLEVEL_V2_SKINS_VARP, the variable VarTransmit actually reports when the lock is toggled (seen in game:
--- 25 unlocked, 27 locked).
+-- Workaround: toggling the lock makes VarTransmit report TOPLEVEL_V2_SKINS_VARP (seen in game: 25
+-- unlocked, 27 locked), not the lock's own varbit TOPLEVEL_V2_CUSTOMIZATION_LOCK; so the lock is read
+-- from the varbit, or failing that from bit value 2 of the skins variable, and both ids mean "lock".
 local LOCK_VAR = "TOPLEVEL_V2_CUSTOMIZATION_LOCK"
 local SKINS_VAR = "TOPLEVEL_V2_SKINS_VARP"
 local LOCK_BIT = 2
@@ -16,6 +17,12 @@ local LOCK_BIT = 2
 local CHATBOX_CLICKTHROUGH_BIT = 16
 -- Interface transparency: 0 (opaque) to 255 (most transparent).
 local TRANSPARENCY_VAR = "TOPLEVEL_V2_TRANSPARENCY"
+
+local function varID(name)
+    local ok, result = pcall(function() return id.VarPlayer[name] end)
+    return ok and type(result) == "number" and result or nil
+end
+local LOCK_ID, SKINS_ID, TRANSPARENCY_ID = varID(LOCK_VAR), varID(SKINS_VAR), varID(TRANSPARENCY_VAR)
 
 local function value(name)
     local ok, result = pcall(function() return var.VarPlayer[name].value end)
@@ -45,12 +52,13 @@ function GameSettings.chatboxClickThrough()
     return (skins & CHATBOX_CLICKTHROUGH_BIT) ~= 0
 end
 
--- Which settings a VarTransmit of the variable `name` may have changed: { lock, transparency, chatbox }.
-function GameSettings.changed(name)
+-- Which settings a VarTransmit of the variable with id `changedID` may have changed:
+-- { lock, transparency, chatbox }.
+function GameSettings.changed(changedID)
     return {
-        lock = name == LOCK_VAR or name == SKINS_VAR,
-        transparency = name == TRANSPARENCY_VAR,
-        chatbox = name == SKINS_VAR,
+        lock = changedID == LOCK_ID or changedID == SKINS_ID,
+        transparency = changedID == TRANSPARENCY_ID,
+        chatbox = changedID == SKINS_ID,
     }
 end
 

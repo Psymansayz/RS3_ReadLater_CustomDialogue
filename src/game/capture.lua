@@ -1,5 +1,6 @@
 -- Reads dialogue and book text from the game's own interfaces, once per server tick.
--- Interface and component ids were found with the probe (src/debug/probe.lua):
+-- Interfaces are known by id (fixed, seen in game with the probe, src/debug/probe.lua); their id.Interface
+-- names are kept beside them for the debug log only:
 --   CHAT_V2_LEFT (1184)   NPC line:     4 = speaker, 10 = text
 --   CHAT_V2_RIGHT (1191)  player line:  4 = speaker, 10 = text
 --   CHOICE_V2 (1188)      options:      3 = title (in a dynamic child), options and "1." numbers elsewhere
@@ -7,9 +8,11 @@
 --   MESSAGESCROLL (220)   scroll:       read generically (see Documents below)
 --   Other dialogue interfaces (CHAT_V2 overlays, CHAT_V3, message boxes, ...) are read generically.
 -- Before text arrives, labels hold placeholders ("Name", "(Text)", "X"); those reads are skipped.
+-- Every read of the game's components is guarded (pcall): they can change or go under us between frames.
 
 local GamePlayer = require("src/game/player")
 local TextClean = require("src/data/text_clean")
+local DocumentInterfaces = require("src/data/document_interfaces")
 local OptionButtons = require("src/game/option_buttons")
 
 local Capture = {}
@@ -45,30 +48,25 @@ local FINISHED_TICKS = 2
 
 local PLACEHOLDERS = { ["Name"] = true, ["(Text)"] = true, ["X"] = true }
 
-local function interfaceID(name, fallback)
-    local ok, value = pcall(function() return id.Interface[name] end)
-    return ok and type(value) == "number" and value or fallback
-end
-
 -- Speech. Specs with speakerID/textID have a verified layout; the others are read generically
 -- (see readGenericSpeech) until their layout is known. In debug builds, generic reads log each label's
 -- static id so the layout can be pinned down.
 local DIALOGUE = {
-    { name = "CHAT_V2_LEFT", fallbackID = 1184, role = "npc", speakerID = SPEAKER_ID, textID = TEXT_ID },
-    { name = "CHAT_V2_RIGHT", fallbackID = 1191, role = "player", speakerID = SPEAKER_ID, textID = TEXT_ID },
-    { name = "CHAT_V2_LEFT_OVERLAY", fallbackID = 1192, role = "npc" },
-    { name = "CHAT_V2_RIGHT_OVERLAY", fallbackID = 1131, role = "player" },
-    { name = "CHAT_V2_PAIR", fallbackID = 1187 },
-    { name = "CHAT_V3", fallbackID = 327 },
-    { name = "CHAT_V3_OVERLAY", fallbackID = 416 },
+    { interfaceID = 1184, name = "CHAT_V2_LEFT", role = "npc", speakerID = SPEAKER_ID, textID = TEXT_ID },
+    { interfaceID = 1191, name = "CHAT_V2_RIGHT", role = "player", speakerID = SPEAKER_ID, textID = TEXT_ID },
+    { interfaceID = 1192, name = "CHAT_V2_LEFT_OVERLAY", role = "npc" },
+    { interfaceID = 1131, name = "CHAT_V2_RIGHT_OVERLAY", role = "player" },
+    { interfaceID = 1187, name = "CHAT_V2_PAIR" },
+    { interfaceID = 327, name = "CHAT_V3" },
+    { interfaceID = 416, name = "CHAT_V3_OVERLAY" },
 }
 
 -- Message and item boxes have no speaker. Their component ids are a guess (unverified): every
 -- visible label is read, minus the continue prompt.
 local NARRATION = {
-    { name = "MESBOX_V2", fallbackID = 1186 },
-    { name = "OBJBOX_V2", fallbackID = 1189 },
-    { name = "OBJBOX_OVERLAY_V2", fallbackID = 1190 },
+    { interfaceID = 1186, name = "MESBOX_V2" },
+    { interfaceID = 1189, name = "OBJBOX_V2" },
+    { interfaceID = 1190, name = "OBJBOX_OVERLAY_V2" },
 }
 local NARRATION_SKIP = {
     ["Click here to continue"] = true, ["Click to continue"] = true, ["Continue"] = true,
@@ -76,13 +74,13 @@ local NARRATION_SKIP = {
 }
 
 local CHOICES = {
-    { name = "CHOICE_V2", fallbackID = 1188, titleID = 3 },
+    { interfaceID = 1188, name = "CHOICE_V2", titleID = 3 },
     -- Full-screen options (seen in game): 8 the prompt, 19 the player's name, the options made as
     -- dynamic labels in 22 (with their numbers).
     -- Workaround: it stays loaded and shown, without options, all through a full-screen conversation,
     -- so only options count.
-    { name = "CHAT_V3_CHOICE", fallbackID = 387, titleID = 8, skipIDs = { [19] = true } },
-    { name = "MULTICHOICE", fallbackID = 1692 },
+    { interfaceID = 387, name = "CHAT_V3_CHOICE", titleID = 8, skipIDs = { [19] = true } },
+    { interfaceID = 1692, name = "MULTICHOICE" },
 }
 local CHOICE_DEFAULT_TITLE = "Select an Option"
 -- Prompts that say nothing about the options (not kept as the line's text).
@@ -102,24 +100,37 @@ end
 local FULL_SCREEN_BOXES = { [327] = true, [387] = true, [416] = true }
 local reportedStyle = nil -- the style last reported to Capture.onDialogueStyle
 
--- The game's "use full screen dialogue boxes" setting: bit 23 of OPTION_TOGGLE3 (seen in game: it
--- went 8397073 <-> 8465 as the setting was toggled, set while on). VarTransmit reports it as it's
--- toggled. Returns nil if it can't be read.
-Capture.FULL_SCREEN_VAR = "OPTION_TOGGLE3"
+-- The game's "use full screen dialogue boxes" setting: bit 23 of the variable OPTION_TOGGLE3 (seen in
+-- game: it went 8397073 <-> 8465 as the setting was toggled, set while on). Returns nil if it can't be
+-- read (not transmitted yet).
 local FULL_SCREEN_BIT = 1 << 23
 
 function Capture.readFullScreenSetting()
-    local ok, value = pcall(function() return var.VarPlayer[Capture.FULL_SCREEN_VAR].value end)
+    local ok, value = pcall(function() return var.VarPlayer.OPTION_TOGGLE3.value end)
     if not ok or type(value) ~= "number" then return nil end
     return (math.tointeger(value) or math.floor(value)) & FULL_SCREEN_BIT ~= 0
 end
 
+-- The variables watched through Event.VarTransmit, by id (resolved once here from id.VarPlayer; compared
+-- by id, never by name): CHAT_V3_UPDATE_INTERFACE (8180), which the game sets as a dialogue box changes,
+-- so the box is read at once rather than on the next tick; and OPTION_TOGGLE3, the full-screen setting.
+local function varID(name, fallback)
+    local ok, value = pcall(function() return id.VarPlayer[name] end)
+    return ok and type(value) == "number" and value or fallback
+end
+local DIALOGUE_UPDATE_VAR = varID("CHAT_V3_UPDATE_INTERFACE", 8180)
+local FULL_SCREEN_VAR = varID("OPTION_TOGGLE3", nil)
+
+-- Event.VarTransmit. Returns true if the full-screen dialogue setting may have changed.
+function Capture.onVarTransmit(event)
+    local changed = event.var.id
+    if changed == DIALOGUE_UPDATE_VAR then Capture.requestPoll() end
+    return changed == FULL_SCREEN_VAR
+end
+
 local DIALOGUE_INTERFACES = {} -- interfaceID -> true, for telling "continue" clicks from others
 for _, list in ipairs({ DIALOGUE, NARRATION, CHOICES }) do
-    for _, spec in ipairs(list) do
-        spec.interfaceID = interfaceID(spec.name, spec.fallbackID)
-        DIALOGUE_INTERFACES[spec.interfaceID] = true
-    end
+    for _, spec in ipairs(list) do DIALOGUE_INTERFACES[spec.interfaceID] = true end
 end
 
 -- A generic speaker is the top label when it is short and doesn't read like a sentence.
@@ -241,7 +252,8 @@ function Capture.boxOnScreen()
                 for staticID = 0, 2 do
                     local control = get(spec.interfaceID, staticID)
                     local ok, shown = pcall(function()
-                        return control ~= nil and control.visibleGlobal == true and control.width > 0 and control.height > 0
+                        return control ~= nil and control.visibleGlobal == true
+                            and control.width > 0 and control.height > 0
                             and not (control.width >= screenWidth * 0.9 and control.height >= screenHeight * 0.9)
                     end)
                     if ok and shown then return spec.interfaceID end
@@ -272,7 +284,7 @@ local function choose(line, index)
     line.chosen = index
     line.speaker = playerName()
     OptionButtons.picked(line)
-    if Capture.debug then log("chose " .. index .. ": " .. line.options[index]) end
+    log("chose " .. index .. ": " .. line.options[index])
     if Capture.onChoiceMade then Capture.onChoiceMade(line) end
 end
 
@@ -409,8 +421,9 @@ local function pickFromClick(entry)
         return
     end
     -- 2. The one option whose label sits within the clicked component's rows (an option's button).
-    -- Workaround: positions are read now: the list is laid out again after its text arrives, so
-    -- positions from when it was captured can be stale. A click spanning several options is left to the next-line match.
+    -- Workaround: the list is laid out again after its text arrives, so positions from when it was
+    -- captured can be stale: they are read now. A click spanning several options is left to the
+    -- next-line match.
     if not ok or interfaceID ~= openChoice.interfaceID or type(y) ~= "number" then return end
     if type(height) ~= "number" then height = 0 end
     local within = nil
@@ -469,7 +482,8 @@ local function subjectOf(entry, entryType)
     from("obj", function() return entry.componentData.objConfig end) -- an item in an interface (the inventory)
     from("obj", function() return entry.objData.config end)           -- on the floor
     from("loc", function() return entry.locData.config end)           -- in the world
-    if (name == nil or name == "") and (entryType == ENTRY_INTERFACE or entryType == ENTRY_OBJ or entryType == ENTRY_LOC) then
+    local namedEntry = entryType == ENTRY_INTERFACE or entryType == ENTRY_OBJ or entryType == ENTRY_LOC
+    if (name == nil or name == "") and namedEntry then
         pcall(function() name = TextClean.plain(entry.subjectText) end)
     end
     name = type(name) == "string" and TextClean.plain(name) or ""
@@ -803,7 +817,7 @@ local function pollDialogue(serverTick)
             local fullScreen = FULL_SCREEN_BOXES[spec.interfaceID] == true
             if fullScreen ~= reportedStyle then
                 reportedStyle = fullScreen
-                if Capture.debug then log("the game shows " .. (fullScreen and "full-screen" or "legacy") .. " dialogue boxes") end
+                log("the game shows " .. (fullScreen and "full-screen" or "legacy") .. " dialogue boxes")
                 if Capture.onDialogueStyle then Capture.onDialogueStyle(fullScreen) end
             end
         else
@@ -837,20 +851,16 @@ end
 -- BOOK_BIG has a known layout. Every other document window is read generically: all visible
 -- labels, minus the frame title and buttons, split into pages by x and sorted into lines by y.
 -- The frame title of these windows sits in dynamic child 0.14 (seen on BOOK_BIG and MESSAGESCROLL).
+-- Which interfaces those are is saved data (src/data/document_interfaces.lua), found by the debug
+-- build's scan of the interface names (Capture.debug.documentScan). A generic read only counts once it
+-- holds MIN_DOCUMENT_CHARS of text, so a menu among them is ignored.
 
 local KNOWN_DOCUMENTS = {
     -- (75: its next page arrow, bottom right: shown while there are more pages, not on the last ones.
     -- Seen in its layout at pages 1-2, 3-4 and 5-6 of two books.)
-    { name = "BOOK_BIG", fallbackID = 960, titleID = 79, pageNumberIDs = { 77, 78 }, firstLine = 30, lastLine = 59,
+    { interfaceID = 960, name = "BOOK_BIG", titleID = 79, pageNumberIDs = { 77, 78 }, firstLine = 30, lastLine = 59,
         nextPageID = 75 },
-    { name = "MESSAGESCROLL", fallbackID = 220 },
 }
-
--- Other interfaces are watched when their name contains one of these words and none of the
--- excluded ones. A generic read only counts once it holds MIN_DOCUMENT_CHARS of text, so menus that
--- merely share a word with books are ignored.
-local DOCUMENT_WORDS = { "BOOK", "SCROLL", "PARCHMENT", "LETTER", "JOURNAL", "DIARY", "TOME" }
-local DOCUMENT_EXCLUDE = { "ABILITY_BOOK", "SPELLBOOK", "TOPLEVEL", "DROPDOWN", "TOOLTIP", "BOOKCASE", "SCROLLBAR" }
 local MIN_DOCUMENT_CHARS = 40
 local MAX_DOCUMENT_SCAN_ID = 200
 local MAX_DOCUMENT_GAP = 60
@@ -865,34 +875,24 @@ local SHORT_TITLE_LENGTH = 40
 local documents = nil              -- specs being watched, built on the first poll
 local lastDocumentSignature = {}   -- interfaceID -> signature of the last captured view
 
-local function containsAny(name, words)
-    for _, word in ipairs(words) do
-        if string.find(name, word, 1, true) then return true end
-    end
-    return false
-end
-
+-- The known layouts, then the saved generic ones; in debug builds, also every interface the name scan
+-- finds (so a document kind new to the list is still captured there, and reported to be added).
 local function buildDocuments()
     documents = {}
-    local seen = {}
+    local watched = {}
     for _, spec in ipairs(KNOWN_DOCUMENTS) do
-        spec.interfaceID = interfaceID(spec.name, spec.fallbackID)
-        seen[spec.interfaceID] = true
+        watched[spec.interfaceID] = true
         documents[#documents + 1] = spec
     end
-    pcall(function()
-        -- (iterating id.Interface yields number -> name; either order is accepted)
-        for k, v in pairs(id.Interface) do
-            local value, name = k, v
-            if type(k) ~= "number" then value, name = v, k end
-            name = tostring(name)
-            if type(value) == "number" and not seen[value]
-                and containsAny(name, DOCUMENT_WORDS) and not containsAny(name, DOCUMENT_EXCLUDE) then
-                seen[value] = true
-                documents[#documents + 1] = { name = name, interfaceID = value }
-            end
+    for documentID in pairs(DocumentInterfaces) do
+        if not watched[documentID] then
+            watched[documentID] = true
+            documents[#documents + 1] = { interfaceID = documentID, name = tostring(documentID) }
         end
-    end)
+    end
+    if Capture.debug then
+        for _, found in ipairs(Capture.debug.documentScan(watched)) do documents[#documents + 1] = found end
+    end
     table.sort(documents, function(a, b) return a.interfaceID < b.interfaceID end)
 end
 
@@ -1025,8 +1025,9 @@ end
 -- named after the item it was opened from (subject), if that's known and not generic itself; failing
 -- that, a single-page one is named after its first line as well.
 local function documentTitle(title, lines, hasNumbers, subject)
-    if (title == nil or GENERIC_TITLES[title]) and subject ~= nil and not GENERIC_TITLES[subject] then return subject end
-    if title ~= nil and (not GENERIC_TITLES[title] or hasNumbers) then return title end
+    local generic = title == nil or GENERIC_TITLES[title]
+    if generic and subject ~= nil and not GENERIC_TITLES[subject] then return subject end
+    if title ~= nil and (not generic or hasNumbers) then return title end
     local first = nil
     local sorted = {}
     for _, line in ipairs(lines) do sorted[#sorted + 1] = line end
@@ -1099,7 +1100,8 @@ local function pollDocuments()
         if isLoaded(interfaceID) then
             if documentSubject[interfaceID] == nil then -- just opened
                 local recent = lastSubject ~= nil and serverTicks - lastSubject.at <= SUBJECT_TICKS
-                documentSubject[interfaceID] = recent and { name = lastSubject.name, source = lastSubject.source } or false
+                documentSubject[interfaceID] = recent and { name = lastSubject.name, source = lastSubject.source }
+                    or false
                 if Capture.debug then
                     local subject = documentSubject[interfaceID]
                     log("document " .. spec.name .. " opened from: "
@@ -1156,9 +1158,7 @@ Capture.onChatIconSeen = nil -- function(): this character's typed chat was just
 local playerHasIcon = false
 
 local function knownChatIcon()
-    if playerHasIcon then return true end
-    local ok, known = pcall(function() return Capture.chatIconKnown ~= nil and Capture.chatIconKnown() end)
-    return ok and known == true
+    return playerHasIcon or (Capture.chatIconKnown ~= nil and Capture.chatIconKnown() == true)
 end
 
 -- An icon in front of a filtered sender name: an image tag, or the gap it leaves where the tag is
@@ -1223,7 +1223,7 @@ function Capture.onChatMessage(e)
         -- title but never the icon ("Hardcore Ironwoman Name").
         local icon = hasIcon(filtered)
         if icon then
-            if not playerHasIcon and Capture.onChatIconSeen then pcall(Capture.onChatIconSeen) end
+            if not playerHasIcon and Capture.onChatIconSeen then Capture.onChatIconSeen() end
             playerHasIcon = true
             return
         end
