@@ -102,7 +102,9 @@ end
 local function hideActive()
     if not State.active.shown then return end
     State.active.shown = false
+    print("[read_later] ACTIVEDBG|hide start, dragging " .. tostring(State.active.window.dragFeedback ~= nil))
     WindowStyle.hide(State.active.window)
+    print("[read_later] ACTIVEDBG|hide done, root hidden " .. tostring(State.active.window.root.hidden))
 end
 
 -- The window's title: who is speaking in the box on screen, coloured as their name is in the
@@ -349,6 +351,16 @@ local function tickActive(dt)
     end
     local wanted = State.activeWindowOn()
         and (values.activeWindowAlways == true or State.active.boxGoneFor < ACTIVE_HIDE_DELAY)
+    do -- TEMPORARY debug: why the window stays up when a drag is going on as the dialogue ends
+        local w = State.active.window
+        local report = ("box %s, wanted %s, shown %s, root hidden %s, dragging %s"):format(
+            tostring(Reader.boxOnScreen and Reader.boxOnScreen()), tostring(wanted), tostring(State.active.shown),
+            tostring(w and w.root.hidden), tostring(w and w.dragFeedback ~= nil))
+        if report ~= State.active.debugReport then
+            State.active.debugReport = report
+            print("[read_later] ACTIVEDBG|" .. report)
+        end
+    end
     if not wanted then
         if State.active.window ~= nil then hideActive() end
         return
