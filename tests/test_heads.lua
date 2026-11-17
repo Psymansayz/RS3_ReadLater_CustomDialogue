@@ -6,7 +6,12 @@ local function label(text, y) return { type = LABEL, visibleGlobal = true, conte
 local function model(t, id1, anim) return { type = MODEL, visibleGlobal = true, modelType = t, modelID1 = id1, animID = anim,
   viewDistance = 2150, xyGlobal = { x = 0, y = 0 }, IterateDynamicComponents = function() end } end
 function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
-function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
+-- A box's outer component (0) sits in the game's chat area (interface 1477), as boxes on screen do.
+function ui.Interfaces:GetComponent(i, s)
+    local control = interfaces[i] and interfaces[i][s] or nil
+    if control == nil and s == 0 and interfaces[i] then control = { interfaceID = i, parent = { interfaceID = 1477 } } end
+    return control
+end
 id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
 Player = { GetEntity = function() return { displayName = "Mage Lady" } end }
 local names = { [100] = "Snotgut", [200] = "Scrambles", [19785] = "Elen", [300] = "null" }

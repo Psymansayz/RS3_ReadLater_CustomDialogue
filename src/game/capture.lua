@@ -198,6 +198,30 @@ local function isLoaded(interface)
     return ok and loaded
 end
 
+-- A dialogue box loaded and in the game's interface tree: its first outer component's parents lead out
+-- of its own interface (into the chat area that holds it).
+-- Workaround: a box the game has closed can stay loaded but detached from its chat area, still reporting
+-- itself and its text visible; it counted as shown until the next dialogue, so the current dialogue's
+-- window never hid. A detached box's parents end inside it.
+local function isAttachedBox(interface)
+    if not isLoaded(interface) then return false end
+    local ok, attached = pcall(function()
+        for staticID = 0, 2 do
+            local control = ui.Interfaces:GetComponent(interface, staticID)
+            if control ~= nil then
+                local parent = control.parent
+                while parent ~= nil do
+                    if parent.interfaceID ~= interface then return true end
+                    parent = parent.parent
+                end
+                return false
+            end
+        end
+        return false
+    end)
+    return ok and attached
+end
+
 -- Every visible label in an interface (static ids 0..MAX_SCAN_ID and their dynamic children),
 -- skipping the static ids in `skip`, as { staticID, text, x, y, height } in reading order.
 local function visibleLabels(interface, skip)
@@ -238,7 +262,7 @@ local conversationOpen = false
 -- The dialogue box on screen now, by a quick look (its outer components shown), before its text
 -- is read: its interface id, or nil. Called every frame (OptionButtons.seen).
 -- Workaround: a box the game opens without showing (a message box between two others) reports itself
--- shown but empty (0x0) or as big as the screen: those don't count.
+-- shown but empty (0x0) or as big as the screen: those don't count, nor do detached ones (isAttachedBox).
 function Capture.boxOnScreen()
     local okScreen, screenWidth, screenHeight = pcall(function()
         local area = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
@@ -247,7 +271,7 @@ function Capture.boxOnScreen()
     if not okScreen then screenWidth, screenHeight = math.huge, math.huge end
     for _, list in ipairs({ DIALOGUE, NARRATION, CHOICES }) do
         for _, spec in ipairs(list) do
-            if isLoaded(spec.interfaceID) then
+            if isAttachedBox(spec.interfaceID) then
                 for staticID = 0, 2 do
                     local control = get(spec.interfaceID, staticID)
                     local ok, shown = pcall(function()
@@ -807,7 +831,7 @@ local function pollDialogue(serverTick)
     -- Dialogue interfaces can stay loaded, hidden or empty, between conversations, so only shown
     -- dialogue counts as open, and anything else forgets the last line (saying it again is new speech).
     local function check(spec, enabled, poll)
-        if isLoaded(spec.interfaceID) and enabled and poll(spec) then
+        if enabled and isAttachedBox(spec.interfaceID) and poll(spec) then
             anyOpen = true
             if shownInterface == nil then
                 shownInterface, shownContinue = spec.interfaceID, poll ~= pollChoice
