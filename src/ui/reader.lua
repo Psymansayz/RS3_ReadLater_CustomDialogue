@@ -252,8 +252,20 @@ local function buildTab(key, page, host)
     end
 end
 
+local function anySeparateOpen()
+    for _, own in pairs(State.separate) do
+        if own.closed ~= true then return true end
+    end
+    return false
+end
+
+local function closeReader()
+    State.wantOpen, State.readerClosed = false, false
+    Settings.set("windowOpen", false)
+end
+
 -- A separate tab's window, where it was (kept on the screen). Its X closes it till the reader is next
--- opened (Reader.show).
+-- opened (Reader.show), and the reader with it if the reader was already closed.
 local function createSeparate(parent, tab)
     local saved = Settings.values[tab.geometry]
     local x, y, width, height = Settings.fitToScreen(saved.x, saved.y, saved.width, saved.height,
@@ -266,7 +278,10 @@ local function createSeparate(parent, tab)
         minWidth = WindowStyle.MIN_WIDTH, minHeight = minHeight,
         resizable = true,
         scrollable = true,
-        onClose = function() own.closed = true end,
+        onClose = function()
+            own.closed = true
+            if State.readerClosed and not anySeparateOpen() then closeReader() end
+        end,
     })
     WindowStyle.attach(own.window)
     -- (with no title bar: moved by its top edge)
@@ -303,7 +318,9 @@ local function create()
         resizable = true,
         scrollable = false,
         -- With more than one tab, only the tab shown is closed (until the reader's next opened: Reader.show):
-        -- the reader made again without it, on the next frame. The last one closes the reader.
+        -- the reader made again without it, on the next frame. The last one closes the reader, but while a
+        -- tab's own window is still open only the reader is hidden: that window (where the dialogue may be
+        -- picked, with "replace native dialogue UI") stays in use.
         onClose = function()
             if #State.tabKeys > 1 then
                 Reader.closedTabs[State.openTabKey] = true
@@ -316,8 +333,11 @@ local function create()
                 State.layoutPending = true
                 return
             end
-            State.wantOpen = false
-            Settings.set("windowOpen", false)
+            if anySeparateOpen() then
+                State.readerClosed = true
+                return
+            end
+            closeReader()
         end,
     })
 
@@ -371,6 +391,7 @@ local function create()
     -- (with no title bar: moved by its top edge)
     if Settings.values.hideTitleBars == true then WindowStyle.addMoveGrip(State.window, "the reader") end
     State.applyClickThrough()
+    if State.readerClosed then WindowStyle.hide(State.window) end
     return true
 end
 
@@ -380,7 +401,7 @@ end
 
 -- Opens the window now, or as soon as the game interface exists.
 function Reader.show()
-    State.wantOpen = true
+    State.wantOpen, State.readerClosed = true, false
     Settings.set("windowOpen", true)
     -- (tabs closed with its X back: the reader made again with them)
     if next(Reader.closedTabs) ~= nil then

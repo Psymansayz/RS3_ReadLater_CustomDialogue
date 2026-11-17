@@ -226,7 +226,31 @@ box.options.onChange(box, nil, "separateBooks", true)
 Reader.tick(0.05)
 assert(labels() == "Settings", "only Settings: " .. labels())
 assert(live("Books") ~= nil and live("Dialogue") ~= nil, "two windows of their own")
+-- Issue #3: the reader's last tab (Settings) closed while the Dialogue window stays open hides only the
+-- reader; the dialogue is still picked in the Dialogue window, also after the windows are made again.
+local State = require("src/ui/reader_state")
+Settings.values.activeDialogueWindow = false -- (with it on, the dialogue is picked in that window)
+local reader = live("Read Later")
+reader.options.onClose()
+reader.root.hidden = true
+assert(Settings.values.windowOpen == true, "the reader still wanted")
+local target, _, shown = State.liveTarget()
+assert(target == live("Dialogue"), "picked in the Dialogue window")
+assert(shown == true, "the Dialogue window counts as shown")
+Reader.rebuild()
+for _ = 1, 3 do Reader.tick(0.5) end
+assert(live("Read Later").root.hidden == true, "the reader stays hidden when made again")
+target, _, shown = State.liveTarget()
+assert(target == live("Dialogue") and shown == true, "still picked in the Dialogue window")
+-- Then the last own window closed: the reader closed too.
+live("Books").options.onClose()
+assert(Settings.values.windowOpen == true, "one window still open")
+live("Dialogue").options.onClose()
+assert(Settings.values.windowOpen == false, "every window closed: the reader closed")
+assert(select(3, State.liveTarget()) == false, "nothing shown")
 -- Its X closes it; opening the reader brings it back.
+Reader.show()
+assert(live("Read Later").root.hidden ~= true, "the reader back")
 dialogue = live("Dialogue")
 dialogue.options.onClose()
 dialogue.root.hidden = true

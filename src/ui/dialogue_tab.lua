@@ -679,7 +679,8 @@ function Reader.tickDialogueFlash(dt)
     local thing, kind = nil, nil
     local target, own = Reader.targetKey(), State.separate.dialogue
     local open = State.wantOpen
-        and (target == "reader" or (target == "separate:dialogue" and own ~= nil and own.closed ~= true))
+        and ((target == "reader" and not State.readerClosed)
+            or (target == "separate:dialogue" and own ~= nil and own.closed ~= true))
     local boxShown = Reader.boxOnScreen ~= nil and Reader.boxOnScreen() ~= nil
     if open and OptionButtons.enabled and State.dialogueFlow ~= nil and boxShown then
         if target == "reader" and State.openTabKey ~= "dialogue" then

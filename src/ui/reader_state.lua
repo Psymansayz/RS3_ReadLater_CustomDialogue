@@ -18,6 +18,7 @@ State.tabKeys = {}           -- the reader's tab index -> key
 State.separate = {}          -- key -> { window, tab, size, closed }: a tab in a window of its own
 State.openTabKey = "dialogue" -- the reader's tab shown (kept when it's made again)
 State.wantOpen = false       -- the reader should be open (made again when it can be)
+State.readerClosed = false   -- its last tab closed while a tab's own window stays open: only the reader hidden
 State.sinceOpenAttempt = State.OPEN_RETRY
 State.layoutPending = false  -- a tab made separate or put back, or closed: the windows made again on the next frame
 State.titleBarsChanged = false -- "hide title bars" changed: the windows made again on the next frame
@@ -190,7 +191,8 @@ local function liveTarget()
     local own = State.separate.dialogue
     if own ~= nil then return own.window, State.dialogueFlow, State.wantOpen and own.closed ~= true end
     -- (the Dialogue tab closed with the reader's X: not shown; the game's box comes back)
-    return State.window, State.dialogueFlow, State.wantOpen and State.window ~= nil and State.dialogueFlow ~= nil
+    return State.window, State.dialogueFlow,
+        State.wantOpen and not State.readerClosed and State.window ~= nil and State.dialogueFlow ~= nil
 end
 
 -- The page's scroll wheel handler bound to one of our components on it (PrettyUI's own forwarding id), so
