@@ -3,7 +3,6 @@
 --     for the one the dialogue is picked in (WindowStyle.onTop), in the top plugin layer above them;
 --   * background opacity follows the game's interface transparency setting;
 --   * the game's "lock interface" setting stops moving and resizing;
---   * resize cursors on the edges and bigger corner resize areas;
 --   * optionally invisible and click-through, all but their contents (the chat head panels);
 --   * shown and hidden as they come and go (WindowStyle.show, WindowStyle.hide).
 -- Windows are attached once created; Event.VarTransmit (wired in main.lua) updates them all.
@@ -67,104 +66,6 @@ function WindowStyle.bringToFront(window)
     if window.moveGrip ~= nil then window.moveGrip.layer:MoveToFront() end
 end
 
--- Native resize cursors for PrettyUI's eight edge handles (window.resize.handles). Which diagonal
--- is which is unverified.
-local RESIZE_CURSORS = {
-    n = "TOPLEVEL_V2_SCALE_VERT", s = "TOPLEVEL_V2_SCALE_VERT",
-    e = "TOPLEVEL_V2_SCALE_HORZ", w = "TOPLEVEL_V2_SCALE_HORZ",
-    nw = "TOPLEVEL_V2_SCALE_DIAG_1", se = "TOPLEVEL_V2_SCALE_DIAG_1",
-    ne = "TOPLEVEL_V2_SCALE_DIAG_2", sw = "TOPLEVEL_V2_SCALE_DIAG_2",
-}
-
--- Bigger corner resize areas: CORNER_SIZE corners, edges shortened to match.
--- Workaround: PrettyUI's handles straddle the window edge by RESIZE_BORDER with 10x10 corners, and it
--- re-places them every client logic tick, so the window's _Refresh is replaced by a copy of PrettyUI
--- 1.2.0's (src/core/resize.lua, unchanged in 1.2.1). Handles are only moved when the layout changes.
--- Limitation: tied to PrettyUI's internals; on any error it falls back to PrettyUI's own layout.
-local RESIZE_BORDER = 5
-local CORNER_SIZE = 16
-local HANDLE_ORDER = { "n", "s", "e", "w", "nw", "ne", "sw", "se" }
-local EDGES = {
-    n = { north = true }, s = { south = true }, e = { east = true }, w = { west = true },
-    nw = { north = true, west = true }, ne = { north = true, east = true },
-    sw = { south = true, west = true }, se = { south = true, east = true },
-}
-
-local function placeHandle(resize, key, x, y, width, height, visible, raise)
-    local handle = resize.handles[key]
-    local enabled = visible and width > 0 and height > 0
-    if handle.hidden ~= not enabled then handle.hidden = not enabled end
-    if handle.enabled ~= enabled then
-        handle.enabled = enabled
-        handle.clickthrough = not enabled
-    end
-    if resize.restoreHandle == handle or handle.x ~= x or handle.y ~= y then handle:SetPos(x, y) end
-    if resize.restoreHandle == handle or handle.width ~= width or handle.height ~= height then
-        handle:SetSize(width, height)
-    end
-    if enabled and raise then handle:MoveToFront() end
-end
-
-local function refreshResize(self, raise)
-    if self.applying or self.root == nil then return end
-    if ui.Interfaces:GetInterface(self.interfaceID) == nil then
-        self:Destroy()
-        return
-    end
-    local visible = self.enabled and not self.root.hidden and self.root.visibleGlobal ~= false and self.isVisible()
-    if not visible then self:_Clear() end
-    local root = self.root
-    local x, y, width, height = root.x, root.y, root.width, root.height
-    local drag = self.dragState
-    local expanded = drag and drag.captureExpanded
-    local localVisible = visible and not expanded
-    local border = RESIZE_BORDER
-    -- Corners never take more than half of a side, so tiny windows keep some edge.
-    local corner = math.max(border * 2,
-        math.min(CORNER_SIZE, (width + border * 2) // 2, (height + border * 2) // 2))
-    local left, top = x - border, y - border
-    local right, bottom = x + width + border - corner, y + height + border - corner
-    local horizontal = math.max(0, width + border * 2 - corner * 2)
-    local vertical = math.max(0, height + border * 2 - corner * 2)
-    for _, key in ipairs(HANDLE_ORDER) do
-        if not expanded or key ~= drag.edge then
-            local edge = EDGES[key]
-            local hx, hy, hw, hh
-            if (edge.north or edge.south) and (edge.east or edge.west) then
-                hx, hy, hw, hh = edge.west and left or right, edge.north and top or bottom, corner, corner
-            elseif edge.north or edge.south then
-                hx, hy, hw, hh = left + corner, edge.north and top or y + height - border, horizontal, border * 2
-            else
-                hx, hy, hw, hh = edge.west and left or x + width - border, top + corner, border * 2, vertical
-            end
-            -- A window moved by its top edge (a move grip) has no top resize handle there.
-            placeHandle(self, key, hx, hy, hw, hh, localVisible and not (key == "n" and self.moveByTop), raise)
-        end
-    end
-    self.restoreHandle = nil
-    if expanded and raise then drag.component:MoveToFront() end
-    if self.feedback then
-        self.feedback:Update()
-        if raise then self.feedback.active:MoveToFront() end
-    end
-end
-
-local function enlargeResizeCorners(window)
-    local resize = window.resize
-    if resize == nil or resize.handles == nil then return end
-    local original = resize._Refresh
-    -- PrettyUI refreshes every window's handles in one loop; on any error go back to its own layout.
-    resize._Refresh = function(self, raise)
-        local ok, err = pcall(refreshResize, self, raise)
-        if not ok then
-            print("[read_later] resize corners disabled: " .. tostring(err))
-            self._Refresh = original
-            return original(self, raise)
-        end
-    end
-    resize:Refresh()
-end
-
 -- The game's cursor by name, or nil (the game's cursor table is the boundary here).
 local function cursorID(name)
     local ok, value = pcall(function() return config.Cursor[name].id end)
@@ -177,8 +78,8 @@ local function setHandleCursor(handle, cursor)
     if cursor then handle.opConfig:SetOpCursor(0, cursor) end
 end
 
--- Locked: no resizing, no moving by the title bar, no cursors. Unlocked: both back on and resize cursors
--- on the edges. Called when a window opens or is shown and when the lock var changes.
+-- Locked: no resizing, no moving by the title bar. Unlocked: both back on. Called when a window opens or
+-- is shown and when the lock var changes.
 -- Workaround: PrettyUI turns resizing off during a title drag and back on after it, and Window:Show shows
 -- the title drag layer again; so while locked the title drag is hidden, and resizing is only turned back
 -- on when the lock is released.
@@ -198,10 +99,6 @@ local function applyLayoutLock(window, state, force)
         if titleDrag ~= nil then titleDrag.hidden = window.root.hidden == true end
     end
     state.lock = locked
-    for key, name in pairs(RESIZE_CURSORS) do
-        local handle = resize.handles[key]
-        if handle ~= nil then setHandleCursor(handle, not locked and cursorID(name) or nil) end
-    end
 end
 
 -- Background opacity follows the game's interface transparency setting, re-read when a window opens and
@@ -298,7 +195,6 @@ function WindowStyle.attach(window)
     local state = {}
     windows[window] = state
     WindowStyle.bringToFront(window)
-    enlargeResizeCorners(window)
     applyLayoutLock(window, state, true)
     applyOpacity(window, state, true)
 end
@@ -337,11 +233,13 @@ function WindowStyle.detach(window)
 end
 
 -- Workaround: a window with no title bar has nothing to drag it by (PrettyUI windows move only by their
--- title bar), so its top border is a grip instead: it moves the window, and the top resize handle there is
--- dropped (the corners, sides and bottom still resize). Over the top border only, between the corner
--- handles, from just outside the window, with the move cursor. Off while the window is hidden, the
--- interface locked, or the window invisible (ghost). While dragging it covers the whole screen, as
--- PrettyUI's title drag does, so the mouse can't slip off it. WindowStyle.tick keeps it in place.
+-- title bar), so its top border is a grip instead: it moves the window. Over the top border only, between
+-- the corner resize handles, from just outside the window, with the move cursor; raised every frame, so it
+-- covers PrettyUI's top resize handle there (the corners, sides and bottom still resize). Off while the
+-- window is hidden, the interface locked, or the window invisible (ghost). While dragging it covers the
+-- whole screen, as PrettyUI's title drag does, so the mouse can't slip off it. WindowStyle.tick keeps it in place.
+local RESIZE_BORDER = 5 -- how far PrettyUI's resize handles reach outside the window
+local CORNER_SIZE = 16 -- left to the corner resize handles at each end
 local GRIP_HEIGHT = RESIZE_BORDER + 8 -- (PrettyUI's border is 8)
 local grips = setmetatable({}, { __mode = "k" }) -- grip -> true
 
@@ -394,10 +292,6 @@ function Grip:Destroy()
     grips[self] = nil
     self.layer:Destroy()
     self.window.moveGrip = nil
-    if self.window.resize ~= nil then
-        self.window.resize.moveByTop = nil
-        self.window.resize:Refresh()
-    end
 end
 
 -- name: what the window is, for the debug log.
@@ -416,10 +310,6 @@ function WindowStyle.addMoveGrip(window, name)
     end
     window.moveGrip = grip
     grips[grip] = true
-    if window.resize ~= nil then
-        window.resize.moveByTop = true
-        window.resize:Refresh()
-    end
     layer:Subscribe(ui.Hook.ONCLICK, function(component, x, y)
         local raw = Mouse.GetPosition()
         log("move grip of " .. grip.name .. " pressed" .. (raw == nil and " (no mouse position)" or ""))

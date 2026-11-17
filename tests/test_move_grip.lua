@@ -1,4 +1,4 @@
--- Windows without title bars: moved by a grip on their top border (no top resize handle there),
+-- Windows without title bars: moved by a grip on their top border,
 -- off while hidden, locked or ghosted, gone when detached. And the tabs have no hover cursor.
 local CompMT = {}
 CompMT.__index = {
@@ -51,7 +51,6 @@ WindowStyle.attach(window)
 local grip = WindowStyle.addMoveGrip(window)
 check(grip ~= nil and window.moveGrip == grip, "grip made")
 check(WindowStyle.addMoveGrip(window) == grip, "made once")
-check(window.resize.moveByTop == true and refreshed > 0, "top resize handle dropped (moveByTop, handles refreshed)")
 local layer = grip.layer
 check(layer.x == 216 and layer.y == 295, "over the top border, between the corners: " .. layer.x .. "," .. layer.y)
 check(layer.width == 368 and layer.height == 13, "size " .. layer.width .. "x" .. layer.height)
@@ -98,7 +97,7 @@ WindowStyle.tick()
 
 -- Detached: gone, and the top handle back.
 WindowStyle.detach(window)
-check(layer.destroyed == true and window.moveGrip == nil and window.resize.moveByTop == nil, "removed on detach")
+check(layer.destroyed == true and window.moveGrip == nil, "removed on detach")
 
 -- The reader's tabs: no hover cursor (PrettyUI's green arrow).
 local src = io.open(ROOT .. "/src/ui/reader.lua"):read("a")
