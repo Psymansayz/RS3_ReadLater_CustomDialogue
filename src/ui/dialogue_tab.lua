@@ -495,13 +495,12 @@ manuallyOpen[WELCOME] = true
 -- Where the Dialogue tab is being read, kept as the reader rebuilds: at the end where new things appear
 -- (stick: it follows them), or else the conversation panel at the top of the view and how far down from
 -- the view's top it starts (offset, negative if it starts above it), so new conversations above it
--- don't push the text being read away. Panels are known by their saved id and start time (the same
--- across a reload of the history, unlike the tables). savedView keeps it while the window is made again
+-- don't push the text being read away. Panels are known by their saved id (the same across a reload of
+-- the history, unlike the tables). savedView keeps it while the window is made again
 -- (logout, world hop, a change of the game's dialogue style), for the next one.
 
 local function panelKey(conversation)
-    if conversation.id == nil then return conversation end
-    return tostring(conversation.id) .. ":" .. tostring(conversation.startedAt)
+    return conversation.id or conversation
 end
 
 local function captureView(flow)

@@ -12,6 +12,8 @@ assert(not H.prune(2, isGoing), "nothing more")
 assert(H.prune(0, isGoing) and #H.conversations == 1 and H.conversations[1] == H.currentConversation(), "only the one going")
 going = false
 assert(H.prune(0, isGoing) and #H.conversations == 0 and H.currentConversation() == nil, "ended: deleted")
+-- The most kept is set in one place (Settings.KEEP_MAX); the setting starts there.
 local S = require("src/data/settings")
-assert(S.KEEP_MAX == 200, "at most 200")
+S.load()
+assert(S.KEEP_MAX == 200 and S.values.conversationsKept == S.KEEP_MAX, "at most 200, the default")
 print("ok")

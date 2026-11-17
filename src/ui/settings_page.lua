@@ -79,8 +79,7 @@ local function isSelected(eventType)
 end
 
 -- Shown under "Replace native dialogue UI" while the game uses full-screen dialogue boxes.
-local FULL_SCREEN_NOTE = "Not available while the game's \"Use full screen dialogue boxes\" setting is on (in the "
-    .. "game's settings). Turn that off to use it; this unlocks once a dialogue box shows in the game's other style."
+local FULL_SCREEN_NOTE = "Not available while the game's \"Use full screen dialogue boxes\" setting is enabled"
 
 -- The Settings tab's categories (see buildSettings).
 local sections = { open = {}, pending = false } -- open: key -> true (open); pending: to be made again
@@ -459,8 +458,8 @@ local function buildSettings(page)
                 end
             end,
         })
-        info("0 deletes each conversation when it ends; at most " .. Settings.KEEP_MAX .. ", after which the oldest "
-            .. "goes. Saved separately for each character.")
+        info("0 deletes each conversation when it ends; at most " .. Settings.KEEP_MAX
+            .. ", after which the oldest goes. Saved separately for each character.")
         page:AddSimpleButton("Clear dialogue", function()
             confirm("Clear dialogue", "Delete all saved dialogue for this character?", function()
                 History.clearDialogue()

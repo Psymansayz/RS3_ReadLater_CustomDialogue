@@ -3,7 +3,8 @@
 
 local Settings = {}
 
--- The most finished conversations kept (as many as the history holds: History.MAX_CONVERSATIONS).
+-- The most conversations kept: the history holds no more, and the "conversations kept" setting offers no
+-- more. (Set here only; src/data/history.lua reads it.)
 Settings.KEEP_MAX = 200
 
 local KEY = "settings"
@@ -93,7 +94,7 @@ local DEFAULTS = {
     captureMessages = true,     -- game messages outside a conversation
     captureNarration = true,    -- narration outside a conversation
     captureChatbox = true,      -- NPC dialogue in the chatbox (needs the chatAccess permission)
-    conversationsKept = 200,    -- finished conversations kept (0 to 200)
+    conversationsKept = Settings.KEEP_MAX, -- finished conversations kept (0 to KEEP_MAX)
     gameFullScreenDialogue = false, -- the game's "use full screen dialogue boxes" is on, as last seen
     pickOptionsInReader = true, -- "replace native dialogue UI"
     activeDialogueWindow = true, -- "show the current dialogue in its own window"
@@ -156,11 +157,6 @@ local function migrate(values, stored)
     if stored.nameSize == nil and type(stored.size) == "number" then values.nameSize = stored.size end
     -- "same as text (bold)", no longer offered: the default
     if values.nameFamily == Settings.SAME_FAMILY then values.nameFamily = DEFAULTS.nameFamily end
-    -- "keepConversations": 0 to 99, or 100 and up for all
-    local old = tonumber(stored.keepConversations)
-    if stored.conversationsKept == nil and old ~= nil then
-        values.conversationsKept = old >= 100 and Settings.KEEP_MAX or math.max(0, math.floor(old))
-    end
 end
 
 -- Loading and saving

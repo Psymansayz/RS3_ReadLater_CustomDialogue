@@ -12,17 +12,17 @@ PersistentDB = {
 local function reset() writes, deletes = {}, {} end
 local function count() local n = 0 for _ in pairs(store) do n = n + 1 end return n end
 
--- An old save (one entry with everything) is split up on load.
-store["history:Zez"] = {
-    conversations = { { title = "Hans", lines = { { role = "npc", speaker = "Hans", text = "Hi." } } },
-        { title = "Bob", lines = { { role = "npc", speaker = "Bob", text = "Axes!" } } } },
-    books = { { title = "Diary", pages = { { number = 1, paragraphs = { { text = "Day one." } } } } } },
-    chatIcon = true,
-}
+-- Two conversations and a book, saved: an entry each, and the index listing them.
 local H = require("src/data/history")
 H.load("Zez")
-assert(#H.conversations == 2 and #H.books == 1 and H.chatIcon, "old save loaded")
-assert(store["history:Zez"].version == 2, "index written")
+assert(#H.conversations == 0 and #H.books == 0 and not H.chatIcon, "nothing saved yet")
+H.addLine({ role = "npc", speaker = "Hans", text = "Hi." }, true)
+H.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
+H.setBookPage("Diary", 1, { { text = "Day one." } })
+H.setChatIcon()
+H.flush()
+H.load("Zez")
+assert(#H.conversations == 2 and #H.books == 1 and H.chatIcon, "saved and loaded")
 assert(store["history:Zez:c:1"].title == "Hans" and store["history:Zez:c:2"].title == "Bob", "a conversation per entry")
 assert(store["history:Zez:b:3"].title == "Diary", "a book per entry")
 assert(store["history:Zez"].conversations[2] == 2 and store["history:Zez"].books[1] == 3 and store["history:Zez"].chatIcon, "index lists them")
@@ -101,16 +101,6 @@ H.flush()
 for k in pairs(store) do assert(not k:find("^history:Zez:"), "left behind: " .. k) end
 assert(store["history:Other:c:1"] ~= nil, "the other character's kept")
 
--- Settings: an old "keep" value carries over; 100 and up (infinity) becomes 200.
-local function settingsWith(old)
-    package.loaded["src/data/settings"] = nil
-    store.settings = { keepConversations = old }
-    local S = require("src/data/settings")
-    S.load()
-    return S.values.conversationsKept
-end
-assert(settingsWith(100) == 200 and settingsWith(150) == 200, "infinity: 200")
-assert(settingsWith(7) == 7 and settingsWith(0) == 0, "a number kept")
 package.loaded["src/data/settings"] = nil
 store.settings = nil
 local S = require("src/data/settings")
