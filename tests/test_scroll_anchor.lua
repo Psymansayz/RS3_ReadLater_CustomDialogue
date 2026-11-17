@@ -58,7 +58,6 @@ package.loaded["src/ui/window_style"] = {
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
-    chatboxClickThrough = function() return CHATBOX_CLICK_THROUGH end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
     MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
 }
@@ -77,6 +76,7 @@ local function window(parent, o)
         Refresh = function() end }
     w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
     w.Show = function(self) self.root.hidden = false end
+    w.Hide = function(self) self.root.hidden = true end
     w.SetContentHeight = function() end
     w.SetScrollPosition = function() end
     w._SyncOverlays = function() end
@@ -157,15 +157,15 @@ local pages = { page(), page(), page() }
 local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = function() return 200 end }, Tooltip = { attach = function() return nil end },
     -- (the search bar: a text field and the glass)
     TextField = { new = function(parent, o)
-        local f = { root = comp(parent), o = o, text = o.text or "" }
+        local f = { root = comp(parent), o = o, text = o.text or "", Destroy = function() end }
         f.GetText = function(self) return self.text end
         return f
     end },
-    SpriteButton = { new = function(parent, name) return { root = comp(parent), name = name } end },
-    Tabs = { new = function() return { GetPage = function(_, i) return pages[i] end } end } }
+    SpriteButton = { new = function(parent, name) return { root = comp(parent), Destroy = function() end, name = name } end },
+    Tabs = { new = function() return { GetPage = function(_, i) return pages[i] end, Destroy = function(self) self.destroyed = true end } end } }
 local Settings = require("src/data/settings")
 Settings.load()
-CHATBOX_CLICK_THROUGH = true -- the game's "click-through chatbox" on
+Settings.values.readerClickThrough = true -- "let clicks through the reader" on
 local History = require("src/data/history")
 History.load("x")
 Settings.values.newestOnTop = true

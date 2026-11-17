@@ -35,6 +35,8 @@ id = { Interface = setmetatable({}, { __index = function(_, k) return ({ MESSAGE
   return next, t, nil end }) }
 
 os = nil -- (the game's Lua has none)
+id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1477 << 16 | 2 }
+id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 local C = require("src/game/capture")
 local got = {}
 C.onBookPage = function(title, number, paragraphs, more, source) got[#got + 1] = { title = title, number = number, paragraphs = paragraphs, more = more, source = source } end
@@ -111,6 +113,12 @@ interfaces[960] = book
 got = {}
 C.poll()
 assert(#got == 2 and got[1].more == false, "the last pages: no more")
+-- The arrow showing a tick after the text, nothing else changed: sent again, now with more pages.
+book[75].visibleGlobal = true
+got = {}
+C.poll()
+assert(#got == 2 and got[1].more == true and got[2].more == true, "the arrow alone: sent again")
+book[75].visibleGlobal = false
 reopen()
 assert(got[1].more == nil, "a scroll: can't be told")
 -- What it was opened from goes with each page, so two items of the same name keep their documents apart.

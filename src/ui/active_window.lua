@@ -7,6 +7,7 @@ local WindowStyle = require("src/ui/window_style")
 local State = require("src/ui/reader_state")
 local Flow = require("src/ui/flow")
 local DialogueTab = require("src/ui/dialogue_tab")
+local PassThrough = require("src/ui/pass_through")
 local Reader = State.Reader
 local PAD = State.PAD
 local TITLE_BAR = State.TITLE_BAR
@@ -24,8 +25,7 @@ local ACTIVE_TITLE = "Dialogue" -- with nobody named speaking
 -- chatbox scene isn't).
 local function activeConversation()
     local conversation = History.currentConversation()
-    if conversation == nil or DialogueTab.isLiveChat(conversation) then return nil end
-    if Reader.lastChatConversation and conversation == Reader.lastChatConversation() then return nil end
+    if conversation == nil then return nil end
     if Reader.conversationInProgress == nil or not Reader.conversationInProgress() then return nil end
     return conversation
 end
@@ -46,21 +46,22 @@ local function createActive()
     local parent = WindowStyle.parentLayer("active")
     if parent == nil then return false end
     local saved = Settings.values.activeWindow
+    local x, y, width, height = Settings.fitToScreen(saved.x, saved.y, saved.width, saved.height,
+        parent.width, parent.height)
     -- Moved by its title bar, which names the speaker; no close button (it comes and goes with
     -- the dialogue box, or stays with "always show").
     local ok, window = pcall(State.PrettyUI.Window.new, parent, {
         title = ACTIVE_TITLE,
-        x = saved.x, y = saved.y, width = saved.width, height = saved.height,
+        x = x, y = y, width = width, height = height,
         minWidth = WindowStyle.MIN_WIDTH, minHeight = WindowStyle.MIN_HEIGHT,
         resizable = true,
         scrollable = true,
+        hideCloseButton = true,
     })
     if not ok then
         print("[read_later] could not open the current dialogue window: " .. tostring(window))
         return false
     end
-    window.closeButton.hidden = true
-    window.closeButton.clickthrough = true
     State.active.window = window
     -- Its background in a colour of its own (the game's dialogue box's).
     -- Workaround: PrettyUI's background is a dark texture a tint can't lighten; so it's hidden and a plain
@@ -80,11 +81,8 @@ local function createActive()
     return true
 end
 
--- The window's own parts destroyed first (the flow's components and the backdrop), then the window.
 local function destroyActive()
     if State.active.window ~= nil then
-        if State.active.flow ~= nil then State.active.flow:Clear() end
-        if State.active.backdrop ~= nil then State.active.backdrop:Destroy() end
         WindowStyle.detach(State.active.window)
         State.active.window:Destroy()
     end
@@ -96,15 +94,13 @@ local function showActive()
     State.active.shown = true
     State.active.flow.first = true -- starts at the newest line
     State.pending.active = true
-    WindowStyle.show(State.active.window)
+    State.active.window:Show()
 end
 
 local function hideActive()
     if not State.active.shown then return end
     State.active.shown = false
-    print("[read_later] ACTIVEDBG|hide start, dragging " .. tostring(State.active.window.dragFeedback ~= nil))
-    WindowStyle.hide(State.active.window)
-    print("[read_later] ACTIVEDBG|hide done, root hidden " .. tostring(State.active.window.root.hidden))
+    State.active.window:Hide()
 end
 
 -- The window's title: who is speaking in the box on screen, coloured as their name is in the
@@ -248,10 +244,10 @@ local function placeHeader(window, height)
 end
 
 -- Where each character of `title` ends (so a cut never splits one): by UTF-8 where the game's Lua has the
--- library, else by byte.
+-- library and the title is valid UTF-8, else by byte.
 local function characterEnds(title)
     local ends = {}
-    if utf8 ~= nil then
+    if utf8 ~= nil and utf8.len(title) ~= nil then
         for at in utf8.codes(title) do ends[#ends + 1] = (utf8.offset(title, 2, at) or (#title + 1)) - 1 end
     else
         for at = 1, #title do ends[at] = at end
@@ -318,13 +314,13 @@ local function renderActive()
     if flow == nil then return end
     flow.background = (Settings.values.activeBackground & 0xFFFFFF00) | 0xFF -- (its backdrop, behind the text)
     flow.liveOptions, flow.livePanel = nil, nil
-    State.renderGeneration = State.renderGeneration + 1
     local style = State.textStyle()
     local conversation = activeConversation()
     local newest = conversation and conversation.lines[#conversation.lines] or nil
     -- The title first: its height sets the room left for the text.
     if newest ~= nil then setActiveTitle(boxTitle(conversation, newest)) else setActiveTitle(ACTIVE_TITLE) end
     local atTop, atBottom = DialogueTab.scrollState(flow.page)
+    PassThrough.stopPassThrough() -- (before the components it changed are destroyed)
     flow:Clear()
     if newest ~= nil then
         -- One dialogue box's worth: just the newest line (an options box: its prompt and options).
@@ -351,16 +347,6 @@ local function tickActive(dt)
     end
     local wanted = State.activeWindowOn()
         and (values.activeWindowAlways == true or State.active.boxGoneFor < ACTIVE_HIDE_DELAY)
-    do -- TEMPORARY debug: why the window stays up when a drag is going on as the dialogue ends
-        local w = State.active.window
-        local report = ("box %s, wanted %s, shown %s, root hidden %s, dragging %s"):format(
-            tostring(Reader.boxOnScreen and Reader.boxOnScreen()), tostring(wanted), tostring(State.active.shown),
-            tostring(w and w.root.hidden), tostring(w and w.dragFeedback ~= nil))
-        if report ~= State.active.debugReport then
-            State.active.debugReport = report
-            print("[read_later] ACTIVEDBG|" .. report)
-        end
-    end
     if not wanted then
         if State.active.window ~= nil then hideActive() end
         return

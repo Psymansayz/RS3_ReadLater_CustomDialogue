@@ -63,7 +63,7 @@ end
 
 local function forget(entry, entryKey)
     changed[entry] = nil
-    if entry.id ~= nil then removed[entryKey(entry.id)] = true end
+    removed[entryKey(entry.id)] = true
     changedIndex()
 end
 
@@ -94,7 +94,7 @@ function History.load(characterName)
     History.flush()
     current = nil
     changed, removed, indexChanged, dirty, nextID = {}, {}, false, false, 1
-    indexKey = KEY_PREFIX .. (characterName ~= "" and characterName or "_")
+    indexKey = KEY_PREFIX .. characterName
     local stored = get(indexKey)
     if stored == nil then
         History.conversations, History.books, History.chatIcon = {}, {}, false
@@ -122,7 +122,7 @@ end
 
 -- Writes the conversations and books that changed, then the index if it changed, then deletes
 -- the entries no longer listed (so the index never lists one that isn't there).
-function History.save()
+local function save()
     dirty = false
     if indexKey == nil then return end
     local failed = nil
@@ -149,11 +149,11 @@ end
 function History.tick(dt)
     if not dirty then return end
     sinceChange = sinceChange + dt
-    if sinceChange >= SAVE_DELAY then History.save() end
+    if sinceChange >= SAVE_DELAY then save() end
 end
 
 function History.flush()
-    if dirty then History.save() end
+    if dirty then save() end
 end
 
 -- A line added to the end of a conversation (which takes its title from the first named NPC), the
@@ -217,7 +217,7 @@ end
 -- A book of that title read before its source was known takes this source. Returns true if anything
 -- changed, and the book's key.
 function History.setBookPage(title, number, paragraphs, more, source)
-    local index, unsourced = nil, nil
+    local index, unsourced, adopted = nil, nil, false
     for i, book in ipairs(History.books) do
         if book.title == title then
             if book.source == source then index = i break end
@@ -225,7 +225,7 @@ function History.setBookPage(title, number, paragraphs, more, source)
         end
     end
     if index == nil and unsourced ~= nil and source ~= nil then
-        index = unsourced
+        index, adopted = unsourced, true
         History.books[index].source = source
     end
     local book = index and History.books[index] or { title = title, source = source, pages = {} }
@@ -236,7 +236,7 @@ function History.setBookPage(title, number, paragraphs, more, source)
         if existing.number == number then page = existing break end
     end
     local unchanged = page ~= nil and samePage(page.paragraphs, paragraphs) and page.more == more
-    if unchanged and index == 1 then return false, bookID end
+    if unchanged and index == 1 and not adopted then return false, bookID end
 
     if page == nil then
         book.pages[#book.pages + 1] = { number = number, paragraphs = paragraphs, more = more }

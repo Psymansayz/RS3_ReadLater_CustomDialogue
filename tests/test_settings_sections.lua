@@ -58,7 +58,6 @@ package.loaded["src/ui/window_style"] = {
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
-    chatboxClickThrough = function() return CHATBOX_CLICK_THROUGH end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
     MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
 }
@@ -82,6 +81,7 @@ local function window(parent, o)
     w._scroll.root:SetPos(8, 32)
     w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
     w.Show = function(self) self.root.hidden = false end
+    w.Hide = function(self) self.root.hidden = true end
     w.SetContentHeight = function() end
     w.SetScrollPosition = function() end
     w._SyncOverlays = function() end
@@ -202,12 +202,12 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
       o.values = values
       tabsMade[#tabsMade + 1] = o
       tabsRoot = comp(nil)
-      return { GetPage = function(_, i) return pages[i] end, root = tabsRoot }
+      return { GetPage = function(_, i) return pages[i] end, Destroy = function(self) self.destroyed = true end, root = tabsRoot }
     end } }
 local Settings = require("src/data/settings")
 Settings.load()
 Settings.values.activeDialogueWindow = false -- (written when this defaulted to off)
-CHATBOX_CLICK_THROUGH = true -- the game's "click-through chatbox" on
+Settings.values.readerClickThrough = true -- "let clicks through the reader" on
 local History = require("src/data/history")
 History.load("x")
 History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
@@ -251,7 +251,7 @@ local before, headersBefore = #checkboxes + 1, #headers + 1
 header("Interfaces").options.onToggle(header("Interfaces"), true)
 assert(not has("separateDialogue", before), "not made again inside the click")
 Reader.tick(0.1)
-assert(has("separateDialogue", before) and has("hideTitleBars", before) and has("readerClickThrough", before), "Interfaces' settings")
+assert(has("separateDialogue", before) and has("readerClickThrough", before), "Interfaces' settings")
 assert(not has("activeDialogueWindow", before), "the current dialogue window isn't in Interfaces")
 assert(not has("chatHeadPanels", before) and not has("captureDialogue", before), "not the other categories'")
 assert(titles(headersBefore) == "Text,Chat heads,Interfaces,Transcribed text,Plugin behaviour", "every header again")
@@ -324,7 +324,7 @@ for i = #checkboxes, before, -1 do
 end
 assert(Settings.values.captureBooks == false and Settings.values.captureMessages == true, "only that one changed")
 Settings.set("captureBooks", true)
--- "Replace native dialogue UI" on (the default): Dialogue greyed out and ticked, and can't be turned off.
+-- "Replace native dialogue UI" on (the default): Dialogue greyed out and ticked (PrettyUI ignores clicks on it).
 local function latest(value)
     for i = #checkboxes, 1, -1 do
         if checkboxes[i].items[1] and checkboxes[i].items[1].value == value then return checkboxes[i] end
@@ -332,14 +332,10 @@ local function latest(value)
 end
 local dialogueBox = latest("captureDialogue")
 assert(dialogueBox.disabled == true and dialogueBox.items[1].selected == true, "greyed out, ticked")
-dialogueBox.options.onChange(dialogueBox, nil, "captureDialogue", false)
-assert(Settings.values.captureDialogue == true, "a click getting through: ignored")
 -- Game messages and narration likewise (shown in the game's dialogue box too).
 for _, value in ipairs({ "captureMessages", "captureNarration" }) do
     local box = latest(value)
     assert(box.disabled == true and box.items[1].selected == true, value .. ": greyed out, ticked")
-    box.options.onChange(box, nil, value, false)
-    assert(Settings.values[value] == true, value .. ": a click getting through: ignored")
 end
 -- Replace turned off: Dialogue free again (the page made again), its own info back.
 local replaceBox = latest("pickOptionsInReader")
@@ -369,8 +365,6 @@ assert(chatBox.disabled == true and chatBox.items[1].selected == false, "greyed 
 assert(Settings.values.captureChatbox ~= false, "the setting itself kept")
 local tip = lastInfo("NPCs talking in the chatbox")
 assert(tip and tip:find("scripted lines there%.<br>Requires the optional chat access permission: to enable it"), "how to grant it: " .. tostring(tip))
-chatBox.options.onChange(chatBox, nil, "captureChatbox", false)
-assert(Settings.values.captureChatbox ~= false, "a click getting through: ignored")
 -- Granted (the permission changing tells the reader): free again, as it was chosen, just its description.
 Reader.hasChatAccess = function() return true end -- (granted, as main.lua reports it)
 Reader.chatAccessChanged()

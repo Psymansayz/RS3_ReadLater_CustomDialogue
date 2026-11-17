@@ -58,7 +58,6 @@ package.loaded["src/ui/window_style"] = {
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
-    chatboxClickThrough = function() return CHATBOX_CLICK_THROUGH end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
     MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
 }
@@ -82,6 +81,7 @@ local function window(parent, o)
     w._scroll.root:SetPos(8, 32)
     w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
     w.Show = function(self) self.root.hidden = false end
+    w.Hide = function(self) self.root.hidden = true end
     w.SetContentHeight = function() end
     w.SetScrollPosition = function() end
     w._SyncOverlays = function() end
@@ -181,11 +181,11 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
       o.values = values
       tabsMade[#tabsMade + 1] = o
       tabsRoot = comp(nil)
-      return { GetPage = function(_, i) return pages[i] end, root = tabsRoot }
+      return { GetPage = function(_, i) return pages[i] end, Destroy = function(self) self.destroyed = true end, root = tabsRoot }
     end } }
 local Settings = require("src/data/settings")
 Settings.load()
-CHATBOX_CLICK_THROUGH = true -- the game's "click-through chatbox" on
+Settings.values.readerClickThrough = true -- "let clicks through the reader" on
 local History = require("src/data/history")
 History.load("x")
 History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
@@ -230,15 +230,15 @@ Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 first = optionLabel("1. ")
 local second = optionLabel("2. ")
-assert(first.rgba == Settings.toColour(Settings.values.optionColour), "in the options' colour to start")
+assert(first.rgba == Settings.values.optionColour, "in the options' colour to start")
 OptionButtons.onHover(1, true)
 assert(first.rgba == 0xAAAAAAFF and first.font == body.id, ("white darkened by a third: %08x"):format(first.rgba))
 Settings.values.optionColour = 0x203040FF
 OptionButtons.onHover(1, true)
 assert(first.rgba == 0x8F979FFF, ("a dark colour lightened halfway: %08x"):format(first.rgba))
 Settings.values.optionColour = 0xFFFFFFFF
-assert(second.rgba == Settings.toColour(Settings.values.optionColour), "the other unchanged")
+assert(second.rgba == Settings.values.optionColour, "the other unchanged")
 OptionButtons.onHover(1, false)
-assert(first.rgba == Settings.toColour(Settings.values.optionColour), "back to the options' colour")
+assert(first.rgba == Settings.values.optionColour, "back to the options' colour")
 Settings.font = realFont
 print("ok")

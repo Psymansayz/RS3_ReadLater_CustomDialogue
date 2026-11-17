@@ -15,6 +15,8 @@ eq(T.plain("sell it in<br>Varrock  for a <col=ff0000>profit</col>."), "sell it i
 eq(T.plain("caf\195\160 ok"), "caf\195\160 ok", "keeps utf8 a-grave")
 eq(T.escape("a<b"), "a<lt>b", "escape")
 
+id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1477 << 16 | 2 }
+id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 local C = require("src/game/capture")
 local p = C._paragraphs({"-- Ticker --", "", "Tick! This device can count", "whatever you want; just tick", "it, check the count whenever",
   "you like and announce it to", "your friends when you need", "to. You must reset the ticker", "before you put it in your", "bank.", "", ""})

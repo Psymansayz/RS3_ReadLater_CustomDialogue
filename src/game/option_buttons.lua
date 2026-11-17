@@ -19,7 +19,7 @@ local OptionButtons = {}
 
 OptionButtons.enabled = false
 -- Debug hooks (src/debug/option_buttons_debug.lua), set only in debug builds: log(message),
--- dump(interfaceID), layout(session rows), showMoved (leave the moved chat area visible).
+-- dump(interfaceID), showMoved (leave the moved chat area visible).
 OptionButtons.debug = nil
 -- Set by the reader: function(option index, true / false) as the mouse enters / leaves a button.
 OptionButtons.onHover = nil
@@ -44,7 +44,7 @@ local LABEL = nil -- ui.ComponentType.LABEL, read when first needed
 -- A container whose parent covers this much of the screen can be moved anywhere without being cut off.
 local SCREEN_FRACTION = 0.9
 
--- { interfaceID, line, age, buttons = { option index -> control } or nil, saved = { control -> snapshot },
+-- { interfaceID, line, buttons = { option index -> control } or nil, saved = { control -> snapshot },
 --   chain = containers from the buttons' out to host (the chat area's outermost), placedKey = layout
 --   last applied, placed = { option index -> true } }
 local session = nil
@@ -365,7 +365,9 @@ local function restoreAll()
     end
     if host ~= nil then restore(host) end
     session.host, session.chain, session.original, session.hostSet = nil, nil, nil, nil
-    session.placedKey, session.placed, session.buttonSet, session.buttons = nil, {}, {}, nil
+    session.placedKey, session.placed, session.buttonSet = nil, {}, {}
+    -- An options box's buttons are found again; a continue box's one button can't be (it has no options).
+    if not session.continue then session.buttons = nil end
 end
 
 -- The dialogue box shown now, as capture last saw it: its interface id, or nil for none; whether
@@ -690,14 +692,9 @@ end
 function OptionButtons.begin(interfaceID, line)
     OptionButtons.finish()
     continueFound = nil
-    session = { interfaceID = interfaceID, line = line, age = 0, saved = {}, placed = {}, reported = {}, hooked = {},
+    session = { interfaceID = interfaceID, line = line, saved = {}, placed = {}, reported = {}, hooked = {},
         buttonSet = {} }
     if OptionButtons.enabled then log("options box opened: " .. #line.options .. " options") end
-end
-
--- Called by capture every server tick while the options box stays open.
-function OptionButtons.tick()
-    if session ~= nil then session.age = session.age + 1 end
 end
 
 -- Puts everything back and forgets the options box. all: the dialogue box under the reader too
@@ -773,10 +770,6 @@ function OptionButtons.placeAll(rects, bounds)
         end
         session.original = {}
         for _, container in ipairs(session.chain) do session.original[container] = globalRect(container) end
-        -- (debug builds: where the game lays out an options box's buttons, to size the window over it)
-        if OptionButtons.debug and not session.continue then
-            pcall(OptionButtons.debug.layout, session.original[session.host], session.buttons, globalRect)
-        end
     end
     local host, chain, original = session.host, session.chain, session.original
 
@@ -954,7 +947,7 @@ function OptionButtons.placeContinue(rect, bounds)
         end
     end
     if session == nil then
-        session = { interfaceID = interfaceID, line = CONTINUE, continue = true, age = 0, saved = {}, placed = {},
+        session = { interfaceID = interfaceID, line = CONTINUE, continue = true, saved = {}, placed = {},
             reported = {}, hooked = {}, buttonSet = {}, buttons = { [1] = continueFound.button } }
     end
     return OptionButtons.placeAll({ [1] = rect }, bounds)

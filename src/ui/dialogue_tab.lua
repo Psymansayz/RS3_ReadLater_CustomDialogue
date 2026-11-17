@@ -8,6 +8,7 @@ local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
 local State = require("src/ui/reader_state")
 local Flow = require("src/ui/flow")
+local PassThrough = require("src/ui/pass_through")
 local Reader = State.Reader
 local ICON_SIZE = State.ICON_SIZE
 local OPTION_HIT_PAD = State.OPTION_HIT_PAD
@@ -72,9 +73,6 @@ local function isLockedOpen(conversation)
     if not OptionButtons.enabled or State.activeWindowOn() or conversation ~= History.currentConversation() then
         return false -- (with its own window on, the box is under that)
     end
-    if isLiveChat(conversation) or (Reader.lastChatConversation and conversation == Reader.lastChatConversation()) then
-        return false
-    end
     return Reader.conversationInProgress ~= nil and Reader.conversationInProgress() == true
 end
 
@@ -98,7 +96,7 @@ local function previewLine(conversation)
         if line.role == "npc" and line.speaker == conversation.title and line.text ~= "" then return line.text end
     end
     for _, line in ipairs(conversation.lines) do
-        if line.text ~= nil and line.text ~= "" and not TextClean.BOX_FILLER[line.text] then return line.text end
+        if line.text ~= nil and line.text ~= "" then return line.text end
         local chosen = line.chosen and line.options and line.options[line.chosen]
         if chosen then return chosen end
         if line.options and #line.options > 0 then return table.concat(line.options, "  /  ") end
@@ -140,8 +138,7 @@ end
 
 -- The first NPC to speak; with no NPC, the player if they spoke, else "Narration" for
 -- speakerless text from a dialogue box or "Game message" for message and item boxes and lone
--- prompts (a teleport's Yes/No). Lines saved before sources were recorded count as game messages:
--- until then only message and item boxes produced speakerless text.
+-- prompts (a teleport's Yes/No).
 -- Also returns true if the title is the player's name.
 local function conversationTitle(conversation)
     if conversation.title ~= nil then return conversation.title, false end
@@ -280,11 +277,8 @@ local function addLines(flow, conversation, style, firstRight, noNames)
                 lastSpeaker = nil
             end
         elseif line.role == "narration" then
-            -- Box filler saved before capture skipped it is left out.
-            if not TextClean.BOX_FILLER[line.text] then
-                add(shown(line), style.body, State.dimmed(textColour), gap)
-                lastSpeaker = nil
-            end
+            add(shown(line), style.body, State.dimmed(textColour), gap)
+            lastSpeaker = nil
         else
             local nameColour = line.role == "player" and values.playerColour or State.npcColour(line.speaker)
             speech(line.speaker, shown(line), nameColour)
@@ -416,26 +410,7 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
             and type(clickY) == "number" and clickY <= PANEL_PAD + ICON_SIZE + 2 then
             return
         end
-        if fixed() then
-            if Reader.debug then
-                -- (debug builds: the panel's hook sees every click on it, even one let through to the game's
-                -- button under it; a "continue" logged just after means it got there)
-                local passing = State.passThrough
-                local let = 0
-                for _ in pairs(passing and passing.changed or {}) do let = let + 1 end
-                local function windowName(aFlow)
-                    return aFlow == State.active.flow and "current dialogue window" or "reader"
-                end
-                Reader.debug.log(("option buttons: click at %s,%s on the panel; "
-                    .. "panel in the %s, its clickthrough %s; pass-through %s, for the %s, generation %s (now %s), "
-                    .. "chain of %s reaching the window %s, %d let through"):format(
-                    tostring(clickX), tostring(clickY), windowName(flow), tostring(background.clickthrough),
-                    passing and "on" or "off", passing and windowName(passing.flow) or "-",
-                    tostring(passing and passing.generation), tostring(State.renderGeneration),
-                    tostring(passing and passing.chainLength), tostring(passing and passing.reachedRoot == true), let))
-            end
-            return
-        end
+        if fixed() then return end
         manuallyOpen[conversation] = not isOpen
         State.renderSoon("dialogue")
     end)
@@ -551,7 +526,6 @@ end
 local function renderDialogue()
     if State.dialogueFlow == nil then return end
     State.dialogueFlow.liveOptions, State.dialogueFlow.livePanel = nil, nil
-    State.renderGeneration = State.renderGeneration + 1
     local values = Settings.values
     local style = State.textStyle()
     local flow = State.dialogueFlow
@@ -559,6 +533,7 @@ local function renderDialogue()
     -- Where it's being read: from the last window's (when it's just been made again), or the view now.
     local view = State.pendingView or (not State.firstDialogueRender and captureView(flow)) or { stick = true }
     State.pendingView = nil
+    PassThrough.stopPassThrough() -- (before the components it changed are destroyed)
     flow:Clear()
 
     local conversations = History.conversations
@@ -614,9 +589,9 @@ local FLASH_EVERY, FLASH_COLOUR = 0.5, 0xFAD794FF
 local FLASH_PARTS = { "titleLeft", "titleCentreLeft", "titleCentre", "titleCentreRight", "titleRight", "titleText",
     "topLeft", "topBorder", "topRight", "leftBorder", "rightBorder", "bottomLeft", "bottomBorder", "bottomRight" }
 
-function Reader.tickWindowFlash(dt, own)
-    local windowFlash = Reader.windowFlash or {}
-    Reader.windowFlash = windowFlash
+local windowFlash = {}
+
+local function tickWindowFlash(dt, own)
     local window = own and own.window or nil
     if window == nil then windowFlash.noticed = nil end -- (the dialogue seen, or the box gone: may flash again)
     local wanted = window ~= nil and not windowFlash.noticed
@@ -673,14 +648,14 @@ end
 -- second: the Dialogue tab (the chosen tab's look, its name in gold) with another tab chosen; the
 -- scrollbar's arrow towards it (tinted gold) with its panel scrolled out of view.
 -- flash: { thing, kind ("tab" or "arrow"), time, on, colour, catcher }.
+local flash = {}
+
 function Reader.tickDialogueFlash(dt)
-    local flash = Reader.flash or {}
-    Reader.flash = flash
     local thing, kind = nil, nil
     local target, own = Reader.targetKey(), State.separate.dialogue
     local open = State.wantOpen
         and ((target == "reader" and not State.readerClosed)
-            or (target == "separate:dialogue" and own ~= nil and own.closed ~= true))
+            or (target == "separate:dialogue" and own ~= nil and not State.closedWindows.dialogue))
     local boxShown = Reader.boxOnScreen ~= nil and Reader.boxOnScreen() ~= nil
     if open and OptionButtons.enabled and State.dialogueFlow ~= nil and boxShown then
         if target == "reader" and State.openTabKey ~= "dialogue" then
@@ -700,7 +675,7 @@ function Reader.tickDialogueFlash(dt)
         end
     end
     -- (the separate dialogue window's frame too, while its dialogue is scrolled out of view)
-    Reader.tickWindowFlash(dt, kind == "arrow" and target == "separate:dialogue" and own or nil)
+    tickWindowFlash(dt, kind == "arrow" and target == "separate:dialogue" and own or nil)
     -- (stopped, or something else flashing now: the one flashing back to its own look)
     if flash.thing ~= nil and flash.thing ~= thing then unflash(flash) end
     if thing == nil then return end
@@ -751,11 +726,20 @@ function Reader.tickDialogueFlash(dt)
     end
 end
 
+-- Whether the Dialogue tab is flashing (for the dialogue waiting in it).
+function DialogueTab.tabFlashing()
+    return flash.thing ~= nil and flash.kind == "tab"
+end
+
+-- The windows destroyed: the flashes forgotten (their catcher and overlay went with the windows).
+function DialogueTab.forgetFlashes()
+    flash, windowFlash = {}, {}
+end
+
 DialogueTab.addPanel = addPanel
 DialogueTab.applyFollow = applyFollow
 DialogueTab.captureView = captureView
 DialogueTab.followNewest = followNewest
-DialogueTab.isLiveChat = isLiveChat
 DialogueTab.playerNameIn = playerNameIn
 DialogueTab.renderDialogue = renderDialogue
 DialogueTab.scrollState = scrollState

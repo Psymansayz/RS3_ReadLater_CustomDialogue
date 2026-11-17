@@ -52,7 +52,6 @@ function titleCover.hide()
 end
 
 function titleCover.show(title)
-    if State.bookCombo == nil or title == nil then return titleCover.hide() end
     local root = State.bookCombo.root
     if titleCover.saved == nil then
         -- Invisible: its colours, and its own alpha and shadow too (seen: with only the colours
@@ -178,9 +177,7 @@ local function renderBooks()
         if selectedID ~= nil and combo:GetSelectedID() ~= selectedID then combo:Select(selectedID, false) end
         State.suppressBookCombo = false
         local shown = isListed and findBook(State.selectedBook) or nil
-        if titleCover.wanted and blank then
-            titleCover.show(Reader.BLANK_LABEL)
-        elseif titleCover.wanted and shown ~= nil then
+        if titleCover.wanted and shown ~= nil then
             titleCover.show(bookLabel(shown, counts))
         else
             titleCover.hide()

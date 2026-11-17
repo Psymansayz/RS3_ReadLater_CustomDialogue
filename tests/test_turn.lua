@@ -1,7 +1,7 @@
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
 id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top" }, Font = {} } config = { Font = {} }
 local models = {}
-ui = { Interfaces = { GetComponent = function(_, c) return { name = c } end } }
+ui = { Interfaces = { GetComponent = function(_, c) return { name = c, width = 1920, height = 1080 } end } }
 ui.Model = { new = function()
   local m = { set = nil }
   function m:SetPos() end function m:SetSize() end
@@ -15,6 +15,8 @@ local PrettyUI = { Window = { new = function(_, o)
   local w = { options = o, root = { hidden = false, x = o.x, y = o.y, width = o.width, height = o.height, MoveToFront = function() end },
     titleDrag = { hidden = false, MoveToFront = function() end }, content = { width = 160, height = 180 }, background = {} }
   function w:Show() self.root.hidden = false end
+  function w:Hide() if self._stopDrag then self._stopDrag() end self.root.hidden = true end
+  function w:SetUseNativeTransparency(on) self.nativeTransparency = on end
   function w:SetTitle(t) self.title = t end
   function w:_SyncOverlays() end
   function w:Destroy() self.destroyed = true end

@@ -1,7 +1,7 @@
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
 id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top" }, Font = {} } config = { Font = {} }
 local models = {}
-ui = { Interfaces = { GetComponent = function(_, c) return { name = c } end } }
+ui = { Interfaces = { GetComponent = function(_, c) return { name = c, width = 1920, height = 1080 } end } }
 ui.Model = { new = function()
   local m = { set = nil }
   function m:SetPos() end function m:SetSize() end
@@ -14,9 +14,12 @@ local windows = {}
 local PrettyUI = { Window = { new = function(_, o)
   local w = { options = o, root = { hidden = false, x = o.x, y = o.y, width = o.width, height = o.height, MoveToFront = function() end },
     titleDrag = { hidden = false, MoveToFront = function() end }, content = { width = 160, height = 180 }, background = {},
-    closeButton = { hidden = false, SetPos = function(self, x, y, xa) self.pos = { x, y, xa } end,
-      SetSize = function(self, width, height) self.size = { width, height } end } }
+    closeButton = { hidden = false } }
   function w:Show() self.root.hidden = false end
+  function w:Hide() if self._stopDrag then self._stopDrag() end self.root.hidden = true end
+  function w:SetUseNativeTransparency(on) self.nativeTransparency = on end
+  function w:SetRespectInterfaceLock(on) self.respectLock = on end
+  w._scroll = { content = w.content } -- (as in PrettyUI, the content is its scroll area's)
   function w:SetTitle(t) self.title = t end
   function w:_SyncOverlays() end
   function w:Destroy() self.destroyed = true end
@@ -49,7 +52,7 @@ windows[1].content.width = 80
 H.tick()
 assert(m.viewDistance == 4300, "further as it shrinks: " .. tostring(m.viewDistance))
 windows[1].content.width, windows[1].content.height = 160, 180
-assert(windows[1].background.alpha == 1, "takes the shared window style (opacity from the game setting)")
+assert(windows[1].nativeTransparency == true, "takes the shared window style (opacity from the game setting)")
 -- Clicks go through it to the game (a dialogue's buttons under it); it's still moved by its title bar.
 assert(windows[1].root.clickthrough == true and windows[1].background.clickthrough == true
     and windows[1].content.clickthrough == true, "clicks go through the panel")
@@ -135,26 +138,6 @@ H.update({}) H.tick()
 H.enabled = false
 H.update({ npc = { { component = elen, speaker = "Elen" } } }) H.tick()
 assert(windows[1].root.hidden == true, "setting off: hidden")
--- "Hide title bars": no title bar, but a small close button still, in the top right corner (below the move
--- grip on its top edge), as clickable as ever.
-Settings.values.hideTitleBars = true
--- (the move grip on its top edge: a layer)
-ui.Layer = { new = function()
-    return { hidden = false, SetPos = function() end, SetSize = function() end, Subscribe = function() end,
-        MoveToFront = function() end, Destroy = function() end, cursorConfig = {},
-        opConfig = { ClearOpCursors = function() end, SetOpCursor = function() end } }
-end }
-ui.Hook = ui.Hook or setmetatable({}, { __index = function(_, k) return k end })
-H.enabled = true
-H.update({ npc = { { component = elen, speaker = "Elen" } } }) H.tick()
-H.rebuild() -- (as the setting does: the panels made again)
-H.tick()
-local bare = windows[#windows]
-assert(bare.options.title == nil, "no title bar")
-assert(bare.closeButton.hidden ~= true and bare.closeButton.clickthrough ~= true, "its close button still there")
-assert(bare.closeButton.size[1] == 14 and bare.closeButton.size[2] == 14, "small")
-assert(bare.closeButton.pos[1] == -20 and bare.closeButton.pos[2] == 8 and bare.closeButton.pos[3] == 1.0, "in the top right corner")
-Settings.values.hideTitleBars = false
 H.destroy()
 assert(windows[1].destroyed and windows[2].destroyed)
 print("ok")

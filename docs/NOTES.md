@@ -7,9 +7,9 @@ game's plugin API, measurements, and problems that are still open.
 
 | Folder | What it holds | Review |
 |---|---|---|
-| `src/game/` | Reads from the game: dialogue and books (`capture`), the game's dialogue buttons moved under the reader (`option_buttons`), the game's settings (`game_settings`), chat heads (`heads`), the player (`player`). Every read of the game's components is guarded: they can change under us. | Depends on the game's interface ids and behaviour (fixed ids, seen in game). |
+| `src/game/` | Reads from the game: dialogue and books (`capture`), the game's dialogue buttons moved under the reader (`option_buttons`), chat heads (`heads`), the player (`player`). Every read of the game's components is guarded: they can change under us. | Depends on the game's interface ids and behaviour (fixed ids, seen in game). |
 | `src/data/` | Saved state: `history`, `settings`, and text cleaning (`text_clean`). | |
-| `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab`, `books_tab`, `settings_page`, `active_window` (the current dialogue's own window) and `pass_through` (clicks let through to the game's buttons). There are also `chat_heads`, `window_style` (shared window behaviour: show, hide, lock, opacity, grips) and `number_field`. | |
+| `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab`, `books_tab`, `settings_page`, `active_window` (the current dialogue's own window) and `pass_through` (clicks let through to the game's buttons). There are also `chat_heads`, `window_style` (shared window behaviour: the layer, opaque windows, invisible panels, click-through; PrettyUI 1.4.0 does the lock, transparency, showing and hiding) and `number_field`. | |
 | `src/debug/` | Debug-only tools: logging, the interface probe, and debug settings. | Never on `main`. |
 
 ### Style
@@ -22,7 +22,7 @@ document interfaces and continue buttons, run once over a few hundred names and 
 updates, so they stay at runtime); dev-only code stays on `dev`. `main.lua` catches an error once per
 event handler and prints each distinct message once.
 
-What runs every frame (`Event.Draw` in `main.lua`): the move grips (none with title bars shown), the fast
+What runs every frame (`Event.Draw` in `main.lua`): the fast
 dialogue polls for a moment after a box changes, one scan for the dialogue box on screen (shared by the
 option buttons, the chat heads, the current dialogue window and the tab flash), the reader's tick (window
 geometry, search box, number field repeats, the active window, minimum sizes, the dialogue flash, chevron

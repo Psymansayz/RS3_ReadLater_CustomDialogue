@@ -1,4 +1,4 @@
--- Debug builds: src/debug/debug.lua installs every module's debug hooks and its own draw handler; release
+-- Debug builds: src/debug/debug.lua installs every module's debug hooks, with no per-frame handler; release
 -- builds (no install) leave every module's `debug` nil, and the plugin runs without the folder.
 local subscribed, unsubscribed = {}, {}
 local function event() return {
@@ -25,14 +25,13 @@ Debug.install(modules)
 print = realPrint
 
 -- Every module's hooks set.
-assert(type(modules.Capture.debug.log) == "function" and type(modules.Capture.debug.layout) == "function"
-    and type(modules.Capture.debug.style) == "function", "capture's hooks")
+assert(type(modules.Capture.debug.log) == "function" and type(modules.Capture.debug.layout) == "function",
+    "capture's hooks")
 assert(type(modules.OptionButtons.debug.log) == "function" and type(modules.OptionButtons.debug.dump) == "function"
-    and type(modules.OptionButtons.debug.layout) == "function" and modules.OptionButtons.debug.showMoved == false,
-    "the option buttons' hooks")
+    and modules.OptionButtons.debug.showMoved == false, "the option buttons' hooks")
 assert(type(modules.ChatHeads.debug.log) == "function", "the chat heads' log")
 assert(type(modules.Reader.debug.log) == "function" and type(modules.Reader.debug.settings) == "function", "the reader's hooks")
-assert(subscribed["read_later_debug"], "its own draw handler")
+assert(next(subscribed) == nil, "no events subscribed until the probe watches")
 assert(printed[1] and printed[1]:find("watching for documents in: BOOK_BIG (960)", 1, true), "the documents watched, logged")
 
 -- The debug settings: the probe's buttons, and the camera sliders changing the chat heads' cameras.
@@ -54,7 +53,14 @@ print = realPrint
 assert(modules.ChatHeads.cameras.npc.yaw == 40, "a slider changes its camera")
 assert(printed[1] and printed[1]:find("chat head cameras: npc = { yaw = 40", 1, true), "and the numbers are logged")
 
--- Shut down: its draw handler gone.
+-- The probe's Watch: its events subscribed only while it is on.
 Debug.shutdown()
-assert(unsubscribed["read_later_debug"], "its draw handler unsubscribed")
+assert(next(unsubscribed) == nil, "nothing to unsubscribe when it never watched")
+local Probe = require("src/debug/probe")
+print = function() end
+Probe.watch(true)
+assert(subscribed["read_later_probe"], "watching: subscribed")
+Probe.watch(false)
+assert(unsubscribed["read_later_probe"], "stopped: unsubscribed")
+print = realPrint
 print("ok")

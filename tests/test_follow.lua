@@ -15,6 +15,8 @@ local PrettyUI = { Window = { new = function(_, o)
   local w = { options = o, root = { hidden = false, x = o.x, y = o.y, width = o.width, height = o.height, MoveToFront = function() end },
     titleDrag = { hidden = false, MoveToFront = function() end }, content = { width = 160, height = 180 }, background = {} }
   function w:Show() self.root.hidden = false end
+  function w:Hide() if self._stopDrag then self._stopDrag() end self.root.hidden = true end
+  function w:SetUseNativeTransparency(on) self.nativeTransparency = on end
   function w:SetTitle(t) self.title = t end
   function w:_SyncOverlays() end
   function w:Destroy() self.destroyed = true end

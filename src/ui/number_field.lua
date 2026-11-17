@@ -133,7 +133,7 @@ local function button(parent, options)
 end
 
 -- Turns a PrettyUI text field (already placed, options.width x options.height) into the number box.
--- options: value, min, max, maxLength, onChange(number). Returns { getValue, setValue, refresh, up, down }.
+-- options: value, min, max, maxLength, onChange(number). Returns { getValue, up, down }.
 -- Workaround: the game's input field shows a numeric field's non-digit content as 0 and can't be relied
 -- on to filter; so the field takes any text and the digits are picked out of it.
 function NumberField.wrap(field, options)
@@ -155,7 +155,6 @@ function NumberField.wrap(field, options)
         self.up.setEnabled(current < maximum)
         self.down.setEnabled(current > minimum)
     end
-    self.refresh = updateArrows
 
     -- Sets the value from code: shown, and reported once.
     local function setValue(number)
@@ -201,7 +200,6 @@ function NumberField.wrap(field, options)
 
     setValue(current)
     self.getValue = function() return current end
-    self.setValue = setValue
     return self
 end
 

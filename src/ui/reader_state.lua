@@ -15,13 +15,14 @@ State.window = nil           -- the reader's window
 State.tabs = nil             -- its tabs
 State.pages = {}             -- key -> the page a tab's contents are built on (in the reader's tabs, or its own window)
 State.tabKeys = {}           -- the reader's tab index -> key
-State.separate = {}          -- key -> { window, tab, size, closed }: a tab in a window of its own
+State.separate = {}          -- key -> { window, tab, size }: a tab in a window of its own
+State.closedWindows = {}     -- key -> true: a tab's own window closed with its X, until the reader's next opened
 State.openTabKey = "dialogue" -- the reader's tab shown (kept when it's made again)
 State.wantOpen = false       -- the reader should be open (made again when it can be)
 State.readerClosed = false   -- its last tab closed while a tab's own window stays open: only the reader hidden
 State.sinceOpenAttempt = State.OPEN_RETRY
 State.layoutPending = false  -- a tab made separate or put back, or closed: the windows made again on the next frame
-State.titleBarsChanged = false -- "hide title bars" changed: the windows made again on the next frame
+State.rebuildAllPending = false -- settings restored: every window (the chat head panels too) made again next frame
 State.lastWidth, State.lastHeight = nil, nil -- the reader's size last laid out
 
 -- What each page is filtered by ("": not filtered), kept when the windows are made again.
@@ -49,10 +50,8 @@ State.pendingView = nil
 -- bands, backdrop, ... }
 State.active = {}
 
--- Clicks let through the windows to the game's dialogue buttons laid under them (src/ui/pass_through.lua),
--- and the Dialogue tab's rebuild count it's checked against.
+-- Clicks let through the windows to the game's dialogue buttons laid under them (src/ui/pass_through.lua).
 State.passThrough = nil
-State.renderGeneration = 0
 
 local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
@@ -143,12 +142,9 @@ Reader.npcColour = npcColour -- for tests
 -- Clicks and the mouse wheel
 
 -- Clicks through the reader to the game ("let clicks through the reader"), but on its panels that open
--- and close and its controls: as chosen in its settings, or until then, as the game's "click-through
--- chatbox" setting.
+-- and close and its controls.
 local function readerClickThrough()
-    local values = Settings.values
-    if values.readerClickThroughChosen == true then return values.readerClickThrough == true end
-    return WindowStyle.chatboxClickThrough() == true
+    return Settings.values.readerClickThrough == true
 end
 
 -- The reader's own parts let clicks through, or take them again (its tab pages: tickPageInput).
@@ -189,7 +185,7 @@ end
 local function liveTarget()
     if activeWindowOn() then return State.active.window, State.active.flow, State.active.shown == true end
     local own = State.separate.dialogue
-    if own ~= nil then return own.window, State.dialogueFlow, State.wantOpen and own.closed ~= true end
+    if own ~= nil then return own.window, State.dialogueFlow, State.wantOpen and not State.closedWindows.dialogue end
     -- (the Dialogue tab closed with the reader's X: not shown; the game's box comes back)
     return State.window, State.dialogueFlow,
         State.wantOpen and not State.readerClosed and State.window ~= nil and State.dialogueFlow ~= nil
@@ -231,11 +227,13 @@ local function highlight(text, query)
         if close ~= nil then
             local tag = text:sub(i + 1, close - 1):lower()
             if tag == "lt" or tag == "gt" then
-                shown[#shown + 1], starts[#shown + 1], ends[#shown + 1] = tag == "lt" and "<" or ">", i, close
+                local at = #shown + 1
+                shown[at], starts[at], ends[at] = tag == "lt" and "<" or ">", i, close
             end
             i = close + 1
         else
-            shown[#shown + 1], starts[#shown + 1], ends[#shown + 1] = text:sub(i, i):lower(), i, i
+            local at = #shown + 1
+            shown[at], starts[at], ends[at] = text:sub(i, i):lower(), i, i
             i = i + 1
         end
     end

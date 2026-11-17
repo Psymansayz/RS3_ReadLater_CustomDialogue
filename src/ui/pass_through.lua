@@ -3,7 +3,6 @@
 
 local OptionButtons = require("src/game/option_buttons")
 local Settings = require("src/data/settings")
-local WindowStyle = require("src/ui/window_style")
 local State = require("src/ui/reader_state")
 local Reader = State.Reader
 
@@ -52,8 +51,8 @@ end
 -- Workaround: a component's clickthrough is all or nothing, so while the options are live the
 -- components under the lines (the window, its scroll layers, the panel) let clicks through, and
 -- invisible blockers behind the window catch clicks everywhere else in it, so empty reader space never
--- clicks the game world. State.renderGeneration is bumped on every Dialogue tab rebuild: new components
--- there (a panel's background) take clicks again, so the pass-through is rebuilt too.
+-- clicks the game world. A rebuild of the lines destroys the components changed here, so it stops the
+-- pass-through first (stopPassThrough), and it's made again on the next frame.
 
 local function stopPassThrough()
     if State.passThrough == nil then return end
@@ -76,7 +75,7 @@ local function startPassThrough(target, flow, block, rects, label)
     local rows = {}
     for _, rect in pairs(rects) do rows[#rows + 1] = rect end
     table.sort(rows, function(a, b) return a.y < b.y end)
-    local parts = { State.renderGeneration .. ":" .. ("%d,%d,%d,%d"):format(area.x, area.y, area.width, area.height) }
+    local parts = { ("%d,%d,%d,%d"):format(area.x, area.y, area.width, area.height) }
     for _, r in ipairs(rows) do parts[#parts + 1] = ("%d,%d,%d,%d"):format(r.x, r.y, r.width, r.height) end
     local key = table.concat(parts, "/")
     if State.passThrough ~= nil and State.passThrough.key == key then return end
@@ -96,14 +95,10 @@ local function startPassThrough(target, flow, block, rects, label)
     while component ~= nil do
         chain[#chain + 1] = component
         inChain[component] = true
-        if component == target.root then
-            State.passThrough.reachedRoot = true
-            break
-        end
+        if component == target.root then break end
         component = component.parent
     end
-    State.passThrough.generation, State.passThrough.flow = State.renderGeneration, flow
-    State.passThrough.chainLength = #chain
+    State.passThrough.flow = flow
     -- Components inside the scrolled content report unscrolled positions (see scrollShift), so the
     -- lines are compared with them at the same, unscrolled, place.
     local content = flow and flow.page.content or nil
@@ -139,7 +134,7 @@ local function startPassThrough(target, flow, block, rects, label)
         above = math.max(above, r.y + r.height)
     end
     blocker(area.x, above, area.width, bottom - above)                 -- below the last
-    WindowStyle.bringToFront(target)
+    target:Show() -- (raised above the blockers, with its title drag area and resize handles)
 end
 
 -- Lays the game's option buttons under the option lines that are in view, and lets clicks through

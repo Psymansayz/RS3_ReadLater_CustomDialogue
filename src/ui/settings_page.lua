@@ -63,14 +63,15 @@ local function setSliderRange(slider, low, high, value)
 end
 
 -- A confirmation (PrettyUI's Confirm window) before onConfirm runs; confirmLabel: the confirming button's
--- ("Clear" if nil). Making a PrettyUI window is a boundary: if it can't be made, onConfirm runs at once.
+-- ("Clear" if nil). Making a PrettyUI window is a boundary: if it can't be made, nothing is done, as
+-- what it asks about can't be undone.
 local function confirm(title, body, onConfirm, confirmLabel)
-    local ok = pcall(function()
+    local ok, err = pcall(function()
         State.PrettyUI.Confirm.new(State.window.parent, {
             title = title, body = body, confirmLabel = confirmLabel or "Clear", onConfirm = onConfirm,
         })
     end)
-    if not ok then onConfirm() end
+    if not ok then print("[read_later] could not ask \"" .. title .. "\": " .. tostring(err)) end
 end
 
 -- Whether a combo box's change event is a selection (its only kind, if this client has no event types).
@@ -83,18 +84,6 @@ local FULL_SCREEN_NOTE = "Not available while the game's \"Use full screen dialo
 
 -- The Settings tab's categories (see buildSettings).
 local sections = { open = {}, pending = false } -- open: key -> true (open); pending: to be made again
-
--- The "replace native dialogue UI" checkbox as the game's dialogue style allows: locked (and unticked)
--- with full-screen boxes, its note there only then (the page made again when that changes: an emptied
--- note would still take its lines' space).
-local function refreshReplaceOption()
-    local controls = State.settingsControls
-    if controls == nil or controls.replace == nil then return end
-    local locked = Settings.values.gameFullScreenDialogue == true
-    controls.replace:SetDisabled(locked)
-    if locked then controls.replace:SetSelected("pickOptionsInReader", false, false) end
-    if (controls.replaceNote ~= nil) ~= locked then sections.pending = true end
-end
 
 -- The Settings tab's categories, each opened and closed by its header like the Dialogue tab's
 -- conversations (all closed to start; kept while the plugin runs). Clicking a header makes the page
@@ -354,10 +343,6 @@ local function buildSettings(page)
             values.chatHeadsFollow == true)
     end
     if section("interfaces", "Interfaces") then
-        settingCheckbox("Hide title bars", "hideTitleBars", values.hideTitleBars == true, nil, function()
-            -- (the windows made again, with or without them, on the next frame: not from inside this click)
-            State.titleBarsChanged = true
-        end)
         settingCheckbox("Hide continue arrow", "hideContinueArrow", values.hideContinueArrow == true,
             "With Replace native dialogue UI on, the arrow beside the dialogue in progress when you can click it "
             .. "to continue.",
@@ -376,10 +361,7 @@ local function buildSettings(page)
             .. "(\"Open reader\" in the Plugins window).")
         settingCheckbox("Let clicks through the reader", "readerClickThrough", State.readerClickThrough(),
             "Clicks on the reader reach the game. Will not work on screens with scroll bars due to implementation "
-            .. "limitations.", function()
-                Settings.set("readerClickThroughChosen", true)
-                Reader.clickThroughChanged()
-            end)
+            .. "limitations.", Reader.clickThroughChanged)
     end
     if section("captured", "Transcribed text") then
         -- Each kind of text, with what it captures in its "i".
@@ -427,7 +409,6 @@ local function buildSettings(page)
             checkbox({ { text = kind.text, value = kind.value, selected = selected } }, {
                 disabled = locked,
                 onChange = function(_, _, changedValue, on)
-                    if locked then return end
                     Settings.set(changedValue, on == true)
                     State.requestRenderAll()
                 end,
@@ -477,14 +458,13 @@ local function buildSettings(page)
     if section("behaviour", "Plugin behaviour") then
         page:AddTitle("Dialogue box")
         -- Not with the game's full-screen dialogue boxes (they can't be laid under the reader): turned off
-        -- and locked while the game shows those (refreshReplaceOption).
-        State.settingsControls.replace = checkbox({
+        -- and locked while the game shows those (the windows are made again when that changes).
+        checkbox({
             { text = "Replace native dialogue UI", value = "pickOptionsInReader",
                 selected = values.pickOptionsInReader == true and values.gameFullScreenDialogue ~= true },
         }, {
             disabled = values.gameFullScreenDialogue == true,
             onChange = function(_, _, changedValue, selected)
-                if Settings.values.gameFullScreenDialogue == true then return end
                 Settings.set(changedValue, selected == true)
                 OptionButtons.enabled = selected == true
                 -- Turned on: dialogue, game messages and narration captured too (they can't be off meanwhile;
@@ -499,10 +479,7 @@ local function buildSettings(page)
             end,
         }, "Hides the game's dialogue box: pick options and continue conversations by clicking them in the reader "
             .. "instead. Number keys and the space bar still work.")
-        if values.gameFullScreenDialogue == true then
-            State.settingsControls.replaceNote = page:AddText(FULL_SCREEN_NOTE)
-        end
-        refreshReplaceOption()
+        if values.gameFullScreenDialogue == true then page:AddText(FULL_SCREEN_NOTE) end
         checkbox({
             { text = "Show the current dialogue in its own window", value = "activeDialogueWindow",
                 selected = values.activeDialogueWindow == true },
@@ -519,12 +496,12 @@ local function buildSettings(page)
         if Reader.debug then Reader.debug.settings(page) end
     end
     -- Every setting back to how it starts, after asking (as clearing the history does); saved dialogue and
-    -- books kept. The windows are made again from them (as for "hide title bars"), on the next frame.
+    -- books kept. The windows are made again from them, on the next frame (not inside this click).
     page:AddSimpleButton("Restore default settings", function()
         confirm("Restore default settings", "Put every setting back to its default? Saved dialogue and books are kept.",
             function()
                 Settings.restoreDefaults()
-                State.titleBarsChanged = true
+                State.rebuildAllPending = true
             end, "Restore")
     end)
 end
@@ -559,7 +536,6 @@ end
 SettingsPage.buildSettings = buildSettings
 SettingsPage.isSelected = isSelected
 SettingsPage.rebuildSettings = rebuildSettings
-SettingsPage.refreshReplaceOption = refreshReplaceOption
 SettingsPage.sections = sections
 
 return SettingsPage

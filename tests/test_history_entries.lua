@@ -101,18 +101,25 @@ H.flush()
 for k in pairs(store) do assert(not k:find("^history:Zez:"), "left behind: " .. k) end
 assert(store["history:Other:c:1"] ~= nil, "the other character's kept")
 
+-- The newest book, read again unchanged once its source is known: the source it takes is saved.
+H.load("Src")
+H.setBookPage("Map", 1, { { text = "North." } })
+H.flush()
+reset()
+local changed, key = H.setBookPage("Map", 1, { { text = "North." } }, nil, "obj:42")
+assert(changed and key == "Mapobj:42", "the source taken counts as a change")
+H.flush()
+assert(#writes > 0, "written")
+H.load("Src")
+assert(#H.books == 1 and H.books[1].source == "obj:42", "the source kept after loading")
+assert(not H.setBookPage("Map", 1, { { text = "North." } }, nil, "obj:42"), "then unchanged")
+
 package.loaded["src/data/settings"] = nil
 store.settings = nil
 local S = require("src/data/settings")
 S.load()
 assert(S.values.conversationsKept == 200, "default 200")
--- Names get their own size: saved before that, they take the text's.
-package.loaded["src/data/settings"] = nil
-store.settings = { size = 22 }
-S = require("src/data/settings")
-S.load()
-assert(S.values.nameSize == 22 and S.values.size == 22, "names start at the text's size")
 store.settings = { size = 22, nameSize = 14 }
 S.load()
-assert(S.values.nameSize == 14, "a saved names size kept")
+assert(S.values.nameSize == 14 and S.values.size == 22, "saved sizes kept")
 print("ok", count())

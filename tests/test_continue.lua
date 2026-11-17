@@ -130,3 +130,12 @@ B.showing(1186, true, "same") B.cover(window)
 assert(B.placeContinue(panel, window) and mes[20].xyGlobal.x == 1210, "the new button")
 B.finish(true)
 print("ok reopen")
+-- Placing fails once (everything goes back): the continue box's button is still known, and placed next time.
+B.enabled = true
+B.showing(1186, true, "retry") B.cover(window)
+local setPos = mes[20].SetPos
+mes[20].SetPos = function() mes[20].SetPos = setPos error("the game said no") end
+assert(not B.placeContinue(panel, window) and mes[20].position.x == 200, "failed: back")
+assert(B.placeContinue(panel, window) and mes[20].xyGlobal.x == 1210, "placed on the next try")
+B.finish(true)
+print("ok retry")

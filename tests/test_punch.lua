@@ -13,6 +13,8 @@ id = { Interface = setmetatable({}, { __index = function() return nil end, __pai
 local me = "Mage" .. string.char(194, 160) .. "Lady"
 Player = { GetEntity = function() return { displayName = me } end }
 NPCList = { ByName = function(n) return n == "Snotgut" and { {} } or {} end }
+id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1477 << 16 | 2 }
+id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 local C = require("src/game/capture")
 local dialogue, chat, groups = {}, {}, {}
 C.onLine = function(line, startNew) dialogue[#dialogue + 1] = { line = line, startNew = startNew } end

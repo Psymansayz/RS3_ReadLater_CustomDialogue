@@ -50,12 +50,10 @@ v.npcHeadWindow = { x = 300, y = 400, width = 180, height = 200 }
 x, y = Settings.headRect("npcHeadWindow", 1920, 1080)
 assert(x == 300 and y == 400, "a panel where it was left")
 
--- No screen size known: where the reader used to start, nothing broken.
-v.window = { width = 440, height = 520 }
-x, y = Settings.readerRect(nil, nil)
-assert(x == 80 and y == 80, "fallback place")
-x, y = Settings.headRect("playerHeadWindow", nil, nil)
-assert(type(x) == "number" and type(y) == "number", "a panel placed too")
+-- A panel left where a bigger screen had room: brought back onto a smaller one.
+v.npcHeadWindow = { x = 1800, y = 1000, width = 180, height = 200 }
+x, y = Settings.headRect("npcHeadWindow", 1280, 720)
+assert(x == 1280 - 180 and y == 720 - 200, ("kept on a smaller screen: %d,%d"):format(x, y))
 -- Saved with replace native dialogue UI on but dialogue not captured: dialogue captured (it has to be).
 store.settings = { pickOptionsInReader = true, captureDialogue = false }
 Settings.load()

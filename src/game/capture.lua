@@ -31,7 +31,7 @@ Capture.onChatLine = nil -- function(line, group): a chatbox dialogue line outsi
 -- messages / narration: game messages and narration that would start a conversation of their own.
 Capture.enabled = { dialogue = true, choices = true, books = true, messages = true, narration = true, chatbox = true }
 -- Debug hooks (src/debug/capture_debug.lua), set only in debug builds: log(message), layout(spec,
--- labels), style(interfaceID, kind, label).
+-- labels).
 Capture.debug = nil
 
 local function log(message)
@@ -107,18 +107,14 @@ local FULL_SCREEN_BIT = 1 << 23
 function Capture.readFullScreenSetting()
     local ok, value = pcall(function() return var.VarPlayer.OPTION_TOGGLE3.value end)
     if not ok or type(value) ~= "number" then return nil end
-    return (math.tointeger(value) or math.floor(value)) & FULL_SCREEN_BIT ~= 0
+    return math.floor(value) & FULL_SCREEN_BIT ~= 0
 end
 
 -- The variables watched through Event.VarTransmit, by id (resolved once here from id.VarPlayer; compared
 -- by id, never by name): CHAT_V3_UPDATE_INTERFACE (8180), which the game sets as a dialogue box changes,
 -- so the box is read at once rather than on the next tick; and OPTION_TOGGLE3, the full-screen setting.
-local function varID(name, fallback)
-    local ok, value = pcall(function() return id.VarPlayer[name] end)
-    return ok and type(value) == "number" and value or fallback
-end
-local DIALOGUE_UPDATE_VAR = varID("CHAT_V3_UPDATE_INTERFACE", 8180)
-local FULL_SCREEN_VAR = varID("OPTION_TOGGLE3", nil)
+local DIALOGUE_UPDATE_VAR = id.VarPlayer.CHAT_V3_UPDATE_INTERFACE
+local FULL_SCREEN_VAR = id.VarPlayer.OPTION_TOGGLE3
 
 -- Event.VarTransmit. Returns true if the full-screen dialogue setting may have changed.
 function Capture.onVarTransmit(event)
@@ -297,15 +293,13 @@ local playerName = GamePlayer.name
 
 -- Which option was picked. The open choice is matched against a click on its interface
 -- (Capture.onMiniMenuEntrySelected) or a number key (Capture.onKeyDown); failing both, the
--- player's next line is matched against the options. A chosen line gets `chosen` (option index)
--- and the player's name as its speaker.
+-- player's next line is matched against the options. A chosen line gets `chosen` (option index).
 local openChoice = nil   -- { interfaceID, line, readLabels } while the choice is shown
 local lastChoice = nil   -- the latest choice line, until the next line is captured
 
 local function choose(line, index)
     if line.chosen ~= nil or line.options[index] == nil then return end
     line.chosen = index
-    line.speaker = playerName()
     OptionButtons.picked(line)
     log("chose " .. index .. ": " .. line.options[index])
     if Capture.onChoiceMade then Capture.onChoiceMade(line) end
@@ -469,14 +463,13 @@ end
 local ENTRY_INTERFACE, ENTRY_MINIMENU, ENTRY_PLUGIN = 1, 6, 10 -- MiniMenuEntryType
 
 -- Interfaces holding plugin windows (the game area and the top plugin layer).
-local pluginLayerIDs = nil
+-- The components' ids are combined ((interface << 16) | static); an unknown name reads -1.
+local pluginLayerIDs = {}
+local PLUGIN_LAYERS = { id.Component.TOPLEVEL_V2__GAME_AREA, id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP }
+for _, componentID in ipairs(PLUGIN_LAYERS) do
+    if componentID >= 0 then pluginLayerIDs[componentID >> 16] = true end
+end
 local function isPluginLayer(interfaceID)
-    if pluginLayerIDs == nil then
-        pluginLayerIDs = {}
-        for _, name in ipairs({ "TOPLEVEL_V2__GAME_AREA", "TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP" }) do
-            pcall(function() pluginLayerIDs[ui.Interfaces:GetComponent(id.Component[name]).interfaceID] = true end)
-        end
-    end
     return pluginLayerIDs[interfaceID] == true
 end
 local ACTION_CANCEL = 1006 -- MiniMenuActionType.CANCEL
@@ -509,7 +502,7 @@ local function subjectOf(entry, entryType)
     if (name == nil or name == "") and namedEntry then
         pcall(function() name = TextClean.plain(entry.subjectText) end)
     end
-    name = type(name) == "string" and TextClean.plain(name) or ""
+    name = TextClean.plain(name)
     if name == "" then return nil end
     return name, source
 end
@@ -710,11 +703,6 @@ local function speakerFromHeads(heads)
     return speaker, onlyPlayer and "player" or "npc"
 end
 
--- Debug builds: the font, size and colour of a dialogue box's text (Capture.debug.style).
-local function logStyle(interfaceID, kind, label)
-    if Capture.debug then Capture.debug.style(interfaceID, kind, label) end
-end
-
 -- Returns true while the interface shows (or is about to show) dialogue.
 local function pollSpeech(spec)
     local speaker, text, markup
@@ -730,8 +718,6 @@ local function pollSpeech(spec)
         speaker = labelText(spec.interfaceID, spec.speakerID) or ""
         local label = findLabel(spec.interfaceID, spec.textID)
         markup = label and TextClean.markup(rawContent(label))
-        logStyle(spec.interfaceID, "text", label)
-        if speaker ~= "" then logStyle(spec.interfaceID, "speaker", findLabel(spec.interfaceID, spec.speakerID)) end
     else
         speaker, text, markup = readGenericSpeech(spec)
         if text == nil then return false end
@@ -787,17 +773,13 @@ local function pollChoice(spec)
     for _, label in ipairs(labels) do
         if not DEFAULT_TITLES[label.text] then
             options[#options + 1] = label.text
-            if #options == 1 then logStyle(spec.interfaceID, "option", get(spec.interfaceID, label.staticID)) end
         end
     end
     -- Workaround: while the reader moves this box's buttons ("replace native dialogue UI"), its labels can
     -- move, reorder or hide with them as the reader scrolls: still the same options box, not a new one.
     local moving = openChoice ~= nil and openChoice.interfaceID == spec.interfaceID
         and OptionButtons.isOpen(openChoice.line)
-    if moving and #options == 0 and OptionButtons.isLive(openChoice.line) then
-        OptionButtons.tick()
-        return true
-    end
+    if moving and #options == 0 and OptionButtons.isLive(openChoice.line) then return true end
     if #options == 0 then return false end
     -- The options are the player's to say, so the line carries their name even if none is picked.
     local line = { role = "choice", speaker = playerName(), text = "", options = options }
@@ -806,7 +788,6 @@ local function pollChoice(spec)
         if Capture.debug and #options ~= #openChoice.line.options then
             log("options box laid out again under the reader: not captured again")
         end
-        OptionButtons.tick()
         return true
     end
     if captureOnce(spec.interfaceID, line.text .. "\n" .. table.concat(options, "\n"), line) then
@@ -817,8 +798,6 @@ local function pollChoice(spec)
             readLabels = function() return contentLabels(spec.interfaceID, skip) end,
         }
         OptionButtons.begin(spec.interfaceID, line)
-    elseif openChoice ~= nil and openChoice.interfaceID == spec.interfaceID then
-        OptionButtons.tick()
     end
     return true
 end
@@ -1115,6 +1094,8 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
         signatureParts[#signatureParts + 1] = tostring(number) .. ":" .. table.concat(texts, "\n")
     end
 
+    -- The next page arrow too: it can show a tick after the text, and the book then isn't complete.
+    signatureParts[#signatureParts + 1] = tostring(more)
     local signature = table.concat(signatureParts, "\n\n")
     if signature == lastDocumentSignature[spec.interfaceID] then return end
     lastDocumentSignature[spec.interfaceID] = signature
@@ -1209,10 +1190,6 @@ local function hasIcon(name)
     return name:lower():find("<img=", 1, true) ~= nil or name:match("^%s") ~= nil
 end
 
-local function chatGroupActive()
-    return chatGroup ~= nil
-end
-
 local lastChatConversation = nil -- the latest scene's conversation, kept after it ends
 
 -- The saved conversation of the chatbox scene in progress, if any.
@@ -1239,11 +1216,12 @@ function Capture.onChatMessage(event)
     local okType, chatType = pcall(function() return tonumber(event.chatType) end)
     local okText, raw = pcall(function() return event.chatMessage end)
     if not (okType and okText) then return end
-    local sender, unfiltered, filtered = "", "", ""
+    local sender, filtered = "", ""
     pcall(function() sender = TextClean.plain(event.senderNameSimple) end)
-    pcall(function() unfiltered = tostring(event.senderNameUnfiltered) end)
     pcall(function() filtered = tostring(event.senderNameFiltered) end)
     if Capture.debug then
+        local unfiltered = ""
+        pcall(function() unfiltered = tostring(event.senderNameUnfiltered) end)
         log(("chat message type %s from '%s' (unfiltered '%s', filtered '%s'): %s"):format(
             tostring(chatType), sender, unfiltered, filtered, tostring(raw)))
     end
@@ -1271,7 +1249,7 @@ function Capture.onChatMessage(event)
         -- Without an icon it is scripted, if this player's typed chat is known to carry one; if not
         -- (no icon seen yet: maybe the account has none), only within a chatbox scene or a dialogue
         -- that is going on or has just ended (a scripted line after picking an option).
-        if not (knownChatIcon() or chatGroupActive() or conversationOpen) then return end
+        if not (knownChatIcon() or chatGroup ~= nil or conversationOpen) then return end
         line = { role = "player", speaker = sender, text = text, source = "chat" }
     else
         return
@@ -1293,7 +1271,7 @@ function Capture.onChatMessage(event)
         emit(line, true)
         return
     end
-    local group = chatGroupActive() and chatGroup.conversation or nil
+    local group = chatGroup and chatGroup.conversation or nil
     if Capture.onChatLine then
         local conversation = Capture.onChatLine(line, group)
         local started = chatGroup == nil or chatGroup.conversation ~= conversation

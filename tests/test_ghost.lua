@@ -13,41 +13,44 @@ win.background.alpha = 1
 local enabled = true
 win.resize = { handles = {}, enabled = true, SetEnabled = function(self, on) self.enabled = on enabled = on end,
   Refresh = function() end }
-win._scroll = { root = c(), track = c(), thumbDrag = c() }
+-- (as in PrettyUI, the window's viewport and content are its scroll area's too)
+win._scroll = { root = c(), track = c(), thumbDrag = c(), viewport = win.viewport, content = win.content }
+function win:SetUseNativeTransparency(on) self.nativeTransparency = on end
+win.respectLock = true
+-- PrettyUI: not following the lock unlocks the window, turning resizing on.
+function win:SetRespectInterfaceLock(on)
+  self.respectLock = on
+  if not on then self.locked = false self.resize:SetEnabled(true) end
+end
+function win:Show() self.root.hidden = false self.titleDrag.hidden = false end
 local heads = c({ hidden = false, clickthrough = true }) -- a head inside the content: left alone
 W.attach(win)
+assert(win.nativeTransparency == true, "follows the game's transparency (PrettyUI's own)")
+W.setOpaque(win, true)
+assert(win.nativeTransparency == false, "kept opaque")
+W.setOpaque(win, false)
+assert(win.nativeTransparency == true, "following it again")
 W.setGhost(win, true)
 assert(win.background.hidden and win.closeButton.hidden and win.titleText.hidden and win.topRight.hidden, "frame hidden")
 assert(win.root.clickthrough and win.content.clickthrough and win._scroll.root.clickthrough, "click-through")
 assert(win.titleDrag.hidden == true and enabled == false, "can't be moved or resized")
+assert(win.respectLock == false, "unlocking the interface doesn't turn resizing back on")
 assert(heads.hidden == false, "the heads show")
+W.show(win)
+assert(win.titleDrag.hidden == true, "shown again, still not movable while invisible")
 W.setGhost(win, false)
 assert(not win.background.hidden and not win.closeButton.hidden and not win.root.clickthrough and not win.content.clickthrough, "back as it was")
 assert(win.titleDrag.hidden == false and enabled == true, "movable and resizable again")
+assert(win.respectLock == true, "following the lock again")
+assert(win.viewport.clickthrough == false and win.content.clickthrough == false, "saved once, so put back")
 print("ok")
--- The game's "click-through chatbox": bit 16 of TOPLEVEL_V2_SKINS_VARP (seen: 25 on, 9 off).
-var = { VarPlayer = { TOPLEVEL_V2_SKINS_VARP = { value = 25 } } }
-assert(W.chatboxClickThrough() == true, "25: on")
-var.VarPlayer.TOPLEVEL_V2_SKINS_VARP.value = 9
-assert(W.chatboxClickThrough() == false, "9: off")
-var.VarPlayer.TOPLEVEL_V2_SKINS_VARP.value = 27 -- (locked too: bit 2)
-assert(W.chatboxClickThrough() == true, "27: on, with the lock")
--- Its change reported, even with no window to restyle.
-local told = 0
-W.onSkinsChanged = function() told = told + 1 end
-W.onVarTransmit({ var = { id = id.VarPlayer.TOPLEVEL_V2_SKINS_VARP } }) -- (compared by id, not name)
-assert(told == 1, "told when it changes")
-W.onVarTransmit({ var = { id = id.VarPlayer.TOPLEVEL_V2_TRANSPARENCY } })
-assert(told == 1, "another variable: not told")
--- A window letting clicks through: its frame, background and scroll area (and the extras), not its
--- controls; then back as it was.
-local extra = c()
-win.extraPart = extra
-W.setClickThrough(win, true, { "extraPart" })
+-- A window letting clicks through: its frame, background and scroll area, not its controls; then back
+-- as it was.
+W.setClickThrough(win, true)
 assert(win.root.clickthrough and win.background.clickthrough and win.titleCentre.clickthrough and win._scroll.root.clickthrough
-  and extra.clickthrough, "lets clicks through")
+  and win.content.clickthrough, "lets clicks through")
 assert(win.closeButton.clickthrough == false and win.titleDrag.clickthrough == false and win._scroll.track.clickthrough == false,
   "its controls still take them")
 W.setClickThrough(win, false)
-assert(not win.root.clickthrough and not win.background.clickthrough and not extra.clickthrough, "back as it was")
+assert(not win.root.clickthrough and not win.background.clickthrough and not win.content.clickthrough, "back as it was")
 print("ok click-through")

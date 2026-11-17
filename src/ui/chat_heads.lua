@@ -49,7 +49,7 @@ end
 local function hide(panel)
     if not panel.shown then return end
     panel.shown = false
-    WindowStyle.hide(panel.window)
+    panel.window:Hide()
 end
 
 local function show(panel)
@@ -64,13 +64,10 @@ local function create(kind)
     local info = KINDS[kind]
     -- Where it was left, or beside the reader (Settings.headRect).
     local x, y, width, height = Settings.headRect(info.setting, parent.width, parent.height)
-    -- "Hide title bars": none (its close button small in the corner instead); moved by its top edge
-    -- instead (WindowStyle.addMoveGrip).
-    local noTitle = Settings.values.hideTitleBars == true
-    local panel = { shown = true, models = {}, orbits = {}, keys = {}, anims = {}, noTitle = noTitle }
+    local panel = { shown = true, models = {}, orbits = {}, keys = {}, anims = {} }
     local ok, err = pcall(function()
         panel.window = PrettyUI.Window.new(parent, {
-            title = not noTitle and info.title or nil,
+            title = info.title,
             x = x, y = y, width = width, height = height,
             minWidth = WindowStyle.MIN_WIDTH, minHeight = WindowStyle.MIN_HEIGHT,
             resizable = true,
@@ -86,19 +83,11 @@ local function create(kind)
         print("[read_later] could not open the " .. info.title .. " panel: " .. tostring(err))
         return nil
     end
-    -- With no title bar, its close button small in the top right corner instead, below the move grip on
-    -- its top edge (which reaches 8 down).
-    if noTitle then
-        local CLOSE, RIGHT, DOWN = 14, 6, 8
-        panel.window.closeButton:SetPos(-CLOSE - RIGHT, DOWN, 1.0)
-        panel.window.closeButton:SetSize(CLOSE, CLOSE)
-    end
-    -- Moves, resizes, fades and locks like the reader (with no title bar, moved by its top edge).
+    -- Resizes and fades like the reader.
     WindowStyle.attach(panel.window)
     -- Clicks always go through it to the game (the dialogue's buttons under it among them); its title bar,
     -- close button and resize edges still take them. (Before setGhost, which keeps what this sets.)
-    WindowStyle.setClickThrough(panel.window, true, { "viewport", "content" })
-    if noTitle then WindowStyle.addMoveGrip(panel.window, info.title) end
+    WindowStyle.setClickThrough(panel.window, true)
     WindowStyle.setGhost(panel.window, ChatHeads.headsOnly)
     panel.headsOnly = ChatHeads.headsOnly
     return panel
@@ -189,8 +178,7 @@ local function orbitSlot(parent)
     return slot
 end
 
--- The slot's components destroyed, leaves first (the model, then its group): left to the window's
--- Destroy, components make the client pause at unload.
+-- A slot no longer needed: its model, and its orbit group if it has one.
 local function destroySlot(panel, index)
     local model, slot = panel.models[index], panel.orbits[index]
     if model ~= nil then model:Destroy() end
@@ -358,7 +346,7 @@ local function titleOf(heads, fallback)
 end
 
 local function setTitle(panel, title)
-    if title == panel.title or panel.noTitle then return end
+    if title == panel.title then return end
     panel.window:SetTitle(title)
     panel.title = title
 end
@@ -478,14 +466,14 @@ function ChatHeads.rebuild()
     for kind in pairs(KINDS) do pending[kind] = heads[kind] or false end
 end
 
--- Logout or shutdown: each panel's models and groups destroyed first, then its window.
+-- Logout or shutdown. The window's Destroy takes its models with it.
 function ChatHeads.destroy()
-    pending, current = nil, {}
-    for kind, panel in pairs(panels) do
-        layoutModels(panel, 0)
+    -- Forgotten first, so a Destroy that fails can't leave a dead window in use.
+    local old = panels
+    pending, current, panels = nil, {}, {}
+    for _, panel in pairs(old) do
         WindowStyle.detach(panel.window)
         panel.window:Destroy()
-        panels[kind] = nil
     end
 end
 

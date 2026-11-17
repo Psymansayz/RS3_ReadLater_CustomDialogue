@@ -19,7 +19,7 @@ From the repository root:
 ```
 .venv/Scripts/python tests/run.py                   # every test, then a summary
 .venv/Scripts/python tests/run.py test_search.lua   # just these
-.venv/Scripts/python tests/luacheck.py main.lua src/*.lua   # syntax check
+.venv/Scripts/python tests/luacheck.py main.lua src/*/*.lua   # syntax check
 ```
 
 A test passes if it runs to the end without an error.

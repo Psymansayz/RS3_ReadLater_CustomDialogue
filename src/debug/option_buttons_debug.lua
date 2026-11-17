@@ -57,18 +57,4 @@ function OptionButtonsDebug.dump(interfaceID, component)
     end
 end
 
--- Where the game lays out an options box's buttons in its chat area as it is now (each button's top and
--- height from the chat area's top): measured to size the window the box goes under.
--- host: the chat area's rect; buttons: option index -> button; globalRect(control): its screen rect.
-function OptionButtonsDebug.layout(host, buttons, globalRect)
-    local rows = {}
-    for index, button in pairs(buttons) do
-        local r = globalRect(button)
-        rows[#rows + 1] = ("%d: %d+%d"):format(index, r.y - host.y, r.height)
-    end
-    table.sort(rows)
-    OptionButtonsDebug.log(("options box in a chat area %dx%d: buttons at %s"):format(host.width, host.height,
-        table.concat(rows, ", ")))
-end
-
 return OptionButtonsDebug

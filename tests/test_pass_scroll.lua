@@ -58,7 +58,6 @@ package.loaded["src/ui/window_style"] = {
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
-    chatboxClickThrough = function() return CHATBOX_CLICK_THROUGH end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
     MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
 }
@@ -84,6 +83,7 @@ local function window(parent, o)
     w._scroll.root:SetPos(8, 32)
     w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
     w.Show = function(self) self.root.hidden = false end
+    w.Hide = function(self) self.root.hidden = true end
     w.SetContentHeight = function() end
     w.SetScrollPosition = function() end
     w._SyncOverlays = function() end
@@ -176,7 +176,7 @@ tabsMade = {}
 fields, buttons = {}, {}
 local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = function() return 200 end },
     TextField = { new = function(parent, o)
-        local f = { root = comp(parent), o = o, text = o.text or "" }
+        local f = { root = comp(parent), o = o, text = o.text or "", Destroy = function() end }
         f.GetText = function(self) return self.text end
         f.type = function(self, text) self.text = text o.onChange(self, "CHANGE", text) end
         f.enter = function(self) o.onSubmit(self, self.text) end
@@ -184,7 +184,7 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
         return f
     end },
     SpriteButton = { new = function(parent, name, action, o)
-        local b = { root = comp(parent), name = name, action = action, o = o }
+        local b = { root = comp(parent), Destroy = function() end, name = name, action = action, o = o }
         buttons[#buttons + 1] = b
         return b
     end }, Tooltip = { attach = function() return nil end },
@@ -193,7 +193,7 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
       tabsMade[#tabsMade + 1] = o
       tabsRoot = comp(nil)
       -- (each tab's label and artwork, as PrettyUI's; _UpdateTab draws it as chosen or not again)
-      local made = { GetPage = function(_, i) return pages[i] end, root = tabsRoot, tabs = {}, activeIndex = o.activeIndex }
+      local made = { GetPage = function(_, i) return pages[i] end, Destroy = function(self) self.destroyed = true end, root = tabsRoot, tabs = {}, activeIndex = o.activeIndex }
       for i in ipairs(values) do
         made.tabs[i] = { index = i, label = { rgba = 0xE9E5DDFF, alpha = 1 }, left = {}, middle = {}, right = {} }
       end
@@ -208,7 +208,7 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
     end } }
 local Settings = require("src/data/settings")
 Settings.load()
-CHATBOX_CLICK_THROUGH = true -- the game's "click-through chatbox" on
+Settings.values.readerClickThrough = true -- "let clicks through the reader" on
 local History = require("src/data/history")
 History.load("x")
 History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
@@ -260,7 +260,7 @@ page.root.parent, tabsRoot.parent = tabsRoot, reader.content
 reader.content.parent = reader.root
 scroll.scrollbarVisible = true
 for _, through in ipairs({ false, true }) do
-    CHATBOX_CLICK_THROUGH = through
+    Settings.values.readerClickThrough = through
     Reader.clickThroughChanged()
     for _ = 1, 5 do Reader.tick(0.2) end
     assert(scroll.content.clickthrough == true and scroll.viewport.clickthrough == true and scroll.root.clickthrough == true,
@@ -466,4 +466,14 @@ assert(not Reader.isOpen(), "the last tab: the reader closed")
 Reader.show()
 for _ = 1, 5 do Reader.tick(0.2) end
 assert(Reader.isOpen() and tabLabels() == "Dialogue,Books,Settings", "opened again: all its tabs back: " .. tabLabels())
+-- Logging out while the Dialogue tab flashes: the flash goes with the windows (nothing left to put back).
+tabsMade[#tabsMade].onChange(nil, 2) -- (Books shown)
+lastTabs.activeIndex = 2
+box = 1184
+Reader.tick(0.05)
+assert(lastTabs.tabs[1].label.rgba == 0xFAD794FF, "the Dialogue tab flashes")
+Reader.destroy()
+Reader.tick(0.05)
+Reader.tick(0.5)
+box = nil
 print("ok")

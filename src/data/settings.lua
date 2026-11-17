@@ -55,9 +55,6 @@ Settings.FAMILIES = {
     { id = 22, label = "Scratched", named = { "LUC2_FONT_SCRATCH", "LUC2_FONT_SCRATCH_LARGE" } },
 }
 
--- nameFamily as older versions saved "same as text (bold)", no longer offered: read as the default.
-Settings.SAME_FAMILY = 0
-
 local DEFAULTS = {
     family = 1,                 -- the text's font: Noto Sans (the game's dialogue box text)
     nameFamily = 7,             -- names' and headings' font: Cinzel (the game's dialogue box speaker)
@@ -71,10 +68,8 @@ local DEFAULTS = {
     chatHeadsFollow = true,     -- ... the heads turned by where their panel is on screen
     gameColours = true,         -- text the game colours keeps its colours
     welcomeDismissed = false,   -- the "nothing here yet" panel closed for good
-    hideTitleBars = false,      -- the reader and the chat head panels without title bars
     hideContinueArrow = false,  -- no continue arrow beside the dialogue waiting to be continued
-    readerClickThrough = false,       -- clicks go through the reader to the game (but its panels and controls)
-    readerClickThroughChosen = false, -- ... as chosen; until then, following the game's "click-through chatbox"
+    readerClickThrough = false, -- clicks go through the reader to the game (but its panels and controls)
     newestOnTop = false,        -- newest conversations (and lines) at the top
     centreNamesReader = false,  -- speakers' names centred on the Dialogue tab
     -- (no x, y until moved: they start beside the reader, Settings.headRect)
@@ -127,45 +122,38 @@ local function copy(value)
     return result
 end
 
--- 0xRRGGBBAA as a Lua integer, or nil.
-local function toColour(value)
-    if type(value) ~= "number" then return nil end
-    local n = math.tointeger(value) or math.tointeger(math.floor(value + 0.5))
-    return n and (n & 0xFFFFFFFF) or nil
-end
-Settings.toColour = toColour
-
 -- Workarounds
 
 -- Workaround: PersistentDB keeps numbers as 32-bit floats, which hold only 24 bits exactly, so a stored
 -- 0xE7D7B0FF comes back as 0xE7D7B100: its alpha lost, and it draws transparent. Colours are saved as
--- "RRGGBBAA" strings; one saved as a number by an older version is made opaque.
+-- "RRGGBBAA" strings.
 local function storedColour(value)
-    if type(value) == "string" then return toColour(tonumber(value, 16)) end
-    local n = toColour(value)
-    if n == nil then return nil end
-    return (n & 0xFFFFFF00) | 0xFF
+    return type(value) == "string" and tonumber(value, 16) or nil
 end
 
 local function colourForSaving(colour)
     return string.format("%08X", colour)
 end
 
--- Settings saved by older versions, read into today's (values: what's loaded, stored: what was saved).
-local function migrate(values, stored)
-    -- names had no size of their own: the text's
-    if stored.nameSize == nil and type(stored.size) == "number" then values.nameSize = stored.size end
-    -- "same as text (bold)", no longer offered: the default
-    if values.nameFamily == Settings.SAME_FAMILY then values.nameFamily = DEFAULTS.nameFamily end
+-- Loading and saving
+
+local function save()
+    dirty = false
+    local data = copy(Settings.values)
+    for _, key in ipairs(COLOUR_KEYS) do data[key] = colourForSaving(Settings.values[key]) end
+    local ok, err = pcall(function() PersistentDB:SetStructuredData(KEY, data) end)
+    if not ok then print("[read_later] could not save settings: " .. tostring(err)) end
 end
 
--- Loading and saving
+-- "Old conversations to keep" as it applies to the history (Settings.settledKeep).
+local settledKeep, keepSeen, keepStillFor = nil, nil, 0
 
 -- What's saved, over the defaults (a saved value of the wrong type ignored).
 function Settings.load()
     local stored = nil
     pcall(function() stored = PersistentDB:GetStructuredData(KEY) end)
     Settings.values = copy(DEFAULTS)
+    settledKeep, keepSeen, keepStillFor = DEFAULTS.conversationsKept, DEFAULTS.conversationsKept, 0
     if type(stored) ~= "table" then return end
     for k, v in pairs(stored) do
         if DEFAULTS[k] ~= nil and type(v) == type(DEFAULTS[k]) then Settings.values[k] = copy(v) end
@@ -173,7 +161,7 @@ function Settings.load()
     for _, key in ipairs(COLOUR_KEYS) do
         Settings.values[key] = storedColour(stored[key]) or DEFAULTS[key]
     end
-    migrate(Settings.values, stored)
+    settledKeep, keepSeen = Settings.values.conversationsKept, Settings.values.conversationsKept
     -- "Replace native dialogue UI" needs dialogue, game messages and narration captured.
     if Settings.values.pickOptionsInReader == true then
         local values = Settings.values
@@ -189,15 +177,7 @@ function Settings.restoreDefaults()
     for key, value in pairs(kept) do Settings.values[key] = value end
     -- (with the game's full-screen dialogue boxes, "replace native dialogue UI" can't be on)
     if Settings.values.gameFullScreenDialogue == true then Settings.values.pickOptionsInReader = false end
-    Settings.save()
-end
-
-function Settings.save()
-    dirty = false
-    local data = copy(Settings.values)
-    for _, key in ipairs(COLOUR_KEYS) do data[key] = colourForSaving(Settings.values[key]) end
-    local ok, err = pcall(function() PersistentDB:SetStructuredData(KEY, data) end)
-    if not ok then print("[read_later] could not save settings: " .. tostring(err)) end
+    save()
 end
 
 -- A change, saved a moment later (so dragging a slider doesn't write every frame).
@@ -210,11 +190,26 @@ end
 function Settings.tick(dt)
     if not dirty then return end
     sinceChange = sinceChange + dt
-    if sinceChange >= SAVE_DELAY then Settings.save() end
+    if sinceChange >= SAVE_DELAY then save() end
 end
 
 function Settings.flush()
-    if dirty then Settings.save() end
+    if dirty then save() end
+end
+
+-- "Old conversations to keep" takes effect only once it has stayed the same for KEEP_SETTLE_TICKS calls
+-- (one per server tick, about 3 seconds): typing 150 passes through 1 and 15, which would delete
+-- conversations for good. Returns the value the history is pruned to.
+local KEEP_SETTLE_TICKS = 5
+function Settings.settledKeep()
+    local keep = Settings.values.conversationsKept
+    if keep ~= keepSeen then
+        keepSeen, keepStillFor = keep, 0
+    elseif keep ~= settledKeep then
+        keepStillFor = keepStillFor + 1
+        if keepStillFor >= KEEP_SETTLE_TICKS then settledKeep = keep end
+    end
+    return settledKeep
 end
 
 -- Where windows start, and where they are left
@@ -239,32 +234,29 @@ function Settings.trackWindow(key, root)
     return true
 end
 
--- The reader: where it was left, or (never moved) in the middle of a screenWidth x screenHeight screen
--- (at 80,80 with no screen size known). Returns x, y, width, height.
+-- The reader: where it was left, or (never moved) in the middle of a screenWidth x screenHeight screen.
+-- Returns x, y, width, height.
 function Settings.readerRect(screenWidth, screenHeight)
     local saved = Settings.values.window
     local width, height = saved.width, saved.height
-    if screenWidth == nil or screenHeight == nil then return saved.x or 80, saved.y or 80, width, height end
     local x = saved.x or math.floor((screenWidth - width) / 2)
     local y = saved.y or math.floor((screenHeight - height) / 2)
     return x, y, width, height
 end
 
 -- A chat head panel (setting: npcHeadWindow or playerHeadWindow): where it was left, or (never moved)
--- beside the reader, half way down it: the NPC's on its left, the player's on its right, on the screen.
--- Returns x, y, width, height.
+-- beside the reader, half way down it: the NPC's on its left, the player's on its right. Either way kept
+-- on the screen. Returns x, y, width, height.
 local HEAD_GAP = 8
 function Settings.headRect(setting, screenWidth, screenHeight)
     local saved = Settings.values[setting]
-    local width, height = saved.width, saved.height
-    if saved.x ~= nil and saved.y ~= nil then return saved.x, saved.y, width, height end
-    local readerX, readerY, readerWidth, readerHeight = Settings.readerRect(screenWidth, screenHeight)
-    local x = setting == "npcHeadWindow" and readerX - HEAD_GAP - width or readerX + readerWidth + HEAD_GAP
-    local y = readerY + math.floor((readerHeight - height) / 2)
-    if screenWidth ~= nil and screenHeight ~= nil then
-        return Settings.fitToScreen(x, y, width, height, screenWidth, screenHeight)
+    local x, y, width, height = saved.x, saved.y, saved.width, saved.height
+    if x == nil or y == nil then
+        local readerX, readerY, readerWidth, readerHeight = Settings.readerRect(screenWidth, screenHeight)
+        x = setting == "npcHeadWindow" and readerX - HEAD_GAP - width or readerX + readerWidth + HEAD_GAP
+        y = readerY + math.floor((readerHeight - height) / 2)
     end
-    return math.max(0, x), math.max(0, y), width, height
+    return Settings.fitToScreen(x, y, width, height, screenWidth, screenHeight)
 end
 
 -- Fonts
@@ -405,20 +397,12 @@ function Settings.sizeRange(family)
     return low, high
 end
 
--- The sizes a family comes in, smallest first.
-function Settings.sizesOf(family)
-    resolveNamed(family)
-    local sizes = {}
-    for _, size in ipairs(family.sizes) do sizes[#sizes + 1] = size end
-    table.sort(sizes)
-    return sizes
-end
-
 -- The size a size slider lands on (one the family has). A step of one from `old` (its + and - buttons)
 -- goes to the next size that way; anything else (a click, a drag) goes to the nearest size, a tie going the
 -- way it moved.
 function Settings.snapSize(family, value, old, dragging)
-    local sizes = Settings.sizesOf(family)
+    resolveNamed(family)
+    local sizes = family.sizes -- (smallest first)
     if #sizes == 0 then return value end
     local up = value > old
     if not dragging and math.abs(value - old) == 1 then

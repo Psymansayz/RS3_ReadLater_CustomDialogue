@@ -65,14 +65,13 @@ package.loaded["src/ui/window_style"] = {
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
-    chatboxClickThrough = function() return CHATBOX_CLICK_THROUGH end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
     MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
 }
 
 local windows = {}
 local function window(parent, o)
-    local w = { parent = parent, title = o.title }
+    local w = { parent = parent, title = o.title, options = o }
     w.SetTitle = function(self, t) self.title = t end
     w.titleText = comp(w.root)
     w.root = comp(parent)
@@ -90,6 +89,7 @@ local function window(parent, o)
         Refresh = function() end, SetSize = function(self, ...) self.root:SetSize(...) end }
     w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
     w.Show = function(self) self.root.hidden = false end
+    w.Hide = function(self) self.root.hidden = true end
     w.SetContentHeight = function() end
     w.SetScrollPosition = function() end
     w._SyncOverlays = function() end
@@ -145,7 +145,7 @@ tick(0.3)
 local w = windows[1]
 assert(w ~= nil and w.title == "Zezima", "titled with who is speaking (an options box: the player): " .. tostring(w.title))
 assert(w.titleText.rgba == Settings.values.playerColour, "the player's name colour in the title")
-assert(w.closeButton.hidden == true, "no close button")
+assert(w.options.hideCloseButton == true, "no close button")
 -- With the dialogue picked in it, never shorter than the game's dialogue box laid under it needs.
 assert(w.minHeight == 121, "room for the game's box: " .. tostring(w.minHeight))
 -- Never narrower than a character of its text and the continue arrow at its widest (5 lines of text tall,
@@ -293,6 +293,14 @@ assert(w.minHeight == 121, "no taller than the box needs: " .. tostring(w.minHei
 assert(w.title ~= longName and w.title:sub(-3) == "..." and longName:find(w.title:sub(1, -4), 1, true) == 1,
     "cut short: " .. tostring(w.title))
 assert(barHeight() <= 121 - 8 - 30, "leaves room for the text: " .. tostring(barHeight()))
+-- A name that isn't valid UTF-8 (Latin-1 text): cut by byte instead.
+History.addLine({ role = "npc", speaker = longName .. " \xE9t\xE9", text = "Bienvenue." }, false)
+Reader.dialogueChanged()
+tick(0.3)
+assert(w.title:sub(-3) == "..." and longName:find(w.title:sub(1, -4), 1, true) == 1, "cut short: " .. tostring(w.title))
+History.addLine({ role = "npc", speaker = longName, text = "Welcome again." }, false)
+Reader.dialogueChanged()
+tick(0.3)
 -- So narrow a line holds only a few characters: one line, the "..." left off when it doesn't fit.
 local widthWas = w.root.width
 Settings.set("hideContinueArrow", true) -- (no room kept for it: as narrow as 98)
@@ -342,8 +350,9 @@ assert(#windows == 1, "the same window again")
 
 -- A chatbox scene isn't shown in it.
 Reader.conversationInProgress = function() return true end
-local chat = History.addLine({ role = "npc", speaker = "Guard", text = "Move along." }, true)
-Reader.chatConversation = function() return History.currentConversation() end
+-- (added as main.lua adds it: a panel of its own, never the current conversation)
+local chat = History.addLine({ role = "npc", speaker = "Guard", text = "Move along." }, false, true)
+Reader.chatConversation = function() return chat end
 Reader.dialogueChanged()
 tick(0.3)
 assert(not texts(w):find("Move along.", 1, true), "no chatbox dialogue: " .. texts(w))
@@ -381,6 +390,20 @@ package.loaded["src/ui/window_style"].parentLayer = function() return screen end
 Reader.rebuild()
 tick(0.05)
 assert(windows[#windows].parent == screen, "and back on top after")
+-- Made again in a smaller game window than where it was left: kept on the screen.
+local rectWas = Settings.values.activeWindow
+local small = comp(nil)
+small.width, small.height = 800, 600
+Settings.set("activeWindow", { x = 1500, y = 900, width = 400, height = 200 })
+package.loaded["src/ui/window_style"].parentLayer = function() return small end
+Reader.rebuild()
+tick(0.05)
+local fitted = windows[#windows].root
+assert(fitted.x == 400 and fitted.y == 400, ("on the screen: %s,%s"):format(tostring(fitted.x), tostring(fitted.y)))
+Settings.set("activeWindow", rectWas)
+package.loaded["src/ui/window_style"].parentLayer = function() return screen end
+Reader.rebuild()
+tick(0.05)
 w = windows[#windows]
 -- A box to continue: the continue arrow centred top to bottom in the dialogue's panel there.
 ui.Canvas = { new = function(parent)
