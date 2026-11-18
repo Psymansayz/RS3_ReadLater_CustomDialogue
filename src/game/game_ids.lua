@@ -6,10 +6,11 @@ local GameIDs = {}
 
 GameIDs.unknown = {} -- names the game didn't know, in the order they were asked for
 
-local function known(table, name)
-    local value = table[name]
+-- optional: a name some interfaces have and others don't, not reported as unknown when it's missing.
+local function known(names, name, optional)
+    local value = names[name]
     if value ~= nil and value >= 0 then return value end
-    GameIDs.unknown[#GameIDs.unknown + 1] = name
+    if not optional then GameIDs.unknown[#GameIDs.unknown + 1] = name end
     return nil
 end
 
@@ -19,20 +20,14 @@ function GameIDs.interface(name)
 end
 
 -- A component's combined id (id.Component: (interface << 16) | static), or nil.
-function GameIDs.component(name)
-    return known(id.Component, name)
+function GameIDs.component(name, optional)
+    return known(id.Component, name, optional)
 end
 
--- A component's static id within its interface (the low 16 bits of its combined id), or nil.
-function GameIDs.staticID(name)
-    local value = GameIDs.component(name)
+-- A component's static id within its interface (the low 16 bits of its combined id), or nil. optional: as known.
+function GameIDs.staticID(name, optional)
+    local value = GameIDs.component(name, optional)
     return value ~= nil and value & 0xFFFF or nil
-end
-
--- The static id of a part some interfaces have and others don't, or nil, without reporting it as unknown.
-function GameIDs.optionalStaticID(name)
-    local value = id.Component[name]
-    return value ~= nil and value >= 0 and value & 0xFFFF or nil
 end
 
 -- The specs whose interface (spec.name, an id.Interface name) the game knows, each given its interfaceID.

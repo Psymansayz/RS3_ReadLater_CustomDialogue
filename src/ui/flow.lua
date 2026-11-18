@@ -22,7 +22,17 @@ Flow.ARROW = { ratio = 0.4, gap = 10, lines = 5, space = 8 }
 -- (Finish says when the page has to be laid out again for it). Otherwise the scrollbar's room is always kept.
 function Flow.new(page, top, fitScrollbar)
     return setmetatable({ page = page, top = top, components = {}, panels = {}, y = 0, background = nil,
-        fitScrollbar = fitScrollbar == true, scrollbar = false, narrow = 0 }, Flow)
+        fitScrollbar = fitScrollbar == true, scrollbar = false, narrow = 0,
+        floating = setmetatable({}, { __mode = "k" }) }, Flow)
+end
+
+-- Components moved down (or up, dy < 0) on the page: a panel kept as it was, in a new place. Floating ones
+-- (tooltips, which place themselves) are left alone.
+function Flow:Move(components, dy)
+    if dy == 0 then return end
+    for _, component in ipairs(components) do
+        if not self.floating[component] then component:SetPos(component.x, component.y + dy) end
+    end
 end
 
 -- Whether a colour (0xRRGGBBAA) is light: its brightness as the eye sees it, over half.
@@ -333,6 +343,7 @@ function Flow:Tooltip(target, text)
     local tooltip = State.PrettyUI.Tooltip.attach(target, self.page.content,
         { text = text, maxWidth = TOOLTIP_WIDTH, placement = "left" })
     if tooltip == nil then return nil end
+    self.floating[tooltip] = true
     self.components[#self.components + 1] = tooltip
     return tooltip
 end

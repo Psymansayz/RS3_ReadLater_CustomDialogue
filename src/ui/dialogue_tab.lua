@@ -41,6 +41,8 @@ local manuallyOpen = setmetatable({}, { __mode = "k" })
 -- or its options would vanish from under the game's buttons.
 local function hasLiveOptions(conversation)
     if not OptionButtons.enabled or State.activeWindowOn() then return false end -- picked in its own window
+    -- (only the conversation going on can have an options box open in game)
+    if conversation ~= History.currentConversation() then return false end
     for index = #conversation.lines, 1, -1 do
         local line = conversation.lines[index]
         if line.role == "choice" then return OptionButtons.isOpen(line) end
@@ -188,7 +190,7 @@ end
 -- "Shown on the Dialogue tab".
 local function hiddenChat(conversation)
     local first = conversation.lines[1]
-    return Settings.values.showChatbox == false and first ~= nil and first.source == "chat"
+    return not Settings.values.showChatbox and first ~= nil and first.source == "chat"
 end
 Reader.titleColour = function(conversation) return (titleStyle(conversationTitle(conversation))) end -- for tests
 
@@ -202,7 +204,7 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
     local gap = values.paragraphGap
     local added = 0
     -- Names centred ("centre names", set apart for the reader and the current dialogue's window).
-    local centreNames = values.centreNamesReader == true
+    local centreNames = values.centreNamesReader
     -- centred: across the panel, so the space kept free on the right is kept on the left too.
     -- Searching: the matches highlighted (in names too), on the Dialogue page.
     local query = style.query
@@ -224,7 +226,7 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
     local lastSpeaker = nil -- speaker of the line just shown, while lines keep coming from them
     -- The text as shown: with the game's colouring if it had any and the setting keeps it.
     local function shown(line)
-        if values.gameColours ~= false and line.markup ~= nil then return line.markup end
+        if values.gameColours and line.markup ~= nil then return line.markup end
         return TextClean.escape(line.text)
     end
     -- Returns the text label's top. text is ready to show (escaped, or the game's markup).
@@ -251,7 +253,7 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
         if chosen and nextLine and nextLine.role == "player" and nextLine.text == chosen then skip[nextLine] = true end
     end
     -- Oldest line first, or newest first with "newest at the top".
-    local newestFirst = values.newestOnTop == true
+    local newestFirst = values.newestOnTop
     for step = 1, #lines do
         local index = newestFirst and (#lines - step + 1) or step
         local line = lines[index]
@@ -365,7 +367,7 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     -- kept for a scrollbar, for the current dialogue's window, unless a scrollbar shows there; the panel's
     -- in the reader). The lines keep clear of it at its widest. (The panel has no icons while it's
     -- continued here: no X while it's going on, no expand arrow while it can't be collapsed.)
-    local continueArrow = isOpen and inProgress and OptionButtons.enabled and values.hideContinueArrow ~= true
+    local continueArrow = isOpen and inProgress and OptionButtons.enabled and not values.hideContinueArrow
         and OptionButtons.continueShowing()
         and flow == select(2, State.liveTarget()) and (bare or conversation == History.currentConversation())
     local ARROW_RATIO, ARROW_GAP = Flow.ARROW.ratio, Flow.ARROW.gap
@@ -417,7 +419,7 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
         local roomTop, roomBottom = y + ARROW_SPACE, y + height - ARROW_SPACE
         local arrowTall = math.max(8, math.min(arrowMost, roomBottom - roomTop))
         local arrowWidth = arrowWidthFor(arrowTall)
-        local arrowY = values.newestOnTop == true and roomTop or roomBottom - arrowTall
+        local arrowY = values.newestOnTop and roomTop or roomBottom - arrowTall
         if bare then arrowY = math.floor(y + (height - arrowTall) / 2) end -- (the current dialogue's window: centred)
         continueArrow = flow:Chevron(arrowEdge - ARROW_GAP - arrowWidth, arrowY, arrowWidth, arrowTall)
     end
@@ -428,6 +430,7 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
 
     local deleteX = x + width - PANEL_PAD - ICON_SIZE
     local iconY = y + PANEL_PAD
+    local hasDelete = SPRITES.delete ~= nil and not inProgress and not bare -- (an X: not while it can still go on)
     local arrowID = isOpen and SPRITES.expanded or SPRITES.collapsed
     -- (none on the dialogue in progress picked here: always expanded, isLockedOpen)
     if arrowID and not fixedNow then
@@ -446,10 +449,10 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     end)
     background:Subscribe(ui.Hook.ONMOUSELEAVE, function() background.rgba = panelColour end)
     background:Subscribe(ui.Hook.ONCLICK, function(_, clickX, clickY)
-        -- A press on the X can reach the background too; that one is the X's.
+        -- A press on the X can reach the background too; that one is the X's (a panel without an X takes it).
         local deleteLeft = width - PANEL_PAD - ICON_SIZE
         local onDelete = clickX >= deleteLeft - 2 and clickX <= deleteLeft + ICON_SIZE + 2
-        if onDelete and clickY <= PANEL_PAD + ICON_SIZE + 2 then
+        if hasDelete and onDelete and clickY <= PANEL_PAD + ICON_SIZE + 2 then
             return
         end
         if fixed() then return end
@@ -457,7 +460,7 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
         State.renderSoon("dialogue")
     end)
 
-    if SPRITES.delete and not inProgress and not bare then
+    if hasDelete then
         local delete = flow:Sprite(SPRITES.delete, deleteX, iconY, ICON_SIZE)
         delete.clickthrough = false
         if SPRITES.deleteHover then
@@ -493,10 +496,19 @@ end
 -- Sticks a flow to the end where new things appear if the view was there (atTop/atBottom, read
 -- before the rebuild) or `first`. Done from the next frames, once the scroll area has taken the
 -- new content height.
+-- Whether the view is at the end where new things appear (the top with "newest at the top").
+local function atNewestEnd(atTop, atBottom)
+    if Settings.values.newestOnTop then return atTop end
+    return atBottom
+end
+
+-- The flow made to follow that end for the next frames.
+local function followEnd(flow)
+    flow.follow = { toBottom = not Settings.values.newestOnTop, frames = FOLLOW_FRAMES }
+end
+
 local function followNewest(flow, atTop, atBottom, first)
-    local newestOnTop = Settings.values.newestOnTop == true
-    local stick = first or (newestOnTop and atTop) or (not newestOnTop and atBottom)
-    flow.follow = stick and { toBottom = not newestOnTop, frames = FOLLOW_FRAMES } or nil
+    if first or atNewestEnd(atTop, atBottom) then followEnd(flow) else flow.follow = nil end
 end
 
 -- The panel shown on an empty Dialogue tab: like a conversation, but its X closes it for good
@@ -521,9 +533,7 @@ local function panelKey(conversation)
 end
 
 local function captureView(flow)
-    local atTop, atBottom = scrollState(flow.page)
-    local newestOnTop = Settings.values.newestOnTop == true
-    if (newestOnTop and atTop) or (not newestOnTop and atBottom) then return { stick = true } end
+    if atNewestEnd(scrollState(flow.page)) then return { stick = true } end
     local scrollY = flow.page._scroll.scrollY
     for _, panel in ipairs(flow.panels) do
         if panel.bottom > scrollY then
@@ -536,26 +546,81 @@ end
 -- After a rebuild: the view back where it was being read (captureView), or at the new end.
 local function restoreView(flow, view)
     if view.stick then
-        local newestOnTop = Settings.values.newestOnTop == true
-        flow.follow = { toBottom = not newestOnTop, frames = FOLLOW_FRAMES }
+        followEnd(flow)
         return
     end
     local position = view.scrollY
-    for _, panel in ipairs(flow.panels) do
-        if view.key ~= nil and panelKey(panel.conversation) == view.key then position = panel.top - view.offset end
+    if view.key ~= nil then
+        for _, panel in ipairs(flow.panels) do
+            if panelKey(panel.conversation) == view.key then
+                position = panel.top - view.offset
+                break
+            end
+        end
     end
     flow.follow = position ~= nil and { position = math.max(0, math.floor(position)), frames = FOLLOW_FRAMES } or nil
 end
 
-local function conversationMatches(conversation, query)
-    if State.lineMatches((conversationTitle(conversation)), query) then return true end
+-- What a conversation is searched by: its title (the panel's header: who it was with, or "Game message"...),
+-- every speaker's name, line and option.
+local function conversationTexts(conversation)
+    local texts = { (conversationTitle(conversation)) }
     for _, line in ipairs(conversation.lines) do
-        if State.lineMatches(line.text, query) or State.lineMatches(line.speaker, query) then return true end
-        for _, option in ipairs(line.options or {}) do
-            if State.lineMatches(option, query) then return true end
+        texts[#texts + 1] = line.speaker
+        texts[#texts + 1] = line.text
+        for _, option in ipairs(line.options or {}) do texts[#texts + 1] = option end
+    end
+    return texts
+end
+
+local function conversationMatches(conversation, query)
+    return State.entryMatches(conversation, query, conversationTexts)
+end
+
+-- Panels kept from one render to the next. Rebuilding every panel for each new line was most of the cost of a
+-- render, so a panel whose look can't have changed is moved to its new place instead. Its key holds everything
+-- it's drawn from: the conversation and how often it has changed (History.revision), whether it's expanded,
+-- the search, the width and fonts, and State.renderGeneration (bumped by any setting that changes how things
+-- look). Nil (always made again): the first panel (the search glass's row can narrow it), and anything live
+-- (the dialogue going on, its options or continue arrow, a chatbox scene, a panel standing in for the box).
+local function keepKey(flow, conversation, position, style, inProgress, fill)
+    if position == 1 or inProgress or fill or conversation.id == nil
+        or conversation == History.currentConversation() or isLockedOpen(conversation) then
+        return nil
+    end
+    return table.concat({ tostring(conversation), History.revision(conversation),
+        tostring(isExpanded(conversation, false, style.latest)), style.query, flow:Width(), flow.top,
+        style.body.id, style.bold.id, style.name.id, State.renderGeneration }, "\0")
+end
+
+-- The last render's panels that can be kept (key -> panel, its components with it); everything else of it
+-- destroyed, and the flow started over (as Flow:Clear does).
+local function takeKeptPanels(flow)
+    local kept, keep = {}, {}
+    for _, panel in ipairs(flow.panels) do
+        if panel.key ~= nil then
+            kept[panel.key] = panel
+            for _, component in ipairs(panel.components) do keep[component] = true end
         end
     end
-    return false
+    for index = #flow.components, 1, -1 do
+        local component = flow.components[index]
+        if not keep[component] then component:Destroy() end
+    end
+    flow.renders = (flow.renders or 0) + 1
+    flow.components, flow.panels, flow.chevron, flow.y = {}, {}, nil, 0
+    return kept
+end
+
+-- A kept panel moved to where the next panel goes, as addPanel would have placed it (PANEL_GAP below the last).
+local function placeKeptPanel(flow, panel)
+    local top = flow.y + PANEL_GAP
+    local height = panel.bottom - panel.top
+    flow:Move(panel.components, flow.top + top - panel.top)
+    for _, component in ipairs(panel.components) do flow.components[#flow.components + 1] = component end
+    panel.top, panel.bottom = flow.top + top, flow.top + top + height
+    flow.panels[#flow.panels + 1] = panel
+    flow.y = top + height
 end
 
 local function renderDialogue()
@@ -563,7 +628,7 @@ local function renderDialogue()
     State.dialogueFlow.liveOptions, State.dialogueFlow.livePanel = nil, nil
     local values = Settings.values
     local flow = State.dialogueFlow
-    local newestOnTop = values.newestOnTop == true
+    local newestOnTop = values.newestOnTop
     -- Where it's being read: from the last window's (when it's just been made again), or the view now.
     local carried = State.pendingView ~= nil or State.firstDialogueRender
     local view = State.pendingView or (not State.firstDialogueRender and captureView(flow)) or { stick = true }
@@ -571,7 +636,7 @@ local function renderDialogue()
     State.pendingView = nil
     -- (before the components it changed are destroyed; one in another window is left alone)
     if State.passThrough ~= nil and State.passThrough.flow == flow then PassThrough.stopPassThrough() end
-    flow:Clear()
+    local kept = takeKeptPanels(flow)
 
     local conversations = History.conversations
     local shown = {}
@@ -588,7 +653,9 @@ local function renderDialogue()
         if flow.top ~= oldTop and not carried then view = { scrollY = scrollY } end
     end
     -- Nothing saved yet: a panel saying so, until its X closes it for good.
-    if #conversations == 0 and values.welcomeDismissed ~= true and not searching then shown[1] = WELCOME end
+    if #conversations == 0 and not values.welcomeDismissed and not searching then shown[1] = WELCOME end
+    local going = Reader.conversationInProgress() and History.currentConversation() or nil
+    local goingShown = false
     for step = 1, #conversations do
         local index = newestOnTop and (#conversations - step + 1) or step
         local conversation = conversations[index]
@@ -600,15 +667,35 @@ local function renderDialogue()
         if match then found = found + 1 end
         local show
         if searching then show = match or standsInForBox(conversation) else show = not hidden end
-        if show then shown[#shown + 1] = conversation end
+        if show and conversation == going then
+            goingShown = true
+        elseif show then
+            shown[#shown + 1] = conversation
+        end
     end
+    -- The dialogue going on always at the newest end (the bottom, or the top with "newest at the top"): a game
+    -- message or chatbox scene meanwhile gets a panel of its own, added after it, which would push it up.
+    if goingShown then table.insert(shown, newestOnTop and 1 or #shown + 1, going) end
     if searching and found == 0 then State.noMatches(flow, State.search.dialogue, "conversations") end
     -- One conversation at a time ("old conversations to keep" at 0): it fills the tab.
     local fill = singleConversation() and #shown == 1
     for position, conversation in ipairs(shown) do
         local inProgress = (conversation == History.currentConversation() and Reader.conversationInProgress())
             or isLiveChat(conversation)
-        addPanel(flow, conversation, position == 1, style, inProgress, fill)
+        local key = keepKey(flow, conversation, position, style, inProgress, fill)
+        local panel = key and kept[key]
+        if panel ~= nil then
+            kept[key] = nil
+            placeKeptPanel(flow, panel)
+        else
+            local first = #flow.components + 1
+            addPanel(flow, conversation, position == 1, style, inProgress, fill)
+            local made = flow.panels[#flow.panels]
+            made.key, made.components = key, { table.unpack(flow.components, first) }
+        end
+    end
+    for _, panel in pairs(kept) do -- (panels no longer shown, or changed: made again above)
+        for index = #panel.components, 1, -1 do panel.components[index]:Destroy() end
     end
     if flow:Finish() then
         State.pendingView = view -- (laid out again for the scrollbar, where it's being read)
@@ -643,13 +730,18 @@ local FLASH_PARTS = { "top", "bottom", "left", "right", "topLeft", "topRight", "
 
 local windowFlash = {}
 
+-- The flashing window's frame back to its own colours and the overlay gone.
+local function stopWindowFlash()
+    for part, colour in pairs(windowFlash.saved) do part.rgba = colour end
+    windowFlash.overlay:Destroy()
+end
+
 local function tickWindowFlash(dt, own)
     local window = own and own.window or nil
     if window == nil then windowFlash.noticed = nil end -- (the dialogue seen, or the box gone: may flash again)
     local wanted = window ~= nil and not windowFlash.noticed
     if windowFlash.window ~= nil and (not wanted or windowFlash.window ~= window) then
-        for part, colour in pairs(windowFlash.saved) do part.rgba = colour end
-        windowFlash.overlay:Destroy()
+        stopWindowFlash()
         windowFlash.window, windowFlash.saved, windowFlash.overlay, windowFlash.on = nil, nil, nil, false
     end
     if not wanted then return end
@@ -790,10 +882,7 @@ end
 -- outlives its page (the page is let go when the panel is turned off from its ribbon button). The rest was on
 -- the page, gone with it.
 function DialogueTab.forgetFlashes()
-    if windowFlash.window ~= nil and windowFlash.window.root ~= nil then
-        for part, colour in pairs(windowFlash.saved) do part.rgba = colour end
-        windowFlash.overlay:Destroy()
-    end
+    if windowFlash.window ~= nil and windowFlash.window.root ~= nil then stopWindowFlash() end
     flash, windowFlash = {}, {}
 end
 

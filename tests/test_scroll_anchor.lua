@@ -18,7 +18,7 @@ local function comp(parent)
     return c
 end
 local names = setmetatable({}, { __index = function(_, k) return k end })
-ui = { AlignMode = names, Hook = names, SelectionChangeEvent = names,
+ui = { InputFieldFilterMode = names, AlignMode = names, InputFieldFilterMode = names, Hook = names, SelectionChangeEvent = names,
     Text = { new = comp }, Rectangle = { new = comp }, Sprite = { new = comp }, Layer = { new = comp } }
 -- Fonts: an id per name; a font's line is its size + 4 high.
 local fontSize, nextFont = {}, 1000
@@ -53,7 +53,6 @@ package.loaded["src/game/option_buttons"] = {
     covering = function() return covered ~= nil end,
     clear = function() end,
 }
-package.loaded["src/ui/number_field"] = { stopAll = function() end, tick = function() end, wrap = function() end }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
@@ -227,6 +226,12 @@ local expected = after[4].y - anchorOffset -- (the same panel, now the fourth)
 assert(pages[1].scrolledTo == expected,
   ("kept on what was being read: scrolled to %s, expected %s"):format(tostring(pages[1].scrolledTo), expected))
 assert(expected > scroll.scrollY, "moved down by the new panel")
+-- The panels that didn't change are kept (moved, not made again); the first (newest) one was made again.
+for index = 2, 6 do
+  assert(not before[index].destroyed and after[index + 1] == before[index],
+    "panel " .. index .. " kept, one place down")
+end
+assert(before[1].destroyed, "the newest panel (first, the conversation going on) made again")
 
 -- The window made again (as at a relog): back to the same place.
 scroll.scrollY = expected
@@ -245,4 +250,22 @@ History.addLine({ role = "npc", speaker = "NPC 8", text = "Line 8." }, true)
 Reader.dialogueChanged()
 settle()
 assert(pages[1].scrolledTo == 0, "at the top: follows the new ones")
+
+-- A game message during the dialogue going on (a panel of its own, added after it): the dialogue stays at the
+-- newest end (here the top), the message below it.
+local State = require("src/ui/reader_state")
+Reader.conversationInProgress = function() return true end
+local going = History.currentConversation()
+local message = History.addLine({ role = "narration", source = "message", speaker = "", text = "You feel tired." },
+  false, true)
+Reader.dialogueChanged()
+settle()
+local panels = State.dialogueFlow.panels
+assert(panels[1].conversation == going, "the dialogue going on first (newest at the top)")
+assert(panels[2].conversation == message, "the game message after it")
+Settings.values.newestOnTop = false
+State.requestRenderAll()
+settle()
+panels = State.dialogueFlow.panels
+assert(panels[#panels].conversation == going, "and last with newest at the bottom")
 print("ok")

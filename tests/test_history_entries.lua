@@ -134,7 +134,11 @@ store.settings = nil
 local S = require("src/data/settings")
 S.load()
 assert(S.values.conversationsKept == 200, "default 200")
-store.settings = { size = 22, nameSize = 14 }
+store.settings = { size = 22, nameSize = 15 }
 S.load()
-assert(S.values.nameSize == 14 and S.values.size == 22, "saved sizes kept")
+assert(S.values.nameSize == 15 and S.values.size == 22, "saved sizes kept")
+-- A saved size the font doesn't come in (Cinzel has 13 and 15, not 14): the nearest one it has, at load.
+store.settings = { nameSize = 14 }
+S.load()
+assert(S.values.nameSize == 13 or S.values.nameSize == 15, "snapped to a size the font has: " .. S.values.nameSize)
 print("ok", count())

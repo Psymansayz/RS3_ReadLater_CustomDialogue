@@ -3,7 +3,6 @@
 -- modules (src/ui/dialogue_tab.lua, books_tab.lua, settings_page.lua; src/ui/flow.lua lays out their text);
 -- the current dialogue's own window is src/ui/active_window.lua.
 
-local NumberField = require("src/ui/number_field")
 local OptionButtons = require("src/game/option_buttons")
 local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
@@ -50,20 +49,7 @@ Reader.onRebuildAll = function() end
 
 -- Window
 
--- A page over a separate tab's NIS panel: what a tab's page has (its scroll area, and the panel's Add...
--- controls, called on the panel). Made each time PrettyUI makes the panel's content (buildContent): its
--- scroll area is new each time.
-local function panelPage(panel)
-    local page = {
-        content = panel.content, root = panel._scroll.root, _scroll = panel._scroll,
-        _onScrollWheel = panel._onScrollWheel,
-    }
-    return setmetatable(page, { __index = function(_, key)
-        local value = panel[key]
-        if type(value) == "function" then return function(_, ...) return value(panel, ...) end end
-        return value
-    end })
-end
+local panelPage = State.pageOver -- (a separate tab's NIS panel as a page, each time PrettyUI makes its content)
 
 -- The search on the Dialogue and Books pages: a magnifying glass, in the reader's tab row (at its right,
 -- for the tab shown) or at the right of a separate panel's first row (its header is only a thin strip,
@@ -262,7 +248,7 @@ local function buildTab(key, page, separate)
             end,
         })
         -- A new dropdown: a new cover over it, if one's wanted. The player opening it: the cover off.
-        BooksTab.titleCover.label, BooksTab.titleCover.saved = nil, nil
+        BooksTab.titleCover.forget()
         State.bookCombo.root:Subscribe(ui.Hook.ONCLICK, function()
             BooksTab.titleCover.wanted = false
             BooksTab.titleCover.hide()
@@ -281,6 +267,22 @@ end
 -- A separate tab's panel content let go (hidden, closed, another tab picked in its group, or the panel
 -- destroyed): what was made on its page forgotten, before PrettyUI destroys it. It's made again with the
 -- content (buildContent), the Dialogue tab where it was being read.
+-- What a tab's page holds, forgotten as the page goes (its window destroyed or its content let go): the
+-- Dialogue tab's view saved for the next page (State.savedView), its flow and flashes; the Books tab's flow,
+-- dropdown and the cover over it.
+local function forgetTabState(key)
+    if key == "dialogue" then
+        -- (no flow if its build failed part way)
+        if State.dialogueFlow ~= nil then State.savedView = DialogueTab.captureView(State.dialogueFlow) end
+        State.dialogueFlow = nil
+        DialogueTab.forgetFlashes()
+    elseif key == "books" then
+        State.bookFlow, State.bookCombo = nil, nil
+        BooksTab.titleCover.forget()
+    end
+    State.pages[key] = nil
+end
+
 local function forgetTab(key)
     local entry = searchBars[key]
     if entry ~= nil then
@@ -292,15 +294,8 @@ local function forgetTab(key)
         -- (the game's buttons laid under its lines, and its components let clicks through: put back)
         PassThrough.stopPassThrough()
         OptionButtons.clear()
-        -- (no flow if its build failed part way)
-        if State.dialogueFlow ~= nil then State.savedView = DialogueTab.captureView(State.dialogueFlow) end
-        State.dialogueFlow = nil
-        DialogueTab.forgetFlashes()
-    else
-        State.bookFlow, State.bookCombo = nil, nil
-        BooksTab.titleCover.label, BooksTab.titleCover.saved = nil, nil
     end
-    State.pages[key] = nil
+    forgetTabState(key)
 end
 
 local function anySeparateOpen()
@@ -357,7 +352,7 @@ end
 local function dropSeparate()
     for _, tab in ipairs(TABS) do
         local own = tab.setting and State.separate[tab.key]
-        if own and (Settings.values[tab.setting] ~= true
+        if own and (not Settings.values[tab.setting]
             or own.top ~= WindowStyle.onTopLayer("separate:" .. tab.key)) then
             destroySeparate(tab.key)
         end
@@ -366,7 +361,7 @@ end
 
 local function addSeparate()
     for _, tab in ipairs(TABS) do
-        if tab.setting and Settings.values[tab.setting] == true and State.separate[tab.key] == nil then
+        if tab.setting and Settings.values[tab.setting] and State.separate[tab.key] == nil then
             local key = "separate:" .. tab.key
             createSeparate(tab, WindowStyle.parentLayer(key), WindowStyle.onTopLayer(key))
         end
@@ -426,7 +421,7 @@ local function create()
     -- The tabs in the reader (not those closed with its X); the others in windows of their own.
     local entries, openIndex = {}, 1
     for _, tab in ipairs(TABS) do
-        if not (tab.setting and Settings.values[tab.setting] == true) and not Reader.closedTabs[tab.key] then
+        if not (tab.setting and Settings.values[tab.setting]) and not Reader.closedTabs[tab.key] then
             -- (no hover cursor: PrettyUI's tabs would show its green "go to" arrow)
             State.tabKeys[#State.tabKeys + 1] = tab.key
             entries[#entries + 1] = { text = tab.label, hoverCursor = -1 }
@@ -462,7 +457,7 @@ local function create()
     -- (drawn on the next tickReader, as they're all new sizes there)
     State.lastWidth, State.lastHeight = nil, nil
     WindowStyle.attach(State.window)
-    if State.readerClosed then State.window:Hide() end
+    if State.readerClosed or State.swapping then State.window:Hide() end -- (swapping: shown once drawn)
     return true
 end
 
@@ -513,7 +508,7 @@ local minWidthKey, minWidth = nil, nil
 
 function Reader.dialogueMinWidth()
     local values = Settings.values
-    local withArrow = OptionButtons.enabled and values.hideContinueArrow ~= true
+    local withArrow = OptionButtons.enabled and not values.hideContinueArrow
     local key = values.family .. ":" .. values.size .. ":" .. tostring(withArrow)
     if key == minWidthKey then return minWidth end
     local arrowRoom = 0
@@ -566,7 +561,7 @@ end
 -- the reader.
 function Reader.targetKey()
     if State.activeWindowOn() then return "active" end
-    if Settings.values.separateDialogue == true then return "separate:dialogue" end
+    if Settings.values.separateDialogue then return "separate:dialogue" end
     return "reader"
 end
 
@@ -576,16 +571,8 @@ end
 local function takeWindows()
     local taken = { window = State.window, tabs = State.tabs, active = State.active.window, searchBars = {} }
     for _, key in ipairs(State.tabKeys) do
-        if key == "dialogue" then
-            -- (no flow if the reader's build failed part way: Reader.destroy cleans that up too)
-            if State.dialogueFlow ~= nil then State.savedView = DialogueTab.captureView(State.dialogueFlow) end
-            State.dialogueFlow = nil
-            DialogueTab.forgetFlashes()
-        elseif key == "books" then
-            State.bookFlow, State.bookCombo = nil, nil
-        end
         taken.searchBars[key], searchBars[key] = searchBars[key], nil
-        State.pages[key] = nil
+        forgetTabState(key)
     end
     -- (the window whose X is hidden forgotten only if it's one taken: a separate panel stays, and its X is
     -- shown again by placeBox once the box goes)
@@ -599,7 +586,6 @@ end
 -- here: the tabs (made on its content, their pages' scroll parts beside the window) and the search box
 -- and button (their Destroy also unbinds their tooltips; their bar goes with the window).
 local function destroyWindows(taken)
-    NumberField.stopAll() -- (an arrow of the Settings tab's number box held down: let go)
     for _, entry in pairs(taken.searchBars) do
         entry.field:Destroy()
         entry.button:Destroy()
@@ -642,10 +628,8 @@ local function tickSwap()
     if (drawn and swap.frames >= SWAP_MIN_FRAMES) or swap.frames >= SWAP_MAX_FRAMES then
         eachNewWindow(function(window, wanted) if wanted then window:Show() end end)
         destroyWindows(swap.old)
-        swap = nil
-        return
+        swap, State.swapping = nil, false
     end
-    eachNewWindow(function(window) if not window.root.hidden then window:Hide() end end)
 end
 
 -- The windows made again, in the layer WindowStyle.parentLayer gives now, as they were: the reader if it
@@ -671,6 +655,7 @@ function Reader.rebuild()
     elseif State.window ~= nil or State.active.window ~= nil then
         swap = { old = takeWindows(), frames = 0 }
         swap.view = State.savedView
+        State.swapping = true -- (the new windows made hidden, shown by tickSwap once drawn)
     else
         local open = State.wantOpen
         Reader.destroy()
@@ -702,7 +687,7 @@ function Reader.destroy()
     if swap ~= nil then -- (mid-swap, the view is the old windows')
         State.savedView = swap.view
         destroyWindows(swap.old)
-        swap = nil
+        swap, State.swapping = nil, false
     end
     State.wantOpen = false
 end
@@ -729,7 +714,7 @@ function Reader.settingChanged(key)
     local controls = State.settingsControls
     if controls == nil or controls.headsAlways == nil then return end
     if key == "chatHeadsAlwaysNpc" or key == "chatHeadsAlwaysPlayer" then
-        controls.headsAlways:SetSelected(key, Settings.values[key] == true, false)
+        controls.headsAlways:SetSelected(key, Settings.values[key], false)
     end
 end
 
@@ -739,7 +724,7 @@ function Reader.setReplaceLocked(locked)
     State.replaceLocked = locked
     local controls = State.settingsControls
     if controls ~= nil and controls.replaceNative ~= nil then
-        controls.replaceNative:SetDisabled(locked or Settings.values.gameFullScreenDialogue == true)
+        controls.replaceNative:SetDisabled(locked or Settings.values.gameFullScreenDialogue)
     end
 end
 
@@ -962,10 +947,8 @@ function Reader.tick(dt, inGame)
     end
     tickReader(dt)
     tickCutscene()
-    if State.window ~= nil then
-        tickSearch(dt)
-        NumberField.tick(dt) -- arrows held down
-    end
+    State.tickSearchCache(dt)
+    if State.window ~= nil then tickSearch(dt) end
     -- (the current dialogue's window only in game: with "always show" it would be made again the frame after
     -- logging out)
     if inGame ~= false then ActiveWindow.tickActive(dt) end

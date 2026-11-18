@@ -1,7 +1,6 @@
 -- The Settings tab (or page): every setting, in categories that open and close.
 
 local History = require("src/data/history")
-local NumberField = require("src/ui/number_field")
 local OptionButtons = require("src/game/option_buttons")
 local Settings = require("src/data/settings")
 local State = require("src/ui/reader_state")
@@ -124,6 +123,18 @@ local function sizeSectionHeader(header)
     header:_Resize()
 end
 
+-- The accent colour's label: with each NPC's name in a colour of its own, it's only for headings and titles.
+local function accentLabel(npcColours)
+    return npcColours and "Headings and book titles" or "NPC names, headings, and book titles"
+end
+
+-- A line of text on the page given new words, as wide as they need (the game's font measure is the boundary).
+local function relabel(text, words)
+    text.content = words
+    local ok, width = pcall(function() return config.Font.FromID(text.font):GetStringWidth(words, false) end)
+    if ok and width ~= nil then text:SetWidth(width + 4) end -- (PrettyUI's own margin for a line's width)
+end
+
 local function buildSettings(page)
     local values = Settings.values
     State.settingsControls = {}
@@ -216,8 +227,9 @@ local function buildSettings(page)
         -- font comes in, and each menu lists every font's sizes.
         local pickers = {}
         -- After a font change: its size kept inside the new font's range, its slider and note set to match.
+        -- (A saved size is already one its font has: Settings.load.)
         local function refreshSize(picker)
-            local family = picker.names and Settings.nameFamily() or Settings.family()
+            local family = picker.family()
             local low, high = Settings.sizeRange(family)
             local current = Settings.values[picker.sizeKey]
             local size = Settings.snapSize(family, current, current, true)
@@ -233,7 +245,8 @@ local function buildSettings(page)
         end
         State.settingsControls.refreshFonts = relabelMenus
         local function fontPicker(label, key, sizeKey, names)
-            local picker = { key = key, sizeKey = sizeKey, names = names }
+            local picker = { key = key, sizeKey = sizeKey, names = names,
+                family = names and Settings.nameFamily or Settings.family }
             pickers[#pickers + 1] = picker
             page:AddText(label)
             picker.combo = page:AddComboBox({
@@ -246,8 +259,7 @@ local function buildSettings(page)
                 end,
             })
             picker.note = page:AddText(sizeNote(names))
-            local family = names and Settings.nameFamily() or Settings.family()
-            local low, high = Settings.sizeRange(family)
+            local low, high = Settings.sizeRange(picker.family())
             picker.slider = page:AddSlider({
                 min = low,
                 max = math.max(high, low + 1),
@@ -255,8 +267,7 @@ local function buildSettings(page)
                 value = values[sizeKey],
                 -- Only sizes the font has: + and - go to the next one, a click or drag to the nearest.
                 onChange = function(slider, value)
-                    local chosenFamily = names and Settings.nameFamily() or Settings.family()
-                    local size = Settings.snapSize(chosenFamily, value, Settings.values[sizeKey],
+                    local size = Settings.snapSize(picker.family(), value, Settings.values[sizeKey],
                         slider.dragStart ~= nil)
                     if size ~= value then slider:SetValue(size, false) end
                     if size == Settings.values[sizeKey] then return end
@@ -268,7 +279,6 @@ local function buildSettings(page)
         end
         fontPicker("Text font", "family", "size", false)
         fontPicker("Names and headings font", "nameFamily", "nameSize", true)
-        for _, picker in ipairs(pickers) do refreshSize(picker) end
         relabelMenus()
         local gap = page:AddText("Paragraph spacing: " .. values.paragraphGap)
         page:AddSlider({
@@ -292,8 +302,7 @@ local function buildSettings(page)
         local colours = {
             { key = "textColour", label = "Text" },
             -- (With each NPC's name in a colour of its own, this colour is only for the headings and titles.)
-            { key = "accentColour", label = values.npcNameColours and "Headings and book titles"
-                or "NPC names, headings, and book titles" },
+            { key = "accentColour", label = accentLabel(values.npcNameColours) },
             { key = "playerColour", label = "Your name" },
             { key = "messageColour", label = "Game message and narration titles" },
             -- (Only with "replace native dialogue UI": greyed out without it, its "i" saying so.)
@@ -305,6 +314,7 @@ local function buildSettings(page)
             { key = "activeBackground", label = "Current dialogue window background" },
         }
         local replacing = values.pickOptionsInReader
+        local accentText = nil -- (the accent colour's label, relabelled as NPC colours are turned on or off)
         for _, entry in ipairs(colours) do
             local off = entry.needsReplace and not replacing
             page:AddColourPicker({
@@ -316,7 +326,9 @@ local function buildSettings(page)
                     State.requestRenderAll()
                 end,
             })
-            page:AddText({ text = entry.label, inline = true, colour = off and 0x8B8882FF or nil }) -- (greyed out)
+            -- (greyed out when off)
+            local text = page:AddText({ text = entry.label, inline = true, colour = off and 0x8B8882FF or nil })
+            if entry.key == "accentColour" then accentText = text end
             if entry.info ~= nil then
                 info(entry.info .. (off and "<br>Only available with Replace native dialogue UI enabled "
                     .. "(Plugin behaviour)." or ""))
@@ -324,15 +336,15 @@ local function buildSettings(page)
         end
 
         settingCheckbox("Give each NPC's name a unique colour", "npcNameColours", values.npcNameColours,
-            "Derived from the NPC's name, so the same NPC always has the same colour.", function()
+            "Derived from the NPC's name, so the same NPC always has the same colour.", function(on)
                 State.requestRenderAll()
-                sections.pending = true -- the page made again, the colour above relabelled (on the next frame)
+                relabel(accentText, accentLabel(on))
             end)
     end
     local headsOpen = section("heads", "Chat heads")
     -- Not with the game's full-screen dialogue boxes, which show their own chat heads: greyed out and unticked
     -- meanwhile (the setting itself kept), the rest hidden.
-    local fullScreen = values.gameFullScreenDialogue == true
+    local fullScreen = values.gameFullScreenDialogue
     if headsOpen then
         checkbox({ { text = "Show chat heads during dialogue", value = "chatHeadPanels",
             selected = values.chatHeadPanels and not fullScreen } }, {
@@ -477,20 +489,32 @@ local function buildSettings(page)
                 State.firstDialogueRender = true -- jump to where the new things now are
                 State.requestRenderAll()
             end)
-        -- How many finished conversations are kept: 0 to 200 (as many as the history holds).
+        -- How many finished conversations are kept: 0 to 200 (as many as the history holds), typed in a text
+        -- field that takes only digits (the game's own input filter); past 200 it's pulled back to 200. Applied
+        -- only once the field is done with (Enter, or clicked away from), so a number half typed ("1" on the way
+        -- to "150") never deletes conversations; Escape puts the saved number back.
+        local INPUT = ui.InputFieldActionResult
         page:AddText("Old conversations to keep")
-        -- The bingo plugin's number box, on a text field the page places.
-        State.settingsControls.keep = NumberField.wrap(page, {
-            width = 64, height = 26,
-            value = Settings.values.conversationsKept,
-            min = 0, max = Settings.KEEP_MAX, maxLength = 3,
-            onChange = function(number)
-                if number ~= Settings.values.conversationsKept then
-                    local wasSingle = DialogueTab.singleConversation()
-                    Settings.set("conversationsKept", number)
-                    -- (filling the tab or not)
-                    if DialogueTab.singleConversation() ~= wasSingle then State.renderSoon("dialogue") end
+        page:AddTextField({
+            width = 64, height = 26, maxLength = 3,
+            text = tostring(Settings.values.conversationsKept),
+            filterMode = ui.InputFieldFilterMode.NUMERIC,
+            onChange = function(field, reason, text)
+                local number = tonumber(text)
+                if number ~= nil and number > Settings.KEEP_MAX then
+                    number = Settings.KEEP_MAX
+                    field:SetText(tostring(number)) -- (SetText doesn't call onChange)
                 end
+                if reason == INPUT.SUBMIT_ON_ESCAPE or (number == nil and reason ~= INPUT.CONTENT_CHANGE) then
+                    field:SetText(tostring(Settings.values.conversationsKept)) -- (left empty, or Escape)
+                    return
+                end
+                if reason ~= INPUT.SUBMIT and reason ~= INPUT.SUBMIT_ON_FOCUS_LOSS then return end
+                if number == Settings.values.conversationsKept then return end
+                local wasSingle = DialogueTab.singleConversation()
+                Settings.set("conversationsKept", number)
+                -- (filling the tab or not)
+                if DialogueTab.singleConversation() ~= wasSingle then State.renderSoon("dialogue") end
             end,
         })
         info("0 deletes each conversation when it ends; at most " .. Settings.KEEP_MAX
@@ -520,16 +544,10 @@ local function buildSettings(page)
         }, {
             disabled = values.gameFullScreenDialogue or State.replaceLocked,
             onChange = function(_, _, changedValue, selected)
+                -- (turned on: dialogue, game messages and narration captured too, by the settings' rules; their
+                -- checkboxes greyed out meanwhile)
                 Settings.set(changedValue, selected)
-                OptionButtons.enabled = selected
                 Reader.targetChanged()
-                -- Turned on: dialogue, game messages and narration captured too (they can't be off meanwhile;
-                -- their checkboxes greyed out).
-                if selected then
-                    for _, key in ipairs({ "captureDialogue", "captureMessages", "captureNarration" }) do
-                        if not Settings.values[key] then Settings.set(key, true) end
-                    end
-                end
                 sections.pending = true -- the page made again (on the next frame), Dialogue locked or not
                 State.requestRenderAll()
             end,
@@ -551,17 +569,11 @@ local function buildSettings(page)
 end
 
 -- The Settings page made again (a category opened or closed), at the same scroll position: what's on
--- it destroyed, as PrettyUI does for a page (its layout's managed components, the flow started over),
--- and the number box's arrows, which aren't in the layout.
+-- it destroyed, as PrettyUI does for a page (its layout's managed components, the flow started over).
 local function rebuildSettings()
     local page = State.pages.settings
     if page == nil then return end
     local scrollY = page.scrollY
-    local keep = State.settingsControls and State.settingsControls.keep
-    if keep then
-        keep.up.destroy()
-        keep.down.destroy()
-    end
     local entries = page._managedFlowEntries or {}
     page._destroyingManagedFlow = true
     for index = #entries, 1, -1 do entries[index].component:Destroy() end

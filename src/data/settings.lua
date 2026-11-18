@@ -155,6 +155,22 @@ local function save()
     if not ok then print("[read_later] could not save settings: " .. tostring(err)) end
 end
 
+-- The rules between settings, kept wherever they change (load, restoring the defaults, Settings.set): with the
+-- game's full-screen dialogue boxes, "replace native dialogue UI" can't be on; and with it on, dialogue, game
+-- messages and narration are captured (their checkboxes greyed out meanwhile).
+local RULE_KEYS = { gameFullScreenDialogue = true, pickOptionsInReader = true, captureDialogue = true,
+    captureMessages = true, captureNarration = true }
+local function applyRules(values)
+    if values.gameFullScreenDialogue then values.pickOptionsInReader = false end
+    if values.pickOptionsInReader then
+        values.captureDialogue, values.captureMessages, values.captureNarration = true, true, true
+    end
+end
+
+-- Called after any setting changes (Settings.set, restoring the defaults), for whatever copies settings into
+-- other modules (main.lua).
+Settings.onChanged = nil
+
 -- What's saved, over the defaults (a saved value of the wrong type ignored).
 function Settings.load()
     local stored = nil
@@ -175,12 +191,12 @@ function Settings.load()
     -- A font no longer offered goes back to the default.
     if familyByID[values.family] == nil then values.family = DEFAULTS.family end
     if familyByID[values.nameFamily] == nil then values.nameFamily = DEFAULTS.nameFamily end
-    -- With the game's full-screen dialogue boxes, "replace native dialogue UI" can't be on.
-    if values.gameFullScreenDialogue then values.pickOptionsInReader = false end
-    -- "Replace native dialogue UI" needs dialogue, game messages and narration captured.
-    if values.pickOptionsInReader then
-        values.captureDialogue, values.captureMessages, values.captureNarration = true, true, true
-    end
+    -- Each size one its font comes in (the nearest), once here rather than wherever it's shown (left as saved
+    -- if the game has none of the font's sizes).
+    values.size = Settings.snapSize(Settings.family(), values.size, values.size, true) or values.size
+    values.nameSize = Settings.snapSize(Settings.nameFamily(), values.nameSize, values.nameSize, true)
+        or values.nameSize
+    applyRules(values)
     settledKeep = values.conversationsKept
 end
 
@@ -192,16 +208,18 @@ function Settings.restoreDefaults(keepReplace)
     if keepReplace then kept.pickOptionsInReader = Settings.values.pickOptionsInReader end
     Settings.values = copy(DEFAULTS)
     for key, value in pairs(kept) do Settings.values[key] = value end
-    -- (with the game's full-screen dialogue boxes, "replace native dialogue UI" can't be on)
-    if Settings.values.gameFullScreenDialogue == true then Settings.values.pickOptionsInReader = false end
+    applyRules(Settings.values)
     save()
+    if Settings.onChanged then Settings.onChanged() end
 end
 
 -- A change, saved a moment later (so dragging a slider doesn't write every frame).
 function Settings.set(key, value)
     Settings.values[key] = value
+    if RULE_KEYS[key] then applyRules(Settings.values) end
     dirty = true
     sinceChange = 0
+    if Settings.onChanged then Settings.onChanged() end
 end
 
 function Settings.tick(dt)
@@ -367,8 +385,8 @@ local function findFont(family, bold, wanted)
             if font then return { id = font.id, config = font.config, size = size } end
         end
     end
-    local museo = fontByName("MUSEO_SANS_15PT_REGULAR")
-    return museo and { id = museo.id, config = museo.config, size = 15 } or { id = 30, size = 15 }
+    local museo = fontByName("MUSEO_SANS_15PT_REGULAR") -- (the game's own default, always there)
+    return { id = museo.id, config = museo.config, size = 15 }
 end
 
 -- findFont's answers, as it's asked several times per render: family -> { [bold] = { [wanted] = font } }.

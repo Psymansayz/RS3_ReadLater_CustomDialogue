@@ -49,8 +49,16 @@ end
 local function conversationEntryKey(entryID) return indexKey .. ":c:" .. entryID end
 local function bookEntryKey(entryID) return indexKey .. ":b:" .. entryID end
 
+-- How many times each conversation or book has changed this session (not saved): what's drawn of it is only made
+-- again when this moves (the Dialogue tab keeps the panels of conversations that didn't change).
+local revisions = setmetatable({}, { __mode = "k" })
+function History.revision(entry)
+    return revisions[entry] or 0
+end
+
 -- A conversation or book whose contents changed: written on the next save.
 local function changedEntry(entry)
+    revisions[entry] = (revisions[entry] or 0) + 1
     if entry.id == nil then
         entry.id = nextID
         nextID = nextID + 1

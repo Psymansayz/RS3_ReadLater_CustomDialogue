@@ -20,12 +20,18 @@ id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BU
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
-local p = C._paragraphs({"-- Ticker --", "", "Tick! This device can count", "whatever you want; just tick", "it, check the count whenever",
+-- (each line as capture gives it: { text, markup })
+local function asLines(texts)
+  local out = {}
+  for i, text in ipairs(texts) do out[i] = { text = text } end
+  return out
+end
+local p = C._paragraphs(asLines{"-- Ticker --", "", "Tick! This device can count", "whatever you want; just tick", "it, check the count whenever",
   "you like and announce it to", "your friends when you need", "to. You must reset the ticker", "before you put it in your", "bank.", "", ""})
 eq(#p, 2, "ticker paragraphs")
 eq(p[1].text, "Ticker", "heading text"); eq(p[1].heading, true, "heading flag")
 eq(p[2].text, "Tick! This device can count whatever you want; just tick it, check the count whenever you like and announce it to your friends when you need to. You must reset the ticker before you put it in your bank.", "body")
-local q = C._paragraphs({"-- Voting Hat and Counting", "Orb --", "You can change the hat", "colour of a well-", "known hat."})
+local q = C._paragraphs(asLines{"-- Voting Hat and Counting", "Orb --", "You can change the hat", "colour of a well-", "known hat."})
 eq(q[1].text, "Voting Hat and Counting Orb", "wrapped heading"); eq(q[2].text, "You can change the hat colour of a well-known hat.", "hyphen join")
 
 local S = require("src/data/settings")

@@ -29,18 +29,6 @@ local function activeConversation()
     return conversation
 end
 
--- A flow's page over a window's scroll area (what Flow expects of a tab page).
-local function windowPage(window)
-    return {
-        content = window.content,
-        root = window._scroll.root,
-        _scroll = window._scroll,
-        _onScrollWheel = window._onScrollWheel,
-        SetContentHeight = function(_, height) window:SetContentHeight(height) end,
-        SetScrollPosition = function(_, position) window:SetScrollPosition(position) end,
-    }
-end
-
 -- The backdrop's colour, always fully opaque (whatever the interface transparency setting or the colour
 -- picked). Workaround: the game keeps making its dialogue box again, so the box laid under this window
 -- can't be made invisible: this window has to hide it.
@@ -70,6 +58,7 @@ local function createActive()
         return false
     end
     State.active.window = window
+    if State.swapping then window:Hide() end -- (replacing an old one: shown once drawn, tickSwap)
     -- Its background in a colour of its own (the game's dialogue box's).
     -- Workaround: PrettyUI's background is a dark texture a tint can't lighten; so it's hidden and a plain
     -- rectangle drawn behind everything instead, always fully opaque (backdropColour; kept by renderActive).
@@ -82,7 +71,7 @@ local function createActive()
     backdrop:MoveToBack()
     State.active.backdrop = backdrop
     window.background.hidden = true
-    State.active.flow = Flow.new(windowPage(window), PAD)
+    State.active.flow = Flow.new(State.pageOver(window), PAD)
     WindowStyle.attach(window)
     State.active.shown, State.active.title = false, ACTIVE_TITLE -- (showActive shows it and starts its flow)
     return true
@@ -93,7 +82,7 @@ local function showActive()
     State.active.shown = true
     State.active.flow.first = true -- starts at the newest line
     State.pending.active = true
-    State.active.window:Show()
+    if not State.swapping then State.active.window:Show() end -- (swapping: shown once drawn, tickSwap)
 end
 
 local function hideActive()
@@ -255,8 +244,15 @@ local function setActiveTitle(title, colour)
     -- a title too tall for the window as it is (leaving its bottom border and some room for the text) is
     -- cut short, ending in "...", to the most of it that fits; in a window so narrow a line holds only a
     -- few characters, to one line (the "..." left off if it doesn't fit).
+    -- (worked out again only when the title, the font or the window's size changes, not on every render)
+    local cutKey, room = nil, nil
     if Reader.minHeightFor("active", 0) > 0 then
-        local room = math.max(TITLE_BAR, State.active.window.root.height - WINDOW_BORDER - WindowStyle.MIN_CONTENT)
+        room = math.max(TITLE_BAR, State.active.window.root.height - WINDOW_BORDER - WindowStyle.MIN_CONTENT)
+        cutKey = table.concat({ title, font.id, room, State.active.window.root.width }, "\0")
+    end
+    if cutKey ~= nil and cutKey == State.active.cutKey then
+        title = State.active.cutTitle
+    elseif cutKey ~= nil then
         if headerHeight(title, font) > room then
             -- The game's text is Latin-1, one byte per character.
             local function cut(count, dots)
@@ -274,13 +270,15 @@ local function setActiveTitle(title, colour)
             -- So narrow that a line holds only a few characters (the "..." alone could take a line): kept to
             -- one line, the "..." left off if there's no room for it.
             local oneLine = headerHeight("A", font)
-            if most(oneLine, false) < 6 then
+            local fitting = most(oneLine, false)
+            if fitting < 6 then
                 local withDots = most(oneLine, true)
-                title = withDots > 0 and cut(withDots, true) or cut(most(oneLine, false), false)
+                title = withDots > 0 and cut(withDots, true) or cut(fitting, false)
             else
                 title = cut(most(room, true), true)
             end
         end
+        State.active.cutKey, State.active.cutTitle = cutKey, title
     end
     local height = headerHeight(title, font)
     if height ~= State.active.header then
@@ -333,15 +331,26 @@ end
 
 -- Every frame: opens, shows and hides the window, keeps its place and size saved, and its text
 -- fitted and following the newest line.
+-- Turned off ("show the current dialogue in its own window"): the window destroyed, not just hidden, so nothing of
+-- it (its resize handle's polling) stays behind; made again when it's turned back on.
+local function destroyActive()
+    if State.closeLocked == State.active.window then State.closeLocked = nil end
+    State.active.window:Destroy()
+    State.active = {}
+end
+
 local function tickActive(dt)
     local values = Settings.values
+    if not State.activeWindowOn() then
+        if State.active.window ~= nil then destroyActive() end
+        return
+    end
     if Reader.boxOnScreen() ~= nil then
         State.active.boxGoneFor = 0
     else
         State.active.boxGoneFor = (State.active.boxGoneFor or WindowStyle.HIDE_DELAY) + dt
     end
-    local wanted = State.activeWindowOn()
-        and (values.activeWindowAlways == true or State.active.boxGoneFor < WindowStyle.HIDE_DELAY)
+    local wanted = (values.activeWindowAlways or State.active.boxGoneFor < WindowStyle.HIDE_DELAY)
         and not Reader.hiddenForCutscene("active") -- (a cutscene playing, and it isn't needed)
     if not wanted then
         if State.active.window ~= nil then hideActive() end

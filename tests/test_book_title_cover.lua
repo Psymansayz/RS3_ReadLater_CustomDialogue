@@ -18,7 +18,7 @@ local function comp(parent)
     return c
 end
 local names = setmetatable({}, { __index = function(_, k) return k end })
-ui = { InputFieldActionResult = names, AlignMode = names, Hook = names, SelectionChangeEvent = names,
+ui = { InputFieldFilterMode = names, InputFieldActionResult = names, AlignMode = names, Hook = names, SelectionChangeEvent = names,
     Text = { new = function(p) local t = comp(p) ui.madeTexts[#ui.madeTexts + 1] = t return t end }, Rectangle = { new = comp }, Sprite = { new = comp }, Layer = { new = comp } }
 ui.madeTexts = {}
 -- Fonts: an id per name; a font's line is its size + 4 high.
@@ -54,7 +54,6 @@ package.loaded["src/game/option_buttons"] = {
     covering = function() return covered ~= nil end,
     clear = function() end,
 }
-package.loaded["src/ui/number_field"] = { stopAll = function() end, tick = function() end, wrap = function() end }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {

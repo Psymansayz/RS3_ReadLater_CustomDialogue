@@ -98,19 +98,11 @@ Capture.onChatLine = function(line, group)
     return conversation
 end
 
--- "Replace native dialogue UI". Settings keep it off while the game uses its full screen dialogue boxes,
--- which can't be laid under the reader.
-local function replaceNativeUI()
-    return Settings.values.pickOptionsInReader
-end
-
 -- The game's dialogue style (full-screen boxes or legacy): "replace native dialogue UI" off and locked
 -- with full-screen boxes; remembered across logins.
 local function setFullScreenDialogue(fullScreen)
-    if (Settings.values.gameFullScreenDialogue == true) == fullScreen then return end
+    if Settings.values.gameFullScreenDialogue == fullScreen then return end
     Settings.set("gameFullScreenDialogue", fullScreen)
-    if fullScreen and Settings.values.pickOptionsInReader then Settings.set("pickOptionsInReader", false) end
-    OptionButtons.enabled = replaceNativeUI()
     -- Our windows in the layer the style calls for (WindowStyle.behindGame): made again there.
     WindowStyle.behindGame = fullScreen
     Reader.rebuild()
@@ -147,11 +139,10 @@ Settings.load()
 -- With the game's full-screen dialogue boxes, our windows stay in the game area, below the game's own
 -- interfaces: the top plugin layer is only needed to cover the game's legacy dialogue box (for
 -- "replace native dialogue UI", not used with full-screen boxes), and there they'd sit over them.
-WindowStyle.behindGame = Settings.values.gameFullScreenDialogue == true
+WindowStyle.behindGame = Settings.values.gameFullScreenDialogue
 Reader.init(PrettyUI)
 -- The settings restored: the reader and the chat head panels made again from them.
 Reader.onRebuildAll = function()
-    OptionButtons.enabled = replaceNativeUI() -- (before the windows are made: which one is on top)
     Reader.rebuild()
     ChatHeads.rebuild()
 end
@@ -159,12 +150,11 @@ ChatHeads.init(PrettyUI)
 -- A chat head panel closed with its X: no longer always shown (that panel's setting off).
 ChatHeads.onClosed = function(kind)
     local key = kind == "npc" and "chatHeadsAlwaysNpc" or "chatHeadsAlwaysPlayer"
-    if Settings.values[key] == true then
+    if Settings.values[key] then
         Settings.set(key, false)
         Reader.settingChanged(key)
     end
 end
-OptionButtons.enabled = replaceNativeUI()
 
 if Debug then
     Debug.install({ Capture = Capture, OptionButtons = OptionButtons, ChatHeads = ChatHeads, Reader = Reader,
@@ -178,6 +168,37 @@ end
 local chatAccess = hasChatAccess()
 Reader.hasChatAccess = function() return chatAccess end
 
+-- The settings other modules keep a copy of, given to them at load and whenever a setting or the chat access
+-- permission changes (Settings.onChanged), not polled. "Replace native dialogue UI" before any window is made
+-- (which one is kept on top depends on it).
+local function syncModules()
+    local values = Settings.values
+    Capture.enabled.dialogue = values.captureDialogue
+    Capture.enabled.choices = values.captureDialogue -- (option lists are part of the dialogue)
+    Capture.enabled.books = values.captureBooks
+    Capture.enabled.messages = values.captureMessages
+    Capture.enabled.narration = values.captureNarration
+    -- Chatbox dialogue: as chosen, while the chat access permission is granted (the choice itself kept, so
+    -- it applies again once it's granted again).
+    Capture.enabled.chatbox = values.captureChatbox and chatAccess
+    -- (no chat head panels with the game's full-screen dialogue boxes, which show their own heads, big)
+    ChatHeads.enabled = values.chatHeadPanels and not values.gameFullScreenDialogue
+    ChatHeads.alwaysVisible.npc = values.chatHeadsAlwaysNpc
+    ChatHeads.alwaysVisible.player = values.chatHeadsAlwaysPlayer
+    ChatHeads.followScreen = values.chatHeadsFollow
+    OptionButtons.enabled = values.pickOptionsInReader
+end
+Settings.onChanged = syncModules
+syncModules()
+
+-- Everything saved and the windows closed: on leaving the game and on unloading.
+local function saveAndClose()
+    History.flush()
+    Settings.flush()
+    Reader.destroy()
+    ChatHeads.destroy()
+end
+
 -- Leaving the game (lobby, login screen, world hop) saves everything and closes the window, which
 -- has no game screen to sit on; it reopens when the game screen is back.
 Event.GameStateChanged.Subscribe("read_later_state", guarded("game state", function(event)
@@ -190,49 +211,30 @@ Event.GameStateChanged.Subscribe("read_later_state", guarded("game state", funct
     elseif event.oldState == GameState.GAME then
         inGame = false
         character = nil -- (the next character's history loaded once its name is known)
-        History.flush()
-        Settings.flush()
-        Reader.destroy()
-        ChatHeads.destroy()
+        GamePlayer.forget()
+        saveAndClose()
     end
 end))
 
 -- Once per server tick: what the game's interfaces show (dialogue, books, chat heads), as the settings
 -- allow. Dialogue and books only exist in game, so capture needs no login check. Each step is guarded on
 -- its own, so one module's error doesn't stop the others.
-local captureStep = guarded("capture", function()
-    local values = Settings.values
-    Capture.enabled.dialogue = values.captureDialogue
-    Capture.enabled.choices = values.captureDialogue -- (option lists are part of the dialogue)
-    Capture.enabled.books = values.captureBooks
-    Capture.enabled.messages = values.captureMessages
-    Capture.enabled.narration = values.captureNarration
-    -- Chatbox dialogue: as chosen, while the chat access permission is granted (the choice itself kept, so
-    -- it applies again once it's granted again).
-    Capture.enabled.chatbox = values.captureChatbox ~= false and chatAccess
-    Capture.poll()
-end)
+local captureStep = guarded("capture", Capture.poll)
 
 -- Old conversations past the number kept are deleted (Settings > History); at the most, the history
 -- itself drops the oldest past its 200.
+-- Kept while it can still go on (a few seconds, or until the player does something else).
+local function stillGoing(conversation)
+    return (conversation == History.currentConversation() and Capture.conversationGoing())
+        or conversation == Capture.chatConversation()
+end
 local pruneStep = guarded("prune", function()
     local keep = Settings.settledKeep()
-    if keep >= Settings.KEEP_MAX then return end
-    local pruned = History.prune(keep, function(conversation)
-        -- Kept while it can still go on (a few seconds, or until the player does something else).
-        return (conversation == History.currentConversation() and Capture.conversationGoing())
-            or conversation == Capture.chatConversation()
-    end)
-    if pruned then Reader.dialogueChanged() end
+    if keep >= Settings.KEEP_MAX or #History.conversations <= keep then return end -- (nothing past it to delete)
+    if History.prune(keep, stillGoing) then Reader.dialogueChanged() end
 end)
 
 local chatHeadsStep = guarded("chat heads", function()
-    local values = Settings.values
-    -- (none with the game's full-screen dialogue boxes, which show their own heads, big)
-    ChatHeads.enabled = values.chatHeadPanels ~= false and values.gameFullScreenDialogue ~= true
-    ChatHeads.alwaysVisible.npc = values.chatHeadsAlwaysNpc == true
-    ChatHeads.alwaysVisible.player = values.chatHeadsAlwaysPlayer == true
-    ChatHeads.followScreen = values.chatHeadsFollow == true
     ChatHeads.update(Capture.heads, Capture.dialogueShowing)
 end)
 
@@ -308,6 +310,7 @@ debugLog("chat access: " .. (chatAccess and "granted" or "not granted"))
 Event.OptionalPermissionChanged.Subscribe("read_later_permissions", guarded("permissions", function(event)
     if event.permissionName ~= "chatAccess" then return end
     chatAccess = event.enabled == true
+    syncModules()
     debugLog("chat access " .. (chatAccess and "granted" or "revoked"))
     if chatAccess then subscribeChat() end
     Reader.chatAccessChanged() -- the setting greyed out, or back as it was
@@ -347,10 +350,7 @@ function PluginShutdown()
     Event.KeyDown.Unsubscribe("read_later_keys")
     Event.VarTransmit.Unsubscribe("read_later_vars")
     Event.ContentLayerReady.Unsubscribe("read_later_content")
-    History.flush()
-    Settings.flush()
-    Reader.destroy()
-    ChatHeads.destroy()
+    saveAndClose()
     OptionButtons.finish(true) -- every moved game button, and the dialogue box, back in place
     if launcher ~= nil then
         launcher:Destroy()

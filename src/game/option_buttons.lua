@@ -14,6 +14,7 @@
 -- whenever it likes; moved components are checked every frame and placed again.
 
 local GameIDs = require("src/game/game_ids")
+local Rects = require("src/game/rects")
 local TextClean = require("src/data/text_clean")
 
 local OptionButtons = {}
@@ -86,10 +87,6 @@ end
 local function setGlobalPos(control, x, y)
     local parent = control.parent.xyGlobal
     place(control, x - parent.x, y - parent.y)
-end
-
-local function sameRect(a, b)
-    return a.x == b.x and a.y == b.y and a.width == b.width and a.height == b.height
 end
 
 -- Whether `control` sits somewhere inside `container`. Both fetched in the caller's scan (no pcall here).
@@ -807,30 +804,6 @@ function OptionButtons.isLive(line)
     return OptionButtons.isOpen(line) and not session.picked
 end
 
--- Whether rects = { option index -> rect } are the ones last applied (session.placedRects).
-local function samePlacedRects(rects)
-    local placed = session.placedRects
-    if placed == nil then return false end
-    local count = 0
-    for index, rect in pairs(rects) do
-        local was = placed[index]
-        if was == nil or not sameRect(rect, was) then return false end
-        count = count + 1
-    end
-    return count == placed.count
-end
-
--- A copy of rects to compare with later (the caller may reuse its tables).
-local function copyRects(rects)
-    local copy, count = {}, 0
-    for index, rect in pairs(rects) do
-        copy[index] = { x = rect.x, y = rect.y, width = rect.width, height = rect.height }
-        count = count + 1
-    end
-    copy.count = count
-    return copy
-end
-
 -- Debug builds: the first placement of an options box, and whether some lines can't be clicked.
 local function reportFirstPlacement(rects, bounds, holder)
     local block = nil
@@ -883,26 +856,28 @@ function OptionButtons.placeAll(rects, bounds)
     local set = session.hostSet
     local sameTarget = set ~= nil and set.targetX == bounds.x and set.targetY == bounds.y
         and set.width == bounds.width and set.height == bounds.height
-    local sameRects = samePlacedRects(rects)
+    local sameRects = Rects.sameSet(rects, session.placedRects)
+    -- (the game's components are the boundary: one pcall round the reads)
     local okNow, inPlace = pcall(function()
         return sameTarget and host.x == set.x and host.y == set.y and host.width == set.width
             and host.height == set.height
     end)
     inPlace = okNow and inPlace
     -- ... and every laid-out button too (the game may lay the box out again just after it opens).
-    if inPlace and sameRects then
-        for button, set in pairs(session.buttonSet) do
-            local okButton, same = pcall(function()
-                return button.x == set.x and button.y == set.y
-                    and button.width == set.width and button.height == set.height
-            end)
-            if not (okButton and same) then
-                inPlace = false
-                break
+    local buttonsInPlace = sameRects and inPlace
+    if buttonsInPlace then
+        local okButtons, same = pcall(function()
+            for button, buttonSet in pairs(session.buttonSet) do
+                if not (button.x == buttonSet.x and button.y == buttonSet.y and button.width == buttonSet.width
+                    and button.height == buttonSet.height) then
+                    return false
+                end
             end
-        end
-        if inPlace then return true end
+            return true
+        end)
+        buttonsInPlace = okButtons and same
     end
+    if inPlace and buttonsInPlace then return true end
 
     -- The chat area: the reader window. Each container inside: its old offset from its parent, out to
     -- the parent's far edges.
@@ -921,19 +896,23 @@ function OptionButtons.placeAll(rects, bounds)
     local hostTarget = target[host]
 
     local ok, err = pcall(function()
+        -- The chat area and the containers in it: only when the window moved or the game moved them back
+        -- (scrolling the lines only moves the buttons).
         -- Positions are set relative to each parent's target, so they hold even before the game lays
         -- out the moved components, and anchors (kept in the saved state) can't shift them.
-        remember(host)
-        setGlobalPos(host, hostTarget.x, hostTarget.y)
-        host:SetSize(hostTarget.width, hostTarget.height, 0, 0)
-        if not showMoved() then host.alpha = 0 end -- still takes clicks; hidden under the reader
-        session.hostSet = { x = host.x, y = host.y, width = hostTarget.width, height = hostTarget.height,
-            targetX = hostTarget.x, targetY = hostTarget.y }
-        for index = #chain - 1, 1, -1 do
-            local container, parent = chain[index], target[chain[index + 1]]
-            local goal = target[container]
-            remember(container)
-            place(container, goal.x - parent.x, goal.y - parent.y, goal.width, goal.height)
+        if not inPlace then
+            remember(host)
+            setGlobalPos(host, hostTarget.x, hostTarget.y)
+            host:SetSize(hostTarget.width, hostTarget.height, 0, 0)
+            if not showMoved() then host.alpha = 0 end -- still takes clicks; hidden under the reader
+            session.hostSet = { x = host.x, y = host.y, width = hostTarget.width, height = hostTarget.height,
+                targetX = hostTarget.x, targetY = hostTarget.y }
+            for index = #chain - 1, 1, -1 do
+                local container, parent = chain[index], target[chain[index + 1]]
+                local goal = target[container]
+                remember(container)
+                place(container, goal.x - parent.x, goal.y - parent.y, goal.width, goal.height)
+            end
         end
         local holder = target[chain[1]]
         for index, button in pairs(session.buttons) do
@@ -978,7 +957,7 @@ function OptionButtons.placeAll(rects, bounds)
             log("the game moved the chat area back; laid it over the reader again (logged once)")
         end
     end
-    if not sameRects then session.placedRects = copyRects(rects) end
+    if not sameRects then session.placedRects = Rects.copy(rects) end
     return true
 end
 

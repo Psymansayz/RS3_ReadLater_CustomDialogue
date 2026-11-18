@@ -2,6 +2,7 @@
 -- continue buttons laid under the lines that show them, and clicks let through to those buttons.
 
 local OptionButtons = require("src/game/option_buttons")
+local Rects = require("src/game/rects")
 local Settings = require("src/data/settings")
 local State = require("src/ui/reader_state")
 local Reader = State.Reader
@@ -67,44 +68,65 @@ local function overlaps(component, block)
         and position.y < block.y + block.height and block.y < position.y + component.height
 end
 
-local function sameRect(a, b)
-    return a.x == b.x and a.y == b.y and a.width == b.width and a.height == b.height
-end
-
--- Whether the pass-through in place was made for this window place and these rects.
-local function samePassThrough(root, rects)
-    local current = State.passThrough
-    if current == nil then return false end
-    local position = root.xyGlobal
-    if position.x ~= current.x or position.y ~= current.y or root.width ~= current.width
-        or root.height ~= current.height then
-        return false
+-- Blockers behind the window: all of it except the rects (stacked rows, top to bottom). The layers already made are
+-- moved, more made only when needed and the extras destroyed, so scrolling the lines doesn't remake them all.
+-- Returns whether any was made (the window is then raised above them).
+local function placeBlockers(target, flow, area, rects)
+    local rows = {}
+    for _, rect in pairs(rects) do rows[#rows + 1] = rect end
+    table.sort(rows, function(a, b) return a.y < b.y end)
+    local blockers = State.passThrough.blockers
+    local parent = target.root.parent
+    local origin = parent.xyGlobal
+    local used, made = 0, false
+    local function blocker(x, y, width, height)
+        if width <= 0 or height <= 0 then return end
+        used = used + 1
+        local layer = blockers[used]
+        if layer == nil then
+            layer = State.PrettyUI.NewComponent(ui.Layer, parent)
+            layer.clickthrough = false
+            State.bindWheel(layer, flow.page)
+            blockers[used], made = layer, true
+        end
+        layer:SetPos(x - origin.x, y - origin.y)
+        layer:SetSize(width, height)
     end
-    local count = 0
-    for index, rect in pairs(rects) do
-        local was = current.rects[index]
-        if was == nil or not sameRect(rect, was) then return false end
-        count = count + 1
+    local right, bottom = area.x + area.width, area.y + area.height
+    local above = area.y
+    for _, r in ipairs(rows) do
+        blocker(area.x, above, area.width, r.y - above)               -- above this row (or between rows)
+        blocker(area.x, r.y, r.x - area.x, r.height)                   -- left of it
+        blocker(r.x + r.width, r.y, right - (r.x + r.width), r.height) -- right of it
+        above = math.max(above, r.y + r.height)
     end
-    return count == current.count
+    blocker(area.x, above, area.width, bottom - above)                 -- below the last
+    for index = #blockers, used + 1, -1 do
+        blockers[index]:Destroy()
+        blockers[index] = nil
+    end
+    return made
 end
 
 -- target, flow: the window where the dialogue is picked and its flow (liveTarget).
 -- block: the area of all the option rects; rects: { option index -> rect } where clicks go through
 -- (the caller may reuse its tables: copies are kept).
+-- The components let through are worked out once per window, line and flow: when the lines only scroll (or the
+-- window moves), the same ones still cover them, and just the blockers are moved.
 local function startPassThrough(target, flow, block, rects, label)
     local root = target.root
-    if samePassThrough(root, rects) then return end
-    stopPassThrough()
-    local area = { x = root.xyGlobal.x, y = root.xyGlobal.y, width = root.width, height = root.height }
-    local rows, kept, count = {}, {}, 0
-    for index, rect in pairs(rects) do
-        local copy = { x = rect.x, y = rect.y, width = rect.width, height = rect.height }
-        rows[#rows + 1], kept[index], count = copy, copy, count + 1
+    local position = root.xyGlobal
+    local area = { x = position.x, y = position.y, width = root.width, height = root.height }
+    local current = State.passThrough
+    if current ~= nil and current.root == root and current.flow == flow and current.label == label then
+        if Rects.same(area, current.area) and Rects.sameSet(rects, current.rects) then return end
+        current.area, current.rects = area, Rects.copy(rects)
+        if placeBlockers(target, flow, area, rects) then target:Show() end
+        return
     end
-    table.sort(rows, function(a, b) return a.y < b.y end)
-    State.passThrough = { x = area.x, y = area.y, width = area.width, height = area.height, rects = kept,
-        count = count, changed = {}, blockers = {} }
+    stopPassThrough()
+    State.passThrough = { root = root, flow = flow, label = label, area = area, rects = Rects.copy(rects),
+        changed = {}, blockers = {} }
     local changed = State.passThrough.changed
     local function letThrough(component)
         if changed[component] == nil and component.clickthrough ~= true then
@@ -119,10 +141,9 @@ local function startPassThrough(target, flow, block, rects, label)
     while component ~= nil do
         chain[#chain + 1] = component
         inChain[component] = true
-        if component == target.root then break end
+        if component == root then break end
         component = component.parent
     end
-    State.passThrough.flow = flow
     -- The content's own children report unscrolled positions (see scrollShift), so the lines are compared
     -- with them at the same, unscrolled, place. Children of containers inside the content are compared
     -- with the lines where they show (tested in game; the nested ones report scrolled positions).
@@ -137,28 +158,7 @@ local function startPassThrough(target, flow, block, rects, label)
             return false
         end)
     end
-
-    -- Blockers behind the window: all of it except the option rects (stacked rows, top to bottom).
-    local parent = target.root.parent
-    local function blocker(x, y, width, height)
-        if width <= 0 or height <= 0 then return end
-        local layer = State.PrettyUI.NewComponent(ui.Layer, parent)
-        local origin = parent.xyGlobal
-        layer:SetPos(x - origin.x, y - origin.y)
-        layer:SetSize(width, height)
-        layer.clickthrough = false
-        State.bindWheel(layer, flow.page)
-        State.passThrough.blockers[#State.passThrough.blockers + 1] = layer
-    end
-    local right, bottom = area.x + area.width, area.y + area.height
-    local above = area.y
-    for _, r in ipairs(rows) do
-        blocker(area.x, above, area.width, r.y - above)               -- above this row (or between rows)
-        blocker(area.x, r.y, r.x - area.x, r.height)                   -- left of it
-        blocker(r.x + r.width, r.y, right - (r.x + r.width), r.height) -- right of it
-        above = math.max(above, r.y + r.height)
-    end
-    blocker(area.x, above, area.width, bottom - above)                 -- below the last
+    placeBlockers(target, flow, area, rects)
     target:Show() -- (raised above the blockers, with its title drag area and resize handles)
 end
 

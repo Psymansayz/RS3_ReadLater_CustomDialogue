@@ -24,6 +24,7 @@ function Debug.install(modules)
     -- (interfaces and parts the game no longer knows by these names: left out, or read generically)
     local unknown = require("src/game/game_ids").unknown
     if #unknown > 0 then Debug.log("names the game doesn't know: " .. table.concat(unknown, ", ")) end
+    modules.Capture.debug.continueBoxNames() -- TEMPORARY
     InterfaceLog.install(modules.Capture) -- TEMPORARY
     CutsceneLog.install() -- TEMPORARY
 end

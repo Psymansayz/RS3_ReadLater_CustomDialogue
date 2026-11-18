@@ -18,7 +18,7 @@ local function comp(parent)
     return c
 end
 local names = setmetatable({}, { __index = function(_, k) return k end })
-ui = { InputFieldActionResult = names, AlignMode = names, Hook = names, SelectionChangeEvent = names,
+ui = { InputFieldFilterMode = names, InputFieldActionResult = names, AlignMode = names, Hook = names, SelectionChangeEvent = names,
     Text = { new = comp }, Rectangle = { new = comp }, Sprite = { new = comp }, Layer = { new = comp } }
 -- Fonts: an id per name; a font's line is its size + 4 high.
 local fontSize, nextFont = {}, 1000
@@ -53,7 +53,6 @@ package.loaded["src/game/option_buttons"] = {
     covering = function() return covered ~= nil end,
     clear = function() end,
 }
-package.loaded["src/ui/number_field"] = { stopAll = function() end, tick = function() end, wrap = function() end }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
@@ -103,6 +102,7 @@ local function window(parent, o)
 end
 -- The reader's Settings tab: font menus and size sliders.
 local sliders, combos, texts, checkboxes = {}, {}, {}, {}
+local textFields = {}
 local function control(kind)
     local c = comp(nil)
     c.root = comp(nil)
@@ -164,7 +164,12 @@ local function page()
         simpleButtons[#simpleButtons + 1] = c
         return c
     end
-    p.AddTextField = function() return control() end
+    p.AddTextField = function(_, o)
+        local c = control()
+        c.options, c.SetText = o, function(self, text) self.text = text end
+        textFields[#textFields + 1] = c
+        return c
+    end
     p.AddComboBox = function(_, o)
         local c = control()
         c.options = o
@@ -428,19 +433,11 @@ settingsPage._managedFlowEntries = { { component = old } }
 settingsPage._flowLayout = { startY = 12, nextY = 900, row = {}, hasItems = true, minimumContentHeight = 0 }
 local heights = {}
 settingsPage.SetContentHeight = function(_, h) heights[#heights + 1] = h end
--- The number box (in Transcribed text, open): arrows that note being destroyed.
-local arrowsGone = 0
-local function arrow() return { destroy = function() arrowsGone = arrowsGone + 1 end } end
-package.loaded["src/ui/number_field"].wrap = function() return { up = arrow(), down = arrow() } end
 header("Text").options.onToggle(header("Text"), true)
 Reader.tick(0.1)
 assert(old.destroyed, "the old controls destroyed")
 assert(settingsPage._flowLayout.nextY == 12 and settingsPage._flowLayout.row == nil, "the layout started over")
 assert(heights[1] == 0, "its height back to nothing first")
-assert(arrowsGone == 0, "(its arrows made this time)")
-header("Text").options.onToggle(header("Text"), false)
-Reader.tick(0.1)
-assert(arrowsGone == 2, "the number box's arrows destroyed when made again: " .. arrowsGone)
 -- The game's colours setting, saying which colours it means.
 local found = false
 for i = #checkboxes, 1, -1 do
@@ -606,4 +603,22 @@ for _, icon in ipairs(infoIcons) do
 end
 assert(said, "its i says it needs replace native dialogue UI")
 Settings.values.pickOptionsInReader = true
+-- "Old conversations to keep": applied only once the field is done with (Enter or focus lost), not while typing;
+-- past 200 pulled back to 200; Escape puts the saved number back.
+local keepField
+for i = #textFields, 1, -1 do
+    if textFields[i].options.filterMode ~= nil then keepField = textFields[i] break end
+end
+assert(keepField, "the number field made")
+local was = Settings.values.conversationsKept
+keepField.options.onChange(keepField, "CONTENT_CHANGE", "1")
+assert(Settings.values.conversationsKept == was, "typing: nothing applied yet")
+keepField.options.onChange(keepField, "SUBMIT_ON_FOCUS_LOSS", "15")
+assert(Settings.values.conversationsKept == 15, "clicked away: applied")
+keepField.options.onChange(keepField, "CONTENT_CHANGE", "999")
+assert(keepField.text == "200" and Settings.values.conversationsKept == 15, "past 200: shown as 200, not applied")
+keepField.options.onChange(keepField, "SUBMIT_ON_ESCAPE", "200")
+assert(keepField.text == "15" and Settings.values.conversationsKept == 15, "Escape: the saved number back")
+keepField.options.onChange(keepField, "SUBMIT", "200")
+assert(Settings.values.conversationsKept == 200, "Enter: applied")
 print("ok")

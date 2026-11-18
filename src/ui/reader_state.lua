@@ -21,6 +21,7 @@ State.closeLocked = nil     -- the window whose X is hidden while the game's dia
 State.openTabKey = "dialogue" -- the reader's tab shown (kept when it's made again)
 State.wantOpen = false       -- the reader should be open (made again when it can be)
 State.readerClosed = false   -- its last tab closed while a tab's own panel stays open: only the reader hidden
+State.swapping = false       -- windows made again replacing old ones: the new ones made hidden till drawn (tickSwap)
 State.inCutscene = false     -- a cutscene playing: the windows hidden but the one needed (Reader.hiddenForCutscene)
 State.madeOnTop = nil        -- the key of the window made to be on top (Reader.targetChanged), nil for none
 State.sinceOpenAttempt = State.OPEN_RETRY
@@ -57,6 +58,7 @@ State.active = {}
 -- Clicks let through the windows to the game's dialogue buttons laid under them (src/ui/pass_through.lua).
 State.passThrough = nil
 
+local History = require("src/data/history")
 local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
 local WindowStyle = require("src/ui/window_style")
@@ -164,7 +166,7 @@ end
 Reader.npcColour = npcColour -- for tests
 
 local function activeWindowOn()
-    return Settings.values.activeDialogueWindow == true
+    return Settings.values.activeDialogueWindow
 end
 
 -- Whether a separate tab's panel is up with its page made: enabled, and its tab the one picked if it's in
@@ -252,17 +254,56 @@ local function highlight(text, query)
     return table.concat(out)
 end
 
--- Search: a conversation matches if the searched text is in its title (the panel's header: who it was
--- with, or "Game message", "Narration"...), a speaker's name, or a line (its options too), ignoring case.
--- text may be nil (a line with no speaker).
--- Saved text is already plain, so it is only lower-cased.
-local function lineMatches(text, query)
-    return text ~= nil and text:lower():find(query, 1, true) ~= nil
+-- Each conversation's or book's searchable text, lower-cased once rather than on every render of every search:
+-- entry -> { revision, text }, its parts joined by line breaks (a search can't match across two). Made on its first
+-- search, made again when the entry changes (History.revision), and all dropped after SEARCH_CACHE_IDLE seconds
+-- without a search (State.tickSearchCache), so it takes no memory while nobody searches.
+local SEARCH_CACHE_IDLE = 300
+local searchCache = setmetatable({}, { __mode = "k" })
+local searchCacheIdle = nil -- seconds since it was last used, nil while empty
+
+-- Whether the entry's searchable text holds query (lower case). parts(entry): its texts (nil ones skipped).
+local function entryMatches(entry, query, parts)
+    local revision = History.revision(entry)
+    local cached = searchCache[entry]
+    if cached == nil or cached.revision ~= revision then
+        local texts = {}
+        for _, text in ipairs(parts(entry)) do texts[#texts + 1] = text end
+        cached = { revision = revision, text = table.concat(texts, "\n"):lower() }
+        searchCache[entry] = cached
+    end
+    searchCacheIdle = 0
+    return cached.text:find(query, 1, true) ~= nil
+end
+
+function State.tickSearchCache(dt)
+    if searchCacheIdle == nil then return end
+    searchCacheIdle = searchCacheIdle + dt
+    if searchCacheIdle >= SEARCH_CACHE_IDLE then
+        searchCache, searchCacheIdle = setmetatable({}, { __mode = "k" }), nil
+    end
 end
 
 local function noMatches(flow, query, what)
     flow:Add("No " .. what .. " with \"" .. TextClean.escape(query) .. "\".",
         { font = Settings.font(false), colour = dimmed(Settings.values.textColour), indent = PAD })
+end
+
+-- A flow's page over a window or a NIS panel (what Flow expects of a tab page): its scroll area, and the owner's
+-- methods (SetContentHeight, SetScrollPosition, Add...) called on the owner, each made once when first used. Made
+-- again whenever the owner's content is (its scroll area is new each time).
+function State.pageOver(owner)
+    local page = {
+        content = owner.content, root = owner._scroll.root, _scroll = owner._scroll,
+        _onScrollWheel = owner._onScrollWheel,
+    }
+    return setmetatable(page, { __index = function(self, key)
+        local value = owner[key]
+        if type(value) ~= "function" then return value end
+        local bound = function(_, ...) return owner[key](owner, ...) end -- (the owner's method as it is when called)
+        rawset(self, key, bound)
+        return bound
+    end })
 end
 
 -- Sprites and drawing again
@@ -290,7 +331,9 @@ local function renderSoon(what)
 end
 
 -- Everything drawn again (a setting that changes how it all looks).
+State.renderGeneration = 0 -- (bumped when everything is drawn again: nothing drawn before is kept)
 local function requestRenderAll()
+    State.renderGeneration = State.renderGeneration + 1
     State.pending.dialogue = true
     State.pending.books = true
     State.pending.active = true
@@ -312,7 +355,7 @@ State.activeWindowOn = activeWindowOn
 State.bindWheel = bindWheel
 State.dimmed = dimmed
 State.highlight = highlight
-State.lineMatches = lineMatches
+State.entryMatches = entryMatches
 State.liveTarget = liveTarget
 State.separateShown = separateShown
 State.noMatches = noMatches

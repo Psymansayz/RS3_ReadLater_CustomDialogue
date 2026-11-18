@@ -33,6 +33,7 @@ local fontSize, nextFont = {}, 1000
 id = { Font = {}, Sprite = {} }
 local function addFont(name, size) nextFont = nextFont + 1 id.Font[name] = nextFont fontSize[nextFont] = size end
 for size = 10, 50 do addFont("NOTOSANS_" .. size, size) addFont("NOTOSANS_BOLD_" .. size, size) end
+addFont("MUSEO_SANS_15PT_REGULAR", 15) -- (the fallback font, always in the game)
 addFont("PALATINO_LINOTYPE_14PT_REGULAR", 14) addFont("PALATINO_LINOTYPE_18PT_REGULAR", 18)
 config = { Font = { FromID = function(fontID)
     if fontSize[fontID] == nil then return nil end
@@ -60,7 +61,6 @@ package.loaded["src/game/option_buttons"] = {
     covering = function() return covered ~= nil end,
     clear = function() end,
 }
-package.loaded["src/ui/number_field"] = { stopAll = function() end, tick = function() end, wrap = function() end }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
@@ -385,11 +385,11 @@ Reader.dialogueChanged()
 tick(0.3)
 assert(not texts(w):find("Move along.", 1, true), "no chatbox dialogue: " .. texts(w))
 
--- Off again: hidden, and the box (if any) goes back to the reader.
+-- Off again: destroyed (not just hidden), and the box (if any) goes back to the reader.
 Settings.set("activeDialogueWindow", false)
 box = 1184
 tick(0.2)
-assert(w.root.hidden == true, "off: hidden")
+assert(w.destroyed == true, "off: destroyed")
 assert(covered == nil, "reader closed: nothing covered")
 -- A collapsed conversation titled with the player's name is in the player's colour, not an NPC's.
 local v = Settings.values

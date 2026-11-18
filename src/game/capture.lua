@@ -60,8 +60,8 @@ local DIALOGUE = {
     { name = "CHAT_V2_LEFT_OVERLAY", role = "npc" },
     { name = "CHAT_V2_RIGHT_OVERLAY", role = "player" },
     { name = "CHAT_V2_PAIR" },
-    { name = "CHAT_V3" },
-    { name = "CHAT_V3_OVERLAY" },
+    { name = "CHAT_V3", fullScreen = true },
+    { name = "CHAT_V3_OVERLAY", fullScreen = true },
     -- A cutscene's subtitles: not a dialogue box, but text to read and replace as one (seen in game: one text part,
     -- TEXT, with a copy for its drop shadow; nobody named; hidden for a moment between lines while it stays open).
     -- Not one of either dialogue style (anyStyle): it doesn't tell which the game uses. Never continued
@@ -95,7 +95,7 @@ local CHOICES = {
     -- labels in CHOICE_BUTTONS_DRAW (with their numbers).
     -- Workaround: it stays loaded and shown, without options, all through a full-screen conversation,
     -- so only options count.
-    { name = "CHAT_V3_CHOICE", title = "TITLE_TEXT", skip = { "CHAT_RIGHT_NAME_TEXT" } },
+    { name = "CHAT_V3_CHOICE", title = "TITLE_TEXT", skip = { "CHAT_RIGHT_NAME_TEXT" }, fullScreen = true },
     { name = "MULTICHOICE" },
 }
 local CHOICE_DEFAULT_TITLE = "Select an Option"
@@ -112,6 +112,7 @@ end
 DIALOGUE = GameIDs.withInterfaces(DIALOGUE)
 NARRATION = GameIDs.withInterfaces(NARRATION)
 CHOICES = GameIDs.withInterfaces(CHOICES)
+for _, spec in ipairs(CHOICES) do spec.noContinue = true end -- (an options box is picked from, not continued)
 
 -- Speech boxes with a known layout: their parts' static ids (all known, or the box is read generically). A box
 -- that names nobody (no speaker part) has only its text.
@@ -127,7 +128,7 @@ end
 -- press states) hidden, though the click layer (CLICK_CONTINUE) still shows.
 for _, list in ipairs({ DIALOGUE, NARRATION }) do
     for _, spec in ipairs(list) do
-        spec.continueButtonID = GameIDs.optionalStaticID(spec.name .. "__CLICK_CONTINUE_BUTTON")
+        spec.continueButtonID = GameIDs.staticID(spec.name .. "__CLICK_CONTINUE_BUTTON", true)
     end
 end
 
@@ -146,11 +147,6 @@ end
 
 -- The game's full-screen dialogue boxes (its "use full screen dialogue boxes" setting). One of them shown
 -- means the setting is on; any other dialogue box shown, that it's off. (By interface id: { [id] = true }.)
-local FULL_SCREEN_BOXES = {}
-for _, name in ipairs({ "CHAT_V3", "CHAT_V3_CHOICE", "CHAT_V3_OVERLAY" }) do
-    local interfaceID = GameIDs.interface(name)
-    if interfaceID ~= nil then FULL_SCREEN_BOXES[interfaceID] = true end
-end
 local reportedStyle = nil -- the style last reported to Capture.onDialogueStyle
 
 -- The game's "use full screen dialogue boxes" setting: bit 23 of the variable OPTION_TOGGLE3 (seen in
@@ -158,9 +154,10 @@ local reportedStyle = nil -- the style last reported to Capture.onDialogueStyle
 -- read (not transmitted yet).
 local FULL_SCREEN_BIT = 1 << 23
 
+-- (the game's variable is the boundary: one it no longer knows by this name reads as unknown)
 function Capture.readFullScreenSetting()
-    local value = var.VarPlayer.OPTION_TOGGLE3.value
-    if value == nil then return nil end
+    local ok, value = pcall(function() return var.VarPlayer.OPTION_TOGGLE3.value end)
+    if not ok or value == nil then return nil end
     return value & FULL_SCREEN_BIT ~= 0
 end
 
@@ -357,7 +354,23 @@ local function isAttachedBox(interface)
     return ok and attached
 end
 
--- Every visible label in an interface (static ids 0..MAX_SCAN_ID and their dynamic children),
+-- An interface's static ids that exist (of 0..MAX_SCAN_ID), looked up once per opening rather than on every
+-- read: interfaceID -> { staticID... }. Forgotten when the interface is closed (Capture.forgetParts), so a
+-- box opened again is looked at afresh.
+local existingParts = {}
+local function partsOf(interface)
+    local parts = existingParts[interface]
+    if parts == nil then
+        parts = {}
+        for staticID = 0, MAX_SCAN_ID do
+            if get(interface, staticID) ~= nil then parts[#parts + 1] = staticID end
+        end
+        existingParts[interface] = parts
+    end
+    return parts
+end
+
+-- Every visible label in an interface (its existing static ids, partsOf, and their dynamic children),
 -- skipping the static ids in `skip`, as { staticID, text, raw, x, y, height } in reading order.
 local function visibleLabels(interface, skip)
     local labels = {}
@@ -368,7 +381,7 @@ local function visibleLabels(interface, skip)
         if text == "" then return end
         labels[#labels + 1] = { staticID = staticID, text = text, raw = raw, x = x, y = y, height = height }
     end
-    for staticID = 0, MAX_SCAN_ID do
+    for _, staticID in ipairs(partsOf(interface)) do
         if not (skip and skip[staticID]) then
             local component = get(interface, staticID)
             if component ~= nil then
@@ -422,11 +435,15 @@ local function subtitleShowing(spec)
 end
 
 function Capture.boxOnScreen()
-    local okScreen, screenWidth, screenHeight = pcall(readScreenSize)
-    if not okScreen then screenWidth, screenHeight = math.huge, math.huge end
+    local screenWidth, screenHeight = nil, nil -- (read once a box is found attached, not every frame)
     local subtitles = nil
     for _, spec in ipairs(ALL_BOXES) do
         if isAttachedBox(spec.interfaceID) then
+            if screenWidth == nil then
+                local okScreen
+                okScreen, screenWidth, screenHeight = pcall(readScreenSize)
+                if not okScreen then screenWidth, screenHeight = math.huge, math.huge end
+            end
             if spec.subtitles then
                 if Capture.inCutscene and subtitleShowing(spec) then
                     subtitles = spec.interfaceID
@@ -992,11 +1009,11 @@ local function pollDialogue(serverTick)
             if spec.subtitles then
                 subtitles = spec.interfaceID
             elseif shownInterface == nil then
-                shownInterface, shownContinue = spec.interfaceID, poll ~= pollChoice and not spec.noContinue
+                shownInterface, shownContinue = spec.interfaceID, not spec.noContinue
                     and waitsToContinue(spec)
             end
             -- Which kind of dialogue box the game shows (its full-screen setting): told when it changes.
-            local fullScreen = FULL_SCREEN_BOXES[spec.interfaceID] == true
+            local fullScreen = spec.fullScreen == true
             if not spec.anyStyle and fullScreen ~= reportedStyle then
                 reportedStyle = fullScreen
                 log("the game shows " .. (fullScreen and "full-screen" or "legacy") .. " dialogue boxes")
@@ -1004,6 +1021,7 @@ local function pollDialogue(serverTick)
             end
         else
             lastSeen[spec.interfaceID] = nil
+            if not isLoaded(spec.interfaceID) then existingParts[spec.interfaceID] = nil end
             if openChoice ~= nil and openChoice.interfaceID == spec.interfaceID then
                 openChoice = nil
                 OptionButtons.finish()
@@ -1191,8 +1209,7 @@ local function paragraphs(lines)
     end
 
     for _, entry in ipairs(lines) do
-        local line = type(entry) == "table" and entry.text or entry
-        local markup = type(entry) == "table" and entry.markup or nil
+        local line, markup = entry.text, entry.markup
         if markup ~= nil then coloured = true end
         markup = markup or TextClean.escape(line)
         if line == "" then
@@ -1385,25 +1402,29 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
         column[#column + 1] = line
     end
 
-    local pageTexts = {}
+    -- Compared by the raw text first (colours and breaks too), so a book left open isn't parsed again every tick.
     local signatureParts = { tostring(title) }
     for index, column in ipairs(columns) do
         table.sort(column, function(a, b) return a.y < b.y end)
-        local texts, entries = {}, {}
-        for _, line in ipairs(column) do
-            texts[#texts + 1] = line.raw -- (the signature: colours and breaks too)
-            for _, entry in ipairs(labelLines(line.raw)) do entries[#entries + 1] = entry end
-        end
-        pageTexts[index] = entries
+        local texts = {}
+        for _, line in ipairs(column) do texts[#texts + 1] = line.raw end
         local number = numbers[index] and numbers[index].number or nil
         signatureParts[#signatureParts + 1] = tostring(number) .. ":" .. table.concat(texts, "\n")
     end
-
     -- The next page arrow too: it can show a tick after the text, and the book then isn't complete.
     signatureParts[#signatureParts + 1] = tostring(more)
     local signature = table.concat(signatureParts, "\n\n")
     if signature == lastDocumentSignature[spec.interfaceID] then return end
     lastDocumentSignature[spec.interfaceID] = signature
+
+    local pageTexts = {}
+    for index, column in ipairs(columns) do
+        local entries = {}
+        for _, line in ipairs(column) do
+            for _, entry in ipairs(labelLines(line.raw)) do entries[#entries + 1] = entry end
+        end
+        pageTexts[index] = entries
+    end
 
     title = documentTitle(title, lines, #numbers > 0, subject)
     if title == nil then return end
