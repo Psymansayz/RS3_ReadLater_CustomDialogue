@@ -7,7 +7,10 @@ local function event() return {
 } end
 Event = setmetatable({}, { __index = function(t, k) local e = event() rawset(t, k, e) return e end })
 PersistentDB = { Delete = function() end, GetStructuredData = function() return nil end, SetStructuredData = function() end }
-id = { Interface = {}, Font = {}, Component = {}, Sprite = {} }
+-- The probe's scan of the interface names counted: done when it's first used, not at install.
+local scans = 0
+id = { Interface = setmetatable({}, { __pairs = function(t) scans = scans + 1 return next, t, nil end }), Font = {},
+    Component = {}, Sprite = {} }
 config = { Font = { FromID = function() return nil end } }
 ui = { Interfaces = { GetComponent = function() return nil end, GetInterface = function() return nil end },
     ComponentType = { LABEL = 4 } }
@@ -32,6 +35,7 @@ assert(type(modules.OptionButtons.debug.log) == "function" and type(modules.Opti
 assert(type(modules.ChatHeads.debug.log) == "function", "the chat heads' log")
 assert(type(modules.Reader.debug.log) == "function" and type(modules.Reader.debug.settings) == "function", "the reader's hooks")
 assert(next(subscribed) == nil, "no events subscribed until the probe watches")
+assert(scans == 0, "the interface names not scanned at install")
 assert(printed[1] and printed[1]:find("watching for documents in: BOOK_BIG (960)", 1, true), "the documents watched, logged")
 
 -- The debug settings: the probe's buttons, and the camera sliders changing the chat heads' cameras.
@@ -60,6 +64,9 @@ local Probe = require("src/debug/probe")
 print = function() end
 Probe.watch(true)
 assert(subscribed["read_later_probe"], "watching: subscribed")
+assert(scans == 1, "the interface names scanned when the probe first watches")
+Probe.watch(true)
+assert(scans == 1, "and only once")
 Probe.watch(false)
 assert(unsubscribed["read_later_probe"], "stopped: unsubscribed")
 print = realPrint

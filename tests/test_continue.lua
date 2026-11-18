@@ -56,7 +56,13 @@ assert(B.placeContinue(panel, window), "placed")
 local x, y, w, h = rectOf(statics[14])
 assert(x == 1210 and y == 330 and w == 260 and h == 300, "continue button spans the panel " .. x .. "," .. y .. " " .. w .. "x" .. h)
 assert(statics[16].width == 260 and statics[16].height == 300, "its text fits it")
-assert(statics[14].hooks["wheelread_later_option_wheel"] == wheel, "wheel scrolls the reader")
+-- The wheel handler is read when the wheel turns (the reader sets it every frame, maybe after the hook).
+local wheeled = nil
+B.onWheel = function(...) wheeled = select("#", ...) return false end
+assert(statics[14].hooks["wheelread_later_option_wheel"]("event") == false and wheeled == 1, "wheel scrolls the reader")
+B.onWheel = nil
+assert(statics[14].hooks["wheelread_later_option_wheel"]("event") == true, "no reader handler: left to the game")
+B.onWheel = wheel
 assert(statics[14].hooks["overread_later_option_hover"] == nil, "no option hover")
 assert(B.indexOf(statics[14]) == nil, "never taken for an option")
 assert(chatArea.xyGlobal.x == 1200 and chatArea.alpha == 0, "box under the reader")
@@ -139,3 +145,19 @@ assert(not B.placeContinue(panel, window) and mes[20].position.x == 200, "failed
 assert(B.placeContinue(panel, window) and mes[20].xyGlobal.x == 1210, "placed on the next try")
 B.finish(true)
 print("ok retry")
+-- A box whose button isn't found: looked for once per capture poll, then given up on.
+B.enabled = true
+local reads = 0
+local lookup = ui.Interfaces.GetComponent
+function ui.Interfaces:GetComponent(i, s)
+  if i == 1190 then reads = reads + 1 return nil end
+  return lookup(self, i, s)
+end
+B.showing(1190, true, "none")
+assert(not B.placeContinue(panel, window))
+local once = reads
+assert(once > 0 and not B.placeContinue(panel, window) and reads == once, "not again before capture's next poll")
+for _ = 1, 40 do B.showing(1190, true, "none") B.placeContinue(panel, window) end
+assert(reads == once * 33, "given up after 33 polls: " .. reads / once)
+B.finish(true)
+print("ok tries")

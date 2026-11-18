@@ -40,6 +40,12 @@ assert(box.xyGlobal.x == 300, "nothing moved")
 -- The box finishes its layout.
 statics[13] = comp({ staticID = 13, type = 20, x = 0, y = 20, width = 300, height = 18 }, box)
 statics[33].position = { x = 10, y = 22 }
+-- Looked for again once per capture poll, not every frame.
+local reads = 0
+local get = ui.Interfaces.GetComponent
+function ui.Interfaces:GetComponent(i, s) reads = reads + 1 return get(self, i, s) end
+assert(not B.placeAll(rects, window) and reads == 0, "no new search until capture polls again")
+B.showing(1188, false, "Yes\nNo")
 assert(B.placeAll(rects, window), "placed once complete")
 assert(statics[13].xyGlobal.y == 320 and statics[8].xyGlobal.y == 300)
 B.finish()

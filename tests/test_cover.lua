@@ -1,7 +1,7 @@
 -- Mock: screen layer > chat area (interface 137) > options box 1188: container 1188/2 > per option a
 -- button (8, 13, 18) holding four artwork components, plus the labels (6, 33, 35) in the container.
 local LABEL = 4
-ui = { ComponentType = { LABEL = LABEL }, Interfaces = {},
+ui = { ComponentType = { LABEL = LABEL, MODEL = 6 }, Interfaces = {},
   Pos = { new = function(p) return { x = p.x, y = p.y } end }, Size = { new = function(s) return { w = s.w, h = s.h } end } }
 
 local function comp(t, parent)
@@ -40,6 +40,12 @@ for i, text in ipairs(options) do
   for k = 1, 4 do statics[b + k] = comp({ staticID = b + k, type = 20, x = 0, y = 0, width = 300, height = 18 }, statics[b]) end
   statics[labelIDs[i]] = comp({ staticID = labelIDs[i], type = LABEL, content = text, x = 10, y = y + 2, width = 280, height = 14 }, container)
 end
+-- The box's chat head model, and one the game hides itself.
+local head = comp({ staticID = 40, type = 6, x = 400, y = 20, width = 32, height = 32 }, box)
+head.hidden = false
+local spareHead = comp({ staticID = 41, type = 6, x = 400, y = 60, width = 32, height = 32 }, box)
+spareHead.hidden = true
+statics[40], statics[41] = head, spareHead
 id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
 ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave" }
 function ui.Interfaces:GetComponent(i, s)
@@ -62,6 +68,12 @@ B.showing(1188)
 B.cover(window)
 local x, y, w, h = rectOf(chatArea)
 assert(x == 1200 and y == 300 and w == 280 and h == 500 and chatArea.alpha == 0, "under the reader")
+-- Its head model hidden (the chat head panels show it), still read by capture as shown.
+assert(head.hidden == true and B.hidesHead(1188, 40), "native head hidden under the reader")
+assert(spareHead.hidden == true and not B.hidesHead(1188, 41), "a head the game hid is left alone")
+head.hidden = false
+B.cover(window)
+assert(head.hidden == true, "hidden again when the game shows it")
 -- The game moves it back: laid there again. The reader moves: it follows.
 chatArea.position = { x = 100, y = 700 }
 B.cover(window)
@@ -90,6 +102,7 @@ assert(chatArea.xyGlobal.x == 1200, "still covered while dialogue shows")
 B.showing(nil)
 B.cover(window)
 assert(chatArea.position.x == 100 and chatArea.position.y == 700 and chatArea.width == 500 and chatArea.alpha == 1, "restored")
+assert(head.hidden == false and not B.hidesHead(1188, 40) and spareHead.hidden == true, "head shown again")
 -- Setting off mid-options: everything back.
 B.showing(1188)
 B.cover(window)

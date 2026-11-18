@@ -7,7 +7,7 @@
 -- PrettyUI 1.4.0 does the rest itself: the game's "lock interface" setting, showing and hiding (Window:Show,
 -- Window:Hide), and raising the title drag area and resize handles with the window.
 -- PrettyUI's version is pinned (plugin.json), so its windows' parts (root, titleDrag, resize, _scroll...)
--- are used as they are, without guards.
+-- are used as they are, without guards. Every window attached here is titled and resizable.
 
 local WindowStyle = {}
 
@@ -39,10 +39,8 @@ WindowStyle.onTop = nil
 -- WindowStyle.behindGame; else the game area, below them (also the fallback).
 function WindowStyle.parentLayer(key)
     if not WindowStyle.behindGame and key ~= nil and WindowStyle.onTop ~= nil and WindowStyle.onTop(key) then
-        local ok, layer = pcall(function()
-            return ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP)
-        end)
-        if ok and layer ~= nil then return layer end
+        local layer = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP)
+        if layer ~= nil then return layer end
     end
     return ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
 end
@@ -50,84 +48,64 @@ end
 -- Invisible: everything PrettyUI draws for the window itself (background, borders, title bar,
 -- title, close button) hidden, and its layers click-through, so only its contents show and clicks
 -- go to the game beneath. The contents' own components keep their own clickthrough (the chat heads
--- are click-through). What each component was is kept, to put back.
+-- are click-through). What each component was is kept, to put back. (The window's viewport and content
+-- are its scroll area's, so they're among GHOST_SCROLL.)
 local GHOST_HIDDEN = {
     "background", "leftBorder", "rightBorder", "bottomBorder", "bottomLeft", "bottomRight",
     "titleLeft", "titleCentreLeft", "titleCentre", "titleCentreRight", "titleRight", "titleText",
-    "topBorder", "topLeft", "topRight", "closeButton",
+    "closeButton",
 }
-local GHOST_CLICKTHROUGH = { "root", "viewport", "content" }
+local GHOST_CLICKTHROUGH = { "root" }
 local GHOST_SCROLL = { "root", "viewport", "content", "track", "upArrow", "downArrow", "thumbDrag" }
 
-local function ghostComponents(window)
-    local hidden, through = {}, {}
-    for _, name in ipairs(GHOST_HIDDEN) do
-        local component = window[name]
-        if component ~= nil then hidden[#hidden + 1] = component end
-    end
-    for _, name in ipairs(GHOST_CLICKTHROUGH) do
-        local component = window[name]
-        if component ~= nil then through[#through + 1] = component end
-    end
-    local scroll = window._scroll
-    if scroll ~= nil then
-        for _, name in ipairs(GHOST_SCROLL) do
-            local component = scroll[name]
-            if component ~= nil then through[#through + 1] = component end
-        end
-    end
-    return hidden, through
-end
-
 local function applyGhost(window, state, on)
-    if (state.ghost == true) == on then return end
+    if state.ghost == on then return end
     if on then
         local saved = {}
-        local hidden, through = ghostComponents(window)
-        for _, component in ipairs(hidden) do
-            saved[component] = saved[component] or {}
-            saved[component].hidden = component.hidden
+        for _, name in ipairs(GHOST_HIDDEN) do
+            local component = window[name]
+            saved[component] = { hidden = component.hidden }
             component.hidden = true
         end
-        -- (the window's viewport and content are its scroll area's too: saved once, before the first change)
-        for _, component in ipairs(through) do
-            saved[component] = saved[component] or {}
-            if saved[component].clickthrough == nil then saved[component].clickthrough = component.clickthrough end
+        local function letThrough(component)
+            saved[component] = { clickthrough = component.clickthrough }
             component.clickthrough = true
         end
+        for _, name in ipairs(GHOST_CLICKTHROUGH) do letThrough(window[name]) end
+        for _, name in ipairs(GHOST_SCROLL) do letThrough(window._scroll[name]) end
         state.saved = saved
     else
-        for component, was in pairs(state.saved or {}) do
+        for component, was in pairs(state.saved) do
             if was.hidden ~= nil then component.hidden = was.hidden end
             if was.clickthrough ~= nil then component.clickthrough = was.clickthrough end
         end
         state.saved = nil
+        if window.closeButton ~= nil then window.closeButton.hidden = state.closeHidden end -- (may have changed)
     end
     state.ghost = on
     -- No moving or resizing while invisible: there is nothing to take hold of. PrettyUI turns resizing
     -- back on when the interface is unlocked, so it doesn't follow the lock meanwhile.
     window:SetRespectInterfaceLock(not on)
-    if window.titleDrag ~= nil then window.titleDrag.hidden = on or window.root.hidden == true end
-    if window.resize ~= nil then window.resize:SetEnabled(not on and not window.locked) end
+    window.titleDrag.hidden = on or window.root.hidden == true
+    window.resize:SetEnabled(not on and not window.locked)
 end
 
 -- Fully opaque whatever the game's transparency setting (on), or following it again (off).
 function WindowStyle.setOpaque(window, on)
     local state = windows[window]
-    if state == nil or (state.opaque == true) == (on == true) then return end
-    state.opaque = on == true
-    window:SetUseNativeTransparency(not state.opaque)
+    if state.opaque == on then return end
+    state.opaque = on
+    window:SetUseNativeTransparency(not on)
 end
 
 -- Makes an attached window invisible and click-through (all but its contents), or normal again.
 function WindowStyle.setGhost(window, on)
-    local state = windows[window]
-    if state ~= nil then applyGhost(window, state, on == true) end
+    applyGhost(window, windows[window], on)
 end
 
 -- A newly created window takes on the shared behaviour.
 function WindowStyle.attach(window)
-    windows[window] = {}
+    windows[window] = { opaque = false, ghost = false, clickThrough = false, closeHidden = false }
     window:SetUseNativeTransparency(true)
 end
 
@@ -135,8 +113,47 @@ end
 -- invisible window (WindowStyle.setGhost) keeps hidden.
 function WindowStyle.show(window)
     window:Show()
+    if windows[window].ghost then window.titleDrag.hidden = true end
+end
+
+-- PrettyUI's title bar sizes: its left end, the pieces beside each end, its right end (which holds the
+-- close button's frame), and the stretch it puts before the left end flipped on a window without an X.
+local TITLE_LEFT_WIDTH, TITLE_INNER_WIDTH, TITLE_RIGHT_WIDTH, TITLE_CLOSED_INNER = 28, 64, 64, 100
+
+-- The title bar's right end with the close button's frame (closeHidden false), or without it, the left end
+-- flipped as PrettyUI builds a window without a close button.
+local function setTitleEnd(window, state, closeHidden)
+    local right, beside = window.titleRight, window.titleCentreRight
+    local height = right.height
+    if closeHidden then
+        state.titleRightSprite = right.spriteID
+        right.spriteID = window.titleLeft.spriteID
+        right.isFlippedHorizontally = true
+        right:SetPos(-TITLE_LEFT_WIDTH, 0, 1.0)
+        right:SetSize(TITLE_LEFT_WIDTH, height)
+        beside:SetPos(-TITLE_LEFT_WIDTH - TITLE_CLOSED_INNER, 0, 1.0)
+        beside:SetSize(TITLE_CLOSED_INNER, height)
+        beside.isTiling = true
+    else
+        right.spriteID = state.titleRightSprite
+        right.isFlippedHorizontally = false
+        right:SetPos(-TITLE_RIGHT_WIDTH, 0, 1.0)
+        right:SetSize(TITLE_RIGHT_WIDTH, height)
+        beside:SetPos(-(TITLE_INNER_WIDTH + TITLE_RIGHT_WIDTH), 0, 1.0)
+        beside:SetSize(TITLE_INNER_WIDTH, height)
+        beside.isTiling = false
+    end
+end
+
+-- The close button and its frame hidden (on) or shown again; an invisible window (setGhost) keeps the
+-- button hidden either way. A window made without one (the current dialogue's) or already destroyed
+-- (detached) is left alone.
+function WindowStyle.setCloseHidden(window, on)
     local state = windows[window]
-    if state ~= nil and state.ghost == true and window.titleDrag ~= nil then window.titleDrag.hidden = true end
+    if state == nil or window.closeButton == nil or state.closeHidden == on then return end
+    state.closeHidden = on
+    if not state.ghost then window.closeButton.hidden = on end
+    setTitleEnd(window, state, on)
 end
 
 -- Before the window is destroyed: forgotten.
@@ -149,36 +166,27 @@ end
 -- it keep their own. What each part was is kept, to put back.
 local CLICK_THROUGH_PARTS = {
     "root", "background", "leftBorder", "rightBorder", "bottomBorder", "bottomLeft", "bottomRight",
-    "topBorder", "topLeft", "topRight", "titleLeft", "titleCentreLeft", "titleCentre", "titleCentreRight",
-    "titleRight", "titleText",
+    "titleLeft", "titleCentreLeft", "titleCentre", "titleCentreRight", "titleRight", "titleText",
 }
+local CLICK_THROUGH_SCROLL = { "root", "viewport", "content" }
 
 function WindowStyle.setClickThrough(window, on)
     local state = windows[window]
-    if state == nil or (state.clickThrough == true) == (on == true) then return end
+    if state.clickThrough == on then return end
     if on then
-        local parts = {}
-        local function add(component)
-            if component ~= nil then parts[#parts + 1] = component end
-        end
-        for _, name in ipairs(CLICK_THROUGH_PARTS) do add(window[name]) end
-        local scroll = window._scroll
-        if scroll ~= nil then
-            add(scroll.root)
-            add(scroll.viewport)
-            add(scroll.content)
-        end
         local saved = {}
-        for _, component in ipairs(parts) do
-            if saved[component] == nil then saved[component] = component.clickthrough == true end
+        local function letThrough(component)
+            saved[component] = component.clickthrough == true
             component.clickthrough = true
         end
+        for _, name in ipairs(CLICK_THROUGH_PARTS) do letThrough(window[name]) end
+        for _, name in ipairs(CLICK_THROUGH_SCROLL) do letThrough(window._scroll[name]) end
         state.clickSaved = saved
     else
-        for component, was in pairs(state.clickSaved or {}) do component.clickthrough = was end
+        for component, was in pairs(state.clickSaved) do component.clickthrough = was end
         state.clickSaved = nil
     end
-    state.clickThrough = on == true
+    state.clickThrough = on
 end
 
 return WindowStyle

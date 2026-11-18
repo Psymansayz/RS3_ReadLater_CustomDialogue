@@ -67,6 +67,6 @@ var = { VarPlayer = { OPTION_TOGGLE3 = { value = 8397073 } } }
 assert(C.readFullScreenSetting() == true, "on")
 var.VarPlayer.OPTION_TOGGLE3.value = 8465
 assert(C.readFullScreenSetting() == false, "off")
-var = nil
-assert(C.readFullScreenSetting() == nil, "unreadable: nil")
+var.VarPlayer.OPTION_TOGGLE3.value = nil
+assert(C.readFullScreenSetting() == nil, "not transmitted yet: nil")
 print("ok setting")

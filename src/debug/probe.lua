@@ -16,7 +16,7 @@ local GUESSES = {
     "PLAQUE", "TABLET", "INSCRIPTION", "SIGN", "POEM", "STORY", "CODEX", "MANUAL", "GUIDE", "READ", "WRIT",
 }
 
-local interfaceNames = {}   -- id -> name
+local interfaceNames = nil  -- id -> name, built when the probe is first opened or watches
 local watching = false
 local seen = {}             -- "ifid:staticid:path" -> last text
 
@@ -37,8 +37,9 @@ local function idNames(tbl)
     return names
 end
 
+-- Built on first use rather than at load: a debug build that never opens the probe skips the scan.
 local function buildInterfaceNames()
-    interfaceNames = idNames(id.Interface)
+    if interfaceNames == nil then interfaceNames = idNames(id.Interface) end
 end
 
 local function isLabel(component)
@@ -120,11 +121,8 @@ end
 
 local function RLDump(which)
     local interfaceID = which
-    if type(which) ~= "number" then
-        local ok, value = pcall(function() return id.Interface[which] end)
-        interfaceID = ok and value or nil
-    end
-    if interfaceID == nil or ui.Interfaces:GetInterface(interfaceID) == nil then
+    if type(which) ~= "number" then interfaceID = id.Interface[which] end -- (-1 if the game doesn't know it)
+    if interfaceID < 0 or ui.Interfaces:GetInterface(interfaceID) == nil then
         print("[read_later] interface not loaded: " .. tostring(which))
         return
     end
@@ -277,6 +275,7 @@ local function RLWatch(on)
         stopWatching()
         return
     end
+    buildInterfaceNames()
     seen = {}
     watchScan(true)
     if not watching then
@@ -297,15 +296,14 @@ local window = nil
 
 function Probe.open(PrettyUI)
     if window ~= nil then
-        pcall(function() window.root:MoveToFront() end)
-        pcall(function() if window.titleDrag then window.titleDrag:MoveToFront() end end)
+        window.root:MoveToFront()
+        window.titleDrag:MoveToFront()
         return true
     end
+    buildInterfaceNames()
     -- The top plugin layer, like the reader: above the game's own interfaces.
-    local okLayer, parent = pcall(function()
-        return ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP)
-    end)
-    if not okLayer or parent == nil then parent = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA) end
+    local parent = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP)
+        or ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
     if parent == nil then return false end
 
     window = PrettyUI.Window.new(parent, {
@@ -336,10 +334,6 @@ function Probe.open(PrettyUI)
         if value ~= nil and value ~= "" then RLFind(value) end
     end, { width = 120, inline = true, columnGap = 8 })
     return true
-end
-
-function Probe.start()
-    buildInterfaceNames()
 end
 
 function Probe.shutdown()

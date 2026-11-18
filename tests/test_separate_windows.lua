@@ -48,6 +48,7 @@ package.loaded["src/game/option_buttons"] = {
     placeAll = function() placed = placed + 1 return true end,
     placeContinue = function() return false end,
     cover = function(bounds) covered = bounds end,
+    covering = function() return covered ~= nil end,
     clear = function() end,
 }
 package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function() end }
@@ -58,6 +59,7 @@ package.loaded["src/ui/window_style"] = {
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
+    setCloseHidden = function(window, on) window.closeHidden = on end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
     MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
 }
@@ -73,7 +75,11 @@ local function window(parent, o)
     w.titleText = comp(w.root)
     w.root = comp(parent)
     w.root:SetPos(o.x, o.y)
-    w.root.width, w.root.height = o.width, o.height
+    -- (kept within its smallest size, resizable and titled, as PrettyUI's windows are)
+    w.minWidth, w.minHeight = o.minWidth or 0, o.minHeight or 0
+    w.root.width, w.root.height = math.max(o.width, w.minWidth), math.max(o.height, w.minHeight)
+    w.resize = { SetEnabled = function() end }
+    w.titleDrag = comp(parent)
     w.content = comp(w.root)
     w.closeButton = comp(w.root)
     w._scroll = { root = comp(w.root), viewport = comp(w.root), content = w.content, scrollY = 0, scrollHeight = 0, height = 100,
@@ -84,6 +90,9 @@ local function window(parent, o)
     w.SetContentHeight = function() end
     w.SetScrollPosition = function() end
     w._SyncOverlays = function() end
+    w.SetSize = function(self, width, height)
+        self.root.width, self.root.height = math.max(width, self.minWidth), math.max(height, self.minHeight)
+    end
     w.Destroy = function(self) self.destroyed = true end
     windows[#windows + 1] = w
     return w
@@ -211,8 +220,9 @@ local firstTabs = tabsMade[#tabsMade].made
 box.options.onChange(box, nil, "separateDialogue", true)
 assert(#windows == before, "not made again inside the click")
 Reader.tick(0.05)
-assert(firstTabs.destroyed == true, "the old tabs destroyed with the old reader")
-for _ = 1, 3 do Reader.tick(0.5) end
+assert(firstTabs.destroyed ~= true, "the old reader kept on screen while the new windows are drawn")
+for _ = 1, 10 do Reader.tick(0.05) end
+assert(firstTabs.destroyed == true, "then the old tabs destroyed with the old reader")
 assert(labels() == "Books,Settings", "the reader without it: " .. labels())
 local dialogue = live("Dialogue")
 assert(dialogue ~= nil, "a Dialogue window")
@@ -229,6 +239,21 @@ box.options.onChange(box, nil, "separateBooks", true)
 Reader.tick(0.05)
 assert(labels() == "Settings", "only Settings: " .. labels())
 assert(live("Books") ~= nil and live("Dialogue") ~= nil, "two windows of their own")
+-- Resizing one window draws only its own page again; resizing the reader, only the tabs in it.
+for _ = 1, 3 do Reader.tick(0.5) end
+local DialogueTab, BooksTab = require("src/ui/dialogue_tab"), require("src/ui/books_tab")
+local drawn = {}
+local renderDialogue, renderBooks = DialogueTab.renderDialogue, BooksTab.renderBooks
+DialogueTab.renderDialogue = function(...) drawn.dialogue = (drawn.dialogue or 0) + 1 return renderDialogue(...) end
+BooksTab.renderBooks = function(...) drawn.books = (drawn.books or 0) + 1 return renderBooks(...) end
+live("Books").root.width = live("Books").root.width + 40
+Reader.tick(0.5)
+assert(drawn.books == 1 and drawn.dialogue == nil, "only the Books window drawn again")
+drawn = {}
+live("Read Later").root.width = live("Read Later").root.width + 40
+Reader.tick(0.5)
+assert(drawn.books == nil and drawn.dialogue == nil, "the reader (only Settings in it): neither drawn again")
+DialogueTab.renderDialogue, BooksTab.renderBooks = renderDialogue, renderBooks
 -- Issue #3: the reader's last tab (Settings) closed while the Dialogue window stays open hides only the
 -- reader; the dialogue is still picked in the Dialogue window, also after the windows are made again.
 local State = require("src/ui/reader_state")
@@ -272,7 +297,7 @@ box = checkbox("separateDialogue")
 box.options.onChange(box, nil, "separateDialogue", false)
 box = checkbox("separateBooks")
 box.options.onChange(box, nil, "separateBooks", false)
-Reader.tick(0.05)
+for _ = 1, 10 do Reader.tick(0.05) end
 assert(labels() == "Dialogue,Books,Settings", "tabs again: " .. labels())
 assert(live("Dialogue") == nil and live("Books") == nil, "their windows gone")
 -- Another character's history loaded: the Dialogue tab's place, kept by conversation id, is dropped.

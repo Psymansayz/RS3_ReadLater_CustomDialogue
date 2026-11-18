@@ -18,7 +18,7 @@ Flow.ARROW = { ratio = 0.4, gap = 10, lines = 5, space = 8 }
 -- A flow on a page, from y = top. flow.background: the colour behind its text (0xRRGGBBAA), or nil for
 -- the window's own, which is dark.
 function Flow.new(page, top)
-    return setmetatable({ page = page, top = top, components = {}, y = 0, background = nil }, Flow)
+    return setmetatable({ page = page, top = top, components = {}, panels = {}, y = 0, background = nil }, Flow)
 end
 
 -- Whether a colour (0xRRGGBBAA) is light: its brightness as the eye sees it, over half.
@@ -64,6 +64,11 @@ function Flow:Sprite(spriteID, x, y, size)
     self.components[#self.components + 1] = sprite
     return sprite
 end
+
+-- The corners each piece's triangles are fanned from: a see-through piece's from one (overlapping
+-- see-through triangles show darker), a solid one's from two, so there's no seam inside it.
+local FAN_ONCE = { 1 }
+local fanTwice = { 1, 0 } -- (the second corner set per piece: its middle one)
 
 -- A ">" drawn on a canvas to fill x, y, width, height, its point at the very right edge: the gold of the
 -- game's clickable arrows, shaded across, outlined in black. Clicks go through it (the game's continue
@@ -187,7 +192,12 @@ function Flow:Chevron(x, y, width, height)
                 for index, pt in ipairs(points) do
                     corners[index] = { math.floor(pt[1] + 0.5), math.floor(pt[2] + 0.5) }
                 end
-                for _, from in ipairs(piece[3] and { 1, n // 2 + 1 } or { 1 }) do
+                local fans = FAN_ONCE
+                if piece[3] then
+                    fanTwice[2] = n // 2 + 1
+                    fans = fanTwice
+                end
+                for _, from in ipairs(fans) do
                     for k = 1, n - 2 do
                         local a = corners[from]
                         local b = corners[(from + k - 1) % n + 1]
@@ -198,7 +208,7 @@ function Flow:Chevron(x, y, width, height)
             end
         end
     end
-    self.chevron = { canvas = canvas, y = y, height = height, draw = draw, shown = nil }
+    self.chevron = { canvas = canvas, y = y, height = height, draw = draw, shownTop = nil, shownBottom = nil }
     self:ClipChevron()
     State.bindWheel(canvas, self.page)
     self.components[#self.components + 1] = canvas
@@ -210,17 +220,12 @@ end
 function Flow:ClipChevron()
     local chevron = self.chevron
     if chevron == nil then return end
-    local top, bottom = 0, chevron.height
     local scroll = self.page._scroll
-    local viewTop = scroll.scrollY or 0
-    local viewHeight = scroll.height
-    if viewHeight ~= nil and viewHeight > 0 then
-        top = math.max(0, math.min(chevron.height, viewTop - chevron.y))
-        bottom = math.max(top, math.min(chevron.height, viewTop + viewHeight - chevron.y))
-    end
-    local key = top .. ":" .. bottom
-    if chevron.shown == key then return end
-    chevron.shown = key
+    local viewTop = scroll.scrollY
+    local top = math.max(0, math.min(chevron.height, viewTop - chevron.y))
+    local bottom = math.max(top, math.min(chevron.height, viewTop + scroll.height - chevron.y))
+    if chevron.shownTop == top and chevron.shownBottom == bottom then return end
+    chevron.shownTop, chevron.shownBottom = top, bottom
     chevron.draw(top, bottom)
 end
 
@@ -234,12 +239,12 @@ end
 -- Height of text wrapped to width in font, at most maxLines lines if given. The game's font measuring is
 -- the boundary here: a font without a config (or a failed measure) gets a guess from its size.
 function Flow.Measure(text, font, width, maxLines)
-    if font.config ~= nil then
-        local ok, h, lines = pcall(function()
-            return font.config:GetStringHeightAndLineCount(text, width, font.config.baseline, false, false, false)
-        end)
-        if ok and type(h) == "number" then
-            if maxLines and type(lines) == "number" and lines > maxLines then
+    local config = font.config
+    if config ~= nil then
+        local ok, h, lines = pcall(config.GetStringHeightAndLineCount, config, text, width, config.baseline,
+            false, false, false)
+        if ok then
+            if maxLines and lines > maxLines then
                 h = math.ceil(h * maxLines / lines)
             end
             return h + 2
@@ -250,16 +255,18 @@ end
 
 -- Width of text on one line in font.
 function Flow.TextWidth(text, font)
-    if font.config ~= nil then
-        local ok, width = pcall(function() return font.config:GetStringWidth(text, false) end)
-        if ok and type(width) == "number" then return width end
+    local config = font.config
+    if config ~= nil then
+        local ok, width = pcall(config.GetStringWidth, config, text, false)
+        if ok then return width end
     end
     return #text * math.ceil(font.size * 0.55)
 end
 
 -- Width of the longest line of text wrapped (at spaces) to width in font.
 function Flow.WrappedWidth(text, font, width)
-    if Flow.TextWidth(text, font) <= width then return Flow.TextWidth(text, font) end
+    local whole = Flow.TextWidth(text, font)
+    if whole <= width then return whole end
     local longest, line = 0, nil
     for word in text:gmatch("%S+") do
         local candidate = line and (line .. " " .. word) or word

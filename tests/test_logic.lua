@@ -9,11 +9,12 @@ local function show(s) return (tostring(s):gsub("[\128-\255]", function(c) retur
 local function eq(a, b, what) if a ~= b then error(what .. ": got [" .. show(a) .. "] want [" .. show(b) .. "]", 2) end end
 
 local T = require("src/data/text_clean")
-eq(T.plain("Mage\194\160Lady"), "Mage Lady", "nbsp utf8")
-eq(T.plain("Mage\160Lady"), "Mage Lady", "nbsp latin1")
+eq(T.plain("Mage\160Lady"), "Mage Lady", "nbsp")
+eq(T.plain("Mage\194\160Lady"), "Mage Lady", "the player's name's UTF-8 nbsp")
 eq(T.plain("sell it in<br>Varrock  for a <col=ff0000>profit</col>."), "sell it in Varrock for a profit.", "tags")
-eq(T.plain("caf\195\160 ok"), "caf\195\160 ok", "keeps utf8 a-grave")
+eq(T.plain("caf\233 ok"), "caf\233 ok", "keeps Latin-1 e-acute")
 eq(T.escape("a<b"), "a<lt>b", "escape")
+eq(T.markup("<col=ff0000>Mage\160Lady</col>"), "<col=ff0000>Mage Lady</col>", "markup nbsp")
 
 id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1477 << 16 | 2 }
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }

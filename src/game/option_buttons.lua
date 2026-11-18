@@ -35,18 +35,23 @@ local CONTINUE_TEXTS = {
     ["click here to continue"] = true, ["click to continue"] = true, ["continue"] = true,
     ["press space to continue"] = true,
 }
-local CONTINUE = { options = {} }
 
 local MAX_SCAN_ID = 80
 
 local MAX_BUTTON_HEIGHT = 48
-local LABEL = nil -- ui.ComponentType.LABEL, read when first needed
+-- ui.ComponentType.LABEL, read when first needed (test_logic loads this module before it sets up ui).
+local LABEL = nil
 -- A container whose parent covers this much of the screen can be moved anywhere without being cut off.
 local SCREEN_FRACTION = 0.9
 
--- { interfaceID, line, buttons = { option index -> control } or nil, saved = { control -> snapshot },
---   chain = containers from the buttons' out to host (the chat area's outermost), placedKey = layout
---   last applied, placed = { option index -> true } }
+-- Capture's polls (OptionButtons.showing calls: one per server tick, or one per frame while it reads a
+-- changing box). A search for buttons that failed is tried again once per poll, not every frame.
+local polls = 0
+
+-- { interfaceID, line (an options box's), continue, buttons = { option index -> control } or nil,
+--   saved = { control -> snapshot }, chain = containers from the buttons' out to host (the chat area's
+--   outermost), placedRects = { option index -> rect } last applied, hooked = { button -> option index }
+--   for the buttons laid under a line }
 local session = nil
 
 local function log(message)
@@ -82,97 +87,70 @@ local function setGlobalPos(control, x, y)
     place(control, x - parent.x, y - parent.y)
 end
 
-local function union(a, b)
-    local x, y = math.min(a.x, b.x), math.min(a.y, b.y)
-    return {
-        x = x, y = y,
-        width = math.max(a.x + a.width, b.x + b.width) - x,
-        height = math.max(a.y + a.height, b.y + b.height) - y,
-    }
+local function sameRect(a, b)
+    return a.x == b.x and a.y == b.y and a.width == b.width and a.height == b.height
 end
 
-local function rectText(rect)
-    return ("%d,%d %dx%d"):format(rect.x, rect.y, rect.width, rect.height)
-end
-
--- Whether `control` sits somewhere inside `container`.
+-- Whether `control` sits somewhere inside `container`. Both fetched in the caller's scan (no pcall here).
 local function isInside(control, container)
-    local ok, result = pcall(function()
-        local parent = control.parent
-        while parent ~= nil do
-            if parent == container then return true end
-            parent = parent.parent
-        end
-        return false
-    end)
-    return ok and result
+    local parent = control.parent
+    while parent ~= nil do
+        if parent == container then return true end
+        parent = parent.parent
+    end
+    return false
 end
 
--- Components directly inside a button (its artwork), found once per options box.
+-- Components directly inside a button (its artwork), found once per options box. Called inside
+-- placeAll's guarded placement, which fetched the button in the same pass.
 local function artworkOf(button)
     session.artwork = session.artwork or {}
     local found = session.artwork[button]
     if found ~= nil then return found end
     found = {}
     for staticID = 0, MAX_SCAN_ID do
-        local control = component(session.interfaceID, staticID)
-        if control ~= nil and control ~= button then
-            local ok, inside = pcall(function() return control.parent == button end)
-            if ok and inside then found[#found + 1] = control end
-        end
+        local control = ui.Interfaces:GetComponent(session.interfaceID, staticID)
+        if control ~= nil and control ~= button and control.parent == button then found[#found + 1] = control end
     end
-    pcall(function()
-        button:IterateDynamicComponents(function(child)
-            found[#found + 1] = child
-            return false
-        end)
+    button:IterateDynamicComponents(function(child)
+        found[#found + 1] = child
+        return false
     end)
     session.artwork[button] = found
     return found
 end
 
 local function hasNamedOp(control)
-    local ok, result = pcall(function()
-        local ops = control.opConfig
-        if ops == nil then return false end
-        for index = 1, ops.numOpNames do
-            local name = ops:GetOpName(index)
-            if name ~= nil and name ~= "" then return true end
-        end
-        return false
-    end)
-    return ok and result
+    local ops = control.opConfig
+    if ops == nil then return false end
+    for index = 1, ops.numOpNames do
+        local name = ops:GetOpName(index)
+        if name ~= nil and name ~= "" then return true end
+    end
+    return false
 end
 
--- Matches each option to the game's button whose rows hold the middle of the option's label.
--- Workaround: under each option of CHOICE_V2 sit five same-sized components (8-12, 13-17, ...): the
--- button and its artwork, all reporting clickthrough, and a dialogue option's "Continue" is a
--- pause-button action, not a named op. So neither flag finds it: the button is the one holding the
--- others (or else the lowest id), preferring ones with named ops where an interface has them.
--- Workaround: the box is laid out again after its text arrives, so a match made too early can be
--- incomplete: only a match with a button for every option counts (else it's tried on the next frame).
-local function discover()
+-- The scan behind discover (one pcall round all of it): options -> { option index -> button }, with a
+-- button for every option, or nil.
+local function matchButtons(interfaceID, options)
     LABEL = LABEL or ui.ComponentType.LABEL
     local labels, candidates = {}, {}
     for staticID = 0, MAX_SCAN_ID do
-        local control = component(session.interfaceID, staticID)
-        if control ~= nil then
-            pcall(function()
-                if control.visibleGlobal ~= true then return end
-                local position = control.xyGlobal
-                local entry = { control = control, staticID = staticID, y = position.y, height = control.height }
-                if control.type == LABEL then
-                    entry.text = TextClean.plain(control.content)
-                    labels[#labels + 1] = entry
-                elseif control.height <= MAX_BUTTON_HEIGHT then
-                    entry.named = hasNamedOp(control)
-                    candidates[#candidates + 1] = entry
-                end
-            end)
+        local control = ui.Interfaces:GetComponent(interfaceID, staticID)
+        if control ~= nil and control.visibleGlobal == true then
+            local position = control.xyGlobal
+            local entry = { control = control, staticID = staticID, y = position.y, height = control.height }
+            if control.type == LABEL then
+                entry.text = TextClean.plain(control.content)
+                labels[#labels + 1] = entry
+            elseif control.height <= MAX_BUTTON_HEIGHT then
+                entry.named = hasNamedOp(control)
+                candidates[#candidates + 1] = entry
+            end
         end
     end
     local buttons = {}
-    for index, option in ipairs(session.line.options) do
+    for index, option in ipairs(options) do
         for _, label in ipairs(labels) do
             if label.text == option then
                 local middle = label.y + label.height / 2
@@ -198,22 +176,39 @@ local function discover()
                 end
                 if best then
                     buttons[index] = best.control
-                    log("option " .. index .. " -> " .. session.interfaceID .. "/" .. best.staticID)
-                else
+                    if OptionButtons.debug then
+                        log("option " .. index .. " -> " .. interfaceID .. "/" .. best.staticID)
+                    end
+                elseif OptionButtons.debug then
                     log("option " .. index .. " has no button under it")
                 end
                 break
             end
         end
     end
-    for index in ipairs(session.line.options) do
-        if buttons[index] == nil then
-            session.discoverTries = (session.discoverTries or 0) + 1
-            if session.discoverTries == 1 then log("not every option has a button yet; trying again") end
-            return
-        end
+    for index in ipairs(options) do
+        if buttons[index] == nil then return nil end
     end
-    session.buttons = buttons
+    return buttons
+end
+
+-- Matches each option to the game's button whose rows hold the middle of the option's label.
+-- Workaround: under each option of CHOICE_V2 sit five same-sized components (8-12, 13-17, ...): the
+-- button and its artwork, all reporting clickthrough, and a dialogue option's "Continue" is a
+-- pause-button action, not a named op. So neither flag finds it: the button is the one holding the
+-- others (or else the lowest id), preferring ones with named ops where an interface has them.
+-- Workaround: the box is laid out again after its text arrives, so a match made too early can be
+-- incomplete: only a match with a button for every option counts (else it's tried on capture's next
+-- poll, which comes every frame while the box changes).
+local function discover()
+    session.discoverPoll = polls
+    local ok, buttons = pcall(matchButtons, session.interfaceID, session.line.options)
+    if ok and buttons ~= nil then
+        session.buttons = buttons
+    elseif OptionButtons.debug and not session.retryReported then
+        session.retryReported = true
+        log("not every option has a button yet; trying again" .. (ok and "" or (": " .. tostring(buttons))))
+    end
 end
 
 -- The dialogue's chat area while it is laid under the reader (see OptionButtons.cover):
@@ -230,43 +225,54 @@ end
 -- Workaround: a container inside the chat area is placed from its parent's position, which lags a frame
 -- behind the chat area's move (the box showed outside the reader for that frame); so while the chat area
 -- is laid under the reader, the chain always goes out to it.
-local function findChain(button)
-    local okScreen, screen = pcall(function()
-        local layer = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
-        return { width = layer.width, height = layer.height }
-    end)
-    if not okScreen then return nil end
-    local top = cover ~= nil and cover.host or nil
-    if top ~= nil then
-        -- Only if the button is inside it.
-        local inside = false
-        pcall(function()
-            local parent = button.parent
-            while parent ~= nil and not inside do
-                inside = sameComponent(parent, top)
-                parent = parent.parent
-            end
-        end)
-        if not inside then top = nil end
-    end
-    local ok, chain, names = pcall(function()
-        local chain, names = {}, {}
-        local control = button.parent
-        while control ~= nil do
-            chain[#chain + 1] = control
-            names[#names + 1] = control.interfaceID .. "/" .. control.staticID .. " " .. rectText(globalRect(control))
-            if top ~= nil and sameComponent(control, top) then return chain, table.concat(names, " < ") end
-            local parent = control.parent
-            if top == nil and (parent == nil or (parent.width >= screen.width * SCREEN_FRACTION
-                and parent.height >= screen.height * SCREEN_FRACTION)) then
-                return chain, table.concat(names, " < ")
-            end
-            control = parent
+-- One walk out from the button (findChain's, guarded there). top: the chat area under the reader, by
+-- its ids, or nil. Stops at top if the button is inside it, else keeps the chain up to the first
+-- container on a (nearly) screen-sized parent.
+local function walkChain(button, screen, topInterface, topStatic)
+    local minWidth, minHeight = screen.width * SCREEN_FRACTION, screen.height * SCREEN_FRACTION
+    local chain, screenLevel = {}, nil
+    local control = button.parent
+    while control ~= nil do
+        chain[#chain + 1] = control
+        if topInterface ~= nil and control.interfaceID == topInterface and control.staticID == topStatic then
+            screenLevel = #chain
+            break
         end
-        return nil
-    end)
+        local parent = control.parent
+        if screenLevel == nil and (parent == nil or (parent.width >= minWidth and parent.height >= minHeight)) then
+            screenLevel = #chain
+            if topInterface == nil then break end -- (else on, to see whether top holds the button)
+        end
+        control = parent
+    end
+    if screenLevel == nil then return nil end
+    for index = #chain, screenLevel + 1, -1 do chain[index] = nil end
+    -- Workaround: a box that isn't really laid out (0x0, its chat area outside the interface tree)
+    -- can't be moved: an outermost container with no parent is no chat area.
+    local parent = chain[screenLevel].parent
+    if parent == nil or parent.xyGlobal == nil then return nil end
+    return chain
+end
+
+local function findChain(button)
+    local screen = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
+    if screen == nil then return nil end
+    local topInterface, topStatic = nil, nil
+    if cover ~= nil and cover.host ~= nil then
+        local ok, interfaceID, staticID = pcall(function() return cover.host.interfaceID, cover.host.staticID end)
+        if ok then topInterface, topStatic = interfaceID, staticID end
+    end
+    local ok, chain = pcall(walkChain, button, screen, topInterface, topStatic)
     if not ok or chain == nil then return nil end
-    log("containers to lay over the reader: " .. names)
+    if OptionButtons.debug then
+        local names = {}
+        for index, control in ipairs(chain) do
+            local rect = globalRect(control)
+            names[index] = ("%s/%s %s,%s %sx%s"):format(control.interfaceID, control.staticID, rect.x, rect.y,
+                rect.width, rect.height)
+        end
+        log("containers to lay over the reader: " .. table.concat(names, " < "))
+    end
     return chain
 end
 
@@ -320,6 +326,12 @@ local function restore(control)
     putBack(control, snapshot)
 end
 
+-- The reader's wheel handler as it is when the wheel turns (it changes with the window shown).
+local function onWheel(...)
+    if OptionButtons.onWheel then return OptionButtons.onWheel(...) end
+    return true
+end
+
 -- Hover hooks on a laid-out option button tell the reader which option the mouse is over; the
 -- wheel over any laid-out button scrolls the reader.
 local function hook(index, button)
@@ -337,9 +349,7 @@ local function hook(index, button)
             end)
         end)
     end
-    if OptionButtons.onWheel ~= nil then
-        pcall(function() button:Subscribe(ui.Hook.ONSCROLLWHEEL, WHEEL_HOOK, OptionButtons.onWheel) end)
-    end
+    pcall(function() button:Subscribe(ui.Hook.ONSCROLLWHEEL, WHEEL_HOOK, onWheel) end)
 end
 
 local function unhook(button)
@@ -365,9 +375,9 @@ local function restoreAll()
     end
     if host ~= nil then restore(host) end
     session.host, session.chain, session.original, session.hostSet = nil, nil, nil, nil
-    session.placedKey, session.placed, session.buttonSet = nil, {}, {}
+    session.placedRects, session.buttonSet = nil, {}
     -- An options box's buttons are found again; a continue box's one button can't be (it has no options).
-    if not session.continue then session.buttons = nil end
+    if not session.continue then session.buttons, session.discoverPoll = nil, nil end
 end
 
 -- The dialogue box shown now, as capture last saw it: its interface id, or nil for none; whether
@@ -383,12 +393,7 @@ local function hostOf(interfaceID)
         local control = component(interfaceID, staticID)
         if control ~= nil then
             local chain = findChain(control)
-            if chain ~= nil then
-                local host = chain[#chain]
-                local ok, placeable = pcall(function() return host.parent ~= nil end)
-                if ok and placeable then return host end
-                return nil
-            end
+            if chain ~= nil then return chain[#chain] end
         end
     end
     return nil
@@ -398,14 +403,75 @@ end
 -- and the box already under the reader stays there, until capture reads one of them as a real box.
 local unmovable = {} -- interfaceID -> true
 
--- A continue box's button found (or not) for the box shown: { key, button, tries }. Forgotten when
+-- A continue box's button found (or not) for the box shown: { interfaceID, boxKey (what it says),
+-- button, tries, poll (capture's poll of the last try) }. Forgotten when
 -- the box goes: a box opened again has new components, even with the same text (the same NPC
 -- greeting again), and the old button is no longer the one on screen.
 local continueFound = nil
 
+-- Static ids of an interface's model components (their type doesn't change), found once, as far as
+-- capture reads a box's labels.
+local MAX_MODEL_ID = 120
+local modelStatics = {}
+
+local function readIsModel(control)
+    return control ~= nil and control.type == ui.ComponentType.MODEL
+end
+
+function OptionButtons.modelsOf(interfaceID)
+    local statics = modelStatics[interfaceID]
+    if statics == nil then
+        statics = {}
+        for staticID = 0, MAX_MODEL_ID do
+            local ok, isModel = pcall(readIsModel, component(interfaceID, staticID))
+            if ok and isModel then statics[#statics + 1] = staticID end
+        end
+        modelStatics[interfaceID] = statics
+    end
+    return statics
+end
+
+-- Workaround: head models drawn in two places in the interface tree make each other flicker, so the box
+-- under the reader has its own head models hidden; the chat head panels show the heads instead.
+-- { [interfaceID << 16 | staticID] = control } for each one hidden here.
+local hiddenHeads = {}
+
+local function readHidden(control)
+    return control.hidden
+end
+
+local function hide(control)
+    control.hidden = true
+end
+
+-- Every frame while a box is under the reader: its shown head models hidden (again, if the game showed
+-- them). One the game hid itself is left alone.
+local function hideHeads(interfaceID)
+    for _, staticID in ipairs(OptionButtons.modelsOf(interfaceID)) do
+        local control = component(interfaceID, staticID)
+        local ok, hidden = pcall(readHidden, control)
+        if ok and hidden == false and pcall(hide, control) then
+            hiddenHeads[interfaceID << 16 | staticID] = control
+        end
+    end
+end
+
+local function showHeads()
+    for key, control in pairs(hiddenHeads) do
+        pcall(function() control.hidden = false end)
+        hiddenHeads[key] = nil
+    end
+end
+
+-- Whether a head model is hidden here, so capture still reads it as shown.
+function OptionButtons.hidesHead(interfaceID, staticID)
+    return hiddenHeads[interfaceID << 16 | staticID] ~= nil
+end
+
 -- The chat area back where the game had it (the options box's own changes first).
 local function uncover()
     continueFound = nil
+    showHeads()
     if cover == nil then return end
     if cover.host ~= nil then
         if session ~= nil and session.host ~= nil and sameComponent(session.host, cover.host) then restoreAll() end
@@ -436,8 +502,9 @@ end
 -- Called by capture every poll: the dialogue box shown (its interface id), or nil when none is;
 -- continue: it is continued (speech or a message, not options); key: what it says.
 function OptionButtons.showing(interfaceID, continue, key)
+    polls = polls + 1
     local wasContinue = showingContinue
-    showingInterface, showingContinue, showingKey = interfaceID, interfaceID ~= nil and continue == true, key
+    showingInterface, showingContinue, showingKey = interfaceID, interfaceID ~= nil and continue, key
     if showingContinue ~= wasContinue and OptionButtons.onContinueChanged then OptionButtons.onContinueChanged() end
     seenSinceShowing = false
     -- Read: the while a box may stay covered unread counts again from now (a box read for long, then
@@ -454,7 +521,7 @@ end
 -- if set, is called when that changes.
 OptionButtons.onContinueChanged = nil
 function OptionButtons.continueShowing()
-    return showingContinue == true
+    return showingContinue
 end
 
 -- Continue buttons by interface, seen in game, and any the game's component names call continue buttons
@@ -499,19 +566,17 @@ local function continueByLayout(interfaceID)
     local function key(control) return control.interfaceID .. "/" .. control.staticID end
     local layers, held = {}, {}
     for staticID = 0, MAX_SCAN_ID do
-        local control = component(interfaceID, staticID)
+        local control = ui.Interfaces:GetComponent(interfaceID, staticID)
         if control ~= nil then
-            pcall(function()
-                local parent = control.parent
-                local parentKey = parent ~= nil and key(parent) or nil
-                if parentKey ~= nil then held[parentKey] = (held[parentKey] or 0) + 1 end
-                if control.type == LAYER then
-                    layers[#layers + 1] = {
-                        control = control, staticID = staticID, key = key(control), parent = parentKey,
-                        width = control.width, height = control.height, shown = control.visibleGlobal == true,
-                    }
-                end
-            end)
+            local parent = control.parent
+            local parentKey = parent ~= nil and key(parent) or nil
+            if parentKey ~= nil then held[parentKey] = (held[parentKey] or 0) + 1 end
+            if control.type == LAYER then
+                layers[#layers + 1] = {
+                    control = control, staticID = staticID, key = key(control), parent = parentKey,
+                    width = control.width, height = control.height, shown = control.visibleGlobal == true,
+                }
+            end
         end
     end
     local best = nil
@@ -532,52 +597,47 @@ end
 
 -- A continue box's button: a known one (above), the visible component with a "Continue" op, one
 -- laid out like the known ones, or else the one under its "Click here to continue" text (the text
--- itself if nothing else holds it).
+-- itself if nothing else holds it). Called guarded (one pcall round the whole scan).
 local function findContinue(interfaceID)
     LABEL = LABEL or ui.ComponentType.LABEL
     local staticID = KNOWN_CONTINUE[interfaceID] or continueByName(interfaceID)
     if staticID ~= nil then
-        local control = component(interfaceID, staticID)
-        local ok, shown = pcall(function() return control.visibleGlobal == true end)
-        if control ~= nil and ok and shown then
-            log("continue button: " .. interfaceID .. "/" .. staticID .. " (known)")
+        local control = ui.Interfaces:GetComponent(interfaceID, staticID)
+        if control ~= nil and control.visibleGlobal == true then
+            if OptionButtons.debug then log("continue button: " .. interfaceID .. "/" .. staticID .. " (known)") end
             return control
         end
     end
     local prompts, candidates = {}, {}
     for staticID = 0, MAX_SCAN_ID do
-        local control = component(interfaceID, staticID)
-        if control ~= nil then
-            local found = nil
-            pcall(function()
-                if control.visibleGlobal ~= true then return end
-                local ops = control.opConfig
-                if ops ~= nil then
-                    for index = 1, ops.numOpNames do
-                        local name = ops:GetOpName(index)
-                        if type(name) == "string" and TextClean.plain(name):lower():find("continue", 1, true) then
-                            found = control
-                            return
+        local control = ui.Interfaces:GetComponent(interfaceID, staticID)
+        if control ~= nil and control.visibleGlobal == true then
+            local ops = control.opConfig
+            if ops ~= nil then
+                for index = 1, ops.numOpNames do
+                    local name = ops:GetOpName(index)
+                    if type(name) == "string" and TextClean.plain(name):lower():find("continue", 1, true) then
+                        if OptionButtons.debug then
+                            log("continue button: " .. interfaceID .. "/" .. staticID .. " (its op)")
                         end
+                        return control
                     end
                 end
-                local position = control.xyGlobal
-                local entry = { control = control, staticID = staticID, y = position.y, height = control.height }
-                if control.type == LABEL then
-                    if CONTINUE_TEXTS[TextClean.plain(control.content):lower()] then prompts[#prompts + 1] = entry end
-                elseif control.height <= MAX_BUTTON_HEIGHT then
-                    candidates[#candidates + 1] = entry
-                end
-            end)
-            if found ~= nil then
-                log("continue button: " .. interfaceID .. "/" .. staticID .. " (its op)")
-                return found
+            end
+            local position = control.xyGlobal
+            local entry = { control = control, staticID = staticID, y = position.y, height = control.height }
+            if control.type == LABEL then
+                if CONTINUE_TEXTS[TextClean.plain(control.content):lower()] then prompts[#prompts + 1] = entry end
+            elseif control.height <= MAX_BUTTON_HEIGHT then
+                candidates[#candidates + 1] = entry
             end
         end
     end
     local laidOut = continueByLayout(interfaceID)
     if laidOut ~= nil then
-        log("continue button: " .. interfaceID .. "/" .. laidOut.staticID .. " (by its layout)")
+        if OptionButtons.debug then
+            log("continue button: " .. interfaceID .. "/" .. laidOut.staticID .. " (by its layout)")
+        end
         return laidOut.control
     end
     local prompt = prompts[1]
@@ -590,8 +650,10 @@ local function findContinue(interfaceID)
         if holdsPrompt and (best == nil or candidate.height < best.height) then best = candidate end
     end
     best = best or prompt
-    log("continue button: " .. interfaceID .. "/" .. best.staticID
-        .. (best == prompt and " (its text)" or " (under its text)"))
+    if OptionButtons.debug then
+        log("continue button: " .. interfaceID .. "/" .. best.staticID
+            .. (best == prompt and " (its text)" or " (under its text)"))
+    end
     return best.control
 end
 
@@ -600,7 +662,9 @@ local function dump(interfaceID)
     if OptionButtons.debug then OptionButtons.debug.dump(interfaceID, component) end
 end
 
-local CONTINUE_TRIES = 30 -- frames to look for it before giving up on this box
+-- Capture's polls to look for it before giving up on this box (one try per poll): a burst of fast polls
+-- while the box changes (30, one per frame), then three server ticks.
+local CONTINUE_TRIES = 33
 
 local function endContinue()
     if session ~= nil and session.continue then
@@ -621,18 +685,22 @@ function OptionButtons.cover(bounds)
         uncover()
         return
     end
+    local found = nil -- the new box's chat area, when looked for below
     if cover ~= nil and cover.interfaceID ~= interfaceID then
         -- Another box: its chat area found before the one under the reader is let go, so a box that
         -- can't be moved never leaves the screen uncovered.
-        local host = not unmovable[interfaceID] and hostOf(interfaceID) or nil
-        if host == nil then
-            if not unmovable[interfaceID] then
+        if not unmovable[interfaceID] then
+            found = hostOf(interfaceID)
+            if found == nil then
                 unmovable[interfaceID] = true
                 log("no chat area found for dialogue interface " .. tostring(interfaceID)
                     .. "; the box under the reader stays")
             end
+        end
+        if found == nil then
             interfaceID = cover.interfaceID
-        elseif cover.host ~= nil and sameComponent(host, cover.host) then
+        elseif cover.host ~= nil and sameComponent(found, cover.host) then
+            showHeads() -- (the old box's)
             cover.interfaceID = interfaceID -- the same chat area: it stays where it is
         else
             uncover()
@@ -640,7 +708,7 @@ function OptionButtons.cover(bounds)
     end
     if cover == nil then
         if unmovable[interfaceID] then return end
-        local host = hostOf(interfaceID)
+        local host = found or hostOf(interfaceID)
         if host == nil then
             log("no chat area found for dialogue interface " .. tostring(interfaceID))
             unmovable[interfaceID] = true -- not looked for again until capture reads it
@@ -654,16 +722,20 @@ function OptionButtons.cover(bounds)
         cover = { interfaceID = interfaceID, host = host, saved = saved }
     end
     if cover.failed then return end
-    local host, set, key = cover.host, cover.set, rectText(bounds)
+    hideHeads(interfaceID)
+    -- set: the reader's bounds the box was last laid at, and the offset that gave the box.
+    local host, set = cover.host, cover.set
+    local sameBounds = set ~= nil and set.boundsX == bounds.x and set.boundsY == bounds.y
+        and set.width == bounds.width and set.height == bounds.height
     local okNow, inPlace = pcall(function()
-        return set ~= nil and set.key == key and host.x == set.x and host.y == set.y
+        return sameBounds and host.x == set.x and host.y == set.y
             and host.width == set.width and host.height == set.height
             and (showMoved() or host.alpha == 0)
     end)
     if okNow and inPlace then return end
     -- The reader didn't move, but the box did (or showed again): the game laid it out again. Logged
     -- (a few times per box), to see which boxes the game keeps moving back.
-    if set ~= nil and set.key == key then
+    if sameBounds and OptionButtons.debug then
         cover.movedBack = (cover.movedBack or 0) + 1
         if cover.movedBack <= 5 then
             pcall(function()
@@ -677,23 +749,30 @@ function OptionButtons.cover(bounds)
         setGlobalPos(host, bounds.x, bounds.y)
         host:SetSize(bounds.width, bounds.height, 0, 0)
         if not showMoved() then host.alpha = 0 end
-        cover.set = { key = key, x = host.x, y = host.y, width = bounds.width, height = bounds.height }
+        cover.set = { boundsX = bounds.x, boundsY = bounds.y, width = bounds.width, height = bounds.height,
+            x = host.x, y = host.y }
     end)
     if not ok then
         log("could not lay the dialogue box under the reader: " .. tostring(err))
+        showHeads()
         putBack(host, cover.saved)
         cover = { interfaceID = interfaceID, failed = true }
-    elseif set == nil then
-        log("dialogue box " .. tostring(interfaceID) .. " laid under the reader at " .. key)
+    elseif set == nil and OptionButtons.debug then
+        log(("dialogue box %s laid under the reader at %s,%s %sx%s"):format(tostring(interfaceID), bounds.x,
+            bounds.y, bounds.width, bounds.height))
     end
+end
+
+-- Whether a dialogue box is laid under the reader now.
+function OptionButtons.covering()
+    return cover ~= nil and cover.host ~= nil
 end
 
 -- Called by capture when an options box with `line` opens on interfaceID.
 function OptionButtons.begin(interfaceID, line)
     OptionButtons.finish()
     continueFound = nil
-    session = { interfaceID = interfaceID, line = line, saved = {}, placed = {}, reported = {}, hooked = {},
-        buttonSet = {} }
+    session = { interfaceID = interfaceID, line = line, saved = {}, hooked = {}, buttonSet = {} }
     if OptionButtons.enabled then log("options box opened: " .. #line.options .. " options") end
 end
 
@@ -705,14 +784,14 @@ function OptionButtons.finish(all)
         session = nil
     end
     if all then
-        showingInterface, showingContinue, continueFound = nil, false, nil
-        uncover()
+        showingInterface, showingContinue = nil, false
+        uncover() -- (forgets continueFound too)
     end
 end
 
 -- Whether `line` is the open options box and the setting is on.
 function OptionButtons.isOpen(line)
-    return OptionButtons.enabled and session ~= nil and session.line == line
+    return OptionButtons.enabled and session ~= nil and not session.continue and session.line == line
 end
 
 -- Whether its buttons can be moved now: not once an option is picked. From then on the box is the
@@ -721,57 +800,102 @@ function OptionButtons.isLive(line)
     return OptionButtons.isOpen(line) and not session.picked
 end
 
--- Lays the game's buttons under the reader's option lines: rects = { option index -> rect } in
--- absolute interface units; bounds = the reader window, whose place and size the chat area takes.
--- Returns true if they are in place.
-function OptionButtons.placeAll(rects, bounds)
-    if session == nil or session.unplaceable then return false end
-    if session.buttons == nil then discover() end
-    if session.buttons == nil then return false end -- the box isn't laid out yet
-    local block, parts = nil, {}
+-- Whether rects = { option index -> rect } are the ones last applied (session.placedRects).
+local function samePlacedRects(rects)
+    local placed = session.placedRects
+    if placed == nil then return false end
+    local count = 0
     for index, rect in pairs(rects) do
-        if session.buttons[index] ~= nil then
-            block = block and union(block, rect) or rect
-            parts[#parts + 1] = index .. "=" .. rectText(rect)
+        local was = placed[index]
+        if was == nil or not sameRect(rect, was) then return false end
+        count = count + 1
+    end
+    return count == placed.count
+end
+
+-- A copy of rects to compare with later (the caller may reuse its tables).
+local function copyRects(rects)
+    local copy, count = {}, 0
+    for index, rect in pairs(rects) do
+        copy[index] = { x = rect.x, y = rect.y, width = rect.width, height = rect.height }
+        count = count + 1
+    end
+    copy.count = count
+    return copy
+end
+
+-- Debug builds: the first placement of an options box, and whether some lines can't be clicked.
+local function reportFirstPlacement(rects, bounds, holder)
+    local block = nil
+    for _, rect in pairs(rects) do
+        if block == nil then
+            block = { x = rect.x, y = rect.y, right = rect.x + rect.width, bottom = rect.y + rect.height }
+        else
+            block.x, block.y = math.min(block.x, rect.x), math.min(block.y, rect.y)
+            block.right = math.max(block.right, rect.x + rect.width)
+            block.bottom = math.max(block.bottom, rect.y + rect.height)
         end
     end
-    if block == nil then
-        OptionButtons.clear()
-        return false
+    log(("chat area laid over the reader at %s,%s %sx%s; buttons can go in %s,%s %sx%s; option lines %s,%s %sx%s")
+        :format(bounds.x, bounds.y, bounds.width, bounds.height, holder.x, holder.y, holder.width, holder.height,
+            block.x, block.y, block.right - block.x, block.bottom - block.y))
+    if block.y < holder.y or block.x < holder.x then
+        log("some option lines are above or left of where the buttons can go (the box's header): "
+            .. "those can't be clicked")
     end
-    table.sort(parts)
-    local key = table.concat(parts, ";")
+end
 
-    if bounds == nil then
-        OptionButtons.clear()
-        return false
-    end
+-- Lays the game's buttons under the reader's option lines: rects = { option index -> rect } in
+-- absolute interface units, at least one; bounds = the reader window, whose place and size the chat
+-- area takes. Returns true if they are in place.
+function OptionButtons.placeAll(rects, bounds)
+    if session == nil or session.unplaceable then return false end
+    if session.buttons == nil and session.discoverPoll ~= polls then discover() end
+    if session.buttons == nil then return false end -- the box isn't laid out yet
     if session.chain == nil then
         -- Where everything is before anything moves: the layout is worked out from these.
         local any = nil
         for _, button in pairs(session.buttons) do any = button break end
         session.chain = findChain(any)
         if session.chain == nil then
-            log("no chat area container found")
-            return false
-        end
-        session.host = session.chain[#session.chain]
-        -- Workaround: a box that isn't really laid out (0x0, its chat area outside the interface tree)
-        -- can't be moved: it's left alone (the game's own box).
-        local okParent, hasParent = pcall(function()
-            return session.host.parent ~= nil and session.host.parent.xyGlobal ~= nil
-        end)
-        if not (okParent and hasParent) then
-            log("the chat area of dialogue interface " .. tostring(session.interfaceID)
-                .. " has no parent; its buttons stay")
-            session.chain, session.buttons = nil, nil
+            -- (a box that isn't really laid out: left alone, the game's own box)
+            log("no chat area found for the buttons of dialogue interface " .. tostring(session.interfaceID)
+                .. "; its buttons stay")
+            session.buttons = nil
             session.unplaceable = true
             return false
         end
+        session.host = session.chain[#session.chain]
         session.original = {}
         for _, container in ipairs(session.chain) do session.original[container] = globalRect(container) end
     end
     local host, chain, original = session.host, session.chain, session.original
+
+    -- Whether the chat area is still where it was put: compared by the offset and size set on it,
+    -- which (unlike its screen position) are current at once.
+    local set = session.hostSet
+    local sameTarget = set ~= nil and set.targetX == bounds.x and set.targetY == bounds.y
+        and set.width == bounds.width and set.height == bounds.height
+    local sameRects = samePlacedRects(rects)
+    local okNow, inPlace = pcall(function()
+        return sameTarget and host.x == set.x and host.y == set.y and host.width == set.width
+            and host.height == set.height
+    end)
+    inPlace = okNow and inPlace
+    -- ... and every laid-out button too (the game may lay the box out again just after it opens).
+    if inPlace and sameRects then
+        for button, set in pairs(session.buttonSet) do
+            local okButton, same = pcall(function()
+                return button.x == set.x and button.y == set.y
+                    and button.width == set.width and button.height == set.height
+            end)
+            if not (okButton and same) then
+                inPlace = false
+                break
+            end
+        end
+        if inPlace then return true end
+    end
 
     -- The chat area: the reader window. Each container inside: its old offset from its parent, out to
     -- the parent's far edges.
@@ -787,30 +911,7 @@ function OptionButtons.placeAll(rects, bounds)
             height = math.max(1, parent.y + parent.height - y),
         }
     end
-
-    -- Whether the chat area is still where it was put: compared by the offset and size set on it,
-    -- which (unlike its screen position) are current at once.
     local hostTarget = target[host]
-    local set = session.hostSet
-    local okNow, inPlace = pcall(function()
-        return set ~= nil and host.x == set.x and host.y == set.y and host.width == set.width
-            and host.height == set.height and set.target == rectText(hostTarget)
-    end)
-    inPlace = okNow and inPlace
-    -- ... and every laid-out button too (the game may lay the box out again just after it opens).
-    if inPlace and key == session.placedKey then
-        for button, set in pairs(session.buttonSet) do
-            local okButton, same = pcall(function()
-                return button.x == set.x and button.y == set.y
-                    and button.width == set.width and button.height == set.height
-            end)
-            if not (okButton and same) then
-                inPlace = false
-                break
-            end
-        end
-    end
-    if inPlace and key == session.placedKey then return true end
 
     local ok, err = pcall(function()
         -- Positions are set relative to each parent's target, so they hold even before the game lays
@@ -820,7 +921,7 @@ function OptionButtons.placeAll(rects, bounds)
         host:SetSize(hostTarget.width, hostTarget.height, 0, 0)
         if not showMoved() then host.alpha = 0 end -- still takes clicks; hidden under the reader
         session.hostSet = { x = host.x, y = host.y, width = hostTarget.width, height = hostTarget.height,
-            target = rectText(hostTarget) }
+            targetX = hostTarget.x, targetY = hostTarget.y }
         for index = #chain - 1, 1, -1 do
             local container, parent = chain[index], target[chain[index + 1]]
             local goal = target[container]
@@ -842,12 +943,10 @@ function OptionButtons.placeAll(rects, bounds)
                     place(art, 0, 0, rect.width, rect.height)
                 end
                 hook(index, button)
-                if not session.reported[index] then
-                    session.reported[index] = true
+                if OptionButtons.debug and session.placedRects == nil then
                     log(("option %d fitted to %dx%d at %d,%d (%d artwork pieces)"):format(index, rect.width,
                         rect.height, rect.x, rect.y, #artworkOf(button)))
                 end
-                session.placed[index] = true
             else
                 -- Workaround: its line is out of view (scrolled off): shrunk to nothing. Left where the
                 -- game has it, it would be in the box laid under the reader, maybe under another
@@ -856,7 +955,6 @@ function OptionButtons.placeAll(rects, bounds)
                 remember(button)
                 place(button, 0, 0, 0, 0)
                 session.buttonSet[button] = { x = 0, y = 0, width = 0, height = 0 }
-                session.placed[index] = nil
             end
         end
     end)
@@ -865,20 +963,15 @@ function OptionButtons.placeAll(rects, bounds)
         restoreAll()
         return false
     end
-    if session.placedKey == nil then
-        log("chat area laid over the reader at " .. rectText(hostTarget) .. "; buttons can go in "
-            .. rectText(target[chain[1]]) .. "; option lines " .. rectText(block))
-        local holder = target[chain[1]]
-        if block.y < holder.y or block.x < holder.x then
-            log("some option lines are above or left of where the buttons can go (the box's header): "
-                .. "those can't be clicked")
+    if OptionButtons.debug then
+        if session.placedRects == nil then
+            reportFirstPlacement(rects, bounds, target[chain[1]])
+        elseif not inPlace and sameRects and sameTarget and not session.reportedMoveBack then
+            session.reportedMoveBack = true
+            log("the game moved the chat area back; laid it over the reader again (logged once)")
         end
-    elseif not inPlace and key == session.placedKey and set ~= nil and set.target == rectText(hostTarget)
-        and not session.reportedMoveBack then
-        session.reportedMoveBack = true
-        log("the game moved the chat area back; laid it over the reader again (logged once)")
     end
-    session.placedKey = key
+    if not sameRects then session.placedRects = copyRects(rects) end
     return true
 end
 
@@ -910,6 +1003,8 @@ local function continueBox()
 end
 OptionButtons.continueBox = continueBox -- for tests
 
+local continueRects = {} -- { [1] = rect } for placeAll, reused (placeAll keeps a copy of what it laid out)
+
 -- Called by the reader every frame while the setting is on and nothing else is laid under it: lays
 -- the shown continue box's button under rect (the conversation's panel, absolute interface units),
 -- bounds being the reader window as for placeAll. nil rect: the button goes back. True if in place.
@@ -925,39 +1020,41 @@ function OptionButtons.placeContinue(rect, bounds)
         if not (session.picked and interfaceID ~= session.interfaceID) then return false end
         session = nil
     end
-    local key = tostring(interfaceID) .. "\n" .. tostring(boxKey)
-    if continueFound == nil or continueFound.key ~= key then
+    if continueFound == nil or continueFound.interfaceID ~= interfaceID or continueFound.boxKey ~= boxKey then
         -- A new box: its button looked for again (the game may have made new components).
         endContinue()
-        continueFound = { key = key, tries = 0 }
+        continueFound = { interfaceID = interfaceID, boxKey = boxKey, tries = 0 }
     end
     if continueFound.button == nil then
-        if continueFound.tries >= CONTINUE_TRIES then return false end
-        continueFound.tries = continueFound.tries + 1
-        continueFound.button = findContinue(interfaceID)
+        -- (once per capture poll; the first try at once)
+        if continueFound.tries >= CONTINUE_TRIES or continueFound.poll == polls then return false end
+        continueFound.tries, continueFound.poll = continueFound.tries + 1, polls
+        local ok, button = pcall(findContinue, interfaceID)
+        continueFound.button = ok and button or nil
         if continueFound.button == nil then
-            if continueFound.tries == CONTINUE_TRIES then
+            if continueFound.tries == CONTINUE_TRIES and OptionButtons.debug then
                 log("no continue button found in " .. tostring(interfaceID) .. "; its components:")
                 dump(interfaceID)
             end
             return false
         end
-        if boxKey == "seen" then
+        if boxKey == "seen" and OptionButtons.debug then
             log("continue button of " .. tostring(interfaceID) .. " laid out before its text was read")
         end
     end
     if session == nil then
-        session = { interfaceID = interfaceID, line = CONTINUE, continue = true, saved = {}, placed = {},
-            reported = {}, hooked = {}, buttonSet = {}, buttons = { [1] = continueFound.button } }
+        session = { interfaceID = interfaceID, continue = true, saved = {}, hooked = {}, buttonSet = {},
+            buttons = { [1] = continueFound.button } }
     end
-    return OptionButtons.placeAll({ [1] = rect }, bounds)
+    continueRects[1] = rect
+    return OptionButtons.placeAll(continueRects, bounds)
 end
 
 -- The option index of a button laid under the reader, if `control` is one.
 function OptionButtons.indexOf(control)
     if session == nil or session.buttons == nil or session.continue then return nil end
     for index, button in pairs(session.buttons) do
-        if button == control and session.placed[index] then return index end
+        if button == control and session.hooked[button] then return index end
     end
     return nil
 end

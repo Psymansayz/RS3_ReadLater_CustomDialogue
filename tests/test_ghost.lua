@@ -8,13 +8,14 @@ local function c(t) return t or { hidden = false, clickthrough = false, MoveToFr
 local win = {}
 for _, name in ipairs({ "background", "leftBorder", "rightBorder", "bottomBorder", "bottomLeft", "bottomRight",
   "titleLeft", "titleCentreLeft", "titleCentre", "titleCentreRight", "titleRight", "titleText",
-  "topBorder", "topLeft", "topRight", "closeButton", "root", "viewport", "content", "titleDrag" }) do win[name] = c() end
+  "closeButton", "root", "viewport", "content", "titleDrag" }) do win[name] = c() end
 win.background.alpha = 1
 local enabled = true
 win.resize = { handles = {}, enabled = true, SetEnabled = function(self, on) self.enabled = on enabled = on end,
   Refresh = function() end }
 -- (as in PrettyUI, the window's viewport and content are its scroll area's too)
-win._scroll = { root = c(), track = c(), thumbDrag = c(), viewport = win.viewport, content = win.content }
+win._scroll = { root = c(), track = c(), thumbDrag = c(), upArrow = c(), downArrow = c(), viewport = win.viewport,
+  content = win.content }
 function win:SetUseNativeTransparency(on) self.nativeTransparency = on end
 win.respectLock = true
 -- PrettyUI: not following the lock unlocks the window, turning resizing on.
@@ -31,7 +32,7 @@ assert(win.nativeTransparency == false, "kept opaque")
 W.setOpaque(win, false)
 assert(win.nativeTransparency == true, "following it again")
 W.setGhost(win, true)
-assert(win.background.hidden and win.closeButton.hidden and win.titleText.hidden and win.topRight.hidden, "frame hidden")
+assert(win.background.hidden and win.closeButton.hidden and win.titleText.hidden, "frame hidden")
 assert(win.root.clickthrough and win.content.clickthrough and win._scroll.root.clickthrough, "click-through")
 assert(win.titleDrag.hidden == true and enabled == false, "can't be moved or resized")
 assert(win.respectLock == false, "unlocking the interface doesn't turn resizing back on")
@@ -42,7 +43,29 @@ W.setGhost(win, false)
 assert(not win.background.hidden and not win.closeButton.hidden and not win.root.clickthrough and not win.content.clickthrough, "back as it was")
 assert(win.titleDrag.hidden == false and enabled == true, "movable and resizable again")
 assert(win.respectLock == true, "following the lock again")
-assert(win.viewport.clickthrough == false and win.content.clickthrough == false, "saved once, so put back")
+assert(win.viewport.clickthrough == false and win.content.clickthrough == false, "put back")
+-- No X while the game's box is under the window: the button gone and the title bar's right end without
+-- its frame (the left end, flipped); both back after.
+local function placeable(t)
+  t.SetPos = function(self, x, y, px) self.pos = { x, y, px } end
+  t.SetSize = function(self, w, h) self.width, self.height = w, h end
+  return t
+end
+placeable(win.titleRight).spriteID, win.titleRight.height = 2, 32
+placeable(win.titleCentreRight)
+win.titleLeft.spriteID = 1
+W.setCloseHidden(win, true)
+assert(win.closeButton.hidden and win.titleRight.spriteID == 1 and win.titleRight.isFlippedHorizontally
+  and win.titleRight.width == 28 and win.titleCentreRight.width == 100, "no X, no frame")
+W.setCloseHidden(win, false)
+assert(not win.closeButton.hidden and win.titleRight.spriteID == 2 and not win.titleRight.isFlippedHorizontally
+  and win.titleRight.width == 64 and win.titleCentreRight.width == 64, "X and frame back")
+-- A window made without an X (the current dialogue's) is left alone.
+local closeButton = win.closeButton
+win.closeButton = nil
+W.setCloseHidden(win, true)
+win.closeButton = closeButton
+assert(win.titleRight.spriteID == 2, "no X to hide: left alone")
 print("ok")
 -- A window letting clicks through: its frame, background and scroll area, not its controls; then back
 -- as it was.

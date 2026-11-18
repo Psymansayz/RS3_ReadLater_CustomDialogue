@@ -15,7 +15,8 @@ State.window = nil           -- the reader's window
 State.tabs = nil             -- its tabs
 State.pages = {}             -- key -> the page a tab's contents are built on (in the reader's tabs, or its own window)
 State.tabKeys = {}           -- the reader's tab index -> key
-State.separate = {}          -- key -> { window, tab, size }: a tab in a window of its own
+State.separate = {}          -- key -> { window, tab, width, height }: a tab in a window of its own
+State.closeLocked = nil     -- the window whose X is hidden while the game's dialogue box is under it
 State.closedWindows = {}     -- key -> true: a tab's own window closed with its X, until the reader's next opened
 State.openTabKey = "dialogue" -- the reader's tab shown (kept when it's made again)
 State.wantOpen = false       -- the reader should be open (made again when it can be)
@@ -34,6 +35,7 @@ State.bookCombo = nil        -- the Books tab's dropdown
 State.selectedBook = nil     -- key of the book shown on the Books tab (History.bookKey, or Reader.BLANK_BOOK)
 State.suppressBookCombo = false -- the dropdown being filled: its change events ignored
 State.settingsControls = nil -- the Settings page's controls changed from elsewhere
+State.replaceLocked = false  -- a dialogue box is up, so "replace native dialogue UI" can't be changed
 
 -- Tabs (and the current dialogue's window) waiting to be drawn again, and how long since the last time.
 State.pending = { dialogue = false, books = false, active = false }
@@ -148,27 +150,32 @@ local function readerClickThrough()
 end
 
 -- The reader's own parts let clicks through, or take them again (its tab pages: tickPageInput).
+-- A separate window's scroll area is also its page's, so the pages' last setting is forgotten here and
+-- set again on the next frame.
 local function applyClickThrough()
     if State.window == nil then return end
     WindowStyle.setClickThrough(State.window, readerClickThrough())
     for _, own in pairs(State.separate) do WindowStyle.setClickThrough(own.window, readerClickThrough()) end
+    for _, page in pairs(State.pages) do page.letThrough = nil end
 end
 
 -- Every frame while the reader is up: a tab page with a scrollbar always takes the mouse, so the wheel
 -- over it scrolls it and never zooms the camera; one that fits lets clicks through with the rest of the
 -- reader. A page clicks are being let through to the game's dialogue buttons on (State.passThrough) is
--- left as that has it.
+-- left as that has it (and put back as tickPageInput left it when that stops). page.letThrough: what
+-- was set last.
 -- Limitation: the game has one switch for clicks and the wheel together, and the wheel can't be caught
 -- before it acts (the first notch would always zoom), so a page can't let one through and keep the other.
 local function tickPageInput()
     if State.window == nil then return end
     local through = readerClickThrough()
-    local passing = State.passThrough ~= nil and State.passThrough.flow ~= nil and State.passThrough.flow.page or nil
+    local passing = State.passThrough ~= nil and State.passThrough.flow.page or nil
     for _, page in pairs(State.pages) do
         if page ~= passing then
             local scroll = page._scroll
-            local let = through and scroll.scrollbarVisible ~= true
-            if scroll.root.clickthrough ~= let then
+            local let = through and not scroll.scrollbarVisible
+            if page.letThrough ~= let then
+                page.letThrough = let
                 scroll.root.clickthrough, scroll.viewport.clickthrough, scroll.content.clickthrough = let, let, let
             end
         end
@@ -194,9 +201,7 @@ end
 -- The page's scroll wheel handler bound to one of our components on it (PrettyUI's own forwarding id), so
 -- the wheel over it scrolls the page.
 local function bindWheel(component, page)
-    local handler = page._onScrollWheel
-    if handler == nil then return end
-    component:Subscribe(ui.Hook.ONSCROLLWHEEL, "prettyui_scroll_forward", handler)
+    component:Subscribe(ui.Hook.ONSCROLLWHEEL, "prettyui_scroll_forward", page._onScrollWheel)
 end
 
 local function refreshScroll(page)
@@ -205,7 +210,7 @@ end
 
 -- The part of a page on screen: its scroll area (a tab page's own layer also holds its search bar).
 local function viewArea(page)
-    return page._scroll and page._scroll.root or page.root
+    return page._scroll.root
 end
 
 -- Search
@@ -262,8 +267,9 @@ end
 -- Search: a conversation matches if the searched text is in its title (the panel's header: who it was
 -- with, or "Game message", "Narration"...), a speaker's name, or a line (its options too), ignoring case.
 -- text may be nil (a line with no speaker).
+-- Saved text is already plain, so it is only lower-cased.
 local function lineMatches(text, query)
-    return text ~= nil and searchText(text):find(query, 1, true) ~= nil
+    return text ~= nil and text:lower():find(query, 1, true) ~= nil
 end
 
 local function noMatches(flow, query, what)

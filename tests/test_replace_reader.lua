@@ -52,6 +52,7 @@ package.loaded["src/game/option_buttons"] = {
     placeAll = function() placed = placed + 1 return true end,
     placeContinue = function() return false end,
     cover = function(bounds) covered = bounds end,
+    covering = function() return covered ~= nil end,
     clear = function() end,
 }
 package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function() end }
@@ -62,6 +63,7 @@ package.loaded["src/ui/window_style"] = {
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
+    setCloseHidden = function(window, on) window.closeHidden = on end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
     MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
 }
@@ -77,7 +79,11 @@ local function window(parent, o)
     w.titleText = comp(w.root)
     w.root = comp(parent)
     w.root:SetPos(o.x, o.y)
-    w.root.width, w.root.height = o.width, o.height
+    -- (kept within its smallest size, resizable and titled, as PrettyUI's windows are)
+    w.minWidth, w.minHeight = o.minWidth or 0, o.minHeight or 0
+    w.root.width, w.root.height = math.max(o.width, w.minWidth), math.max(o.height, w.minHeight)
+    w.resize = { SetEnabled = function() end }
+    w.titleDrag = comp(parent)
     w.content = comp(w.root)
     w.closeButton = comp(w.root)
     w._scroll = { root = comp(w.root), viewport = comp(w.root), content = w.content, scrollY = 0, scrollHeight = 0, height = 100,
@@ -89,6 +95,9 @@ local function window(parent, o)
     w.SetContentHeight = function() end
     w.SetScrollPosition = function() end
     w._SyncOverlays = function() end
+    w.SetSize = function(self, width, height)
+        self.root.width, self.root.height = math.max(width, self.minWidth), math.max(height, self.minHeight)
+    end
     w.Destroy = function(self) self.destroyed = true end
     windows[#windows + 1] = w
     return w
@@ -215,13 +224,23 @@ for _ = 1, 3 do Reader.tick(0.5) end
 local reader
 for i = #windows, 1, -1 do if not windows[i].destroyed and windows[i].title == "Read Later" then reader = windows[i] break end end
 assert(reader.opaqueOn == true, "opaque")
+-- The game's box under it: no X (closing it mid-dialogue would leave the box laid out for the reader).
+assert(covered ~= nil and reader.closeHidden == true, "no X while the box is under the reader")
+local coveringWas = package.loaded["src/game/option_buttons"].covering
+package.loaded["src/game/option_buttons"].covering = function() return false end
+Reader.tick(0.1)
+assert(reader.closeHidden == false, "X back once the box is gone")
+package.loaded["src/game/option_buttons"].covering = coveringWas
+Reader.tick(0.1)
 -- On the Books tab when a dialogue begins: the Dialogue tab comes up.
 local tabsOptions = tabsMade[#tabsMade]
 tabsOptions.onChange(nil, 2)
 Reader.tick(0.1)
+assert(covered ~= nil and reader.closeHidden == false, "the Books tab can still be closed with the box under it")
 inProgress = true
 Reader.tick(0.1)
 assert(tabsOptions.shown == 1, "the Dialogue tab brought up: " .. tostring(tabsOptions.shown))
+assert(reader.closeHidden == true, "no X again on the Dialogue tab")
 -- Only as it begins: the player can go to another tab during it.
 tabsOptions.shown = nil
 tabsOptions.onChange(nil, 2)

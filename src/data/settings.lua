@@ -8,7 +8,7 @@ local Settings = {}
 Settings.KEEP_MAX = 200
 
 local KEY = "settings"
-local SAVE_DELAY = 2.0 -- seconds after the last change
+local SAVE_DELAY = 3.0 -- seconds after the last change (also how long "conversations kept" takes to settle)
 
 local function range(first, last)
     local sizes = {}
@@ -19,7 +19,7 @@ end
 -- The font families offered. Each maps a point size to an id.Font name: `regular` and `bold` are a
 -- pattern for its sizes ("%d" the size) or a table of size -> name. Families of fonts with no size in their
 -- names list them in `named` (and `namedBold`); their sizes are worked out in game (resolveNamed).
--- Ids are saved in the settings: never reuse or renumber one.
+-- `sizes` are listed smallest first. Ids are saved in the settings: never reuse or renumber one.
 Settings.FAMILIES = {
     { id = 1, label = "Noto Sans", regular = "NOTOSANS_%d", bold = "NOTOSANS_BOLD_%d", sizes = range(9, 50) },
     { id = 2, label = "Noto Sans Semibold", regular = "NOTOSANS_SEMIBOLD_%d", bold = "NOTOSANS_BOLD_%d",
@@ -54,6 +54,9 @@ Settings.FAMILIES = {
     { id = 21, label = "Barbarian Assault", named = { "BARBASSAULT_FONT" } },
     { id = 22, label = "Scratched", named = { "LUC2_FONT_SCRATCH", "LUC2_FONT_SCRATCH_LARGE" } },
 }
+
+local familyByID = {}
+for _, family in ipairs(Settings.FAMILIES) do familyByID[family.id] = family end
 
 local DEFAULTS = {
     family = 1,                 -- the text's font: Noto Sans (the game's dialogue box text)
@@ -137,42 +140,53 @@ end
 
 -- Loading and saving
 
+-- "Old conversations to keep" as it applies to the history: the value last saved (Settings.settledKeep).
+local settledKeep = nil
+
 local function save()
     dirty = false
+    settledKeep = Settings.values.conversationsKept
     local data = copy(Settings.values)
     for _, key in ipairs(COLOUR_KEYS) do data[key] = colourForSaving(Settings.values[key]) end
     local ok, err = pcall(function() PersistentDB:SetStructuredData(KEY, data) end)
     if not ok then print("[read_later] could not save settings: " .. tostring(err)) end
 end
 
--- "Old conversations to keep" as it applies to the history (Settings.settledKeep).
-local settledKeep, keepSeen, keepStillFor = nil, nil, 0
-
 -- What's saved, over the defaults (a saved value of the wrong type ignored).
 function Settings.load()
     local stored = nil
     pcall(function() stored = PersistentDB:GetStructuredData(KEY) end)
-    Settings.values = copy(DEFAULTS)
-    settledKeep, keepSeen, keepStillFor = DEFAULTS.conversationsKept, DEFAULTS.conversationsKept, 0
-    if type(stored) ~= "table" then return end
-    for k, v in pairs(stored) do
-        if DEFAULTS[k] ~= nil and type(v) == type(DEFAULTS[k]) then Settings.values[k] = copy(v) end
+    local values = copy(DEFAULTS)
+    Settings.values = values
+    if type(stored) == "table" then
+        for k, v in pairs(stored) do
+            if DEFAULTS[k] ~= nil and type(v) == type(DEFAULTS[k]) then
+                -- PersistentDB may give whole numbers back as floats (20.0).
+                values[k] = type(v) == "number" and (math.tointeger(v) or v) or copy(v)
+            end
+        end
+        for _, key in ipairs(COLOUR_KEYS) do
+            values[key] = storedColour(stored[key]) or DEFAULTS[key]
+        end
     end
-    for _, key in ipairs(COLOUR_KEYS) do
-        Settings.values[key] = storedColour(stored[key]) or DEFAULTS[key]
-    end
-    settledKeep, keepSeen = Settings.values.conversationsKept, Settings.values.conversationsKept
+    -- A font no longer offered goes back to the default.
+    if familyByID[values.family] == nil then values.family = DEFAULTS.family end
+    if familyByID[values.nameFamily] == nil then values.nameFamily = DEFAULTS.nameFamily end
+    -- With the game's full-screen dialogue boxes, "replace native dialogue UI" can't be on.
+    if values.gameFullScreenDialogue then values.pickOptionsInReader = false end
     -- "Replace native dialogue UI" needs dialogue, game messages and narration captured.
-    if Settings.values.pickOptionsInReader == true then
-        local values = Settings.values
+    if values.pickOptionsInReader then
         values.captureDialogue, values.captureMessages, values.captureNarration = true, true, true
     end
+    settledKeep = values.conversationsKept
 end
 
 -- Every setting back to its default (windows' places and sizes too), saved at once.
-function Settings.restoreDefaults()
+-- keepReplace: "replace native dialogue UI" kept as it is (a dialogue box is up, so it can't change now).
+function Settings.restoreDefaults(keepReplace)
     local kept = {}
     for key in pairs(KEPT_ON_RESTORE) do kept[key] = Settings.values[key] end
+    if keepReplace then kept.pickOptionsInReader = Settings.values.pickOptionsInReader end
     Settings.values = copy(DEFAULTS)
     for key, value in pairs(kept) do Settings.values[key] = value end
     -- (with the game's full-screen dialogue boxes, "replace native dialogue UI" can't be on)
@@ -197,18 +211,10 @@ function Settings.flush()
     if dirty then save() end
 end
 
--- "Old conversations to keep" takes effect only once it has stayed the same for KEEP_SETTLE_TICKS calls
--- (one per server tick, about 3 seconds): typing 150 passes through 1 and 15, which would delete
--- conversations for good. Returns the value the history is pruned to.
-local KEEP_SETTLE_TICKS = 5
+-- "Old conversations to keep" takes effect only once saved, SAVE_DELAY after the last change: typing 150
+-- passes through 1 and 15, which would delete conversations for good. Returns the value the history is
+-- pruned to.
 function Settings.settledKeep()
-    local keep = Settings.values.conversationsKept
-    if keep ~= keepSeen then
-        keepSeen, keepStillFor = keep, 0
-    elseif keep ~= settledKeep then
-        keepStillFor = keepStillFor + 1
-        if keepStillFor >= KEEP_SETTLE_TICKS then settledKeep = keep end
-    end
     return settledKeep
 end
 
@@ -261,41 +267,34 @@ end
 
 -- Fonts
 
-local function familyByID(familyID)
-    for _, family in ipairs(Settings.FAMILIES) do
-        if family.id == familyID then return family end
-    end
-    return nil
-end
-
 -- The text's font family.
 function Settings.family()
-    return familyByID(Settings.values.family) or Settings.FAMILIES[1]
+    return familyByID[Settings.values.family]
 end
 
--- The names' and headings' font family (the text's if its own isn't found).
+-- The names' and headings' font family.
 function Settings.nameFamily()
-    return familyByID(Settings.values.nameFamily) or Settings.family()
+    return familyByID[Settings.values.nameFamily]
 end
 
 -- The game's font by its id.Font name: { id, config }, or nil if the game has no such font. Looked up in the
 -- game once per name (the fonts don't change) as a font is asked for on every render and, for the
--- dialogue window's minimum width, every frame.
+-- dialogue window's minimum width, every frame. The same table is returned each time: don't change it.
 local fontsByName = {} -- name -> { id, config }, or false for a name the game doesn't have
 
 local function fontByName(name)
     local known = fontsByName[name]
     if known == nil then
         known = false
-        local ok, fontID = pcall(function() return id.Font[name] end)
-        if ok and type(fontID) == "number" then
-            local okConfig, fontConfig = pcall(function() return config.Font.FromID(fontID) end)
-            if okConfig and fontConfig ~= nil then known = { id = fontID, config = fontConfig } end
+        -- An unknown name reads -1 in the game (nil only in the tests' plain tables).
+        local fontID = id.Font[name]
+        if fontID ~= nil and fontID >= 0 then
+            local ok, fontConfig = pcall(function() return config.Font.FromID(fontID) end)
+            if ok and fontConfig ~= nil then known = { id = fontID, config = fontConfig } end
         end
         fontsByName[name] = known
     end
-    if not known then return nil end
-    return { id = known.id, config = known.config }
+    return known or nil
 end
 Settings.gameFont = fontByName
 
@@ -352,11 +351,9 @@ local function sizesByDistance(family, wanted)
     return sizes
 end
 
-local fallbackFont = nil
-
 -- { id, config, size }: a font of the family at the size nearest `wanted`. At each size, from the nearest
 -- out, the weight asked for, else the other one; failing all, Museo Sans 15.
-local function fontIn(family, bold, wanted)
+local function findFont(family, bold, wanted)
     resolveNamed(family)
     local first, second = family.regular, family.bold
     if bold then first, second = family.bold, family.regular end
@@ -364,17 +361,30 @@ local function fontIn(family, bold, wanted)
         for weight = 1, 2 do -- (either may be missing, so not ipairs)
             local name = fontName(weight == 1 and first or second, size)
             local font = name and fontByName(name)
-            if font then
-                font.size = size
-                return font
-            end
+            if font then return { id = font.id, config = font.config, size = size } end
         end
     end
-    if fallbackFont == nil then
-        fallbackFont = fontByName("MUSEO_SANS_15PT_REGULAR") or { id = 30, size = 15 }
-        fallbackFont.size = 15
+    local museo = fontByName("MUSEO_SANS_15PT_REGULAR")
+    return museo and { id = museo.id, config = museo.config, size = 15 } or { id = 30, size = 15 }
+end
+
+-- findFont's answers, as it's asked several times per render: family -> { [bold] = { [wanted] = font } }.
+-- Shared tables: don't change them.
+local fontsFound = {}
+
+local function fontIn(family, bold, wanted)
+    bold = bold == true
+    local byWeight = fontsFound[family]
+    if byWeight == nil then
+        byWeight = { [true] = {}, [false] = {} }
+        fontsFound[family] = byWeight
     end
-    return fallbackFont
+    local font = byWeight[bold][wanted]
+    if font == nil then
+        font = findFont(family, bold, wanted)
+        byWeight[bold][wanted] = font
+    end
+    return font
 end
 
 -- The text's font (bold: for an option under the mouse).
@@ -390,11 +400,8 @@ end
 -- The smallest and biggest sizes a family comes in.
 function Settings.sizeRange(family)
     resolveNamed(family)
-    local low, high = math.huge, -math.huge
-    for _, size in ipairs(family.sizes) do
-        low, high = math.min(low, size), math.max(high, size)
-    end
-    return low, high
+    local sizes = family.sizes -- (smallest first)
+    return sizes[1], sizes[#sizes]
 end
 
 -- The size a size slider lands on (one the family has). A step of one from `old` (its + and - buttons)
@@ -403,7 +410,6 @@ end
 function Settings.snapSize(family, value, old, dragging)
     resolveNamed(family)
     local sizes = family.sizes -- (smallest first)
-    if #sizes == 0 then return value end
     local up = value > old
     if not dragging and math.abs(value - old) == 1 then
         if up then

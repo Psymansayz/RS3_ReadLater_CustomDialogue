@@ -48,6 +48,7 @@ package.loaded["src/game/option_buttons"] = {
     placeAll = function() placed = placed + 1 return true end,
     placeContinue = function() return CONTINUE_PLACED end,
     cover = function(bounds) covered = bounds end,
+    covering = function() return covered ~= nil end,
     clear = function() end,
 }
 package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function() end }
@@ -58,6 +59,7 @@ package.loaded["src/ui/window_style"] = {
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
+    setCloseHidden = function(window, on) window.closeHidden = on end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
     MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
 }
@@ -73,7 +75,11 @@ local function window(parent, o)
     w.titleText = comp(w.root)
     w.root = comp(parent)
     w.root:SetPos(o.x, o.y)
-    w.root.width, w.root.height = o.width, o.height
+    -- (kept within its smallest size, resizable and titled, as PrettyUI's windows are)
+    w.minWidth, w.minHeight = o.minWidth or 0, o.minHeight or 0
+    w.root.width, w.root.height = math.max(o.width, w.minWidth), math.max(o.height, w.minHeight)
+    w.resize = { SetEnabled = function() end }
+    w.titleDrag = comp(parent)
     w.content = comp(w.root)
     w.closeButton = comp(w.root)
     w._scroll = { root = comp(w.root), viewport = comp(w.root), content = w.content, scrollY = 0, scrollHeight = 0, height = 100,
@@ -87,8 +93,10 @@ local function window(parent, o)
     w.SetContentHeight = function() end
     w.SetScrollPosition = function() end
     w._SyncOverlays = function() end
+    w.SetSize = function(self, width, height)
+        self.root.width, self.root.height = math.max(width, self.minWidth), math.max(height, self.minHeight)
+    end
     w.Destroy = function(self) self.destroyed = true end
-    w.SetSize = function(self, width, height) self.root.width, self.root.height = width, height end
     windows[#windows + 1] = w
     return w
 end
@@ -193,7 +201,7 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
       tabsMade[#tabsMade + 1] = o
       tabsRoot = comp(nil)
       -- (each tab's label and artwork, as PrettyUI's; _UpdateTab draws it as chosen or not again)
-      local made = { GetPage = function(_, i) return pages[i] end, Destroy = function(self) self.destroyed = true end, root = tabsRoot, tabs = {}, activeIndex = o.activeIndex }
+      local made = { GetPage = function(_, i) return pages[i] end, GetTab = function(self, i) return self.tabs[i] end, Destroy = function(self) self.destroyed = true end, root = tabsRoot, tabs = {}, activeIndex = o.activeIndex }
       for i in ipairs(values) do
         made.tabs[i] = { index = i, label = { rgba = 0xE9E5DDFF, alpha = 1 }, left = {}, middle = {}, right = {} }
       end

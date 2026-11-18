@@ -14,7 +14,7 @@ local function read(head)
     local native = head.component
     local values = { speaker = head.speaker }
     local ok = pcall(function()
-        values.modelType, values.id, values.anim = tonumber(native.modelType), native.modelID1, native.animID
+        values.modelType, values.id, values.anim = native.modelType, native.modelID1, native.animID
         values.view, values.ortho = native.viewDistance, native.orthographic == true
     end)
     if not ok then return nil end

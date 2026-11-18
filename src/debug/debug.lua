@@ -2,7 +2,7 @@
 -- folder, so a release build deletes it (and main.lua's few DEBUG lines).
 --
 -- Install sets the debug hooks of the plugin's modules (each module's `debug` field, nil otherwise)
--- and starts the discovery probe (src/debug/probe.lua).
+-- and makes the discovery probe (src/debug/probe.lua) available from the reader's Settings page.
 
 local Probe = require("src/debug/probe")
 
@@ -14,7 +14,6 @@ end
 
 -- modules: { Capture, OptionButtons, ChatHeads, Reader, PrettyUI }
 function Debug.install(modules)
-    Probe.start()
     modules.Capture.debug = require("src/debug/capture_debug")
     modules.OptionButtons.debug = require("src/debug/option_buttons_debug")
     modules.ChatHeads.debug = { log = function(message) Debug.log("chat heads: " .. message) end }

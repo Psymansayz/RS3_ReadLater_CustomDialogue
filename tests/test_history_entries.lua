@@ -70,6 +70,21 @@ reset()
 H.flush()
 assert(#writes == 0, "nothing to save")
 
+-- An older book's page read again unchanged: moved to the top, only the index written.
+H.setBookPage("Letter", 1, { { text = "Dear all." } })
+H.flush()
+reset()
+H.setBookPage("Diary", 2, { { text = "Day two." } })
+H.flush()
+assert(H.books[1].title == "Diary", "moved to the top")
+assert(#writes == 1 and writes[1] == "history:Zez", "only the index: " .. table.concat(writes, ","))
+
+-- A changed line no longer in the history: nothing written.
+reset()
+H.touch({ role = "choice", options = { "a" }, chosen = 1 })
+H.flush()
+assert(#writes == 0, "a line not stored: nothing to save")
+
 -- Reload: the same history, in order.
 H.load("Zez")
 assert(#H.conversations == 2 and H.conversations[1].title == "Hans" and H.conversations[2].title == "Cook", "reloaded in order")

@@ -18,7 +18,6 @@ local ActiveWindow = {}
 
 -- Shown while one of the game's dialogue boxes is on screen (and WindowStyle.HIDE_DELAY after), or
 -- always with "always show" on.
-local ACTIVE_HIDE_DELAY = WindowStyle.HIDE_DELAY
 local ACTIVE_TITLE = "Dialogue" -- with nobody named speaking
 
 -- The conversation it shows: the one in progress, if it's from the game's dialogue boxes (a
@@ -26,7 +25,7 @@ local ACTIVE_TITLE = "Dialogue" -- with nobody named speaking
 local function activeConversation()
     local conversation = History.currentConversation()
     if conversation == nil then return nil end
-    if Reader.conversationInProgress == nil or not Reader.conversationInProgress() then return nil end
+    if not Reader.conversationInProgress() then return nil end
     return conversation
 end
 
@@ -40,6 +39,13 @@ local function windowPage(window)
         SetContentHeight = function(_, height) window:SetContentHeight(height) end,
         SetScrollPosition = function(_, position) window:SetScrollPosition(position) end,
     }
+end
+
+-- The backdrop's colour, always fully opaque (whatever the interface transparency setting or the colour
+-- picked). Workaround: the game keeps making its dialogue box again, so the box laid under this window
+-- can't be made invisible: this window has to hide it.
+local function backdropColour()
+    return (Settings.values.activeBackground & 0xFFFFFF00) | 0xFF
 end
 
 local function createActive()
@@ -65,9 +71,10 @@ local function createActive()
     State.active.window = window
     -- Its background in a colour of its own (the game's dialogue box's).
     -- Workaround: PrettyUI's background is a dark texture a tint can't lighten; so it's hidden and a plain
-    -- rectangle drawn behind everything instead, always fully opaque (see tickActive).
+    -- rectangle drawn behind everything instead, always fully opaque (backdropColour; kept by renderActive).
     local backdrop = ui.Rectangle.new(window.root)
     backdrop.fill = true
+    backdrop.rgba = backdropColour()
     backdrop.clickthrough = true
     backdrop:SetPos(8, 24) -- (placed again with the title bar: placeHeader)
     backdrop:SetSize(-16, -32, 1.0, 1.0)
@@ -75,18 +82,9 @@ local function createActive()
     State.active.backdrop = backdrop
     window.background.hidden = true
     State.active.flow = Flow.new(windowPage(window), PAD)
-    State.active.flow.first = true
     WindowStyle.attach(window)
-    State.active.shown, State.active.size, State.active.title = true, nil, ACTIVE_TITLE
+    State.active.shown, State.active.title = false, ACTIVE_TITLE -- (showActive shows it and starts its flow)
     return true
-end
-
-local function destroyActive()
-    if State.active.window ~= nil then
-        WindowStyle.detach(State.active.window)
-        State.active.window:Destroy()
-    end
-    State.active = {}
 end
 
 local function showActive()
@@ -234,25 +232,12 @@ local function placeHeader(window, height)
     -- Never shorter than its title bar and bottom border (whatever the title bar's height now); with the
     -- game's dialogue box laid under it, never shorter than that needs (Reader.minHeightFor), and no
     -- more (a long title is cut short to fit instead: setActiveTitle).
-    local boxMinimum = Reader.minHeightFor("active", 0)
-    local minimum = boxMinimum > 0 and math.max(WindowStyle.MIN_HEIGHT, boxMinimum)
-        or math.max(WindowStyle.MIN_HEIGHT, height + WINDOW_BORDER + WindowStyle.MIN_CONTENT)
-    window.minHeight = minimum
-    if window.resize then window.resize.minHeight = minimum end
-    if window.root.height < minimum then window:SetSize(window.root.width, minimum) end
-    keepDragArea(window)
-end
-
--- Where each character of `title` ends (so a cut never splits one): by UTF-8 where the game's Lua has the
--- library and the title is valid UTF-8, else by byte.
-local function characterEnds(title)
-    local ends = {}
-    if utf8 ~= nil and utf8.len(title) ~= nil then
-        for at in utf8.codes(title) do ends[#ends + 1] = (utf8.offset(title, 2, at) or (#title + 1)) - 1 end
-    else
-        for at = 1, #title do ends[at] = at end
+    local minimum = Reader.minHeightFor("active", 0)
+    if minimum == 0 then
+        minimum = math.max(WindowStyle.MIN_HEIGHT, height + WINDOW_BORDER + WindowStyle.MIN_CONTENT)
     end
-    return ends
+    Reader.keepMinimum(window, nil, minimum)
+    keepDragArea(window)
 end
 
 local function setActiveTitle(title, colour)
@@ -268,13 +253,13 @@ local function setActiveTitle(title, colour)
     if Reader.minHeightFor("active", 0) > 0 then
         local room = math.max(TITLE_BAR, State.active.window.root.height - WINDOW_BORDER - WindowStyle.MIN_CONTENT)
         if headerHeight(title, font) > room then
-            local ends = characterEnds(title)
+            -- The game's text is Latin-1, one byte per character.
             local function cut(count, dots)
-                return (title:sub(1, count > 0 and ends[count] or 0):gsub("%s+$", "")) .. (dots and "..." or "")
+                return (title:sub(1, count):gsub("%s+$", "")) .. (dots and "..." or "")
             end
             -- The most characters that fit in `height` (found by halves).
             local function most(height, dots)
-                local low, high = 0, #ends
+                local low, high = 0, #title
                 while low < high do
                     local mid = (low + high + 1) // 2
                     if headerHeight(cut(mid, dots), font) <= height then low = mid else high = mid - 1 end
@@ -312,20 +297,26 @@ end
 local function renderActive()
     local flow = State.active.flow
     if flow == nil then return end
-    flow.background = (Settings.values.activeBackground & 0xFFFFFF00) | 0xFF -- (its backdrop, behind the text)
+    -- The backdrop's colour is kept here, as picking a colour asks for a render; the text is told it too,
+    -- for its shadow.
+    local colour = backdropColour()
+    if State.active.backdrop.rgba ~= colour then State.active.backdrop.rgba = colour end
+    flow.background = colour
     flow.liveOptions, flow.livePanel = nil, nil
-    local style = State.textStyle()
     local conversation = activeConversation()
     local newest = conversation and conversation.lines[#conversation.lines] or nil
     -- The title first: its height sets the room left for the text.
     if newest ~= nil then setActiveTitle(boxTitle(conversation, newest)) else setActiveTitle(ACTIVE_TITLE) end
     local atTop, atBottom = DialogueTab.scrollState(flow.page)
-    PassThrough.stopPassThrough() -- (before the components it changed are destroyed)
+    -- (before the components it changed are destroyed; one in another window is left alone)
+    if State.passThrough ~= nil and State.passThrough.flow == flow then PassThrough.stopPassThrough() end
     flow:Clear()
+    local style = State.textStyle()
     if newest ~= nil then
-        -- One dialogue box's worth: just the newest line (an options box: its prompt and options).
-        local box = { title = conversation.title, lines = { newest } }
-        DialogueTab.addPanel(flow, box, true, style, true, true, true)
+        -- One dialogue box's worth: just the newest line (an options box: its prompt and options), not
+        -- searched.
+        style.query, style.lineHeight = "", Flow.Measure("A", style.body, flow:Width())
+        DialogueTab.addPanel(flow, { lines = { newest } }, true, style, true, true, true)
     else
         flow:Add("No dialogue right now.",
             { font = style.body, colour = State.dimmed(Settings.values.activeTextColour) })
@@ -339,34 +330,25 @@ end
 -- fitted and following the newest line.
 local function tickActive(dt)
     local values = Settings.values
-    local boxShown = Reader.boxOnScreen ~= nil and Reader.boxOnScreen() ~= nil
-    if boxShown then
+    if Reader.boxOnScreen() ~= nil then
         State.active.boxGoneFor = 0
     else
-        State.active.boxGoneFor = (State.active.boxGoneFor or ACTIVE_HIDE_DELAY) + dt
+        State.active.boxGoneFor = (State.active.boxGoneFor or WindowStyle.HIDE_DELAY) + dt
     end
     local wanted = State.activeWindowOn()
-        and (values.activeWindowAlways == true or State.active.boxGoneFor < ACTIVE_HIDE_DELAY)
+        and (values.activeWindowAlways == true or State.active.boxGoneFor < WindowStyle.HIDE_DELAY)
     if not wanted then
         if State.active.window ~= nil then hideActive() end
         return
     end
-    if State.active.window == nil then
-        if not createActive() then return end
-        State.pending.active = true
-    end
+    if State.active.window == nil and not createActive() then return end
     showActive()
     local window = State.active.window
     keepDragArea(window) -- the whole of a taller title bar drags it
-    -- The backdrop's colour, always fully opaque (whatever the interface transparency setting or the
-    -- colour picked). Workaround: the game keeps making its dialogue box again, so the box laid under this
-    -- window can't be made invisible: this window has to hide it.
-    local colour = (values.activeBackground & 0xFFFFFF00) | 0xFF
-    if State.active.backdrop.rgba ~= colour then State.active.backdrop.rgba = colour end
     Settings.trackWindow("activeWindow", window.root)
-    local size = window.root.width .. "x" .. window.root.height
-    if size ~= State.active.size then
-        State.active.size = size
+    local width, height = window.root.width, window.root.height
+    if width ~= State.active.width or height ~= State.active.height then
+        State.active.width, State.active.height = width, height
         State.refreshScroll(State.active.flow.page)
         State.pending.active = true -- rewrapped, and its panel refilled to the new height
     end
@@ -374,7 +356,6 @@ local function tickActive(dt)
 end
 
 ActiveWindow.WINDOW_BORDER = WINDOW_BORDER
-ActiveWindow.destroyActive = destroyActive
 ActiveWindow.renderActive = renderActive
 ActiveWindow.tickActive = tickActive
 

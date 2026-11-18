@@ -55,6 +55,7 @@ package.loaded["src/game/option_buttons"] = {
     placeAll = function() placed = placed + 1 return true end,
     placeContinue = function(rect) continueRect = rect return false end,
     cover = function(bounds) covered = bounds end,
+    covering = function() return covered ~= nil end,
     clear = function() end,
 }
 package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function() end }
@@ -65,6 +66,7 @@ package.loaded["src/ui/window_style"] = {
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
+    setCloseHidden = function(window, on) window.closeHidden = on end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
     MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
 }
@@ -76,7 +78,10 @@ local function window(parent, o)
     w.titleText = comp(w.root)
     w.root = comp(parent)
     w.root:SetPos(o.x, o.y)
-    w.root.width, w.root.height = o.width, o.height
+    -- (kept within its smallest size, resizable and titled, as PrettyUI's windows are)
+    w.minWidth, w.minHeight = o.minWidth or 0, o.minHeight or 0
+    w.root.width, w.root.height = math.max(o.width, w.minWidth), math.max(o.height, w.minHeight)
+    w.resize = { SetEnabled = function() end }
     local scrollRoot = comp(w.root)
     w.content = comp(scrollRoot)
     w.closeButton = comp(w.root)
@@ -84,7 +89,6 @@ local function window(parent, o)
         "background", "leftBorder", "rightBorder" }) do w[part] = comp(w.root) end
     w.titleDrag = comp(parent)
     w.titleDrag:SetSize(o.width - 34, 32)
-    w.SetSize = function(self, width, height) self.root.width, self.root.height = width, height end
     w._scroll = { root = scrollRoot, viewport = comp(w.root), content = w.content, scrollY = 0, scrollHeight = 0, height = 100,
         Refresh = function() end, SetSize = function(self, ...) self.root:SetSize(...) end }
     w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
@@ -93,6 +97,9 @@ local function window(parent, o)
     w.SetContentHeight = function() end
     w.SetScrollPosition = function() end
     w._SyncOverlays = function() end
+    w.SetSize = function(self, width, height)
+        self.root.width, self.root.height = math.max(width, self.minWidth), math.max(height, self.minHeight)
+    end
     w.Destroy = function(self) self.destroyed = true end
     windows[#windows + 1] = w
     return w
@@ -222,12 +229,15 @@ tick(0.05)
 assert(backdrop.rgba == 0xCCBA9AFF, ("opaque with the interface transparent: %08X"):format(backdrop.rgba))
 w.background.alpha = 1
 tick(0.05)
--- A different colour picked, even a see-through one: opaque.
+-- A different colour picked, even a see-through one: opaque (on the render the colour picker asks for).
+local State = require("src/ui/reader_state")
 Settings.set("activeBackground", 0x20304080)
-tick(0.05)
+State.requestRenderAll()
+tick(0.3)
 assert(backdrop.rgba == 0x203040FF, ("colour changed, opaque: %08X"):format(backdrop.rgba))
 Settings.set("activeBackground", 0xCCBA9AFF)
-tick(0.05)
+State.requestRenderAll()
+tick(0.3)
 assert(w.titleText.rgba == Settings.values.accentColour, "an NPC's name colour in the title")
 Settings.set("npcNameColours", true)
 Reader.dialogueChanged()
@@ -248,7 +258,7 @@ assert(Settings.nameFont().id == id.Font.PALATINO_LINOTYPE_14PT_REGULAR, "names 
 assert(Settings.font(false).id == id.Font.NOTOSANS_16, "text unchanged")
 assert(w.titleText.font == id.Font.PALATINO_LINOTYPE_14PT_REGULAR, "title follows the names' font")
 -- At 16 the name fits PrettyUI's 32-high bar: left as it is.
-Settings.set("nameFamily", 0)
+Settings.set("nameFamily", Settings.values.family) -- (the text's font)
 Reader.dialogueChanged()
 tick(0.3)
 assert(barHeight() == 32 and bands.middle.layer.hidden == true and w._scroll.root.y == 32, "bar not grown at 16")
@@ -293,7 +303,7 @@ assert(w.minHeight == 121, "no taller than the box needs: " .. tostring(w.minHei
 assert(w.title ~= longName and w.title:sub(-3) == "..." and longName:find(w.title:sub(1, -4), 1, true) == 1,
     "cut short: " .. tostring(w.title))
 assert(barHeight() <= 121 - 8 - 30, "leaves room for the text: " .. tostring(barHeight()))
--- A name that isn't valid UTF-8 (Latin-1 text): cut by byte instead.
+-- A name with Latin-1 letters.
 History.addLine({ role = "npc", speaker = longName .. " \xE9t\xE9", text = "Bienvenue." }, false)
 Reader.dialogueChanged()
 tick(0.3)
@@ -383,12 +393,15 @@ behind.width, behind.height = 1920, 1080
 package.loaded["src/ui/window_style"].parentLayer = function() return behind end
 Reader.rebuild()
 tick(0.05)
-assert(#windows == before + 1 and windows[before].destroyed and windows[#windows].parent == behind,
-  "rebuilt in the layer behind the dialogue")
+-- The old window kept on screen while the new one is made hidden and drawn; then swapped in one frame.
+assert(#windows == before + 1 and not windows[before].destroyed and windows[#windows].root.hidden == true,
+  "the old window kept until the new one is drawn")
+for _ = 1, 10 do tick(0.05) end
+assert(windows[before].destroyed and windows[#windows].parent == behind, "rebuilt in the layer behind the dialogue")
 assert(windows[#windows].root.hidden ~= true, "and shown there")
 package.loaded["src/ui/window_style"].parentLayer = function() return screen end
 Reader.rebuild()
-tick(0.05)
+for _ = 1, 10 do tick(0.05) end
 assert(windows[#windows].parent == screen, "and back on top after")
 -- Made again in a smaller game window than where it was left: kept on the screen.
 local rectWas = Settings.values.activeWindow
@@ -397,13 +410,13 @@ small.width, small.height = 800, 600
 Settings.set("activeWindow", { x = 1500, y = 900, width = 400, height = 200 })
 package.loaded["src/ui/window_style"].parentLayer = function() return small end
 Reader.rebuild()
-tick(0.05)
+for _ = 1, 10 do tick(0.05) end
 local fitted = windows[#windows].root
 assert(fitted.x == 400 and fitted.y == 400, ("on the screen: %s,%s"):format(tostring(fitted.x), tostring(fitted.y)))
 Settings.set("activeWindow", rectWas)
 package.loaded["src/ui/window_style"].parentLayer = function() return screen end
 Reader.rebuild()
-tick(0.05)
+for _ = 1, 10 do tick(0.05) end
 w = windows[#windows]
 -- A box to continue: the continue arrow centred top to bottom in the dialogue's panel there.
 ui.Canvas = { new = function(parent)

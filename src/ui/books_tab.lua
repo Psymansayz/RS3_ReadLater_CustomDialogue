@@ -11,13 +11,6 @@ local SPRITES = State.SPRITES
 
 local BooksTab = {}
 
-local function findBook(key)
-    for _, book in ipairs(History.books) do
-        if History.bookKey(book) == key then return book end
-    end
-    return nil
-end
-
 -- Workaround: the dropdown's list is ordered by when each book was last read, so position-based ids would
 -- shift whenever a book moves to the top, and the dropdown would keep showing the old title under the
 -- reused id; so each book gets an id of its own that stays with it.
@@ -44,7 +37,7 @@ function titleCover.hide()
     local saved = titleCover.saved
     titleCover.saved = nil
     if titleCover.label ~= nil then titleCover.label.hidden = true end
-    if saved ~= nil and State.bookCombo ~= nil then
+    if saved ~= nil then
         local root = State.bookCombo.root
         root.entryText.rgba, root.selectedForegroundRGBA, root.mouseoverForegroundRGBA = saved[1], saved[2], saved[3]
         root.entryText.alpha, root.entryText.isShadowed = saved.alpha, saved.isShadowed
@@ -101,9 +94,8 @@ end
 -- apart.
 local FIRST_WORDS = 4
 local function firstWords(book)
-    local page = book.pages[1]
-    local paragraph = page and page.paragraphs[1]
-    local text = paragraph and TextClean.plain(paragraph.text) or ""
+    local paragraph = book.pages[1].paragraphs[1]
+    local text = paragraph and paragraph.text or "" -- (stored plain)
     local words = {}
     for word in text:gmatch("%S+") do
         if #words == FIRST_WORDS then return table.concat(words, " ") .. "..." end
@@ -121,9 +113,10 @@ end
 
 -- How a book is listed in the dropdown: its title (with its first few words when another book has the
 -- same title), marked if not every page has been read.
+-- counts: titleCounts().
 local function bookLabel(book, counts)
     local label = book.title
-    if (counts or titleCounts())[book.title] > 1 then
+    if counts[book.title] > 1 then
         local words = firstWords(book)
         if words ~= "" then label = label .. " (" .. words .. ")" end
     end
@@ -132,6 +125,18 @@ end
 
 -- The dropdown's first entry, always there: no book, the page left blank. Its key is no book's.
 Reader.BLANK_BOOK, Reader.BLANK_LABEL = "blank:", "(Blank page)" -- (book keys are titles, or obj:/loc: ids)
+
+-- Whether the searched text (query, as State.searchText makes it) is in a book's title or a paragraph,
+-- ignoring case. Both are stored plain, so they are only lowered, not cleaned again.
+local function bookMatches(book, query)
+    if book.title:lower():find(query, 1, true) then return true end
+    for _, page in ipairs(book.pages) do
+        for _, paragraph in ipairs(page.paragraphs) do
+            if paragraph.text:lower():find(query, 1, true) then return true end
+        end
+    end
+    return false
+end
 
 local INCOMPLETE_TIP = "Not every page of this book has been read yet. Open it in game and flip through all of its "
     .. "pages to save the rest here."
@@ -147,28 +152,25 @@ local function renderBooks()
     local query = State.searchText(State.search.books)
     local listed = {}
     for _, book in ipairs(History.books) do
-        local match = query == "" or State.lineMatches(book.title, query)
-        for _, page in ipairs(book.pages) do
-            for _, paragraph in ipairs(page.paragraphs) do
-                match = match or State.lineMatches(paragraph.text, query)
-            end
-        end
-        if match then listed[#listed + 1] = book end
+        if query == "" or bookMatches(book, query) then listed[#listed + 1] = book end
     end
+    -- The book shown: the one chosen if it's listed, else the first listed (unless the blank page is chosen).
     local blank = State.selectedBook == Reader.BLANK_BOOK
-    local isListed = false
-    for _, book in ipairs(listed) do isListed = isListed or History.bookKey(book) == State.selectedBook end
-    if not isListed and not blank and listed[1] ~= nil then
-        State.selectedBook, isListed = History.bookKey(listed[1]), true
+    local keys, book = {}, nil
+    for index, listedBook in ipairs(listed) do
+        keys[index] = History.bookKey(listedBook)
+        if keys[index] == State.selectedBook then book = listedBook end
+    end
+    if book == nil and not blank and listed[1] ~= nil then
+        State.selectedBook, book = keys[1], listed[1]
     end
     local counts = titleCounts()
     local blankID = bookEntryID(Reader.BLANK_BOOK)
     local entries, selectedID = { { label = Reader.BLANK_LABEL, id = blankID } }, blank and blankID or nil
-    for _, book in ipairs(listed) do
-        local key = History.bookKey(book)
-        local entryID = bookEntryID(key)
-        entries[#entries + 1] = { label = bookLabel(book, counts), id = entryID }
-        if key == State.selectedBook then selectedID = entryID end
+    for index, listedBook in ipairs(listed) do
+        local entryID = bookEntryID(keys[index])
+        entries[#entries + 1] = { label = bookLabel(listedBook, counts), id = entryID }
+        if keys[index] == State.selectedBook then selectedID = entryID end
     end
     local combo = State.bookCombo
     if combo ~= nil then
@@ -176,9 +178,8 @@ local function renderBooks()
         combo:SetEntries(entries, selectedID)
         if selectedID ~= nil and combo:GetSelectedID() ~= selectedID then combo:Select(selectedID, false) end
         State.suppressBookCombo = false
-        local shown = isListed and findBook(State.selectedBook) or nil
-        if titleCover.wanted and shown ~= nil then
-            titleCover.show(bookLabel(shown, counts))
+        if titleCover.wanted and book ~= nil then
+            titleCover.show(bookLabel(book, counts))
         else
             titleCover.hide()
         end
@@ -186,7 +187,6 @@ local function renderBooks()
 
     local flow = State.bookFlow
     flow:Clear()
-    local book = isListed and findBook(State.selectedBook) or nil
     if blank then
         -- (the blank page: nothing)
     elseif book == nil and #History.books > 0 then

@@ -82,4 +82,42 @@ Settings.set("gameFullScreenDialogue", true)
 Settings.set("pickOptionsInReader", false)
 Settings.restoreDefaults()
 assert(Settings.values.gameFullScreenDialogue == true and Settings.values.pickOptionsInReader == false, "replace stays off")
+-- Restored while a dialogue box is up: "replace native dialogue UI" can't change, so it's kept off.
+Settings.set("gameFullScreenDialogue", false)
+Settings.restoreDefaults(true)
+assert(Settings.values.pickOptionsInReader == false and Settings.values.size == 20, "replace kept, the rest restored")
+Settings.restoreDefaults()
+assert(Settings.values.pickOptionsInReader == true, "with no box up, back to its default")
+-- Saved with full-screen boxes and replace on: replace loads off, and dialogue isn't forced on for it.
+store.settings = { gameFullScreenDialogue = true, pickOptionsInReader = true, captureDialogue = false }
+Settings.load()
+assert(Settings.values.pickOptionsInReader == false and Settings.values.captureDialogue == false, "replace off at load")
+-- Old saves checked at load: a font no longer offered goes back to the default; whole numbers saved as
+-- floats come back as integers.
+store.settings = { family = 99, nameFamily = 98, size = 16.0, conversationsKept = 150.0, paragraphGap = 2.5 }
+Settings.load()
+v = Settings.values
+assert(v.family == 1 and v.nameFamily == 7, "unlisted fonts: the defaults")
+assert(Settings.family().id == 1 and Settings.nameFamily().id == 7, "their families")
+assert(math.type(v.size) == "integer" and v.size == 16 and math.type(v.conversationsKept) == "integer", "integers")
+assert(v.paragraphGap == 2.5, "a real fraction kept")
+assert(Settings.settledKeep() == 150, "conversations kept: settled at what was loaded")
+
+-- Fonts: an unknown id.Font name reads -1 in the game, so it isn't taken for a font. Noto Sans 20 is
+-- missing here: the nearest size the game has is used instead.
+id = { Font = setmetatable({ NOTOSANS_19 = 119, NOTOSANS_21 = 121, MUSEO_SANS_15PT_REGULAR = 30 },
+    { __index = function() return -1 end }) }
+-- (the game's config lookup is not relied on to refuse -1)
+config = { Font = { FromID = function() return { baseline = 0 } end } }
+store.settings = { family = 1, size = 20 }
+Settings.load()
+local font = Settings.font(false)
+assert(font.id == 119 and font.size == 19, ("the nearest size the game has: %d at %d"):format(font.id, font.size))
+assert(Settings.gameFont("NO_SUCH_FONT") == nil, "an unknown name: no font")
+assert(Settings.font(false) == font, "looked up once (the same font)")
+-- A family the game has none of: Museo Sans 15.
+store.settings = { family = 6 }
+Settings.load()
+font = Settings.font(false)
+assert(font.id == 30 and font.size == 15, "Palatino missing: Museo Sans 15")
 print("ok")

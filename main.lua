@@ -34,8 +34,6 @@ local function guarded(tag, handler)
     end
 end
 
-local GAME_STATE_GAME = 30
-
 local PrettyUI = prettyui
 local launcher = nil
 
@@ -57,10 +55,18 @@ local function useCurrentCharacter()
     return true
 end
 
+-- The character is known for the rest of the session once found (it changes only through the lobby), so
+-- the name is read only while it isn't.
+local function characterKnown()
+    return character ~= nil or useCurrentCharacter()
+end
+
 Capture.onLine = function(line, startNew, separate)
-    if not useCurrentCharacter() then return end
-    debugLog("captured " .. line.role .. (startNew and " (new conversation)" or "") .. ": "
-        .. (line.speaker ~= "" and line.speaker .. ": " or "") .. line.text)
+    if not characterKnown() then return end
+    if Debug then
+        debugLog("captured " .. line.role .. (startNew and " (new conversation)" or "") .. ": "
+            .. (line.speaker ~= "" and line.speaker .. ": " or "") .. line.text)
+    end
     History.addLine(line, startNew, separate)
     Reader.dialogueChanged()
 end
@@ -71,27 +77,26 @@ Reader.lastChatConversation = Capture.lastChatConversation
 Capture.onConversationChanged = function() Reader.dialogueChanged() end -- shows or hides its X
 
 -- The game's dialogue box on screen this frame (its interface id, or nil): read once per frame (onDraw)
--- and shared by everything that asks, as the read scans every dialogue interface.
+-- and shared by everything that asks, as the read scans every dialogue interface. The chat head panels
+-- are told it on each frame's tick.
 local boxOnScreen = nil
 Reader.boxOnScreen = function() return boxOnScreen end
-ChatHeads.boxOnScreen = function() return boxOnScreen ~= nil end
 
-Capture.chatIconKnown = function() return useCurrentCharacter() and History.chatIcon end
-Capture.onChatIconSeen = function() if useCurrentCharacter() then History.setChatIcon() end end
+Capture.chatIconKnown = function() return characterKnown() and History.chatIcon end
+Capture.onChatIconSeen = function() if characterKnown() then History.setChatIcon() end end
 
 Capture.onChatLine = function(line, group)
-    debugLog("chatbox dialogue: " .. (line.speaker ~= "" and line.speaker .. ": " or "") .. line.text)
-    if not useCurrentCharacter() then return nil end
+    if Debug then debugLog("chatbox dialogue: " .. (line.speaker ~= "" and line.speaker .. ": " or "") .. line.text) end
+    if not characterKnown() then return nil end
     local conversation = group and History.appendTo(group, line) or History.addLine(line, false, true)
     Reader.dialogueChanged()
     return conversation
 end
 
--- "Replace native dialogue UI" works only with the game's legacy dialogue boxes (not with its "use full
--- screen dialogue boxes", which can't be laid under the reader).
+-- "Replace native dialogue UI". Settings keep it off while the game uses its full screen dialogue boxes,
+-- which can't be laid under the reader.
 local function replaceNativeUI()
-    local values = Settings.values
-    return values.pickOptionsInReader == true and values.gameFullScreenDialogue ~= true
+    return Settings.values.pickOptionsInReader
 end
 
 -- The game's dialogue style (full-screen boxes or legacy): "replace native dialogue UI" off and locked
@@ -135,7 +140,7 @@ Capture.onChoiceMade = function(line)
 end
 
 Capture.onBookPage = function(title, number, paragraphs, more, source)
-    if not useCurrentCharacter() then return end
+    if not characterKnown() then return end
     local changed, key = History.setBookPage(title, number, paragraphs, more, source)
     if changed then Reader.bookChanged(key) end
 end
@@ -169,8 +174,7 @@ end
 
 -- The optional chat access permission, as last reported (Event.OptionalPermissionChanged keeps it current).
 local function hasChatAccess()
-    local ok, granted = pcall(function() return Plugin.HasPermission(PluginPermissions.chatAccess) end)
-    return ok and granted == true
+    return Plugin.HasPermission(PluginPermissions.chatAccess) == true
 end
 local chatAccess = hasChatAccess()
 Reader.hasChatAccess = function() return chatAccess end
@@ -178,12 +182,12 @@ Reader.hasChatAccess = function() return chatAccess end
 -- Leaving the game (lobby, login screen, world hop) saves everything and closes the window, which
 -- has no game screen to sit on; it reopens when the game screen is back.
 Event.GameStateChanged.Subscribe("read_later_state", guarded("game state", function(event)
-    if event.newState == GAME_STATE_GAME then
+    if event.newState == GameState.GAME then
         inGame = true
         useCurrentCharacter()
         checkFullScreenSetting()
         Reader.restore()
-    elseif event.oldState == GAME_STATE_GAME then
+    elseif event.oldState == GameState.GAME then
         inGame = false
         character = nil -- (the next character's history loaded once its name is known)
         History.flush()
@@ -215,7 +219,7 @@ end)
 local pruneStep = guarded("prune", function()
     local keep = Settings.settledKeep()
     if keep >= Settings.KEEP_MAX then return end
-    local pruned = History.prune(math.max(0, math.floor(keep)), function(conversation)
+    local pruned = History.prune(keep, function(conversation)
         -- Kept while it can still go on (a few seconds, or until the player does something else).
         return (conversation == History.currentConversation() and Capture.conversationGoing())
             or conversation == Capture.chatConversation()
@@ -256,6 +260,14 @@ local boxStep = guarded("draw: box on screen", function()
     boxOnScreen = Capture.boxOnScreen()
     if OptionButtons.enabled then OptionButtons.seen(boxOnScreen) end
 end)
+-- Switching "replace native dialogue UI" during a dialogue moves the game's box between the reader and the
+-- chatbox mid-line, so it's locked while a box is up. It's freed only once no box has been up for a moment,
+-- so the checkbox doesn't flicker between one box and the next.
+local boxGoneFor = math.huge
+local replaceLockStep = guarded("draw: replace lock", function(deltaSeconds)
+    boxGoneFor = boxOnScreen ~= nil and 0 or boxGoneFor + deltaSeconds
+    Reader.setReplaceLocked(boxGoneFor < WindowStyle.HIDE_DELAY)
+end)
 local readerStep = guarded("draw: reader", Reader.tick)
 local chatHeadsTickStep = guarded("draw: chat heads", ChatHeads.tick)
 local onTopStep = guarded("draw: on top", checkOnTop)
@@ -267,8 +279,9 @@ Event.Draw.Subscribe("read_later_draw", function(event)
     fastPollStep()
     boxOnScreen = nil -- (if the read fails)
     boxStep()
+    replaceLockStep(deltaSeconds)
     readerStep(deltaSeconds)
-    if inGame then chatHeadsTickStep(deltaSeconds) end
+    if inGame then chatHeadsTickStep(deltaSeconds, boxOnScreen ~= nil) end
     onTopStep()
     historyStep(deltaSeconds)
     settingsStep(deltaSeconds)

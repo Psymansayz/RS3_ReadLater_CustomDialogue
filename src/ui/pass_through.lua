@@ -11,7 +11,7 @@ local PassThrough = {}
 -- Kept on the flow of the window where the dialogue is picked (liveTarget), rebuilt with it:
 --   flow.liveOptions: the option lines of the options box open in game, while "replace native
 --     dialogue UI" is on: { line, labels = { option index -> label } };
---   flow.livePanel: the panel of the conversation in progress, { conversation, background, arrow }; a
+--   flow.livePanel: the panel of the conversation in progress, { background, arrow }; a
 --     continue box's button is laid under all of it, and its continue arrow (out past the panel in the
 --     current dialogue's window).
 local function liveOptionsOf(flow)
@@ -40,7 +40,7 @@ end
 -- subtracted; if it reports a position moved by the scroll, xyGlobal already includes it.
 local function scrollShift(page)
     local scroll = page._scroll
-    local scrollY = scroll.scrollY or 0
+    local scrollY = scroll.scrollY
     if scrollY == 0 then return 0 end
     local moved = scroll.viewport.xyGlobal.y - scroll.content.xyGlobal.y
     if math.abs(moved - scrollY) <= 1 then return 0 end -- already in xyGlobal
@@ -67,20 +67,44 @@ local function overlaps(component, block)
         and position.y < block.y + block.height and block.y < position.y + component.height
 end
 
+local function sameRect(a, b)
+    return a.x == b.x and a.y == b.y and a.width == b.width and a.height == b.height
+end
+
+-- Whether the pass-through in place was made for this window place and these rects.
+local function samePassThrough(root, rects)
+    local current = State.passThrough
+    if current == nil then return false end
+    local position = root.xyGlobal
+    if position.x ~= current.x or position.y ~= current.y or root.width ~= current.width
+        or root.height ~= current.height then
+        return false
+    end
+    local count = 0
+    for index, rect in pairs(rects) do
+        local was = current.rects[index]
+        if was == nil or not sameRect(rect, was) then return false end
+        count = count + 1
+    end
+    return count == current.count
+end
+
 -- target, flow: the window where the dialogue is picked and its flow (liveTarget).
--- block: the area of all the option rects; rects: { option index -> rect } where clicks go through.
+-- block: the area of all the option rects; rects: { option index -> rect } where clicks go through
+-- (the caller may reuse its tables: copies are kept).
 local function startPassThrough(target, flow, block, rects, label)
     local root = target.root
-    local area = { x = root.xyGlobal.x, y = root.xyGlobal.y, width = root.width, height = root.height }
-    local rows = {}
-    for _, rect in pairs(rects) do rows[#rows + 1] = rect end
-    table.sort(rows, function(a, b) return a.y < b.y end)
-    local parts = { ("%d,%d,%d,%d"):format(area.x, area.y, area.width, area.height) }
-    for _, r in ipairs(rows) do parts[#parts + 1] = ("%d,%d,%d,%d"):format(r.x, r.y, r.width, r.height) end
-    local key = table.concat(parts, "/")
-    if State.passThrough ~= nil and State.passThrough.key == key then return end
+    if samePassThrough(root, rects) then return end
     stopPassThrough()
-    State.passThrough = { key = key, changed = {}, blockers = {} }
+    local area = { x = root.xyGlobal.x, y = root.xyGlobal.y, width = root.width, height = root.height }
+    local rows, kept, count = {}, {}, 0
+    for index, rect in pairs(rects) do
+        local copy = { x = rect.x, y = rect.y, width = rect.width, height = rect.height }
+        rows[#rows + 1], kept[index], count = copy, copy, count + 1
+    end
+    table.sort(rows, function(a, b) return a.y < b.y end)
+    State.passThrough = { x = area.x, y = area.y, width = area.width, height = area.height, rects = kept,
+        count = count, changed = {}, blockers = {} }
     local changed = State.passThrough.changed
     local function letThrough(component)
         if changed[component] == nil and component.clickthrough ~= true then
@@ -99,10 +123,11 @@ local function startPassThrough(target, flow, block, rects, label)
         component = component.parent
     end
     State.passThrough.flow = flow
-    -- Components inside the scrolled content report unscrolled positions (see scrollShift), so the
-    -- lines are compared with them at the same, unscrolled, place.
-    local content = flow and flow.page.content or nil
-    local shift = flow and scrollShift(flow.page) or 0
+    -- The content's own children report unscrolled positions (see scrollShift), so the lines are compared
+    -- with them at the same, unscrolled, place. Children of containers inside the content are compared
+    -- with the lines where they show (tested in game; the nested ones report scrolled positions).
+    local content = flow.page.content
+    local shift = scrollShift(flow.page)
     local unscrolled = { x = block.x, y = block.y + shift, width = block.width, height = block.height }
     for _, container in ipairs(chain) do
         letThrough(container)
@@ -122,7 +147,7 @@ local function startPassThrough(target, flow, block, rects, label)
         layer:SetPos(x - origin.x, y - origin.y)
         layer:SetSize(width, height)
         layer.clickthrough = false
-        if flow ~= nil then State.bindWheel(layer, flow.page) end
+        State.bindWheel(layer, flow.page)
         State.passThrough.blockers[#State.passThrough.blockers + 1] = layer
     end
     local right, bottom = area.x + area.width, area.y + area.height
@@ -159,10 +184,9 @@ local function placeOptionButtons(target, flow, bounds)
         local top, bottom = math.max(y, viewTop), math.min(y + height, viewBottom)
         if label.visibleGlobal == true and bottom - top >= MIN_OPTION_HEIGHT then
             -- Fitted to the option's text: every line it takes, as wide as the longest of them.
-            local textWidth = liveOptions.textWidths and liveOptions.textWidths[index] or width
             local rect = {
                 x = math.floor(x), y = math.floor(top),
-                width = math.floor(math.min(width, textWidth)), height = math.floor(bottom - top),
+                width = math.floor(math.min(width, liveOptions.textWidths[index])), height = math.floor(bottom - top),
             }
             rects[index] = rect
             anyLabel = anyLabel or label
@@ -174,7 +198,7 @@ local function placeOptionButtons(target, flow, bounds)
                 block.height = math.max(block.y + block.height, rect.y + rect.height) - by
                 block.x, block.y = bx, by
             end
-        elseif Reader.debug and not (liveOptions.reported or {})[index] then
+        elseif Reader.debug and not (liveOptions.reported and liveOptions.reported[index]) then
             liveOptions.reported = liveOptions.reported or {}
             liveOptions.reported[index] = true
             Reader.debug.log(("option buttons: option %d line not in view: line %s,%s %sx%s visible=%s; "
@@ -194,6 +218,7 @@ end
 -- conversation's panel (the part in view) and its continue arrow, so a click anywhere on them carries
 -- on; in the current dialogue's own window (nothing else in it), under all of its inside (bounds: the
 -- room round the panel too; its title bar still moves it). True if in place.
+local continueRows = {} -- { rect } for startPassThrough, reused (it keeps copies)
 local function placeContinueButton(target, flow, bounds)
     local livePanel = flow and flow.livePanel or nil
     if livePanel == nil or target == nil then
@@ -210,17 +235,20 @@ local function placeContinueButton(target, flow, bounds)
         OptionButtons.placeContinue(nil)
         return false
     end
-    local right = position.x + panel.width
-    local arrow = livePanel.arrow
-    if arrow ~= nil then right = math.max(right, arrow.xyGlobal.x + arrow.width) end
-    local rect = { x = math.floor(position.x), y = math.floor(top), width = math.floor(right - position.x),
-        height = math.floor(bottom - top) }
-    if target == State.active.window and bounds ~= nil then
+    local rect
+    if target == State.active.window then
         rect = { x = math.floor(bounds.x), y = math.floor(bounds.y), width = math.floor(bounds.width),
             height = math.floor(bounds.height) }
+    else
+        local right = position.x + panel.width
+        local arrow = livePanel.arrow
+        if arrow ~= nil then right = math.max(right, arrow.xyGlobal.x + arrow.width) end
+        rect = { x = math.floor(position.x), y = math.floor(top), width = math.floor(right - position.x),
+            height = math.floor(bottom - top) }
     end
     if OptionButtons.placeContinue(rect, bounds) then
-        startPassThrough(target, flow, rect, { rect }, livePanel.background)
+        continueRows[1] = rect
+        startPassThrough(target, flow, rect, continueRows, livePanel.background)
         return true
     end
     return false

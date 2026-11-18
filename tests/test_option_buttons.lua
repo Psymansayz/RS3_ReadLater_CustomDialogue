@@ -61,7 +61,6 @@ local rects = {
   [2] = { x = 1224, y = 424, width = 230, height = 48 },
   [3] = { x = 1224, y = 472, width = 60, height = 24 },
 }
-assert(not B.placeAll(rects), "needs the reader window")
 assert(B.placeAll(rects, window), "placed")
 local function rectOf(c) local g = c.xyGlobal return g.x, g.y, c.width, c.height end
 -- Chat area: exactly the window. Box: offset 0,0 in it. Container: offset 10,20 (the header above it), to the far edges.

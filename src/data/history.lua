@@ -250,12 +250,13 @@ function History.setBookPage(title, number, paragraphs, more, source)
         changedIndex() -- moved to the top
     end
     if #History.books > MAX_BOOKS then forgetBook(table.remove(History.books)) end
-    changedEntry(book)
+    -- (an unchanged page of an older book only moves it to the top: just the index is written)
+    if not unchanged or adopted then changedEntry(book) end
     return true, bookID
 end
 
 -- A stored line was changed in place (a choice got its chosen option): its conversation is saved
--- again (the one in progress if the line isn't found).
+-- again. A line no longer in the history (its conversation deleted) has nothing to save.
 function History.touch(line)
     for index = #History.conversations, 1, -1 do
         local conversation = History.conversations[index]
@@ -266,7 +267,6 @@ function History.touch(line)
             end
         end
     end
-    if current ~= nil then changedEntry(current) end
 end
 
 function History.removeConversation(conversation)

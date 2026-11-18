@@ -48,6 +48,7 @@ package.loaded["src/game/option_buttons"] = {
     placeAll = function() placed = placed + 1 return true end,
     placeContinue = function() return false end,
     cover = function(bounds) covered = bounds end,
+    covering = function() return covered ~= nil end,
     clear = function() end,
 }
 package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function() end }
@@ -58,6 +59,7 @@ package.loaded["src/ui/window_style"] = {
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
+    setCloseHidden = function(window, on) window.closeHidden = on end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
     MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
 }
@@ -73,7 +75,11 @@ local function window(parent, o)
     w.titleText = comp(w.root)
     w.root = comp(parent)
     w.root:SetPos(o.x, o.y)
-    w.root.width, w.root.height = o.width, o.height
+    -- (kept within its smallest size, resizable and titled, as PrettyUI's windows are)
+    w.minWidth, w.minHeight = o.minWidth or 0, o.minHeight or 0
+    w.root.width, w.root.height = math.max(o.width, w.minWidth), math.max(o.height, w.minHeight)
+    w.resize = { SetEnabled = function() end }
+    w.titleDrag = comp(parent)
     w.content = comp(w.root)
     w.closeButton = comp(w.root)
     w._scroll = { root = comp(w.root), viewport = comp(w.root), content = w.content, scrollY = 0, scrollHeight = 0, height = 100,
@@ -85,6 +91,9 @@ local function window(parent, o)
     w.SetContentHeight = function() end
     w.SetScrollPosition = function() end
     w._SyncOverlays = function() end
+    w.SetSize = function(self, width, height)
+        self.root.width, self.root.height = math.max(width, self.minWidth), math.max(height, self.minHeight)
+    end
     w.Destroy = function(self) self.destroyed = true end
     windows[#windows + 1] = w
     return w
@@ -386,6 +395,14 @@ assert(combo.selected == combo.entries[1].id, "the blank page still chosen")
 combo.options.onChange(combo, combo.entries[2].id, nil, ui.SelectionChangeEvent.SELECTED)
 refresh()
 assert(shownText(booksPage.content) ~= "", "a book shown again")
+-- Book text is stored plain, so a "<" in it is just a character: not read as the start of a tag.
+History.setBookPage("Sums", 1, { { text = "Is 2 < 3 > 1 true?" } })
+fields[2]:type("3")
+buttons[2].action()
+refresh()
+assert(#combo.entries == 2 and combo.entries[2].label == "Sums", "found between < and >")
+fields[2]:type("")
+refresh()
 
 -- Kept when the windows are made again (and the box open).
 buttons[1].action()

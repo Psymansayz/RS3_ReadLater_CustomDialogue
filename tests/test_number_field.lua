@@ -12,15 +12,25 @@ ui = { Rectangle = { new = obj }, Layer = { new = obj }, Text = { new = obj }, M
   TextContentVisibilityMode = { VISIBLE = 0 }, InputFieldFilterMode = { NUMERIC = 1, NONE = 0 } }
 id = { Font = {} }
 local N = require("src/ui/number_field")
+-- The page's text field, as PrettyUI's: its content hook calls onChange, except for SetText.
 local input = obj() input.x, input.y, input.text, input.parent = 10, 20, {}, obj()
-function input:Setup(_, filter, len) self.filter, self.len = filter, len end
-local hooks = {}
-input.Subscribe = function(self, h, f) hooks[h] = f end
+local field, fieldOptions = nil, nil
+local page = { AddTextField = function(_, o)
+  fieldOptions = o
+  field = { root = input, onChange = o.onChange }
+  input.content = o.text
+  function field:SetText(text) self.suppress = true input.content = text self.suppress = false end
+  return field
+end }
 local got = {}
-local f = N.wrap({ root = input }, { width = 64, height = 26, value = 200, min = 0, max = 200, maxLength = 3,
+local f = N.wrap(page, { width = 64, height = 26, value = 200, min = 0, max = 200, maxLength = 3,
   onChange = function(n) got[#got + 1] = n end })
-assert(input.content == "200" and input.filter == 0 and input.len == 3, "starts at 200")
-local function typed(t) input.content = t hooks[6](input, 0, t) end
+assert(input.content == "200" and fieldOptions.maxLength == 3 and fieldOptions.width == 64, "starts at 200")
+assert(#got == 0, "the starting value isn't reported")
+local function typed(t)
+  input.content = t
+  if not field.suppress then field.onChange(field, 0, t) end
+end
 f.up.root.hooks[3]()
 assert(f.getValue() == 200 and input.content == "200", "up at 200: stops")
 f.down.root.hooks[3]()
