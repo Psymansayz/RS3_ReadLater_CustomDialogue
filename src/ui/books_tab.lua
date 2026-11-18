@@ -11,9 +11,9 @@ local SPRITES = State.SPRITES
 
 local BooksTab = {}
 
--- Workaround: the dropdown's list is ordered by when each book was last read, so position-based ids would
--- shift whenever a book moves to the top, and the dropdown would keep showing the old title under the
--- reused id; so each book gets an id of its own that stays with it.
+-- Workaround: the dropdown's list changes as books are read, deleted or searched for, so position-based ids
+-- would shift, and the dropdown would keep showing the old title under the reused id; so each book gets an id
+-- of its own that stays with it.
 local bookIDs, bookKeys, nextBookID = {}, {}, 1
 
 local function bookEntryID(key)
@@ -75,19 +75,37 @@ function titleCover.show(title)
     label:MoveToFront()
 end
 
--- A book with pages not read yet: a gap between pages seen (books always open at page 1, so the first
--- is never missing), or more after the last one seen (its next page arrow was showing when it was
--- read: page.more). Unnumbered pages (single-page documents) never count.
-local function bookIncomplete(book)
-    local previous, last = nil, nil
-    for _, page in ipairs(book.pages) do -- (in page order)
-        local number = page.number
-        if number ~= nil and number > 0 then
-            if previous ~= nil and number > previous + 1 then return true end
-            previous, last = number, page
+-- A book the player can finish reading: a page read with its next page arrow showing (page.more) whose next
+-- page hasn't been read, in the same part. Nothing else counts: missing parts, or pages missing with no arrow
+-- seen, may not be the player's to read yet (parts are often handed out one at a time). Unnumbered pages
+-- (single-page documents) never count.
+-- Returns those pages ({ [page] = true }; empty for a complete book).
+local function incompletePages(book)
+    local read = {} -- part (0 for none) -> { [page number] = true }
+    for _, page in ipairs(book.pages) do
+        local part = page.part or 0
+        read[part] = read[part] or {}
+        read[part][page.number] = true
+    end
+    local found = {}
+    for _, page in ipairs(book.pages) do
+        if page.more == true and page.number > 0 and not read[page.part or 0][page.number + 1] then
+            found[page] = true
         end
     end
-    return last ~= nil and last.more == true
+    return found
+end
+
+local function bookIncomplete(book)
+    return next(incompletePages(book)) ~= nil
+end
+
+-- Parts first to last not read yet, as one line ("Custodian's log page 1 not read yet", or "... page 2 to ...
+-- page 4 not read yet").
+local function missingParts(book, first, last)
+    local text = book.partFormat:format(first)
+    if last > first then text = text .. " to " .. book.partFormat:format(last) end
+    return text .. " not read yet"
 end
 
 -- A book's first few words (of its first page's first paragraph), for telling books of the same title
@@ -138,6 +156,17 @@ local function bookMatches(book, query)
     return false
 end
 
+-- How far down each book's page was scrolled (by History.bookKey), for this session: a book picked again
+-- opens where it was left. The Dialogue tab's follow (flow.follow) does the scrolling, for a few frames as
+-- the layout can lag.
+local places = {}
+local PLACE_FRAMES = 3
+
+-- Forgotten with the history they belong to (another character's).
+function BooksTab.forgetPlaces()
+    places = {}
+end
+
 local INCOMPLETE_TIP = "Not every page of this book has been read yet. Open it in game and flip through all of its "
     .. "pages to save the rest here."
 
@@ -149,6 +178,8 @@ local function renderBooks()
     local gap = values.paragraphGap
 
     -- Searching: only the books with the text in a paragraph (or the title), the one shown among them.
+    -- (listed: most recently read first, which picks the book shown when none is chosen; the dropdown lists
+    -- them A to Z)
     local query = State.searchText(State.search.books)
     local listed = {}
     for _, book in ipairs(History.books) do
@@ -164,14 +195,105 @@ local function renderBooks()
     if book == nil and not blank and listed[1] ~= nil then
         State.selectedBook, book = keys[1], listed[1]
     end
+    -- The dropdown: the blank page first, then the books A to Z by how they're listed (ignoring case).
     local counts = titleCounts()
+    local sorted = {}
+    for index, listedBook in ipairs(listed) do
+        local label = bookLabel(listedBook, counts)
+        sorted[index] = { label = label, order = label:lower(), key = keys[index] }
+    end
+    table.sort(sorted, function(a, b)
+        if a.order ~= b.order then return a.order < b.order end
+        return a.key < b.key
+    end)
     local blankID = bookEntryID(Reader.BLANK_BOOK)
     local entries, selectedID = { { label = Reader.BLANK_LABEL, id = blankID } }, blank and blankID or nil
-    for index, listedBook in ipairs(listed) do
-        local entryID = bookEntryID(keys[index])
-        entries[#entries + 1] = { label = bookLabel(listedBook, counts), id = entryID }
-        if keys[index] == State.selectedBook then selectedID = entryID end
+    for _, item in ipairs(sorted) do
+        local entryID = bookEntryID(item.key)
+        entries[#entries + 1] = { label = item.label, id = entryID }
+        if item.key == State.selectedBook then selectedID = entryID end
     end
+
+    local flow = State.bookFlow
+    -- Another book shown: where the last one was left remembered, and this one opened where it was left.
+    local shownKey = book ~= nil and History.bookKey(book) or nil
+    if shownKey ~= flow.shownBook then
+        if flow.shownBook ~= nil then places[flow.shownBook] = flow.page._scroll.scrollY end
+        flow.shownBook = shownKey
+        flow.follow = { position = shownKey ~= nil and places[shownKey] or 0, frames = PLACE_FRAMES }
+    end
+    flow:Clear()
+    if blank then
+        -- (the blank page: nothing)
+    elseif book == nil and #History.books > 0 then
+        State.noMatches(flow, State.search.books, "books")
+    elseif book == nil then
+        flow:Add("No books yet. Open a book in game and turn its pages; every page you see is saved here.",
+            { font = body, colour = State.dimmed(values.textColour) })
+    else
+        flow:Add(State.highlight(TextClean.escape(book.title), query),
+            { font = headingFont, colour = values.accentColour, align = ui.AlignMode.CENTRE })
+        -- Each page whose next page can still be read: an arrow just after it (as many as there are), its hover
+        -- saying how to get the rest.
+        local incomplete = SPRITES.expanded ~= nil and incompletePages(book) or {}
+        local previous, part = nil, nil
+        for _, page in ipairs(book.pages) do
+            -- A book in parts: each part's title over its pages, and the parts not read yet before it.
+            if page.part ~= nil and page.part ~= part then
+                if page.part > (part or 0) + 1 then
+                    flow:Add(missingParts(book, (part or 0) + 1, page.part - 1), { font = body,
+                        colour = State.dimmed(values.textColour), gap = gap * 2 + 10, align = ui.AlignMode.CENTRE })
+                end
+                flow:Add(State.highlight(TextClean.escape(book.partFormat:format(page.part)), query), {
+                    font = headingFont, colour = values.accentColour, gap = gap * 2 + 10, align = ui.AlignMode.CENTRE,
+                })
+                part, previous = page.part, nil
+            end
+            if page.number ~= nil and page.number > 0 then
+                local label = "Page " .. page.number
+                if previous ~= nil and previous > 0 and page.number > previous + 1 then
+                    label = "Pages " .. (previous + 1) .. "-" .. (page.number - 1) .. " not read yet  |  " .. label
+                end
+                flow:Add(label, { font = body, colour = State.dimmed(values.textColour), gap = gap * 2 + 10,
+                    align = ui.AlignMode.CENTRE })
+            end
+            previous = page.number
+            for _, paragraph in ipairs(page.paragraphs) do
+                local heading = paragraph.heading == true
+                -- In the game's colours if it had any and the setting keeps them (as the Dialogue tab); each line
+                -- the game broke it into ("\n") a label of its own, straight under the last.
+                local shown = (values.gameColours ~= false and paragraph.markup) or TextClean.escape(paragraph.text)
+                local first = true
+                for line in (shown .. "\n"):gmatch("(.-)\n") do
+                    flow:Add(State.highlight(line, query), {
+                        font = heading and headingFont or body,
+                        colour = heading and values.accentColour or values.textColour,
+                        gap = first and (heading and gap + 6 or gap) or 0,
+                    })
+                    first = false
+                end
+            end
+            if incomplete[page] then
+                flow.y = flow.y + gap * 2 + 10
+                local x = PAD + math.floor((flow:Width() - ICON_SIZE) / 2)
+                local arrow = flow:Sprite(SPRITES.expanded, x, flow.top + flow.y, ICON_SIZE)
+                flow:Tooltip(arrow, INCOMPLETE_TIP)
+                flow.y = flow.y + ICON_SIZE
+            end
+        end
+        -- At the end of the book: a button deleting it from the saved books (the next one read is shown).
+        flow.y = flow.y + gap * 2 + 10
+        local key = shownKey
+        flow:Button("Delete this book", function()
+            History.removeBook(book)
+            places[key] = nil
+            if State.selectedBook == key then State.selectedBook = nil end
+            titleCover.wanted = true -- (the dropdown's box shows the book shown next: titleCover)
+            State.renderSoon("books")
+        end)
+    end
+    if flow:Finish() then return renderBooks() end -- (laid out again for the scrollbar)
+    -- The dropdown, once the page has settled (not again on the pass laid out again for the scrollbar).
     local combo = State.bookCombo
     if combo ~= nil then
         State.suppressBookCombo = true
@@ -184,49 +306,6 @@ local function renderBooks()
             titleCover.hide()
         end
     end
-
-    local flow = State.bookFlow
-    flow:Clear()
-    if blank then
-        -- (the blank page: nothing)
-    elseif book == nil and #History.books > 0 then
-        State.noMatches(flow, State.search.books, "books")
-    elseif book == nil then
-        flow:Add("No books yet. Open a book in game and turn its pages; every page you see is saved here.",
-            { font = body, colour = State.dimmed(values.textColour) })
-    else
-        flow:Add(State.highlight(TextClean.escape(book.title), query),
-            { font = headingFont, colour = values.accentColour, align = ui.AlignMode.CENTRE })
-        local previous = nil
-        for _, page in ipairs(book.pages) do
-            if page.number ~= nil and page.number > 0 then
-                local label = "Page " .. page.number
-                if previous ~= nil and previous > 0 and page.number > previous + 1 then
-                    label = "Pages " .. (previous + 1) .. "-" .. (page.number - 1) .. " not read yet  |  " .. label
-                end
-                flow:Add(label, { font = body, colour = State.dimmed(values.textColour), gap = gap * 2 + 10,
-                    align = ui.AlignMode.CENTRE })
-            end
-            previous = page.number
-            for _, paragraph in ipairs(page.paragraphs) do
-                local heading = paragraph.heading == true
-                flow:Add(State.highlight(TextClean.escape(paragraph.text), query), {
-                    font = heading and headingFont or body,
-                    colour = heading and values.accentColour or values.textColour,
-                    gap = heading and gap + 6 or gap,
-                })
-            end
-        end
-        -- Not every page read: an arrow at the end, its hover saying how to get the rest.
-        if bookIncomplete(book) and SPRITES.expanded ~= nil then
-            flow.y = flow.y + gap * 2 + 10
-            local x = PAD + math.floor((flow:Width() - ICON_SIZE) / 2)
-            local arrow = flow:Sprite(SPRITES.expanded, x, flow.top + flow.y, ICON_SIZE)
-            flow:Tooltip(arrow, INCOMPLETE_TIP)
-            flow.y = flow.y + ICON_SIZE
-        end
-    end
-    if flow:Finish() then return renderBooks() end -- (laid out again for the scrollbar)
 end
 
 BooksTab.bookKeys = bookKeys

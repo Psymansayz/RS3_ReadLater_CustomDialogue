@@ -42,6 +42,8 @@ PersistentDB = { GetStructuredData = function() return nil end, SetStructuredDat
 local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
+    -- (as if capture read the box every frame: the game's box laid under the window every frame)
+    pollCount = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
@@ -51,7 +53,7 @@ package.loaded["src/game/option_buttons"] = {
     covering = function() return covered ~= nil end,
     clear = function() end,
 }
-package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function() end }
+package.loaded["src/ui/number_field"] = { stopAll = function() end, tick = function() end, wrap = function() end }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
@@ -171,6 +173,11 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
         f.GetText = function(self) return self.text end
         return f
     end },
+    SimpleButton = { new = function(parent, text, action)
+      local b = { root = comp(parent), text = text, action = action }
+      b.root.width, b.root.height = 120, 24
+      function b:Destroy() self.destroyed = true end
+      return b end },
     SpriteButton = { new = function(parent, name) return { root = comp(parent), name = name } end },
     Tabs = { new = function() return { GetPage = function(_, i) return pages[i] end, Destroy = function(self) self.destroyed = true end } end } }
 local Settings = require("src/data/settings")
@@ -196,55 +203,8 @@ local function checkboxFor(value)
     for _, item in ipairs(c.items) do if item.value == value then return c, item end end
   end
 end
--- Off to start with (the game's "click-through chatbox" isn't followed).
-assert(reader.clickThroughOn ~= true, "the reader takes clicks by default")
-local box, item = checkboxFor("readerClickThrough")
-assert(box ~= nil and item.selected ~= true, "the checkbox shows it off")
--- Turned on here: the reader lets clicks through.
-box.options.onChange(box, nil, "readerClickThrough", true)
-assert(reader.clickThroughOn == true and Settings.values.readerClickThrough == true, "turned on")
-for _ = 1, 3 do Reader.tick(0.5) end
--- Panels that open and close still take clicks; one that can't would let them through.
-local function panels()
-  local list = {}
-  for _, c in ipairs(pages[1].content.children) do
-    if c.fill and not c.destroyed and c.clickthrough ~= nil and c.rgba == 0xFFFFFF0D then list[#list + 1] = c end
-  end
-  return list
-end
-for _, p in ipairs(panels()) do assert(p.clickthrough == false, "a panel that opens and closes takes clicks") end
-Settings.set("conversationsKept", 0) -- (one conversation, always open: nothing to click)
-Reader.dialogueChanged()
-for _ = 1, 3 do Reader.tick(0.5) end
-local any = false
-for _, p in ipairs(panels()) do any = true assert(p.clickthrough == true, "an always-open panel lets clicks through") end
-assert(any, "a panel drawn")
-Settings.set("conversationsKept", 200)
--- A page with a scrollbar always takes the mouse (the wheel scrolls it, never zooming the camera);
--- one that fits lets clicks through.
-pages[1]._scroll.scrollbarVisible = true
-pages[2]._scroll.scrollbarVisible = false
-Reader.tick(0.05)
-assert(pages[1]._scroll.root.clickthrough == false and pages[1]._scroll.content.clickthrough == false,
-  "a page with a scrollbar takes the mouse")
-assert(pages[2]._scroll.root.clickthrough == true and pages[2]._scroll.content.clickthrough == true,
-  "a page that fits lets clicks through")
-Reader.tick(5)
-assert(pages[1]._scroll.root.clickthrough == false, "and keeps it")
-pages[1]._scroll.scrollbarVisible = false
-Reader.tick(0.05)
-assert(pages[1]._scroll.root.clickthrough == true, "no scrollbar any more: clicks through")
--- The settings say so (in its "i").
-local said = false
-for _, icon in ipairs(infoIcons or {}) do
-  local tip = icon.options and icon.options.tooltip
-  if icon.sprite == "INFO" and tip and tip.text:find("screens with scroll bars", 1, true) then said = true end
-end
-assert(said, "the setting's info explains the scrollbar rule")
--- Clicks not let through the reader: every page takes the mouse.
-box.options.onChange(box, nil, "readerClickThrough", false)
-Reader.tick(0.05)
-assert(pages[1]._scroll.root.clickthrough == false and pages[2]._scroll.root.clickthrough == false, "off: pages take it")
+-- (No "let clicks through the reader" any more: the reader takes clicks; its panels that open and close too.)
+assert(reader.clickThroughOn ~= true, "the reader takes clicks")
 
 -- An empty Dialogue tab: a "nothing here yet" panel, closed for good with its X.
 History.clearDialogue()

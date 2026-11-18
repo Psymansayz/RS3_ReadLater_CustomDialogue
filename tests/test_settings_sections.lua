@@ -42,6 +42,8 @@ PersistentDB = { GetStructuredData = function() return nil end, SetStructuredDat
 local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
+    -- (as if capture read the box every frame: the game's box laid under the window every frame)
+    pollCount = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
@@ -51,7 +53,7 @@ package.loaded["src/game/option_buttons"] = {
     covering = function() return covered ~= nil end,
     clear = function() end,
 }
-package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function() end }
+package.loaded["src/ui/number_field"] = { stopAll = function() end, tick = function() end, wrap = function() end }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
@@ -198,13 +200,19 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
     TextField = { new = function(parent, o)
         local f = { root = comp(parent), o = o, text = o.text or "" }
         f.GetText = function(self) return self.text end
+        f.Destroy = function(self) self.destroyed = true end
         f.type = function(self, text) self.text = text o.onChange(self, "CHANGE", text) end
         f.enter = function(self) o.onSubmit(self, self.text) end
         fields[#fields + 1] = f
         return f
     end },
+    SimpleButton = { new = function(parent, text, action)
+      local b = { root = comp(parent), text = text, action = action }
+      b.root.width, b.root.height = 120, 24
+      function b:Destroy() self.destroyed = true end
+      return b end },
     SpriteButton = { new = function(parent, name, action, o)
-        local b = { root = comp(parent), name = name, action = action, o = o }
+        local b = { root = comp(parent), name = name, action = action, o = o, Destroy = function(self) self.destroyed = true end }
         buttons[#buttons + 1] = b
         return b
     end }, Tooltip = { attach = function() return nil end },
@@ -217,7 +225,6 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
 local Settings = require("src/data/settings")
 Settings.load()
 Settings.values.activeDialogueWindow = false -- (written when this defaulted to off)
-Settings.values.readerClickThrough = true -- "let clicks through the reader" on
 local History = require("src/data/history")
 History.load("x")
 History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
@@ -262,7 +269,7 @@ local before, headersBefore = #checkboxes + 1, #headers + 1
 header("Interfaces").options.onToggle(header("Interfaces"), true)
 assert(not has("separateDialogue", before), "not made again inside the click")
 Reader.tick(0.1)
-assert(has("separateDialogue", before) and has("readerClickThrough", before), "Interfaces' settings")
+assert(has("separateDialogue", before), "Interfaces' settings")
 assert(has("activeDialogueWindow", before) and has("activeWindowAlways", before),
     "the current dialogue window in Interfaces")
 assert(not has("chatHeadPanels", before) and not has("captureDialogue", before), "not the other categories'")

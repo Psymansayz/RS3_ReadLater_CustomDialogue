@@ -29,6 +29,7 @@ statics[6] = comp({ staticID = 6, type = LABEL, content = "Yes", x = 10, y = 2, 
 statics[33] = comp({ staticID = 33, type = LABEL, content = "No", x = 10, y = 90, width = 280, height = 14 }, box)
 id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
 function ui.Interfaces:GetComponent(i, s) if i == "game area" then return screen end return i == 1188 and statics[s] or nil end
+require("tests/interface_names") -- (the game's interface ids by name)
 local B = require("src/game/option_buttons")
 B.enabled = true
 local line = { options = { "Yes", "No" } }

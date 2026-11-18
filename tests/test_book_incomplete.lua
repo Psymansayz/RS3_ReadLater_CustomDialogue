@@ -43,6 +43,8 @@ PersistentDB = { GetStructuredData = function() return nil end, SetStructuredDat
 local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
+    -- (as if capture read the box every frame: the game's box laid under the window every frame)
+    pollCount = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
@@ -52,7 +54,7 @@ package.loaded["src/game/option_buttons"] = {
     covering = function() return covered ~= nil end,
     clear = function() end,
 }
-package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function() end }
+package.loaded["src/ui/number_field"] = { stopAll = function() end, tick = function() end, wrap = function() end }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
@@ -184,6 +186,11 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
         fields[#fields + 1] = f
         return f
     end },
+    SimpleButton = { new = function(parent, text, action)
+      local b = { root = comp(parent), text = text, action = action }
+      b.root.width, b.root.height = 120, 24
+      function b:Destroy() self.destroyed = true end
+      return b end },
     SpriteButton = { new = function(parent, name, action, o)
         local b = { root = comp(parent), name = name, action = action, o = o }
         buttons[#buttons + 1] = b
@@ -197,7 +204,6 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
     end } }
 local Settings = require("src/data/settings")
 Settings.load()
-Settings.values.readerClickThrough = true -- "let clicks through the reader" on
 local History = require("src/data/history")
 History.load("x")
 History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
@@ -216,7 +222,7 @@ History.setBookPage("Note", 0, { { text = "A single note." } })
 History.setBookPage("Late", 3, { { text = "Page three." } })
 History.setBookPage("Late", 4, { { text = "Page four." } })
 History.setBookPage("Gappy", 1, { { text = "One." } })
-History.setBookPage("Gappy", 2, { { text = "Two." } })
+History.setBookPage("Gappy", 2, { { text = "Two." } }, true) -- (its arrow showing, page 3 then skipped)
 History.setBookPage("Gappy", 5, { { text = "Five." } })
 History.setBookPage("Gappy", 6, { { text = "Six." } })
 History.setBookPage("Short", 1, { { text = "Begin." } }, true) -- (its next page arrow showing)
@@ -236,7 +242,7 @@ combo.root.x, combo.root.y, combo.root.width, combo.root.height = 12, 10, 300, 3
 local labels = {}
 for _, e in ipairs(combo.entries) do labels[e.label] = true end
 assert(labels["Full"] and labels["Note"], "complete books as they are")
-assert(labels["Gappy (incomplete)"], "a gap in the pages: incomplete")
+assert(labels["Gappy (incomplete)"], "a page read with its arrow showing, the next one not read: incomplete")
 assert(labels["Late"], "starting past page 1 isn't counted (books always open at page 1)")
 assert(labels["Short (incomplete)"], "more pages after the last read (the arrow was showing): incomplete")
 local page = pages[2]
@@ -261,11 +267,12 @@ local found = arrows()
 assert(#found == 1, "an arrow: " .. #found)
 local tip = tipOn(found[1])
 assert(tip and tip:find("flip through all", 1, true), "its tip: " .. tostring(tip))
-local lowest = 0
-for _, c in ipairs(page.content.children) do
-    if not c.destroyed and type(c.content) == "string" and c.y > lowest then lowest = c.y end
+local function textY(s)
+    for _, c in ipairs(page.content.children) do
+        if not c.destroyed and c.content == s then return c.y end
+    end
 end
-assert(found[1].y > lowest, "below the text")
+assert(found[1].y > textY("Two.") and found[1].y < textY("Five."), "just after the page it's for (page 2)")
 -- The title laid over the dropdown says so too.
 local cover
 for i = #ui.madeTexts, 1, -1 do
@@ -297,4 +304,80 @@ frames(2)
 labels = {}
 for _, e in ipairs(combo.entries) do labels[e.label] = true end
 assert(labels["Short"], "re-reading an early page doesn't make it incomplete again")
+-- A title naming a part ("... page 2", "... (Part 3)", any case): split into the book's title, the part, and the
+-- title any part has.
+local base, part, format = History._splitPart("Behemoth Notes (Part 3)")
+assert(base == "Behemoth Notes" and part == 3 and format == "Behemoth Notes (Part %d)", "(Part 3): " .. tostring(format))
+base, part, format = History._splitPart("Custodian's log page 12")
+assert(base == "Custodian's log" and part == 12 and format == "Custodian's log page %d", "page 12: " .. tostring(format))
+assert(History._splitPart("A journal page") == nil and History._splitPart("Page 2") == nil, "not parts")
+-- A book in parts: one book under the title without the part (whatever item each part was read from), each
+-- part's title over its pages, and the parts not read yet noted where they're missing (parts start at 1).
+local _, key = History.setBookPage("Custodian's log page 2", 1, { { text = "Prison log." } }, false, "obj:1")
+History.setBookPage("Custodian's log page 4", 1, { { text = "Page four, one." } }, false, "obj:2")
+History.setBookPage("Custodian's log page 4", 2, { { text = "Page four, two." } }, false, "obj:2")
+assert(key == "Custodian's log", "one book, by the title without the part: " .. tostring(key))
+local count = 0
+for _, book in ipairs(History.books) do if book.title == "Custodian's log" then count = count + 1 end end
+assert(count == 1, "the parts in one book: " .. count)
+Reader.bookChanged(key)
+frames(2)
+local function shownInOrder()
+    local texts = {}
+    for _, c in ipairs(page.content.children) do
+        if not c.destroyed and type(c.content) == "string" and c.content ~= "" then texts[#texts + 1] = c.content end
+    end
+    return table.concat(texts, " | ")
+end
+local text = shownInOrder()
+local function at(s) return text:find(s, 1, true) or math.huge end
+assert(at("Custodian's log page 1 not read yet") < at("Custodian's log page 2 |") and at("Custodian's log page 2 |") < at("Prison log.")
+    and at("Prison log.") < at("Custodian's log page 3 not read yet") and at("Custodian's log page 3 not read yet")
+    < at("Custodian's log page 4 |") and at("Custodian's log page 4 |") < at("Page four, two."), "parts in order: " .. text)
+labels = {}
+for _, e in ipairs(combo.entries) do labels[e.label] = true end
+assert(labels["Custodian's log"] and not labels["Custodian's log (incomplete)"],
+    "parts not read yet: not incomplete (they may not be the player's yet)")
+-- A part read with its arrow showing, its next page not read: incomplete.
+History.setBookPage("Custodian's log page 2", 2, { { text = "More of two." } }, true, "obj:1")
+Reader.bookChanged(key)
+frames(2)
+labels = {}
+for _, e in ipairs(combo.entries) do labels[e.label] = true end
+assert(labels["Custodian's log (incomplete)"], "a part's arrow showing: incomplete")
+-- Its arrow just after that part's page, not at the end of the book; another part's too: an arrow each.
+local function yOf(s)
+    for _, c in ipairs(page.content.children) do
+        if not c.destroyed and c.content == s then return c.y end
+    end
+end
+local partArrows = arrows()
+assert(#partArrows == 1 and partArrows[1].y > yOf("More of two.") and partArrows[1].y < yOf("Custodian's log page 4"),
+    "after the page it's for: " .. #partArrows)
+History.setBookPage("Custodian's log page 4", 2, { { text = "Page four, two." } }, true, "obj:2")
+Reader.bookChanged(key)
+frames(2)
+partArrows = arrows()
+assert(#partArrows == 2 and partArrows[2].y > yOf("Page four, two."), "two parts not finished: two arrows: " .. #partArrows)
+History.setBookPage("Custodian's log page 4", 3, { { text = "Page four, three." } }, false, "obj:2")
+History.setBookPage("Custodian's log page 2", 3, { { text = "The rest of two." } }, false, "obj:1")
+History.setBookPage("Custodian's log page 1", 1, { { text = "The first." } }, false, "obj:3")
+History.setBookPage("Custodian's log page 3", 1, { { text = "The third." } }, false, "obj:4")
+Reader.bookChanged(key)
+frames(2)
+labels = {}
+for _, e in ipairs(combo.entries) do labels[e.label] = true end
+assert(labels["Custodian's log"] and not shownInOrder():find("not read yet", 1, true), "every part read: none noted")
+-- The game's colours shown (with "keep the game's colours" on), and each line the game broke a paragraph into a
+-- label of its own.
+History.setBookPage("Coloured", 1, { { text = "A red word.\nThe next line.", markup = "A <col=ff0000>red</col> word.\nThe next line." } })
+Reader.bookChanged("Coloured")
+frames(2)
+text = shownInOrder()
+assert(text:find("A <col=ff0000>red</col> word. | The next line.", 1, true), "colours and line breaks: " .. text)
+Settings.values.gameColours = false
+Reader.bookChanged("Coloured")
+frames(2)
+assert(shownInOrder():find("A red word. | The next line.", 1, true), "the setting off: plain: " .. shownInOrder())
+Settings.values.gameColours = true
 print("ok")

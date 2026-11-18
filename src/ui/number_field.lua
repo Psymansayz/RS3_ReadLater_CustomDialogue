@@ -32,6 +32,12 @@ function NumberField.tick(deltaSecs)
     end
 end
 
+-- Every hold let go: the windows holding the boxes are being destroyed, and an arrow held down then would
+-- otherwise keep repeating on a box that's gone (its mouse leaving or release never comes).
+function NumberField.stopAll()
+    repeaters = {}
+end
+
 local function shade(colour, factor)
     return Vector4.new(colour.x * factor, colour.y * factor, colour.z * factor, colour.w)
 end
@@ -126,7 +132,7 @@ local function button(parent, options)
 end
 
 -- Adds the number box to a PrettyUI page (a text field the page places, options.width x options.height).
--- options: value, min, max, maxLength, onChange(number). Returns { getValue, up, down }.
+-- options: value, min, max, maxLength, onChange(number). Returns { up, down } (its arrows).
 -- Workaround: the game's input field shows a numeric field's non-digit content as 0 and can't be relied
 -- on to filter; so the field takes any text and the digits are picked out of it.
 function NumberField.wrap(page, options)
@@ -184,8 +190,6 @@ function NumberField.wrap(page, options)
     self.up = arrow("^", 0, 1)
     self.down = arrow("v", halfHeight, -1)
     updateArrows()
-
-    self.getValue = function() return current end
     return self
 end
 

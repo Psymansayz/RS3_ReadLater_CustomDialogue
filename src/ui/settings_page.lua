@@ -330,12 +330,22 @@ local function buildSettings(page)
             end)
     end
     local headsOpen = section("heads", "Chat heads")
+    -- Not with the game's full-screen dialogue boxes, which show their own chat heads: greyed out and unticked
+    -- meanwhile (the setting itself kept), the rest hidden.
+    local fullScreen = values.gameFullScreenDialogue == true
     if headsOpen then
-        settingCheckbox("Show chat heads during dialogue", "chatHeadPanels", values.chatHeadPanels, nil,
-            function() sections.pending = true end) -- the page made again: the rest shown only with this on
+        checkbox({ { text = "Show chat heads during dialogue", value = "chatHeadPanels",
+            selected = values.chatHeadPanels and not fullScreen } }, {
+            disabled = fullScreen,
+            onChange = function(_, _, _, on)
+                Settings.set("chatHeadPanels", on)
+                sections.pending = true -- the page made again: the rest shown only with this on
+            end,
+        }, fullScreen and "Not available while the game uses its full screen dialogue boxes, which show their "
+            .. "own chat heads." or nil)
     end
     -- The rest of the chat head settings only matter with the heads shown.
-    if headsOpen and values.chatHeadPanels then
+    if headsOpen and values.chatHeadPanels and not fullScreen then
         State.settingsControls.headsAlways = checkbox({
             { text = "Always show the NPC chat head panel", value = "chatHeadsAlwaysNpc",
                 selected = values.chatHeadsAlwaysNpc },
@@ -391,14 +401,12 @@ local function buildSettings(page)
         }, {
             onChange = function(_, _, changedValue, selected)
                 Settings.set(changedValue, selected)
+                Reader.targetChanged()
                 State.requestRenderAll()
             end,
         }, "Shows the dialogue box's current line in a window of its own, titled with who is speaking, while a "
             .. "dialogue is going on. With Replace native dialogue UI on, pick options and continue in that window "
             .. "instead. \"Always show that window\" keeps it up with no dialogue, so you can move and resize it.")
-        settingCheckbox("Let clicks through the reader", "readerClickThrough", State.readerClickThrough(),
-            "Clicks on the reader reach the game. Will not work on screens with scroll bars due to implementation "
-            .. "limitations.", Reader.clickThroughChanged)
     end
     if section("captured", "Transcribed text") then
         -- Each kind of text, with what it captures in its "i".
@@ -450,6 +458,18 @@ local function buildSettings(page)
                 end,
             }, explanation)
         end
+        page:AddTitle("Shown on the Dialogue tab")
+        checkbox({
+            { text = "Game messages", value = "showMessages", selected = values.showMessages },
+            { text = "Narration", value = "showNarration", selected = values.showNarration },
+            { text = "Chatbox dialogue", value = "showChatbox", selected = values.showChatbox },
+        }, {
+            onChange = function(_, _, changedValue, on)
+                Settings.set(changedValue, on)
+                State.requestRenderAll()
+            end,
+        }, "Which kinds of saved conversation the Dialogue tab shows. Hidden ones are still saved, and searching "
+            .. "finds them.")
         page:AddTitle("History")
         settingCheckbox("Newest at the top", "newestOnTop", values.newestOnTop,
             "Reverses the order of the saved dialogue transcripts: the newest conversations (and lines) at the top "
@@ -502,6 +522,7 @@ local function buildSettings(page)
             onChange = function(_, _, changedValue, selected)
                 Settings.set(changedValue, selected)
                 OptionButtons.enabled = selected
+                Reader.targetChanged()
                 -- Turned on: dialogue, game messages and narration captured too (they can't be off meanwhile;
                 -- their checkboxes greyed out).
                 if selected then

@@ -20,6 +20,7 @@ ChatHeads.enabled = true
 ChatHeads.alwaysVisible = { npc = false, player = false } -- kind -> shown even when nobody is talking
 ChatHeads.onClosed = nil -- function(kind): a panel closed with its X
 ChatHeads.followScreen = false -- the heads turned by where their panel is on screen, not by the game's angle
+ChatHeads.inCutscene = false -- a cutscene playing: a panel stays only while its side talks in a dialogue box
 -- Debug hooks (set only in debug builds by src/debug/debug.lua): log(message).
 ChatHeads.debug = nil
 
@@ -61,7 +62,19 @@ end
 local function show(panel)
     if panel.shown then return end
     panel.shown = true
-    panel.window:Show()
+    if not panel.suspended then panel.window:Show() end
+end
+
+-- During a cutscene a panel stays up only while its side is talking in a dialogue box (the heads it copies);
+-- kept up with nobody talking ("always show"), it's hidden till the cutscene ends. panel.shown stays what the
+-- panel would show, so it carries on as before after; panel.suspended: hidden for the cutscene.
+local function followCutscene(panel)
+    local suspended = ChatHeads.inCutscene and not panel.talking
+    if suspended == (panel.suspended == true) then return end
+    panel.suspended = suspended
+    if panel.shown then
+        if suspended then panel.window:Hide() else panel.window:Show() end
+    end
 end
 
 -- PrettyUI's panels have no close button: a small X in the top right corner, inside the border, closes the
@@ -125,7 +138,7 @@ local function applyTransparency(panel, kind)
 end
 
 local function create(kind)
-    -- Always the game area (no key): the panels move to another layer only by a rebuild.
+    -- Always the game area (no key): never above the game's own interfaces.
     local parent = WindowStyle.parentLayer()
     local info = KINDS[kind]
     -- Where it was left, or beside the reader (Settings.headRect).
@@ -450,6 +463,8 @@ function ChatHeads.tick(dt, boxShown)
             end
         end
     end
+    -- (a cutscene: only the panels of a side talking in a dialogue box stay up)
+    for _, panel in pairs(panels) do followCutscene(panel) end
     for kind, panel in pairs(panels) do
         if panel.shown then
             Settings.trackWindow(KINDS[kind].setting, panel.window.root)

@@ -42,6 +42,8 @@ PersistentDB = { GetStructuredData = function() return nil end, SetStructuredDat
 local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
+    -- (as if capture read the box every frame: the game's box laid under the window every frame)
+    pollCount = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
@@ -51,7 +53,7 @@ package.loaded["src/game/option_buttons"] = {
     covering = function() return covered ~= nil end,
     clear = function() end,
 }
-package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function() end }
+package.loaded["src/ui/number_field"] = { stopAll = function() end, tick = function() end, wrap = function() end }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
@@ -182,6 +184,11 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
         fields[#fields + 1] = f
         return f
     end },
+    SimpleButton = { new = function(parent, text, action)
+      local b = { root = comp(parent), text = text, action = action }
+      b.root.width, b.root.height = 120, 24
+      function b:Destroy() self.destroyed = true end
+      return b end },
     SpriteButton = { new = function(parent, name, action, o)
         local b = { root = comp(parent), Destroy = function() end, name = name, action = action, o = o }
         buttons[#buttons + 1] = b
@@ -195,7 +202,6 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
     end } }
 local Settings = require("src/data/settings")
 Settings.load()
-Settings.values.readerClickThrough = true -- "let clicks through the reader" on
 local History = require("src/data/history")
 History.load("x")
 History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)

@@ -54,6 +54,7 @@ function ui.Interfaces:GetComponent(i, s)
   return i == 1188 and statics[s] or nil
 end
 
+require("tests/interface_names") -- (the game's interface ids by name)
 local B = require("src/game/option_buttons")
 B.enabled = true
 local line = { options = options }

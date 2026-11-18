@@ -82,16 +82,6 @@ W.setCloseHidden(win, true)
 win.closeButton = closeButton
 assert(win.titleRight.spriteID == 2, "no X to hide: left alone")
 print("ok")
--- A window letting clicks through: its frame, background and scroll area, not its controls; then back
--- as it was.
-W.setClickThrough(win, true)
-assert(win.root.clickthrough and win.background.clickthrough and win.titleCentre.clickthrough and win._scroll.root.clickthrough
-  and win.content.clickthrough, "lets clicks through")
-assert(win.closeButton.clickthrough == false and win.titleDrag.clickthrough == false and win._scroll.track.clickthrough == false,
-  "its controls still take them")
-W.setClickThrough(win, false)
-assert(not win.root.clickthrough and not win.background.clickthrough and not win.content.clickthrough, "back as it was")
-print("ok click-through")
 -- A NIS panel (PrettyUI 1.4.0): what's asked is applied again each time PrettyUI lays it out.
 local function stubWindow(_, o)
   local w = { root = { hidden = false, clickthrough = false }, closeButton = { hidden = false },
@@ -103,15 +93,6 @@ end
 local panel = require("tests/nis_stub")(stubWindow).new(nil, { id = "test:panel" })
 panel.locked = false
 W.attachPanel(panel)
-W.setClickThrough(panel, true)
-assert(panel.root.clickthrough and panel.surface.background.clickthrough and panel.content.clickthrough,
-  "clicks go through")
-panel.locked = true
-panel:_LayoutBody() panel:_SyncChrome() -- (PrettyUI on the interface locked)
-assert(panel.root.clickthrough and panel.surface.background.clickthrough, "still, after PrettyUI's own layout")
-W.setClickThrough(panel, false)
-assert(not panel.root.clickthrough and not panel.content.clickthrough,
-  "back as PrettyUI lays it out, its content's clicks as they were")
 panel:_SetBackgroundTransparency(0.4)
 assert(panel.transparency == 0.4, "follows the game's transparency")
 W.setOpaque(panel, true)
@@ -128,8 +109,4 @@ panel:_SyncChrome()
 assert(panel.closeButton.hidden, "still none after PrettyUI shows its header again")
 W.setCloseHidden(panel, false)
 assert(not panel.closeButton.hidden, "X back")
-W.setClickThrough(panel, true)
-panel:Hide()
-panel:Show() -- (its content made again: a new one)
-assert(panel.content.clickthrough, "new content lets clicks through too")
 print("ok nis")

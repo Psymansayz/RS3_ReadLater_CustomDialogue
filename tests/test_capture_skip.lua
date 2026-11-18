@@ -17,6 +17,7 @@ id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BU
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 local nameReads = 0
 Player = { GetEntity = function() nameReads = nameReads + 1 return { displayName = "Hero" } end }
+require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local lines, pages = {}, {}
 C.onLine = function(line) lines[#lines + 1] = line end

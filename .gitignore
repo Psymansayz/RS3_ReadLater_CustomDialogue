@@ -3,3 +3,6 @@ temp
 
 # The hand-off note stays untracked (the rsplugin skill: state of the work, what to test)
 HANDOFF.md
+
+# The list of the game's interface names written out from the dev interface log, to look through
+temp2

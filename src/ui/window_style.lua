@@ -6,8 +6,8 @@
 --   * background opacity follows the game's interface transparency setting (PrettyUI's own), except
 --     while a window is kept opaque (WindowStyle.setOpaque), and for plain panels, which have their own
 --     (WindowStyle.setPanelTransparency);
---   * optionally click-through, all but their contents and controls; a plain panel optionally more
---     transparent, up to invisible (the chat head panels).
+--   * a plain panel optionally click-through, all but its contents and controls, and more transparent, up
+--     to invisible (the chat head panels).
 -- PrettyUI 1.4.0 does the rest itself: the game's "lock interface" setting, showing and hiding, and raising
 -- the title drag area and resize handles with the window. NIS panels also keep their own places, docking
 -- and whether they're enabled (by id), and have a ribbon button each.
@@ -17,7 +17,7 @@
 
 local WindowStyle = {}
 
-local windows = setmetatable({}, { __mode = "k" }) -- window -> { opaque, ghost, saved, clickThrough, clickSaved }
+local windows = setmetatable({}, { __mode = "k" }) -- window -> { opaque, closeHidden, ghost, clickThrough... }
 
 -- The smallest a window can be made: its frame (PrettyUI 1.2.0's): its two 16-wide corners across, its
 -- 32-high title bar and 8-high bottom border down, and at least 30 of contents (MIN_CONTENT). (Left out,
@@ -79,47 +79,28 @@ local function applyPlainGhost(panel, state, on)
     end
 end
 
--- NIS panels (PrettyUI.NisPanel: the separate Dialogue and Books windows). PrettyUI
--- sets their frame's parts again whenever it lays a panel out (resized, the interface locked or unlocked,
--- its content mounted, the game's transparency changed), so what's asked here is applied again after each
--- of those, by wrapping those methods on the panel (wrapPanel). Turned off, PrettyUI lays the panel out
--- again itself.
-local NIS_SURFACE = { "background", "top", "bottom", "left", "right", "topLeft", "topRight", "bottomLeft",
-    "bottomRight" }
-local NIS_FRAME = { "headerLeft", "headerRight", "headerTop", "headerFill", "tabBackground", "closeButton" }
-local NIS_HITS = { "bottomLeftHit", "bottomRightHit", "bottomHit" }
-local NIS_SCROLL = { "root", "viewport", "content" }
-
+-- NIS panels (PrettyUI.NisPanel: the separate Dialogue and Books windows). PrettyUI sets their frame's
+-- parts again whenever it lays a panel out (resized, the interface locked or unlocked, the game's
+-- transparency changed), so what's asked here (the X hidden, kept opaque) is applied again after each of
+-- those, by wrapping those methods on the panel (wrapPanel). Turned off, PrettyUI lays the panel out again
+-- itself.
 local function reapplyPanel(panel, state)
     if panel.root == nil then return end -- (destroyed)
     if state.closeHidden then
         panel.closeButton.hidden = true
         panel.closeButton.enabled = false
     end
-    if state.clickThrough then
-        panel.root.clickthrough = true
-        for _, name in ipairs(NIS_SURFACE) do panel.surface[name].clickthrough = true end
-        for _, name in ipairs(NIS_HITS) do panel[name].clickthrough = true end
-        if panel._scroll ~= nil then
-            for _, name in ipairs(NIS_SCROLL) do panel._scroll[name].clickthrough = true end
-        end
-    end
 end
 
--- PrettyUI lays the panel out again, from scratch: frame, header and content as it has them, and then
--- what's asked here. (Its content's scroll parts aren't set by its layout: put back from what they were.)
+-- PrettyUI lays the panel out again, from scratch: frame and header as it has them, and then what's asked
+-- here.
 local function relayPanel(panel, state)
-    local scroll = panel._scroll
-    if scroll ~= nil and state.scrollSaved ~= nil and state.scrollSaved.scroll == scroll
-        and not state.clickThrough then
-        for _, name in ipairs(NIS_SCROLL) do scroll[name].clickthrough = state.scrollSaved[name] end
-    end
     panel:_LayoutBody()
     panel:_SyncChrome()
 end
 
 local function wrapPanel(panel, state)
-    local layoutBody, syncChrome, syncContent = panel._LayoutBody, panel._SyncChrome, panel._SyncContent
+    local layoutBody, syncChrome = panel._LayoutBody, panel._SyncChrome
     local setTransparency = panel._SetBackgroundTransparency
     panel._LayoutBody = function(self, ...)
         layoutBody(self, ...)
@@ -127,15 +108,6 @@ local function wrapPanel(panel, state)
     end
     panel._SyncChrome = function(self, ...)
         syncChrome(self, ...)
-        reapplyPanel(self, state)
-    end
-    panel._SyncContent = function(self, ...)
-        syncContent(self, ...)
-        local scroll = self._scroll
-        if scroll ~= nil and (state.scrollSaved == nil or state.scrollSaved.scroll ~= scroll) then
-            state.scrollSaved = { scroll = scroll }
-            for _, name in ipairs(NIS_SCROLL) do state.scrollSaved[name] = scroll[name].clickthrough end
-        end
         reapplyPanel(self, state)
     end
     -- Kept opaque (setOpaque): the game's transparency remembered, but not used meanwhile.
@@ -174,20 +146,15 @@ end
 
 -- A newly created window takes on the shared behaviour.
 function WindowStyle.attach(window)
-    windows[window] = { opaque = false, ghost = false, clickThrough = false, closeHidden = false }
+    windows[window] = { opaque = false, closeHidden = false }
     window:SetUseNativeTransparency(true)
 end
 
 -- A newly created NIS panel likewise (it follows the game's transparency itself).
 function WindowStyle.attachPanel(panel)
-    local state = { nis = true, opaque = false, clickThrough = false, closeHidden = false,
-        transparency = 1 - panel.transparencyScale }
+    local state = { nis = true, opaque = false, closeHidden = false, transparency = 1 - panel.transparencyScale }
     windows[panel] = state
     wrapPanel(panel, state)
-    if panel._scroll ~= nil then -- (its content already mounted: its scroll parts as PrettyUI made them)
-        state.scrollSaved = { scroll = panel._scroll }
-        for _, name in ipairs(NIS_SCROLL) do state.scrollSaved[name] = panel._scroll[name].clickthrough end
-    end
 end
 
 -- A newly created plain panel likewise, but for the game's transparency setting: a plain panel doesn't follow
@@ -243,36 +210,22 @@ function WindowStyle.detach(window)
     windows[window] = nil
 end
 
--- A window's own parts letting clicks through to the game (or taking them again): its frame and
--- background and its scroll area. Its controls (title drag, close button, scroll bar, a plain panel's
--- resize edges) and whatever is in it keep their own. What each part was is kept, to put back. (A plain
--- panel's frame lets clicks through already; its scroll area has a switch of its own.)
-local CLICK_THROUGH_PARTS = {
-    "root", "background", "leftBorder", "rightBorder", "bottomBorder", "bottomLeft", "bottomRight",
-    "titleLeft", "titleCentreLeft", "titleCentre", "titleCentreRight", "titleRight", "titleText",
-}
-local CLICK_THROUGH_SCROLL = { "root", "viewport", "content" }
+-- A plain panel's own parts letting clicks through to the game (or taking them again): its background, its
+-- contents' area and its scroll area (a switch of its own). Its frame lets clicks through already; its
+-- controls (resize edges, close button) and whatever is in it keep their own. What each part was is kept, to
+-- put back.
 local PLAIN_CLICK_THROUGH = { "root", "background", "container" }
 
-function WindowStyle.setClickThrough(window, on)
-    local state = windows[window]
+function WindowStyle.setClickThrough(panel, on)
+    local state = windows[panel]
     if state.clickThrough == on then return end
-    if state.nis then
-        state.clickThrough = on
-        return relayPanel(window, state)
-    end
-    if state.plain then window.dock.scroll:SetClickthrough(on) end
+    panel.dock.scroll:SetClickthrough(on)
     if on then
         local saved = {}
-        local function letThrough(component)
+        for _, name in ipairs(PLAIN_CLICK_THROUGH) do
+            local component = panel.dock[name]
             saved[component] = component.clickthrough == true
             component.clickthrough = true
-        end
-        if state.plain then
-            for _, name in ipairs(PLAIN_CLICK_THROUGH) do letThrough(window.dock[name]) end
-        else
-            for _, name in ipairs(CLICK_THROUGH_PARTS) do letThrough(window[name]) end
-            for _, name in ipairs(CLICK_THROUGH_SCROLL) do letThrough(window._scroll[name]) end
         end
         state.clickSaved = saved
     else

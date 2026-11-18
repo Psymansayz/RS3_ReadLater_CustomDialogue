@@ -21,6 +21,8 @@ State.closeLocked = nil     -- the window whose X is hidden while the game's dia
 State.openTabKey = "dialogue" -- the reader's tab shown (kept when it's made again)
 State.wantOpen = false       -- the reader should be open (made again when it can be)
 State.readerClosed = false   -- its last tab closed while a tab's own panel stays open: only the reader hidden
+State.inCutscene = false     -- a cutscene playing: the windows hidden but the one needed (Reader.hiddenForCutscene)
+State.madeOnTop = nil        -- the key of the window made to be on top (Reader.targetChanged), nil for none
 State.sinceOpenAttempt = State.OPEN_RETRY
 State.layoutPending = false  -- a tab made separate or put back, or closed: the windows made again on the next frame
 State.rebuildAllPending = false -- settings restored: every window (the chat head panels too) made again next frame
@@ -142,47 +144,6 @@ local function npcColour(name)
     return hsvColour(nameHue(name:lower()), NAME_SATURATION, NAME_VALUE)
 end
 Reader.npcColour = npcColour -- for tests
-
--- Clicks and the mouse wheel
-
--- Clicks through the reader to the game ("let clicks through the reader"), but on its panels that open
--- and close and its controls.
-local function readerClickThrough()
-    return Settings.values.readerClickThrough == true
-end
-
--- The reader's own parts let clicks through, or take them again (its tab pages: tickPageInput).
--- A separate window's scroll area is also its page's, so the pages' last setting is forgotten here and
--- set again on the next frame.
-local function applyClickThrough()
-    if State.window == nil then return end
-    WindowStyle.setClickThrough(State.window, readerClickThrough())
-    for _, own in pairs(State.separate) do WindowStyle.setClickThrough(own.window, readerClickThrough()) end
-    for _, page in pairs(State.pages) do page.letThrough = nil end
-end
-
--- Every frame while the reader is up: a tab page with a scrollbar always takes the mouse, so the wheel
--- over it scrolls it and never zooms the camera; one that fits lets clicks through with the rest of the
--- reader. A page clicks are being let through to the game's dialogue buttons on (State.passThrough) is
--- left as that has it (and put back as tickPageInput left it when that stops). page.letThrough: what
--- was set last.
--- Limitation: the game has one switch for clicks and the wheel together, and the wheel can't be caught
--- before it acts (the first notch would always zoom), so a page can't let one through and keep the other.
-local function tickPageInput()
-    if State.window == nil then return end
-    local through = readerClickThrough()
-    local passing = State.passThrough ~= nil and State.passThrough.flow.page or nil
-    for _, page in pairs(State.pages) do
-        if page ~= passing then
-            local scroll = page._scroll
-            local let = through and not scroll.scrollbarVisible
-            if page.letThrough ~= let then
-                page.letThrough = let
-                scroll.root.clickthrough, scroll.viewport.clickthrough, scroll.content.clickthrough = let, let, let
-            end
-        end
-    end
-end
 
 local function activeWindowOn()
     return Settings.values.activeDialogueWindow == true
@@ -330,7 +291,6 @@ State.TAB_ROW = TAB_ROW
 State.TITLE_BAR = TITLE_BAR
 State.TOOLTIP_WIDTH = TOOLTIP_WIDTH
 State.activeWindowOn = activeWindowOn
-State.applyClickThrough = applyClickThrough
 State.bindWheel = bindWheel
 State.dimmed = dimmed
 State.highlight = highlight
@@ -339,14 +299,12 @@ State.liveTarget = liveTarget
 State.separateShown = separateShown
 State.noMatches = noMatches
 State.npcColour = npcColour
-State.readerClickThrough = readerClickThrough
 State.refreshScroll = refreshScroll
 State.renderSoon = renderSoon
 State.requestRenderAll = requestRenderAll
 State.searchText = searchText
 State.shifted = shifted
 State.textStyle = textStyle
-State.tickPageInput = tickPageInput
 State.viewArea = viewArea
 
 return State

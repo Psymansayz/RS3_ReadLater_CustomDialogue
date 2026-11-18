@@ -2,11 +2,16 @@
 --
 -- conversations: oldest first, each { id, title, lines = { line... } }
 --   line: { role = "npc" | "player" | "narration" | "choice", speaker, text, options }
--- books: most recently read first, each { id, title, source, pages = { { number, paragraphs, more }... } }
+-- books: most recently read first, each { id, title, source, partFormat, pages = { { number, paragraphs, more,
+--   part }... } }
+--   (a book in parts, "Custodian's log page 2", "Behemoth Notes (Part 3)": one book under the title without the
+--   part, its pages in part order, each page's part kept (part), and partFormat the title a part has, with
+--   "%d" for its number; nil for a book in one part)
 --   (source: what it was opened from, "obj:<id>" / "loc:<id>", nil if not known: books of the same title
 --   from different things are kept apart)
 --   (more: the book went on past that page when it was read, its next page arrow showing; nil if unknown)
---   paragraph: { text, heading }
+--   paragraph: { text, heading, markup } (text: "\n" where the game broke the line; markup: the same with the
+--   game's colours, nil without any)
 -- (No times: the game's Lua has no clock a plugin can read. GitHub issue #4.)
 --
 -- Saved as one entry per conversation and per book, plus an index listing them in order, so a save
@@ -21,7 +26,7 @@ local History = {}
 
 local KEY_PREFIX = "history:"
 local SAVE_DELAY = 3.0
-local MAX_LINES_PER_CONVERSATION = 300
+local MAX_LINES_PER_CONVERSATION = 500 -- (longer only by looping a dialogue on purpose)
 local MAX_BOOKS = 200
 
 History.conversations = {}
@@ -202,7 +207,9 @@ end
 local function samePage(a, b)
     if #a ~= #b then return false end
     for i = 1, #a do
-        if a[i].text ~= b[i].text or (a[i].heading == true) ~= (b[i].heading == true) then return false end
+        if a[i].text ~= b[i].text or a[i].markup ~= b[i].markup or (a[i].heading == true) ~= (b[i].heading == true) then
+            return false
+        end
     end
     return true
 end
@@ -216,7 +223,39 @@ end
 -- Stores one page of a book, keyed by title, source and page number (more, source: see books above).
 -- A book of that title read before its source was known takes this source. Returns true if anything
 -- changed, and the book's key.
+-- A book title naming one part of a book ("Custodian's log page 2", "Behemoth Notes (Part 3)", any case):
+-- the title without it, the part's number, and the title as a format with "%d" for the number (for parts not
+-- read yet). Not a part: nil.
+local PART_PATTERNS = {
+    "^(.-)%s*%(%s*part%s+()(%d+)()%s*%)$", -- "... (Part 3)"
+    "^(.-)%s*%(%s*page%s+()(%d+)()%s*%)$", -- "... (Page 3)"
+    "^(.-)[%s,:%-]+part%s+()(%d+)()$",     -- "... part 3", "..., part 3"
+    "^(.-)[%s,:%-]+page%s+()(%d+)()$",     -- "... page 3"
+}
+local function splitPart(title)
+    local lower = title:lower()
+    for _, pattern in ipairs(PART_PATTERNS) do
+        local base, numberStart, number, numberEnd = lower:match(pattern)
+        if base ~= nil and base ~= "" then
+            local format = title:sub(1, numberStart - 1):gsub("%%", "%%%%") .. "%d"
+                .. title:sub(numberEnd):gsub("%%", "%%%%")
+            return title:sub(1, #base), math.tointeger(tonumber(number)), format
+        end
+    end
+    return nil
+end
+History._splitPart = splitPart -- for tests
+
+local function pageOrder(a, b)
+    if (a.part or 0) ~= (b.part or 0) then return (a.part or 0) < (b.part or 0) end
+    return a.number < b.number
+end
+
 function History.setBookPage(title, number, paragraphs, more, source)
+    -- One part of a book: saved in the book under the title without the part (its parts are items of their own,
+    -- so what each was read from doesn't keep them apart).
+    local base, part, partFormat = splitPart(title)
+    if base ~= nil then title, source = base, nil end
     local index, unsourced, adopted = nil, nil, false
     for i, book in ipairs(History.books) do
         if book.title == title then
@@ -230,17 +269,19 @@ function History.setBookPage(title, number, paragraphs, more, source)
     end
     local book = index and History.books[index] or { title = title, source = source, pages = {} }
     local bookID = History.bookKey(book)
+    local newFormat = partFormat ~= nil and book.partFormat ~= partFormat
+    if partFormat ~= nil then book.partFormat = partFormat end
 
     local page = nil
     for _, existing in ipairs(book.pages) do
-        if existing.number == number then page = existing break end
+        if existing.number == number and existing.part == part then page = existing break end
     end
-    local unchanged = page ~= nil and samePage(page.paragraphs, paragraphs) and page.more == more
+    local unchanged = page ~= nil and samePage(page.paragraphs, paragraphs) and page.more == more and not newFormat
     if unchanged and index == 1 and not adopted then return false, bookID end
 
     if page == nil then
-        book.pages[#book.pages + 1] = { number = number, paragraphs = paragraphs, more = more }
-        table.sort(book.pages, function(a, b) return a.number < b.number end)
+        book.pages[#book.pages + 1] = { number = number, paragraphs = paragraphs, more = more, part = part }
+        table.sort(book.pages, pageOrder)
     else
         page.paragraphs, page.more = paragraphs, more
     end
@@ -310,6 +351,17 @@ function History.clearDialogue()
     for _, conversation in ipairs(History.conversations) do forgetConversation(conversation) end
     History.conversations = {}
     changedIndex()
+end
+
+-- Deletes one book (the Books tab's "Delete this book").
+function History.removeBook(book)
+    for index, entry in ipairs(History.books) do
+        if entry == book then
+            table.remove(History.books, index)
+            forgetBook(entry)
+            return
+        end
+    end
 end
 
 function History.clearBooks()

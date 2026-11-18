@@ -75,6 +75,11 @@ Reader.conversationInProgress = Capture.inConversation
 Reader.chatConversation = Capture.chatConversation
 Reader.lastChatConversation = Capture.lastChatConversation
 Capture.onConversationChanged = function() Reader.dialogueChanged() end -- shows or hides its X
+-- A cutscene started or ended: the windows hidden but the one needed, or shown again.
+Capture.onCutsceneChanged = function(playing)
+    Reader.cutsceneChanged(playing)
+    ChatHeads.inCutscene = playing -- (its panels follow on the next frame: ChatHeads.tick)
+end
 
 -- The game's dialogue box on screen this frame (its interface id, or nil): read once per frame (onDraw)
 -- and shared by everything that asks, as the read scans every dialogue interface. The chat head panels
@@ -109,20 +114,13 @@ local function setFullScreenDialogue(fullScreen)
     -- Our windows in the layer the style calls for (WindowStyle.behindGame): made again there.
     WindowStyle.behindGame = fullScreen
     Reader.rebuild()
-    ChatHeads.rebuild()
     debugLog("the game's full-screen dialogue boxes are " .. (fullScreen and "on" or "off"))
 end
 
 -- The window kept above the game's interfaces (WindowStyle.onTop): the one the dialogue is picked in,
 -- with "replace native dialogue UI" on (the game's box laid under it); none with it off. The reader's
--- windows are made again when that changes.
+-- windows are made again when that changes (Reader.targetChanged, from the settings it depends on).
 WindowStyle.onTop = function(key) return OptionButtons.enabled and key == Reader.targetKey() end
-local onTopKey = false -- (not known yet)
-local function checkOnTop()
-    local key = OptionButtons.enabled and Reader.targetKey() or nil
-    if onTopKey ~= false and key ~= onTopKey then Reader.rebuild() end
-    onTopKey = key
-end
 
 -- The setting read as the game reports it; failing that, told by which kind of box the game shows.
 local function checkFullScreenSetting()
@@ -153,6 +151,7 @@ WindowStyle.behindGame = Settings.values.gameFullScreenDialogue == true
 Reader.init(PrettyUI)
 -- The settings restored: the reader and the chat head panels made again from them.
 Reader.onRebuildAll = function()
+    OptionButtons.enabled = replaceNativeUI() -- (before the windows are made: which one is on top)
     Reader.rebuild()
     ChatHeads.rebuild()
 end
@@ -186,6 +185,7 @@ Event.GameStateChanged.Subscribe("read_later_state", guarded("game state", funct
         inGame = true
         useCurrentCharacter()
         checkFullScreenSetting()
+        Capture.readCutscene()
         Reader.restore()
     elseif event.oldState == GameState.GAME then
         inGame = false
@@ -210,7 +210,6 @@ local captureStep = guarded("capture", function()
     -- Chatbox dialogue: as chosen, while the chat access permission is granted (the choice itself kept, so
     -- it applies again once it's granted again).
     Capture.enabled.chatbox = values.captureChatbox ~= false and chatAccess
-    OptionButtons.enabled = replaceNativeUI()
     Capture.poll()
 end)
 
@@ -229,7 +228,8 @@ end)
 
 local chatHeadsStep = guarded("chat heads", function()
     local values = Settings.values
-    ChatHeads.enabled = values.chatHeadPanels ~= false
+    -- (none with the game's full-screen dialogue boxes, which show their own heads, big)
+    ChatHeads.enabled = values.chatHeadPanels ~= false and values.gameFullScreenDialogue ~= true
     ChatHeads.alwaysVisible.npc = values.chatHeadsAlwaysNpc == true
     ChatHeads.alwaysVisible.player = values.chatHeadsAlwaysPlayer == true
     ChatHeads.followScreen = values.chatHeadsFollow == true
@@ -269,7 +269,6 @@ local replaceLockStep = guarded("draw: replace lock", function(deltaSeconds)
 end)
 local readerStep = guarded("draw: reader", Reader.tick)
 local chatHeadsTickStep = guarded("draw: chat heads", ChatHeads.tick)
-local onTopStep = guarded("draw: on top", checkOnTop)
 local historyStep = guarded("draw: history", History.tick)
 local settingsStep = guarded("draw: settings", Settings.tick)
 
@@ -279,9 +278,8 @@ Event.Draw.Subscribe("read_later_draw", function(event)
     boxOnScreen = nil -- (if the read fails)
     boxStep()
     replaceLockStep(deltaSeconds)
-    readerStep(deltaSeconds)
+    readerStep(deltaSeconds, inGame)
     if inGame then chatHeadsTickStep(deltaSeconds, boxOnScreen ~= nil) end
-    onTopStep()
     historyStep(deltaSeconds)
     settingsStep(deltaSeconds)
 end)
@@ -292,7 +290,8 @@ Event.MiniMenuEntrySelected.Subscribe("read_later_choice", guarded("choice", fun
 end))
 
 Event.KeyDown.Subscribe("read_later_keys", guarded("key", function(event)
-    if not event.isRepeat then Capture.onKeyDown(event.gameKey) end
+    if event.isRepeat then return end
+    Capture.onKeyDown(event.gameKey)
 end))
 
 -- Chatbox dialogue (only received with the optional chatAccess permission). Read, never changed.
@@ -335,6 +334,7 @@ end))
 
 inGame = useCurrentCharacter() -- (a player only exists in game)
 checkFullScreenSetting()
+if inGame then Capture.readCutscene() end
 Reader.restore() -- waits for the game screen
 
 function PluginShutdown()

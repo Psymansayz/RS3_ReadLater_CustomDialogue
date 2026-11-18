@@ -46,16 +46,18 @@ PersistentDB = { GetStructuredData = function() return nil end, SetStructuredDat
 local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
+    -- (as if capture read the box every frame: the game's box laid under the window every frame)
+    pollCount = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
     placeAll = function() placed = placed + 1 return true end,
     placeContinue = function() return false end,
-    cover = function(bounds) covered = bounds end,
+    cover = function(bounds) covered = bounds COVER_CALLS = (COVER_CALLS or 0) + 1 end,
     covering = function() return covered ~= nil end,
     clear = function() end,
 }
-package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function() end }
+package.loaded["src/ui/number_field"] = { stopAll = function() end, tick = function() end, wrap = function() end }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
@@ -186,6 +188,11 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
         fields[#fields + 1] = f
         return f
     end },
+    SimpleButton = { new = function(parent, text, action)
+      local b = { root = comp(parent), text = text, action = action }
+      b.root.width, b.root.height = 120, 24
+      function b:Destroy() self.destroyed = true end
+      return b end },
     SpriteButton = { new = function(parent, name, action, o)
         local b = { root = comp(parent), name = name, action = action, o = o }
         buttons[#buttons + 1] = b
@@ -201,7 +208,6 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
 local Settings = require("src/data/settings")
 Settings.load()
 Settings.values.activeDialogueWindow = false -- (written when this defaulted to off)
-Settings.values.readerClickThrough = true -- "let clicks through the reader" on
 local History = require("src/data/history")
 History.load("x")
 History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
@@ -539,4 +545,38 @@ OptionButtons.onContinueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(#arrows() == 0, "not in the reader with its own window")
 CONTINUE_SHOWING = false
+-- The game's box laid under the window only while something may have changed (a new read of the box, the
+-- window moved, resized or scrolled, a render...): for 30 frames after, then nothing.
+Settings.values.activeDialogueWindow = false
+OptionButtons.pollCount = function() return 7 end -- (no new reads of the box)
+for _ = 1, 40 do Reader.tick(0.02) end
+local calls = COVER_CALLS
+for _ = 1, 10 do Reader.tick(0.02) end
+assert(COVER_CALLS == calls, "nothing changed: not laid again")
+reader.root.x = reader.root.x + 5 -- (moved)
+Reader.tick(0.02)
+assert(COVER_CALLS == calls + 1, "moved: laid again")
+for _ = 1, 40 do Reader.tick(0.02) end
+calls = COVER_CALLS
+OptionButtons.pollCount = function() return 8 end -- (the box read again)
+Reader.tick(0.02)
+assert(COVER_CALLS == calls + 1, "read again: laid again")
+-- A cutscene: the reader hidden, unless it's where the dialogue is picked and a dialogue box is up; shown again
+-- once it ends.
+local boxWas = Reader.boxOnScreen
+Reader.boxOnScreen = function() return nil end
+tabsMade[#tabsMade].onChange(nil, 1) -- (on the Dialogue tab, where the dialogue is picked)
+Reader.cutsceneChanged(true)
+Reader.tick(0.02)
+assert(reader.root.hidden == true, "hidden for the cutscene")
+Reader.boxOnScreen = function() return 1184 end
+Reader.tick(0.02)
+assert(reader.root.hidden == false, "a dialogue box up during it: back, as the dialogue is picked in it")
+Reader.boxOnScreen = function() return nil end
+Reader.tick(0.02)
+assert(reader.root.hidden == true, "the box gone: hidden again")
+Reader.cutsceneChanged(false)
+Reader.tick(0.02)
+assert(reader.root.hidden == false, "the cutscene over: shown again")
+Reader.boxOnScreen = boxWas
 print("ok")

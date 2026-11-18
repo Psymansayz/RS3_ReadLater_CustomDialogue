@@ -37,6 +37,7 @@ local oldNew = ui.Model.new
 ui.Model.new = function(parent) local m = oldNew(parent) m.parent = parent return m end
 local Settings = require("src/data/settings")
 Settings.load()
+require("tests/interface_names") -- (the game's constants by name)
 local H = require("src/ui/chat_heads")
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 PrettyUI.Panel = require("tests/panel_stub")(PrettyUI, windows) -- (the chat head panels)

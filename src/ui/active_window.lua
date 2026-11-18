@@ -118,6 +118,7 @@ local function boxTitle(conversation, line)
         return name, isPlayer and values.playerColour or State.npcColour(name)
     end
     if line.role == "narration" and line.source == "dialogue" then return "Narration", values.messageColour end
+    if line.source == "subtitle" then return "Cutscene", values.messageColour end
     if line.role == "npc" or isPlayer then return ACTIVE_TITLE, nil end
     return "Game message", values.messageColour
 end
@@ -341,11 +342,22 @@ local function tickActive(dt)
     end
     local wanted = State.activeWindowOn()
         and (values.activeWindowAlways == true or State.active.boxGoneFor < WindowStyle.HIDE_DELAY)
+        and not Reader.hiddenForCutscene("active") -- (a cutscene playing, and it isn't needed)
     if not wanted then
         if State.active.window ~= nil then hideActive() end
         return
     end
-    if State.active.window == nil and not createActive() then return end
+    -- (one that can't be made is tried again every OPEN_RETRY seconds, as the reader is, not every frame)
+    if State.active.window == nil then
+        if (State.active.retryIn or 0) > 0 then
+            State.active.retryIn = State.active.retryIn - dt
+            return
+        end
+        if not createActive() then
+            State.active.retryIn = State.OPEN_RETRY
+            return
+        end
+    end
     showActive()
     local window = State.active.window
     keepDragArea(window) -- the whole of a taller title bar drags it

@@ -13,6 +13,7 @@
 -- above or left of the box's header (under the reader's title bar). The game lays boxes out again
 -- whenever it likes; moved components are checked every frame and placed again.
 
+local GameIDs = require("src/game/game_ids")
 local TextClean = require("src/data/text_clean")
 
 local OptionButtons = {}
@@ -499,6 +500,11 @@ function OptionButtons.seen(interfaceID)
     seenFrames = interfaceID ~= nil and seenFrames + 1 or 0
 end
 
+-- How many times capture has read the dialogue box (a new read: the box may have changed).
+function OptionButtons.pollCount()
+    return polls
+end
+
 -- Called by capture every poll: the dialogue box shown (its interface id), or nil when none is;
 -- continue: it is continued (speech or a message, not options); key: what it says.
 function OptionButtons.showing(interfaceID, continue, key)
@@ -528,11 +534,12 @@ end
 -- (id.Component ..._CONTINUE...), read once on first use (the game's id table is the boundary: guarded).
 -- Workaround: the speech boxes' button is a plain 80x20 layer with no text or op names a plugin can
 -- read, so nothing else finds it.
-local KNOWN_CONTINUE = {
-    [1184] = 15, -- CHAT_V2_LEFT (clicked: 1184/15)
-    [1191] = 15, -- CHAT_V2_RIGHT (the same layout)
-    [1189] = 20, -- OBJBOX_V2 (the same layout, seen in its components)
-}
+-- (by the game's names: interface id -> the button's static id)
+local KNOWN_CONTINUE = {}
+for _, name in ipairs({ "CHAT_V2_LEFT", "CHAT_V2_RIGHT", "OBJBOX_V2" }) do
+    local interfaceID, staticID = GameIDs.interface(name), GameIDs.staticID(name .. "__CLICK_CONTINUE")
+    if interfaceID ~= nil and staticID ~= nil then KNOWN_CONTINUE[interfaceID] = staticID end
+end
 local namedContinue = nil -- interfaceID -> static id
 
 local function continueByName(interfaceID)

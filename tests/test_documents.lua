@@ -37,6 +37,10 @@ id = { Interface = setmetatable({}, { __index = function(_, k) return ({ MESSAGE
 os = nil -- (the game's Lua has none)
 id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1477 << 16 | 2 }
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
+require("tests/interface_names") -- (the game's interface ids by name)
+-- An older book window's next page arrow, as found in development (src/data/document_arrows.lua).
+package.loaded["src/data/document_arrows"] = { PARCHMENT_SCROLL = { "NEXT_PAGE" }, FT3_DOSSIER = { "NEXT_LAYER" } }
+id.Component.PARCHMENT_SCROLL__NEXT_PAGE = (637 << 16) | 12
 local C = require("src/game/capture")
 local got = {}
 C.onBookPage = function(title, number, paragraphs, more, source) got[#got + 1] = { title = title, number = number, paragraphs = paragraphs, more = more, source = source } end
@@ -131,4 +135,79 @@ assert(got[1].source == "obj:202", "from item 202: " .. tostring(got[1].source))
 C.onMiniMenuEntrySelected({ actionEntryType = 3, actionType = 3, subjectText = "Bookcase", locData = { config = { name = "Dusty bookcase", id = 77 } } })
 reopen()
 assert(got[1].source == "loc:77", "from a bookcase: " .. tostring(got[1].source))
+-- An older book window, read generically: its next page arrow known by the game's name for it (the list made in
+-- development), so a book read only part way can be told apart from a finished one.
+interfaces[220] = nil
+for _ = 1, 20 do C.poll() end -- (what was last read long forgotten)
+local old = {}
+for i = 1, 6 do old[i] = label("Line " .. i .. " of an old book, with enough text to count as one.", 100, 40 + i * 16) end
+old[9] = label("3", 120, 400)
+old[12] = label("", 500, 400); old[12].type = 5 -- (its next page arrow, a sprite)
+old[20] = label("", 0, 0); old[20].type = 99; old[20].children = { label("Old tome", 120, 10, 0, 14) }
+interfaces[637] = old
+got = {}
+C.poll()
+assert(got[1] and got[1].title == "Old tome" and got[1].number == 3 and got[1].more == true,
+  "its arrow showing: more pages after this one: " .. titles() .. " " .. tostring(got[1] and got[1].more))
+interfaces[637] = nil
+C.poll()
+old[12].visibleGlobal = false
+interfaces[637] = old
+got = {}
+C.poll()
+assert(got[1] and got[1].more == false, "its arrow hidden: the last page")
+-- A window only sharing a word with books, with no title and opened by nothing read: not captured as one.
+interfaces[637] = nil
+C.poll()
+old[20] = nil
+interfaces[637] = old
+got = {}
+C.poll()
+assert(#got == 0, "no title, nothing read: not a document: " .. titles())
+-- A window still showing its labels' own names ("line1", "Book Title"): still loading, nothing captured.
+interfaces[637] = nil
+C.poll()
+old[20] = label("", 0, 0); old[20].type = 99; old[20].children = { label("Old tome", 120, 10, 0, 14) }
+old[1].content = "line1"
+interfaces[637] = old
+got = {}
+C.poll()
+assert(#got == 0, "placeholder text: not captured: " .. titles())
+-- All its text in one label (as BRUT_FOUND_DOC's): the game's line breaks kept, a blank line between them a new
+-- paragraph, and the game's colours kept beside the plain text.
+interfaces[637] = nil
+C.poll()
+for i = 2, 6 do old[i] = nil end
+old[1].content = "Day one, the first line.<br>The second line of it.<br><br>Day two: <col=ff0000>beware</col> the dark."
+interfaces[637] = old
+got = {}
+C.poll()
+local paras = got[1] and got[1].paragraphs or {}
+assert(#paras == 2 and paras[1].text == "Day one, the first line.\nThe second line of it." and paras[1].markup == nil,
+  "a line break kept, uncoloured: " .. tostring(paras[1] and paras[1].text))
+assert(paras[2].text == "Day two: beware the dark." and paras[2].markup == "Day two: <col=ff0000>beware</col> the dark.",
+  "a blank line: a new paragraph, its colour kept: " .. tostring(paras[2] and paras[2].markup))
+-- A document whose pages have no numbers but are flipped through (FT3_DOSSIER): each page numbered as it's first
+-- seen while open, one seen again keeping its number, and its next button telling whether more follow.
+interfaces[637] = nil
+C.poll()
+readItem("Fairy dossier", 18675)
+local dossier = {}
+dossier[2] = label("", 0, 0); dossier[2].type = 5 -- (its next button, shown)
+dossier[8] = label("Bre'egth: Aggressive female ork found patrolling Zanaris near the windmill.", 100, 50)
+dossier[9] = label("Her bragging is well known throughout Zanaris, so she is easy to find.", 100, 120)
+interfaces[972] = dossier
+got = {}
+C.poll()
+assert(got[1] and got[1].title == "Fairy dossier" and got[1].number == 1 and got[1].more == true, "the first page: 1")
+dossier[8].content = "Grubfoot: A young goblin, last seen near the market of Zanaris at dusk."
+dossier[2].visibleGlobal = false -- (the last page: no next button)
+got = {}
+C.poll()
+assert(got[1] and got[1].number == 2 and got[1].more == false, "flipped: page 2, not page 1 replaced")
+dossier[8].content = "Bre'egth: Aggressive female ork found patrolling Zanaris near the windmill."
+dossier[2].visibleGlobal = true
+got = {}
+C.poll()
+assert(got[1] and got[1].number == 1, "back to the first: still page 1")
 print("ok")

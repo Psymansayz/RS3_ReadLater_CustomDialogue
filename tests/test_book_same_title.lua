@@ -42,6 +42,8 @@ PersistentDB = { GetStructuredData = function() return nil end, SetStructuredDat
 local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
+    -- (as if capture read the box every frame: the game's box laid under the window every frame)
+    pollCount = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
@@ -51,7 +53,7 @@ package.loaded["src/game/option_buttons"] = {
     covering = function() return covered ~= nil end,
     clear = function() end,
 }
-package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function() end }
+package.loaded["src/ui/number_field"] = { stopAll = function() end, tick = function() end, wrap = function() end }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
@@ -112,7 +114,7 @@ local function page()
     p._scroll = { root = comp(p.root), viewport = comp(nil), content = p.content, scrollY = 0, scrollHeight = 0, height = 100, Refresh = function() end,
         SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
     p.SetContentHeight = function() end
-    p.SetScrollPosition = function() end
+    p.SetScrollPosition = function(self, y) self.scrolledTo = y end
     p.AddTitle = function() return control() end
     p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
     -- A Settings category's header: opened at once, as a click would (so every setting is on the page).
@@ -183,6 +185,13 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
         fields[#fields + 1] = f
         return f
     end },
+    SimpleButton = { new = function(parent, text, action)
+      local b = { root = comp(parent), text = text, action = action }
+      b.root.width, b.root.height = 120, 24
+      function b:Destroy() self.destroyed = true end
+      SIMPLE_BUTTONS = SIMPLE_BUTTONS or {}
+      SIMPLE_BUTTONS[#SIMPLE_BUTTONS + 1] = b
+      return b end },
     SpriteButton = { new = function(parent, name, action, o)
         local b = { root = comp(parent), name = name, action = action, o = o }
         buttons[#buttons + 1] = b
@@ -197,7 +206,6 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
 local Settings = require("src/data/settings")
 Settings.load()
 Settings.values.activeDialogueWindow = false -- (written when this defaulted to off)
-Settings.values.readerClickThrough = true -- "let clicks through the reader" on
 local History = require("src/data/history")
 History.load("x")
 History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
@@ -259,4 +267,34 @@ combo.selected = id
 combo.options.onChange(combo, id, nil, "SELECTED")
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(shown():find("feed the cat", 1, true) and not shown():find("treasure", 1, true), "the other shown: " .. shown())
+-- The dropdown: the blank page first, then the books A to Z (not by when they were read).
+local order = {}
+for i, e in ipairs(combo.entries) do order[i] = e.label end
+assert(order[1] == "(Blank page)" and order[2] == "Atlas" and order[3] == "Notes (Remember to feed the...)"
+    and order[4] == "Notes (The treasure lies under...)", "A to Z: " .. table.concat(order, ", "))
+-- Each book opens where it was left: scrolled down this one, another picked, then this one again.
+local page = pages[2]
+page._scroll.scrollY = 240
+id = labels["Atlas"]
+combo.selected = id
+combo.options.onChange(combo, id, nil, "SELECTED")
+for _ = 1, 3 do Reader.tick(0.5) end
+assert(page.scrolledTo == 0, "a book not read here yet: at its top: " .. tostring(page.scrolledTo))
+page._scroll.scrollY = 0
+id = labels["Notes (Remember to feed the...)"]
+combo.selected = id
+combo.options.onChange(combo, id, nil, "SELECTED")
+for _ = 1, 3 do Reader.tick(0.5) end
+assert(page.scrolledTo == 240, "back where it was left: " .. tostring(page.scrolledTo))
+-- At the end of the book, a button deleting it: gone from the saved books and the dropdown.
+local delete
+for _, b in ipairs(SIMPLE_BUTTONS) do if not b.destroyed and b.text == "Delete this book" then delete = b end end
+assert(delete ~= nil, "the delete button")
+local before = #History.books
+delete.action()
+for _ = 1, 3 do Reader.tick(0.5) end
+assert(#History.books == before - 1 and first.source == "obj:101", "one book deleted")
+for _, book in ipairs(History.books) do assert(book ~= first, "the one shown deleted") end
+for _, e in ipairs(combo.entries) do assert(e.label ~= "Notes (Remember to feed the...)", "gone from the dropdown") end
+assert(not shown():find("feed the cat", 1, true), "no longer shown: " .. shown())
 print("ok")

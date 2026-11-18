@@ -72,7 +72,6 @@ local DEFAULTS = {
     gameColours = true,         -- text the game colours keeps its colours
     welcomeDismissed = false,   -- the "nothing here yet" panel closed for good
     hideContinueArrow = false,  -- no continue arrow beside the dialogue waiting to be continued
-    readerClickThrough = false, -- clicks go through the reader to the game (but its panels and controls)
     newestOnTop = false,        -- newest conversations (and lines) at the top
     centreNamesReader = false,  -- speakers' names centred on the Dialogue tab
     -- (no x, y until moved: they start beside the reader, Settings.headRect)
@@ -92,6 +91,9 @@ local DEFAULTS = {
     captureMessages = true,     -- game messages outside a conversation
     captureNarration = true,    -- narration outside a conversation
     captureChatbox = true,      -- NPC dialogue in the chatbox (needs the chatAccess permission)
+    showMessages = true,        -- game messages shown on the Dialogue tab (hidden ones still saved and searched)
+    showNarration = true,       -- ... narration
+    showChatbox = true,         -- ... chatbox scenes
     conversationsKept = Settings.KEEP_MAX, -- finished conversations kept (0 to KEEP_MAX)
     gameFullScreenDialogue = false, -- the game's "use full screen dialogue boxes" is on, as last seen
     pickOptionsInReader = true, -- "replace native dialogue UI"

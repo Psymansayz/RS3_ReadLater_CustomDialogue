@@ -154,27 +154,41 @@ end
 -- Also returns true if the title is the player's name.
 local function conversationTitle(conversation)
     if conversation.title ~= nil then return conversation.title, false end
-    local narration = false
+    local narration, subtitles = false, false
     for _, line in ipairs(conversation.lines) do
         if line.role == "player" then
             local name = playerNameIn(conversation)
             if name ~= "" then return name, true end
         elseif line.role == "narration" and line.source == "dialogue" then
             narration = true
+        elseif line.source == "subtitle" then
+            subtitles = true
         end
     end
+    if subtitles then return "Cutscene", false end -- (a cutscene's subtitles, nobody named)
     return narration and "Narration" or "Game message", false
 end
 
 local SOURCELESS_TITLES = { ["Game message"] = "captureMessages", ["Narration"] = "captureNarration" }
+local SHOWN_TITLES = { ["Game message"] = "showMessages", ["Narration"] = "showNarration" }
 
--- Title colour, and whether the panel is hidden because its kind isn't captured.
+-- Title colour, and whether the panel is hidden because its kind isn't captured, or isn't shown on the
+-- Dialogue tab (Settings showMessages, showNarration; still found by searching).
 -- isPlayer: the title is the player's name (a conversation with no NPC in it).
 local function titleStyle(title, isPlayer)
     if isPlayer then return Settings.values.playerColour, false end
+    if title == "Cutscene" then return Settings.values.messageColour, false end
     local setting = SOURCELESS_TITLES[title]
     if setting == nil then return State.npcColour(title), false end -- an NPC's name
-    return Settings.values.messageColour, Settings.values[setting] == false
+    local values = Settings.values
+    return values.messageColour, values[setting] == false or values[SHOWN_TITLES[title]] == false
+end
+
+-- A chatbox scene (its lines read from the chatbox), hidden with "Chatbox dialogue" unticked under
+-- "Shown on the Dialogue tab".
+local function hiddenChat(conversation)
+    local first = conversation.lines[1]
+    return Settings.values.showChatbox == false and first ~= nil and first.source == "chat"
 end
 Reader.titleColour = function(conversation) return (titleStyle(conversationTitle(conversation))) end -- for tests
 
@@ -420,9 +434,8 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
         flow:Sprite(arrowID, deleteX - ICON_GAP - ICON_SIZE, iconY, ICON_SIZE)
     end
 
-    -- The background takes the panel's clicks; labels and the arrow let them through. With clicks let
-    -- through the reader, one that can't be opened or closed lets them through too.
-    background.clickthrough = flow ~= State.active.flow and State.readerClickThrough() and fixedNow
+    -- The background takes the panel's clicks; labels and the arrow let them through.
+    background.clickthrough = false
     if bare or conversation == History.currentConversation() then
         flow.livePanel = { background = background, arrow = continueArrow ~= false and continueArrow or nil }
     end
@@ -580,13 +593,14 @@ local function renderDialogue()
         local index = newestOnTop and (#conversations - step + 1) or step
         local conversation = conversations[index]
         local _, hidden = titleStyle(conversationTitle(conversation))
-        -- Searching: only the conversations with a matching line, and the one standing in for the dialogue
-        -- box, never filtered away as it has to be seen.
-        local match = searching and not hidden and conversationMatches(conversation, query)
+        hidden = hidden or hiddenChat(conversation)
+        -- Searching: only the conversations with a matching line, kinds not normally shown included, and the
+        -- one standing in for the dialogue box, never filtered away as it has to be seen.
+        local match = searching and conversationMatches(conversation, query)
         if match then found = found + 1 end
-        if not hidden and (not searching or match or standsInForBox(conversation)) then
-            shown[#shown + 1] = conversation
-        end
+        local show
+        if searching then show = match or standsInForBox(conversation) else show = not hidden end
+        if show then shown[#shown + 1] = conversation end
     end
     if searching and found == 0 then State.noMatches(flow, State.search.dialogue, "conversations") end
     -- One conversation at a time ("old conversations to keep" at 0): it fills the tab.
@@ -772,7 +786,14 @@ function DialogueTab.tabFlashing()
 end
 
 -- The windows destroyed: the flashes forgotten (their catcher and overlay went with the windows).
+-- The separate panel's frame put back to its own colours and its overlay gone: they're on the panel, which
+-- outlives its page (the page is let go when the panel is turned off from its ribbon button). The rest was on
+-- the page, gone with it.
 function DialogueTab.forgetFlashes()
+    if windowFlash.window ~= nil and windowFlash.window.root ~= nil then
+        for part, colour in pairs(windowFlash.saved) do part.rgba = colour end
+        windowFlash.overlay:Destroy()
+    end
     flash, windowFlash = {}, {}
 end
 

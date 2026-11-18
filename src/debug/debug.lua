@@ -5,6 +5,8 @@
 -- and makes the discovery probe (src/debug/probe.lua) available from the reader's Settings page.
 
 local Probe = require("src/debug/probe")
+local InterfaceLog = require("src/debug/interface_log") -- TEMPORARY: a book window not watched
+local CutsceneLog = require("src/debug/cutscene_log") -- TEMPORARY: telling a cutscene is playing
 
 local Debug = {}
 
@@ -19,10 +21,17 @@ function Debug.install(modules)
     modules.ChatHeads.debug = { log = function(message) Debug.log("chat heads: " .. message) end }
     modules.Reader.debug = require("src/debug/reader_debug").new(modules.PrettyUI, modules.ChatHeads, Probe)
     Debug.log("watching for documents in: " .. table.concat(modules.Capture.documentNames(), ", "))
+    -- (interfaces and parts the game no longer knows by these names: left out, or read generically)
+    local unknown = require("src/game/game_ids").unknown
+    if #unknown > 0 then Debug.log("names the game doesn't know: " .. table.concat(unknown, ", ")) end
+    InterfaceLog.install(modules.Capture) -- TEMPORARY
+    CutsceneLog.install() -- TEMPORARY
 end
 
 function Debug.shutdown()
     Probe.shutdown()
+    InterfaceLog.shutdown() -- TEMPORARY
+    CutsceneLog.shutdown() -- TEMPORARY
 end
 
 return Debug

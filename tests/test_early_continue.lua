@@ -43,6 +43,7 @@ function ui.Interfaces:GetComponent(i, s)
   if i == 137 and s == 3 then return chatArea end
   return boxes[i] and boxes[i][s] or nil
 end
+require("tests/interface_names") -- (the game's interface ids by name)
 local B = require("src/game/option_buttons")
 B.enabled = true
 local window = { x = 1200, y = 300, width = 280, height = 500 }

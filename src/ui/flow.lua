@@ -38,6 +38,7 @@ end
 
 -- Destroys every component, newest first (so a tooltip goes before the component it is attached to).
 function Flow:Clear()
+    self.renders = (self.renders or 0) + 1 -- (drawn again: what's laid under it may have moved)
     for index = #self.components, 1, -1 do self.components[index]:Destroy() end
     self.components = {}
     self.panels = {} -- (the conversation panels drawn: addPanel)
@@ -312,6 +313,18 @@ function Flow:Add(text, style)
     self.components[#self.components + 1] = label
     self.y = self.y + height
     return label, self.top + self.y - height
+end
+
+-- A PrettyUI button centred across the page at the flow's end, the flow carried on below it. onClick runs in
+-- the button's own click handler, so it mustn't destroy the button (ask for a render instead).
+function Flow:Button(text, onClick)
+    local button = State.PrettyUI.SimpleButton.new(self.page.content, text, onClick, { categoryID = "auto" })
+    local root = button.root
+    root:SetPos(PAD + math.floor((self:Width() - root.width) / 2), self.top + self.y)
+    State.bindWheel(root, self.page)
+    self.y = self.y + root.height
+    self.components[#self.components + 1] = button
+    return button
 end
 
 -- A PrettyUI tooltip on target: a floating panel shown while the mouse is over it, or nil if PrettyUI

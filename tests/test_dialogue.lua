@@ -18,6 +18,7 @@ Player = { GetEntity = function() return { displayName = "Hero" } end }
 
 id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1477 << 16 | 2 }
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
+require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 C.debug = require("src/debug/capture_debug") -- (its debug log)
 local got = {}

@@ -82,8 +82,8 @@ local PRETTYUI_PADDING = 14 -- PrettyUI's page padding at the sides (its layout'
 
 local searchBars = {} -- key -> { bar, field, button, open, hideIn, focused, inTabs }
 
--- Workaround: PrettyUI raises its tab buttons after the bar is made (and as they change), covering the
--- open box; so the bar is raised again as it opens and every frame while it's open (tickSearch).
+-- Workaround: PrettyUI raises its tab buttons after the bar is made (and whenever a tab is chosen), covering
+-- the open box; so the bar is raised again as it opens and after a tab is chosen (showTabSearch).
 local function raiseSearch(entry)
     entry.bar:MoveToFront()
 end
@@ -106,22 +106,22 @@ local function searchIsBlank(entry)
     return TextClean.plain(entry.field:GetText()) == ""
 end
 
--- In the reader's tab row, only the shown tab's. A box left blank closes when its tab is switched away
--- from (one still searching stays open, to come back to).
+-- In the reader's tab row, only the shown tab's (raised over the tabs, which PrettyUI has just raised). A box
+-- left blank closes when its tab is switched away from (one still searching stays open, to come back to).
 local function showTabSearch()
     for key, entry in pairs(searchBars) do
         if entry.inTabs then
-            entry.bar.hidden = key ~= State.openTabKey
-            if entry.open and key ~= State.openTabKey and searchIsBlank(entry) then setSearchOpen(entry, false) end
+            local shown = key == State.openTabKey
+            entry.bar.hidden = not shown
+            if shown then raiseSearch(entry) end
+            if entry.open and not shown and searchIsBlank(entry) then setSearchOpen(entry, false) end
         end
     end
 end
 
--- Every frame while the reader is up: boxes emptied a moment ago closed, and open boxes kept in front of
--- the tabs.
+-- Every frame while the reader is up: boxes emptied a moment ago closed.
 local function tickSearch(dt)
     for _, entry in pairs(searchBars) do
-        if entry.open then raiseSearch(entry) end
         if entry.hideIn ~= nil then
             entry.hideIn = entry.hideIn - dt
             if entry.hideIn <= 0 then
@@ -380,6 +380,7 @@ local READER_MIN_HEIGHT = TITLE_BAR + TABS_TOP + TAB_ROW + WINDOW_BORDER + Windo
 local function create()
     local parent = WindowStyle.parentLayer("reader")
     if parent == nil then return false end
+    State.madeOnTop = OptionButtons.enabled and Reader.targetKey() or nil -- (Reader.targetChanged)
     dropSeparate()
 
     -- Where it was left (the middle of the screen until moved), kept on the screen.
@@ -461,7 +462,6 @@ local function create()
     -- (drawn on the next tickReader, as they're all new sizes there)
     State.lastWidth, State.lastHeight = nil, nil
     WindowStyle.attach(State.window)
-    State.applyClickThrough()
     if State.readerClosed then State.window:Hide() end
     return true
 end
@@ -587,7 +587,10 @@ local function takeWindows()
         taken.searchBars[key], searchBars[key] = searchBars[key], nil
         State.pages[key] = nil
     end
-    State.window, State.tabs, State.settingsControls, State.closeLocked = nil, nil, nil, nil
+    -- (the window whose X is hidden forgotten only if it's one taken: a separate panel stays, and its X is
+    -- shown again by placeBox once the box goes)
+    if State.closeLocked == taken.window or State.closeLocked == taken.active then State.closeLocked = nil end
+    State.window, State.tabs, State.settingsControls = nil, nil, nil
     State.tabKeys, State.active = {}, {}
     return taken
 end
@@ -596,6 +599,7 @@ end
 -- here: the tabs (made on its content, their pages' scroll parts beside the window) and the search box
 -- and button (their Destroy also unbinds their tooltips; their bar goes with the window).
 local function destroyWindows(taken)
+    NumberField.stopAll() -- (an arrow of the Settings tab's number box held down: let go)
     for _, entry in pairs(taken.searchBars) do
         entry.field:Destroy()
         entry.button:Destroy()
@@ -648,6 +652,15 @@ end
 -- was open, the current dialogue's window when wanted. With windows on screen, the new ones replace them
 -- without a gap (swap); without, they're made on the next frame. The separate tabs' panels are kept, or
 -- made again only to change layer, as the reader is made (syncSeparate).
+-- A setting the window the dialogue is picked in depends on changed ("replace native dialogue UI", the
+-- current dialogue's own window; the separate dialogue window makes them again anyway): the windows made
+-- again, once, if that window changed, as it goes in the top plugin layer (WindowStyle.onTop) and the others
+-- don't.
+function Reader.targetChanged()
+    local key = OptionButtons.enabled and Reader.targetKey() or nil
+    if key ~= State.madeOnTop then State.layoutPending = true end
+end
+
 function Reader.rebuild()
     PassThrough.stopPassThrough() -- (it changed the old windows' components)
     OptionButtons.clear()
@@ -705,14 +718,6 @@ OptionButtons.onContinueChanged = function()
     State.pending.dialogue, State.pending.active = true, true
 end
 
--- "Let clicks through the reader" changed. The pass-through is stopped first, as what it puts back when
--- it stops would undo the change.
-function Reader.clickThroughChanged()
-    PassThrough.stopPassThrough()
-    State.applyClickThrough()
-    State.requestRenderAll() -- (its panels)
-end
-
 -- A new or changed line: shown on the next frame (the throttle is for things like slider drags).
 function Reader.dialogueChanged()
     State.renderSoon("dialogue")
@@ -747,6 +752,7 @@ end
 
 function Reader.historyReloaded()
     State.selectedBook = nil
+    BooksTab.forgetPlaces()
     -- (the Dialogue tab's place, kept by conversation id, belongs to the history before)
     State.savedView, State.pendingView = nil, nil
     State.requestRenderAll()
@@ -829,7 +835,7 @@ local function tickReader(dt)
     -- its ribbon button (which doesn't count as closing it): the reader closed now.
     if State.readerClosed and not anySeparateOpen() then closeReader() end
     DialogueTab.applyFollow(State.dialogueFlow)
-    State.tickPageInput()
+    DialogueTab.applyFollow(State.bookFlow) -- (a book opened where it was left: BooksTab)
     tickReplacing()
 end
 
@@ -851,9 +857,90 @@ end
 
 local placeBox -- (below Reader.tick, which calls it)
 
+-- placeBox only runs while something it depends on may have changed: for SETTLE_FRAMES frames after the
+-- window the dialogue is picked in (which one, shown or not, its place and size), its page's scroll, a new
+-- render of that page, the tab shown, the box on screen, a new read of the box by capture (once a server
+-- tick, or every frame during a fast poll) or "replace native dialogue UI" changes. (The game lays a box out
+-- again a moment after it opens, and a continue button can take a few reads to be found: the settling
+-- frames and the reads cover those.) Otherwise nothing of it runs.
+local SETTLE_FRAMES = 30
+local boxState = { frames = 0 }
+
+local function boxStateChanged()
+    local target, flow, shown = State.liveTarget()
+    local root = target ~= nil and target.root or nil
+    local scroll = flow ~= nil and flow.page._scroll or nil
+    local s = boxState
+    local changed = target ~= s.target or flow ~= s.flow or shown ~= s.shown or Reader.boxOnScreen() ~= s.box
+        or OptionButtons.pollCount() ~= s.polls or OptionButtons.enabled ~= s.enabled or State.openTabKey ~= s.tab
+        or (flow ~= nil and (flow.renders ~= s.renders or scroll.scrollY ~= s.scrollY))
+        or (root ~= nil and (root.x ~= s.x or root.y ~= s.y or root.width ~= s.width or root.height ~= s.height
+            or root.hidden ~= s.hidden))
+    if changed then
+        s.target, s.flow, s.shown, s.box = target, flow, shown, Reader.boxOnScreen()
+        s.polls, s.enabled, s.tab = OptionButtons.pollCount(), OptionButtons.enabled, State.openTabKey
+        s.renders, s.scrollY = flow and flow.renders, scroll and scroll.scrollY
+        if root ~= nil then
+            s.x, s.y, s.width, s.height, s.hidden = root.x, root.y, root.width, root.height, root.hidden
+        end
+        s.frames = SETTLE_FRAMES
+    end
+    if s.frames <= 0 then return false end
+    s.frames = s.frames - 1
+    return true
+end
+
+-- While a cutscene plays every window is hidden, but the one the dialogue is picked in while a dialogue box is up
+-- ("replace native dialogue UI"); each shown again as it was once the cutscene ends. key: the window's, as
+-- Reader.targetKey gives them ("reader", "separate:<tab>", "active").
+function Reader.hiddenForCutscene(key)
+    if not State.inCutscene then return false end
+    return not (OptionButtons.enabled and key == Reader.targetKey() and Reader.boxOnScreen() ~= nil)
+end
+
+-- A cutscene started or ended (main.lua, from Capture.onCutsceneChanged).
+function Reader.cutsceneChanged(playing)
+    State.inCutscene = playing
+end
+
+-- The reader and the tabs' own panels hidden for a cutscene (and shown again after), checked every frame while
+-- one plays, as a dialogue box can come and go meanwhile. (The current dialogue's window follows it itself:
+-- ActiveWindow.) Only windows showing are hidden, so one closed stays closed after. window -> true while hidden.
+local cutsceneHidden = {}
+
+local function isShowing(window)
+    if window.IsActive ~= nil then return window:IsActive() end -- (a NIS panel: enabled)
+    return window.root.hidden ~= true
+end
+
+local function followCutscene(window, key)
+    if window == nil then return end
+    local hide = Reader.hiddenForCutscene(key)
+    if hide and not cutsceneHidden[window] and isShowing(window) then
+        cutsceneHidden[window] = true
+        window:Hide()
+    elseif not hide and cutsceneHidden[window] then
+        cutsceneHidden[window] = nil
+        window:Show()
+    end
+end
+
+local function tickCutscene()
+    if not State.inCutscene and next(cutsceneHidden) == nil then return end
+    -- (windows made again meanwhile: the old ones forgotten, the new ones hidden in turn)
+    for window in pairs(cutsceneHidden) do
+        local current = window == State.window
+        for _, own in pairs(State.separate) do current = current or own.window == window end
+        if not current then cutsceneHidden[window] = nil end
+    end
+    followCutscene(State.window, "reader")
+    for key, own in pairs(State.separate) do followCutscene(own.window, "separate:" .. key) end
+end
+
 -- Called every frame: the reader and the current dialogue's window, the game's dialogue box laid
--- under whichever of them the dialogue is picked in, and the tabs waiting to be rebuilt.
-function Reader.tick(dt)
+-- under whichever of them the dialogue is picked in, and the tabs waiting to be rebuilt. inGame: false
+-- outside the game (logged out, the lobby).
+function Reader.tick(dt, inGame)
     -- A Settings category opened or closed (not from inside its header's click): the page made again.
     local sections = SettingsPage.sections
     if sections.rewrapIn ~= nil then
@@ -874,11 +961,14 @@ function Reader.tick(dt)
         Reader.onRebuildAll()
     end
     tickReader(dt)
+    tickCutscene()
     if State.window ~= nil then
         tickSearch(dt)
         NumberField.tick(dt) -- arrows held down
     end
-    ActiveWindow.tickActive(dt)
+    -- (the current dialogue's window only in game: with "always show" it would be made again the frame after
+    -- logging out)
+    if inGame ~= false then ActiveWindow.tickActive(dt) end
     Reader.keepDialogueMinimums()
     Reader.tickDialogueFlash(dt)
     -- The continue arrows cut to the part of their page in view (as it scrolls).
@@ -886,7 +976,7 @@ function Reader.tick(dt)
     if State.active.flow ~= nil then State.active.flow:ClipChevron() end
     if swap ~= nil then tickSwap() end
     if swap == nil then
-        placeBox()
+        if boxStateChanged() then placeBox() end
     elseif not OptionButtons.enabled then
         OptionButtons.cover(nil) -- (turned off: the game's box back at once; otherwise left under the old window)
     end

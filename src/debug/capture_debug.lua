@@ -19,4 +19,60 @@ function CaptureDebug.layout(spec, labels)
     CaptureDebug.log(spec.name .. " (" .. spec.interfaceID .. ") layout: " .. signature)
 end
 
+-- A document window's parts by the game's names, once per window per session, so the next page arrow of one
+-- read generically can be found and added to src/data/document_arrows.lua. (Development only: the release
+-- never looks names up.)
+local MAX_PART_ID = 200
+local listedParts = {} -- interfaceID -> true
+function CaptureDebug.documentParts(spec)
+    if listedParts[spec.interfaceID] then return end
+    listedParts[spec.interfaceID] = true
+    local names = {}
+    for staticID = 0, MAX_PART_ID do
+        local ok, name = pcall(function() return id.Component.FromID((spec.interfaceID << 16) | staticID) end)
+        if ok and name ~= nil and tostring(name) ~= "" then names[#names + 1] = staticID .. "=" .. tostring(name) end
+    end
+    CaptureDebug.log("document " .. spec.name .. " parts: " .. (#names > 0 and table.concat(names, ", ") or "none"))
+end
+
+-- TEMPORARY: every component of a document window, as it shows the second server tick after it opens (once its
+-- text has come), so windows read wrongly can get a layout of their own: "DOCLAYOUT|<window> <static> <name>
+-- <type> <shown or hidden> x,y wxh '<raw text>'", dynamic children as "<static>.<dynamic>". Once per opening.
+local TEXT_SHOWN = 120
+local layoutPolls = {} -- interfaceID -> server ticks since it opened
+local function describe(component)
+    local raw = component.content
+    local text = type(raw) == "string" and raw ~= "" and (" '" .. raw:sub(1, TEXT_SHOWN) .. "'") or ""
+    local at = component.xyGlobal
+    local shown = component.visibleGlobal and "shown" or "hidden"
+    return ("type %s %s %d,%d %dx%d%s"):format(tostring(component.type), shown, at.x, at.y, component.width,
+        component.height, text)
+end
+function CaptureDebug.documentLayout(spec)
+    local polls = (layoutPolls[spec.interfaceID] or 0) + 1
+    layoutPolls[spec.interfaceID] = polls
+    if polls ~= 2 then return end
+    local out = {}
+    local function line(text) out[#out + 1] = "[read_later] DOCLAYOUT|" .. spec.name .. " " .. text end
+    for staticID = 0, MAX_PART_ID do
+        local ok, component = pcall(function() return ui.Interfaces:GetComponent(spec.interfaceID, staticID) end)
+        if ok and component ~= nil then
+            local okName, name = pcall(function() return id.Component.FromID((spec.interfaceID << 16) | staticID) end)
+            local okText, text = pcall(describe, component)
+            line(staticID .. " " .. tostring(okName and name or "?") .. " " .. (okText and text or "?"))
+            pcall(function()
+                component:IterateDynamicComponents(function(child)
+                    local okChild, childText = pcall(describe, child)
+                    line(("%d.%s %s"):format(staticID, tostring(child.dynamicID), okChild and childText or "?"))
+                    return false
+                end)
+            end)
+        end
+    end
+    for _, text in ipairs(out) do print(text) end
+end
+function CaptureDebug.documentClosed(spec)
+    layoutPolls[spec.interfaceID] = nil
+end
+
 return CaptureDebug

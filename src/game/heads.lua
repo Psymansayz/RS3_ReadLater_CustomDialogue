@@ -7,7 +7,7 @@
 
 local Heads = {}
 
-Heads.PLAYER_HEAD = 3 -- the ui.ModelType of the player's own head
+Heads.PLAYER_HEAD = ui.ModelType.PLAYER_HEAD -- (the player's own head)
 
 -- One box head ({ component, speaker }) as plain values, or nil if it can't be read.
 local function read(head)

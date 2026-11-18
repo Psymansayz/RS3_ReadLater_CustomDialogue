@@ -42,6 +42,8 @@ PersistentDB = { GetStructuredData = function() return nil end, SetStructuredDat
 local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
+    -- (as if capture read the box every frame: the game's box laid under the window every frame)
+    pollCount = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
@@ -51,7 +53,7 @@ package.loaded["src/game/option_buttons"] = {
     covering = function() return covered ~= nil end,
     clear = function() end,
 }
-package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function() end }
+package.loaded["src/ui/number_field"] = { stopAll = function() end, tick = function() end, wrap = function() end }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
@@ -182,6 +184,11 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
         fields[#fields + 1] = f
         return f
     end },
+    SimpleButton = { new = function(parent, text, action)
+      local b = { root = comp(parent), text = text, action = action }
+      b.root.width, b.root.height = 120, 24
+      function b:Destroy() self.destroyed = true end
+      return b end },
     SpriteButton = { new = function(parent, name, action, o)
         local b = { root = comp(parent), Destroy = function() end, name = name, action = action, o = o }
         buttons[#buttons + 1] = b
@@ -196,7 +203,6 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
 local Settings = require("src/data/settings")
 Settings.load()
 Settings.values.activeDialogueWindow = false -- (written when this defaulted to off)
-Settings.values.readerClickThrough = true -- "let clicks through the reader" on
 local History = require("src/data/history")
 History.load("x")
 History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
@@ -242,17 +248,34 @@ assert(buttons[1].o.tooltip.text == "Search" and buttons[1].o.tooltip.parent == 
 assert(dialoguePage._scroll.root.y == 0, "the page not moved down")
 assert(dialogueBar.hidden ~= true and buttons[2].root.parent.hidden == true, "only the shown tab's")
 assert(fields[1].root.hidden == true, "the box closed")
--- The glass opens it, in front of the tabs (raised as it opens, and every frame while open: PrettyUI
--- raises its tab buttons over it).
+-- The glass opens it, in front of the tabs (raised as it opens, and as a tab is chosen: PrettyUI raises its
+-- tab buttons over it then), not every frame.
 local raisedBefore = dialogueBar.raised or 0
 buttons[1].action()
 assert(fields[1].root.hidden == false, "opened")
 assert((dialogueBar.raised or 0) > raisedBefore, "raised as it opens")
 local raisedOpen = dialogueBar.raised
 Reader.tick(0.01)
-assert(dialogueBar.raised > raisedOpen, "kept in front while open")
+assert(dialogueBar.raised == raisedOpen, "not raised every frame")
+tabsMade[#tabsMade].onChange(nil, 1) -- (the Dialogue tab chosen again)
+assert(dialogueBar.raised > raisedOpen, "raised as a tab is chosen")
 local text = shownText(dialoguePage.content)
 assert(text:find("friend", 1, true) and text:find("Axes", 1, true), "both conversations to start: " .. text)
+-- A kind hidden under "Shown on the Dialogue tab" (game messages): not shown, but still found by searching.
+assert(text:find("coin", 1, true), "the game message shown to start: " .. text)
+Settings.values.showMessages = false
+Reader.dialogueChanged()
+refresh()
+assert(not shownText(dialoguePage.content):find("coin", 1, true), "game messages hidden: " .. shownText(dialoguePage.content))
+fields[1]:type("coin")
+buttons[1].action()
+refresh()
+assert(shownText(dialoguePage.content):find("coin", 1, true), "found by searching: " .. shownText(dialoguePage.content))
+fields[1]:type("")
+refresh()
+Settings.values.showMessages = true
+Reader.dialogueChanged()
+refresh()
 -- Typing alone doesn't filter; the button does.
 local field = fields[1]
 field:type("AXE")

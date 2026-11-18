@@ -40,6 +40,7 @@ local function away(c)
 end
 local Settings = require("src/data/settings")
 Settings.load()
+require("tests/interface_names") -- (the game's constants by name)
 local H = require("src/ui/chat_heads")
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 PrettyUI.Panel = require("tests/panel_stub")(PrettyUI, windows) -- (the chat head panels)
@@ -192,6 +193,29 @@ Settings.values.chatHeadTransparency = 0
 H.tick(0, true)
 assert(not plain.dock.background.hidden and not plain.closeButton.hidden and not plain.locked
     and plain.respectLock and plain.dock.background.alpha == 1, "0%: back, following the game's lock again")
+H.alwaysVisible = { npc = false, player = false }
+H.destroy()
+-- A cutscene: a panel stays only while its side talks in a dialogue box; one kept up with nobody talking ("always
+-- show") is hidden till it ends, then shown again.
+H.enabled = true
+H.alwaysVisible = { npc = false, player = false }
+H.update({ npc = { { component = elen, speaker = "Elen" } } }) H.tick(0, true)
+local npcPanel = windows[#windows]
+H.alwaysVisible = { npc = false, player = true } -- (made one at a time, so each is known)
+H.update({ npc = { { component = elen, speaker = "Elen" } } }) H.tick(0, true)
+local playerPanel = windows[#windows]
+assert(playerPanel ~= npcPanel, "the player's panel made")
+assert(npcPanel.root.hidden == false and playerPanel.root.hidden == false, "both up before the cutscene")
+H.inCutscene = true
+H.tick(0, true)
+assert(npcPanel.root.hidden == false, "the NPC talking in a dialogue box: stays")
+assert(playerPanel.root.hidden == true, "kept up with nobody talking: hidden for the cutscene")
+H.update({}) H.tick(0, false) H.tick(0.2, false) H.tick(0, false) -- (the box gone)
+assert(npcPanel.root.hidden == true, "nobody talking any more: hidden too")
+H.inCutscene = false
+H.tick(0, false)
+assert(playerPanel.root.hidden == false, "the cutscene over: the one kept up back")
+assert(npcPanel.root.hidden == true, "the other stays down: nobody talking, and not kept up")
 H.alwaysVisible = { npc = false, player = false }
 H.destroy()
 -- A panel that can't be made (always shown, the box then gone): reported once, not tried again every frame.
