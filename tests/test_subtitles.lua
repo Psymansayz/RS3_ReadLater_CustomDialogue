@@ -25,6 +25,7 @@ local C = require("src/game/capture")
 C.enabled = { dialogue = true, choices = true, narration = false, messages = false }
 local lines = {}
 C.onLine = function(line, startNew, separate) lines[#lines + 1] = { line = line, new = startNew, separate = separate } end
+local OptionButtons = require("src/game/option_buttons")
 local changes = {}
 C.onCutsceneChanged = function(playing) changes[#changes + 1] = playing end
 -- (CUTSCENE_VAR's flags are the game's varbits: STATUS bit 0, HIDETOPLEVELFEATURES bit 2, KEEP_UI bit 6)
@@ -62,12 +63,13 @@ assert(C.boxOnScreen() == nil, "no line for a while: no box")
 interfaces[1372] = nil
 C.poll()
 assert(C.boxOnScreen() == nil, "closed: gone")
+cutscene(256) cutscene(423)
 show("Kill these traitors!")
 assert(#lines == 4 and lines[4].new == true, "the next cutscene: a new conversation")
 -- Skipped: the cutscene ends with the panel still loaded, its text hidden. Not on screen any more, nothing read.
 interfaces[1372][2].visibleGlobal, interfaces[1372][3].visibleGlobal = false, false
 cutscene(256)
-assert(not C.inCutscene and changes[2] == false, "the cutscene over")
+assert(not C.inCutscene and changes[4] == false, "the cutscene over")
 C.poll()
 assert(C.boxOnScreen() == nil, "skipped: the panel left loaded doesn't count")
 interfaces[1372][3].visibleGlobal = true
@@ -75,9 +77,9 @@ C.poll()
 assert(#lines == 4, "nor is its text read outside a cutscene")
 -- One told in dialogue boxes (seen in game): the interface hidden (262) without STATUS: a cutscene all the same.
 cutscene(262)
-assert(C.inCutscene and changes[3] == true, "the game's interface hidden: in a cutscene")
+assert(C.inCutscene and changes[5] == true, "the game's interface hidden: in a cutscene")
 cutscene(256)
-assert(not C.inCutscene and changes[4] == false, "shown again: over")
+assert(not C.inCutscene and changes[6] == false, "shown again: over")
 -- (KEEP_UI, not seen set yet: the interface asked to stay, so not one to hide for)
 cutscene(256 | 64 | 4 | 1)
 assert(not C.inCutscene, "the interface kept: not hidden for")
@@ -85,13 +87,27 @@ cutscene(256)
 -- A cutscene told in still pictures (IMAGE_SEQUENCE) doesn't set CUTSCENE_VAR: one plays while it's open.
 interfaces[94] = {}
 C.poll()
-assert(C.inCutscene and changes[5] == true, "pictures open: in a cutscene")
+assert(C.inCutscene and changes[7] == true, "pictures open: in a cutscene")
 interfaces[94] = nil
 C.poll()
-assert(not C.inCutscene and changes[6] == false, "closed: over")
+assert(not C.inCutscene and changes[8] == false, "closed: over")
+-- In a cutscene, a message box with the subtitle panel still loaded (an earlier line, its text hidden): the
+-- message box is the one on screen.
+cutscene(262)
+interfaces[1372] = { [2] = label("Kill these traitors!", 0, 2), [3] = label("Kill these traitors!", 0, 3) }
+interfaces[1372][2].visibleGlobal, interfaces[1372][3].visibleGlobal = false, false
+for _ = 1, 5 do C.poll() end
+interfaces[1186] = { [3] = label("Your mind is cast back through time.", 0, 3) }
+interfaces[1186][3].interfaceID = 1186
+local showingWas, shown = OptionButtons.showing, nil
+OptionButtons.showing = function(interfaceID, ...) shown = interfaceID return showingWas(interfaceID, ...) end
+C.poll()
+OptionButtons.showing = showingWas
+assert(shown == 1186, "the message box shown, not the subtitle panel: " .. tostring(shown))
+interfaces[1186], interfaces[1372] = nil, nil
+cutscene(256)
 -- A speech box moving on by itself (seen in a cutscene): its continue button (CLICK_CONTINUE_BUTTON) hidden, so it
 -- isn't one to continue (no continue arrow); with the button shown, it is.
-local OptionButtons = require("src/game/option_buttons")
 local button = { visibleGlobal = false, interfaceID = 1184, staticID = 11 }
 interfaces[1184] = { [4] = label("War", 0, 4), [10] = label("In glorious combat.", 20, 10), [11] = button }
 interfaces[1184][4].interfaceID, interfaces[1184][10].interfaceID = 1184, 1184
@@ -101,4 +117,18 @@ button.visibleGlobal = true
 interfaces[1184][10].content = "Then go."
 C.poll()
 assert(OptionButtons.continueShowing() == true, "its button shown: one to continue")
+interfaces[1184] = nil
+C.poll()
+-- The player's side of the box (CHAT_V2_RIGHT) naming someone else: an NPC (cutscenes put them there too, seen
+-- with Saradomin); naming the player: the player.
+local function right(speaker, text)
+  interfaces[1191] = { [4] = label(speaker, 0, 4), [10] = label(text, 20, 10) }
+  interfaces[1191][4].interfaceID, interfaces[1191][10].interfaceID = 1191, 1191
+  C.poll()
+  return lines[#lines].line
+end
+local line = right("Saradomin", "You are defeated, Zamorak.")
+assert(line.role == "npc" and line.speaker == "Saradomin", "another name on the player's side: an NPC: " .. line.role)
+line = right("Mage Lady", "Give up the Stone!")
+assert(line.role == "player", "the player's own name: the player")
 print("ok")

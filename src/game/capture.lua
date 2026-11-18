@@ -188,10 +188,14 @@ for _, name in ipairs({ "IMAGE_SEQUENCE" }) do
 end
 local cutsceneVarSet, cutsceneInterfaceOpen = false, false
 
+-- A cutscene's subtitles are being shown: they go in one conversation (pollSpeech), until the cutscene ends.
+local subtitleScene = false
+
 local function updateCutscene()
     local playing = cutsceneVarSet or cutsceneInterfaceOpen
     if playing == Capture.inCutscene then return end
     Capture.inCutscene = playing
+    subtitleScene = false -- (the next cutscene's subtitles a conversation of their own)
     if Capture.onCutsceneChanged then Capture.onCutsceneChanged(playing) end
 end
 
@@ -487,9 +491,6 @@ function Capture.conversationGoing()
     if not conversationOpen then return false end
     return not (ticksSinceDialogue > 0 and interactedSinceLine())
 end
-
--- A cutscene's subtitles are being shown: they go in one conversation (pollSpeech), until the panel closes.
-local subtitleScene = false
 
 -- Where `line` goes: "join" the open conversation, "new" (a new conversation from here on) or
 -- "separate" (a panel of its own, after which the open conversation carries on).
@@ -856,7 +857,10 @@ end
 
 -- Returns true while the interface shows (or is about to show) dialogue.
 local function pollSpeech(spec)
-    if spec.subtitles and not Capture.inCutscene then return false end -- (left loaded after a skipped cutscene)
+    -- A cutscene's subtitle panel stays loaded outside its lines, its text hidden (after a skipped cutscene, through
+    -- a cutscene's silent parts, still holding a line from an earlier one): open only while a line shows, or
+    -- showed a moment ago (between two lines).
+    if spec.subtitles and not (Capture.inCutscene and subtitleShowing(spec)) then return false end
     local speaker, text, raw, labels
     local heads = readHeads(spec)
     if spec.textID ~= nil then
@@ -883,15 +887,17 @@ local function pollSpeech(spec)
     if lastSeen[spec.interfaceID] == signature then return true end
     if speaker ~= "" and speaker == playerName() then
         role = "player"
-    elseif role == nil then
+    elseif role == nil or (role == "player" and speaker ~= "") then
+        -- (the player's side of the box with someone else named: an NPC, as cutscenes put them there too, seen
+        -- with Saradomin, Armadyl and Bandos in CHAT_V2_RIGHT)
         role = speaker ~= "" and "npc" or "narration"
     end
     local markup = labels and joinedMarkup(labels) or TextClean.markup(raw)
     local line = { role = role, speaker = speaker, text = text, markup = markup }
     if role == "narration" then line.source = "dialogue" end -- speakerless text in a dialogue box
     if spec.subtitles then
-        -- A cutscene's subtitles: the first starts a conversation of its own, the rest join it, until the panel
-        -- closes (subtitleScene). Captured with dialogue (source "subtitle": not left out with narration).
+        -- A cutscene's subtitles: the first starts a conversation of its own, the rest join it, until the cutscene
+        -- ends (subtitleScene). Captured with dialogue (source "subtitle": not left out with narration).
         line.source = "subtitle"
         lastSeen[spec.interfaceID] = signature
         emit(line, subtitleScene and "join" or "new")
@@ -976,13 +982,16 @@ end
 -- fast polls between ticks (see Capture.requestPoll) only read what is shown.
 local function pollDialogue(serverTick)
     local anyOpen, shownInterface, shownContinue = false, nil, false
+    local subtitles = nil -- the subtitle panel open: the box shown only if no other is (a message box in a cutscene)
     Capture.heads = {}
     -- Dialogue interfaces can stay loaded, hidden or empty, between conversations, so only shown
     -- dialogue counts as open, and anything else forgets the last line (saying it again is new speech).
     local function check(spec, enabled, poll)
         if enabled and isAttachedBox(spec.interfaceID) and poll(spec) then
             anyOpen = true
-            if shownInterface == nil then
+            if spec.subtitles then
+                subtitles = spec.interfaceID
+            elseif shownInterface == nil then
                 shownInterface, shownContinue = spec.interfaceID, poll ~= pollChoice and not spec.noContinue
                     and waitsToContinue(spec)
             end
@@ -995,7 +1004,6 @@ local function pollDialogue(serverTick)
             end
         else
             lastSeen[spec.interfaceID] = nil
-            if spec.subtitles then subtitleScene = false end -- (the cutscene over: the next one a new conversation)
             if openChoice ~= nil and openChoice.interfaceID == spec.interfaceID then
                 openChoice = nil
                 OptionButtons.finish()
@@ -1006,6 +1014,7 @@ local function pollDialogue(serverTick)
     for _, spec in ipairs(NARRATION) do check(spec, Capture.enabled.dialogue, pollNarration) end
     for _, spec in ipairs(CHOICES) do check(spec, Capture.enabled.choices, pollChoice) end
 
+    if shownInterface == nil then shownInterface = subtitles end
     Capture.dialogueShowing = anyOpen
     -- Laid under the reader ("replace native dialogue UI"); a continue box's button under its panel.
     OptionButtons.showing(shownInterface, shownContinue, shownInterface and lastSeen[shownInterface])
