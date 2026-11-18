@@ -1,5 +1,6 @@
--- Chat head panels: two small floating windows, "NPC chat head" and "Your chat head", each shown only
--- while that side is talking. Each copies the dialogue box's own chat heads (Capture.heads): the same
+-- Chat head panels: two small floating panels (PrettyUI.Panel: a thin frame, moved with Alt held down,
+-- resized by its edges, with a small X of ours), the NPC's and yours, each shown only while that side is
+-- talking. Each copies the dialogue box's own chat heads (Capture.heads): the same
 -- heads (a box can show several, side by side), their animations as they change, and the box's
 -- camera distance.
 --
@@ -18,23 +19,32 @@ local ChatHeads = {}
 ChatHeads.enabled = true
 ChatHeads.alwaysVisible = { npc = false, player = false } -- kind -> shown even when nobody is talking
 ChatHeads.onClosed = nil -- function(kind): a panel closed with its X
-ChatHeads.headsOnly = false -- the panels themselves invisible and click-through: only the heads show
 ChatHeads.followScreen = false -- the heads turned by where their panel is on screen, not by the game's angle
 -- Debug hooks (set only in debug builds by src/debug/debug.lua): log(message).
 ChatHeads.debug = nil
 
+-- title: what the panel is, in messages; label: written in the panel while it holds no heads.
 local KINDS = {
-    npc = { title = "NPC chat head", setting = "npcHeadWindow" },
-    player = { title = "Your chat head", setting = "playerHeadWindow" },
+    npc = { title = "NPC chat head", label = "NPC Chathead", setting = "npcHeadWindow" },
+    player = { title = "Your chat head", label = "Your Chathead", setting = "playerHeadWindow" },
 }
 -- The heads go this long after the dialogue box does (as the current dialogue's window), or at once if
 -- the dialogue carries on in a box without them.
 local HIDE_DELAY = WindowStyle.HIDE_DELAY
 local PLAYER_HEAD = Heads.PLAYER_HEAD
+-- PrettyUI's panel border (4 wide); the smallest a panel is made: its border round MIN_CONTENT of heads.
+local PANEL_BORDER = 4
+local PANEL_MIN = PANEL_BORDER * 2 + WindowStyle.MIN_CONTENT
+-- The X: its size, and how far it is from the panel's top and right edges (inside the border).
+local CLOSE_SIZE, CLOSE_INSET = 14, 4
+-- The empty panel's text: what it is, and how to move it (PrettyUI's panels move with Alt held down).
+local LABEL_HINT = "<br>Alt + drag to move"
+local LABEL_COLOUR = 0xFFFFFFFF
 
 local PrettyUI = nil
--- kind -> { window, parent, slots = { slot... }, shown, dismissed, talking, headsOnly, title, layoutCount,
--- layoutWidth, layoutHeight }. A slot is one head (orbitSlot), or false if its camera couldn't be made.
+-- kind -> { window, label, parent, slots = { slot... }, shown, dismissed, talking, transparency, keepFrame,
+-- invisible, layoutCount, layoutWidth, layoutHeight }. A slot is one head (orbitSlot), or false if its camera
+-- couldn't be made. window is the PrettyUI panel; label, its text while it holds no heads.
 local panels = {}
 
 local function log(message)
@@ -51,7 +61,67 @@ end
 local function show(panel)
     if panel.shown then return end
     panel.shown = true
-    WindowStyle.show(panel.window)
+    panel.window:Show()
+end
+
+-- PrettyUI's panels have no close button: a small X in the top right corner, inside the border, closes the
+-- panel (Panel:Close, so its onClose runs). Hidden with the frame while the panel is fully transparent.
+local function addClose(window)
+    local button = PrettyUI.NewComponent(ui.Sprite, window.root)
+    button:SetPos(-CLOSE_SIZE - CLOSE_INSET, CLOSE_INSET, 1.0)
+    button:SetSize(CLOSE_SIZE, CLOSE_SIZE)
+    button.spriteID = PrettyUI.Sprites.CLOSE
+    button.clickthrough = false
+    button:Subscribe(ui.Hook.ONMOUSEOVER, function()
+        button.spriteID = PrettyUI.Sprites.CLOSE_ACTIVE
+        return false
+    end)
+    button:Subscribe(ui.Hook.ONMOUSELEAVE, function()
+        button.spriteID = PrettyUI.Sprites.CLOSE
+        return false
+    end)
+    button:Subscribe(ui.Hook.ONCLICK, function()
+        window:Close()
+        return false
+    end)
+    button:MoveToFront()
+    window.closeButton = button
+end
+
+-- The panel's name and how to move it, centred in it, over its contents (in the panel's root, inside the border).
+local function addLabel(window, text)
+    local label = PrettyUI.NewComponent(ui.Text, window.root)
+    label:SetPos(PANEL_BORDER, PANEL_BORDER)
+    label:SetSize(-PANEL_BORDER * 2, -PANEL_BORDER * 2, 1.0, 1.0)
+    label.font = id.Font.MUSEO_SANS_11PT_REGULAR
+    label.rgba = LABEL_COLOUR
+    label.isShadowed = true
+    label.maxLines = 0
+    label.alignHorizontal = ui.AlignMode.CENTRE
+    label.alignVertical = ui.AlignMode.CENTRE
+    label.content = text .. LABEL_HINT
+    label.clickthrough = true
+    return label
+end
+
+-- The text shows while the panel holds no heads, unless the panel is invisible (only the heads show then,
+-- and it can't be moved anyway).
+local function refreshLabel(panel)
+    local hidden = #panel.slots > 0 or panel.invisible
+    if panel.label.hidden ~= hidden then panel.label.hidden = hidden end
+end
+
+-- The panels' own transparency (Settings.chatHeadTransparency, 0 to 100, as 0 to 1; not the game's setting).
+-- Fully transparent, a panel is invisible but for its heads, unless it's always shown: then its frame, X and
+-- text stay, so it can still be found and moved. Read from the settings each frame, so the panels follow the
+-- slider as it's dragged; applied only when it or "always show" changes.
+local function applyTransparency(panel, kind)
+    local transparency = Settings.values.chatHeadTransparency / 100
+    local keepFrame = ChatHeads.alwaysVisible[kind] == true
+    if transparency == panel.transparency and keepFrame == panel.keepFrame then return end
+    panel.transparency, panel.keepFrame = transparency, keepFrame
+    panel.invisible = WindowStyle.setPanelTransparency(panel.window, transparency, keepFrame)
+    refreshLabel(panel)
 end
 
 local function create(kind)
@@ -62,10 +132,10 @@ local function create(kind)
     local x, y, width, height = Settings.headRect(info.setting, parent.width, parent.height)
     local panel = { shown = true, parent = parent, slots = {} }
     local ok, err = pcall(function()
-        panel.window = PrettyUI.Window.new(parent, {
-            title = info.title,
+        panel.window = PrettyUI.Panel.new(parent, {
+            categoryID = "auto",
             x = x, y = y, width = width, height = height,
-            minWidth = WindowStyle.MIN_WIDTH, minHeight = WindowStyle.MIN_HEIGHT,
+            minWidth = PANEL_MIN, minHeight = PANEL_MIN,
             resizable = true,
             scrollable = false,
             -- Closed: hidden until this side stops talking and starts again (and no longer always shown).
@@ -74,18 +144,18 @@ local function create(kind)
                 if ChatHeads.onClosed then ChatHeads.onClosed(kind) end
             end,
         })
+        addClose(panel.window)
+        panel.label = addLabel(panel.window, info.label)
     end)
     if not ok then
         print("[read_later] could not open the " .. info.title .. " panel: " .. tostring(err))
         return nil
     end
-    -- Resizes and fades like the reader.
-    WindowStyle.attach(panel.window)
-    -- Clicks always go through it to the game (the dialogue's buttons under it among them); its title bar,
-    -- close button and resize edges still take them. (Before setGhost, which keeps what this sets.)
+    WindowStyle.attachPlainPanel(panel.window)
+    -- Clicks always go through it to the game (the dialogue's buttons under it among them); its X and
+    -- resize edges still take them.
     WindowStyle.setClickThrough(panel.window, true)
-    WindowStyle.setGhost(panel.window, ChatHeads.headsOnly)
-    panel.headsOnly = ChatHeads.headsOnly
+    applyTransparency(panel, kind)
     return panel
 end
 
@@ -159,14 +229,14 @@ end
 local function orbitSlot(parent)
     local group = nil
     local ok, slot = pcall(function()
-        group = ui.ModelGroup.new(parent)
+        group = PrettyUI.NewComponent(ui.ModelGroup, parent)
         group.clickthrough = true
         local camera = ui.ModelCameraInfo.new()
         camera.clearColour = Vector4.new(0.0, 0.0, 0.0, 0.0)
         camera.useLookAt = true
         local cameraID = group:AddCamera(camera)
         group:SwitchCamera(cameraID, noTransition(), -1, 0.0)
-        local model = ui.Model.new(group)
+        local model = PrettyUI.NewComponent(ui.Model, group)
         model.clickthrough = true
         return { group = group, camera = camera, cameraID = cameraID, model = model }
     end)
@@ -196,6 +266,7 @@ local function layoutModels(panel, count)
         if slot then slot.group:Destroy() end -- (the group's Destroy takes its model)
         slots[#slots] = nil
     end
+    refreshLabel(panel)
     local width, height = contentSize(panel)
     if count == panel.layoutCount and width == panel.layoutWidth and height == panel.layoutHeight then return end
     panel.layoutCount, panel.layoutWidth, panel.layoutHeight = count, width, height
@@ -300,25 +371,10 @@ function ChatHeads.update(heads, dialogueShowing)
     end
 end
 
-local function titleOf(heads, fallback)
-    local names = {}
-    for _, values in ipairs(heads) do
-        if values.speaker ~= nil and values.speaker ~= "" then names[#names + 1] = values.speaker end
-    end
-    return #names > 0 and table.concat(names, ", ") or fallback
-end
-
-local function setTitle(panel, title)
-    if title == panel.title then return end
-    panel.window:SetTitle(title)
-    panel.title = title
-end
-
--- Empties a panel kept up with nobody talking: no heads, the default title.
+-- Empties a panel kept up with nobody talking.
 local function clearHeads(panel, kind)
     layoutModels(panel, 0)
     current[kind] = nil
-    setTitle(panel, KINDS[kind].title)
 end
 
 -- Called every frame: opens, shows, hides and updates the panels from the last tick's reading, and
@@ -332,17 +388,11 @@ function ChatHeads.tick(dt, boxShown)
     if boxGoneFor >= HIDE_DELAY and pending == nil and next(current) ~= nil then
         pending = { dialogueShowing = false, npc = false, player = false }
     end
-    -- "Only the heads" switched: the panels made invisible, or visible again.
-    for _, panel in pairs(panels) do
-        if panel.headsOnly ~= ChatHeads.headsOnly then
-            panel.headsOnly = ChatHeads.headsOnly
-            WindowStyle.setGhost(panel.window, ChatHeads.headsOnly)
-        end
-    end
+    for kind, panel in pairs(panels) do applyTransparency(panel, kind) end
     if pending ~= nil then
         local now = pending
         pending = nil
-        for kind, info in pairs(KINDS) do
+        for kind in pairs(KINDS) do
             local always = ChatHeads.enabled and ChatHeads.alwaysVisible[kind] == true
             local heads = now[kind]
             local panel = panels[kind]
@@ -383,7 +433,6 @@ function ChatHeads.tick(dt, boxShown)
                     panel.talking = true
                     if not panel.dismissed then
                         show(panel)
-                        setTitle(panel, titleOf(heads, info.title))
                         mirror(panel, heads, kind)
                     end
                 end
@@ -417,9 +466,9 @@ function ChatHeads.rebuild()
     for kind in pairs(KINDS) do pending[kind] = heads[kind] or false end
 end
 
--- Logout or shutdown. The window's Destroy takes its models with it.
+-- Logout or shutdown. The panel's Destroy takes its models and its X with it.
 function ChatHeads.destroy()
-    -- Forgotten first, so a Destroy that fails can't leave a dead window in use.
+    -- Forgotten first, so a Destroy that fails can't leave a dead panel in use.
     local old = panels
     pending, current, panels = nil, {}, {}
     for _, panel in pairs(old) do

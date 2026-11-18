@@ -55,6 +55,7 @@ package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
+    onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
@@ -174,7 +175,7 @@ tabsMade = {}
 fields, buttons = {}, {}
 local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = function() return 200 end },
     TextField = { new = function(parent, o)
-        local f = { root = comp(parent), o = o, text = o.text or "", Destroy = function() end }
+        local f = { root = comp(parent), o = o, text = o.text or "", Destroy = function(self) self.destroyed = true end }
         f.GetText = function(self) return self.text end
         f.type = function(self, text) self.text = text o.onChange(self, "CHANGE", text) end
         f.enter = function(self) o.onSubmit(self, self.text) end
@@ -202,6 +203,8 @@ History.addLine({ role = "narration", speaker = "", text = "You find a coin." },
 History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
 History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
 local Reader = require("src/ui/reader")
+PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
+PrettyUI.NisPanel = require("tests/nis_stub")(PrettyUI.Window.new) -- (PrettyUI 1.4.0's panels)
 Reader.init(PrettyUI)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
@@ -234,6 +237,8 @@ assert(buttons[1].name == "SEARCH", "a magnifying glass")
 local dialogueBar = fields[1].root.parent
 assert(dialogueBar.parent == tabsRoot and buttons[2].root.parent.parent == tabsRoot, "in the tab row")
 assert(dialogueBar.x < 0 and dialogueBar.y == 0, "at its right: " .. dialogueBar.x)
+-- (its tooltip made in the tab row: PrettyUI won't make one in the bar, which has an ID of its own)
+assert(buttons[1].o.tooltip.text == "Search" and buttons[1].o.tooltip.parent == tabsRoot, "its tooltip's parent")
 assert(dialoguePage._scroll.root.y == 0, "the page not moved down")
 assert(dialogueBar.hidden ~= true and buttons[2].root.parent.hidden == true, "only the shown tab's")
 assert(fields[1].root.hidden == true, "the box closed")
@@ -412,7 +417,8 @@ Reader.rebuild()
 refresh()
 assert(fields[#fields - 1].o.text == "axes", "the search kept: " .. tostring(fields[#fields - 1].o.text))
 assert(fields[#fields - 1].root.hidden == false and fields[#fields].root.hidden == true, "open as it was")
--- A separate window: beside its X, and its title drag area stopped short of the glass.
+-- A separate panel, still searching: the box and glass take a row of their own above the conversations, as
+-- wide as they are (its header is only a thin strip, shown unlocked).
 Settings.values.separateDialogue = true
 Reader.rebuild()
 refresh()
@@ -420,14 +426,52 @@ local own
 for i = #windows, 1, -1 do if windows[i].title == "Dialogue" and not windows[i].destroyed then own = windows[i] break end end
 assert(own ~= nil, "its window")
 local bar = fields[#fields].root.parent
-assert(bar.parent == own.root and bar.y == 7 and bar.x == -(178 + 32), "beside the X: " .. bar.x .. "," .. bar.y)
-own.titleDrag = comp(nil)
-own.titleDrag.width, own.titleDrag.height = own.root.width - 34, 32
-Reader.tick(0.1)
-assert(own.titleDrag.width == own.root.width - 32 - 178, "drag area short of the open box: " .. own.titleDrag.width)
+local dialogueFlow = package.loaded["src/ui/reader_state"].dialogueFlow
+local right = 12 + dialogueFlow:Width()
+assert(bar.parent == own.content and bar.x == 12 and bar.y == 12 and bar.width == right - 12,
+    "a row of its own: " .. bar.x .. "," .. bar.y .. " " .. bar.width)
+assert(dialogueFlow.top == 12 + 24 + 12, "the conversations below it: " .. dialogueFlow.top)
+-- Opened again from a scrolled page: the scroll position kept (the row shows), not the conversations' place.
 fields[#fields]:type("")
-fields[#fields].o.onChange(fields[#fields], "SUBMIT_ON_FOCUS_LOSS", "")
-Reader.tick(2)
-assert(own.titleDrag.width == own.root.width - 32 - 24, "and of the glass alone: " .. own.titleDrag.width)
-assert(own._scroll.root.y == 32, "contents not moved with a title bar")
+buttons[#buttons].action()
+refresh()
+local scroll = dialogueFlow.page._scroll
+local setScroll = own.SetScrollPosition
+own.SetScrollPosition = function(_, y) scroll.scrollY = y end
+dialogueFlow.follow = nil -- (the last render settled)
+scroll.scrollY, scroll.scrollHeight = 5, 1000 -- (scrolled, not at either end)
+buttons[#buttons].action()
+refresh()
+assert(dialogueFlow.top == 48 and scroll.scrollY == 5, "the scroll position kept: " .. scroll.scrollY)
+own.SetScrollPosition, scroll.scrollY, scroll.scrollHeight = setScroll, 0, 0
+fields[#fields]:type("axes")
+buttons[#buttons].action()
+refresh()
+-- Closed: the glass level with the first conversation's icons, at the conversations' right edge, and the
+-- first conversation ending left of it.
+fields[#fields]:type("")
+buttons[#buttons].action()
+refresh()
+assert(fields[#fields].root.hidden, "closed")
+assert(bar.x == right - 178 and bar.y == 18, "beside the first conversation: " .. bar.x .. "," .. bar.y)
+assert(dialogueFlow.top == 12, "no row kept for it: " .. dialogueFlow.top)
+local firstPanel = dialogueFlow.components[1]
+assert(firstPanel.width == right - 24 - 6 - 12, "the first conversation narrowed: " .. firstPanel.width)
+-- With no scrollbar, the right margin is the left one's; with one, the scrollbar's room is kept too.
+local pageWidth = dialogueFlow.page.root.width
+assert(not dialogueFlow.scrollbar and right == pageWidth - 12, "margins alike: " .. right .. " of " .. pageWidth)
+dialogueFlow.scrollbar = true
+assert(12 + dialogueFlow:Width() == pageWidth - 12 - 18, "room for the scrollbar")
+dialogueFlow.scrollbar = false
+buttons[#buttons].action()
+fields[#fields]:type("axes")
+buttons[#buttons].action()
+refresh()
+-- Its page let go (the panel hidden): the box and glass destroyed with it; shown again, made again, still
+-- searching.
+local made = #fields
+own:Hide()
+assert(fields[made].destroyed, "the box destroyed with the page")
+own:Show()
+assert(#fields == made + 1 and fields[#fields].o.text == "axes", "made again, still searching")
 print("ok")

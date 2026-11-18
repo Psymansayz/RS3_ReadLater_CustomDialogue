@@ -82,6 +82,7 @@ end
 local function confirm(title, body, onConfirm, confirmLabel)
     local ok, err = pcall(function()
         State.PrettyUI.Confirm.new(State.window.parent, {
+            categoryID = "auto",
             title = title, body = body, confirmLabel = confirmLabel or "Clear", onConfirm = onConfirm,
         })
     end)
@@ -299,7 +300,8 @@ local function buildSettings(page)
             { key = "optionColour", label = "Options you can pick now", needsReplace = true,
                 info = "The options in the dialogue you can click to pick, in the window where you pick them." },
             { key = "searchColour", label = "Search matches" },
-            { key = "activeTextColour", label = "Current dialogue window text" },
+            -- (also the dialogue in progress picked in the reader, standing in for the game's box)
+            { key = "activeTextColour", label = "Current Dialogue text color" },
             { key = "activeBackground", label = "Current dialogue window background" },
         }
         local replacing = values.pickOptionsInReader
@@ -345,8 +347,22 @@ local function buildSettings(page)
             end,
         }, "Shown even with nobody talking, so you can move and resize the panels where you want them. "
             .. "Closing a panel with its X disables this setting.")
-        settingCheckbox("Transparent chat head panels", "chatHeadsOnly", values.chatHeadsOnly,
-            "Makes the chat head panels invisible and click-through so only the chat heads show.")
+        -- (The panels follow it as it's dragged: ChatHeads reads it each frame.)
+        local transparencyText = function(value)
+            return "Chat head panel transparency: " .. value .. "%"
+                .. (value >= 100 and " (only the heads show, unless always shown)" or "")
+        end
+        local transparency = page:AddText(transparencyText(values.chatHeadTransparency))
+        page:AddSlider({
+            min = 0,
+            max = 100,
+            step = 5,
+            value = values.chatHeadTransparency,
+            onChange = function(_, value)
+                Settings.set("chatHeadTransparency", value)
+                transparency.content = transparencyText(value)
+            end,
+        })
         settingCheckbox("Chat heads always look towards the centre of the screen", "chatHeadsFollow",
             values.chatHeadsFollow)
     end
@@ -367,6 +383,19 @@ local function buildSettings(page)
             end,
         }, "Each a window of its own instead of a tab here. Closing one closes it until the reader is opened again "
             .. "(\"Open reader\" in the Plugins window).")
+        checkbox({
+            { text = "Show the current dialogue in its own window", value = "activeDialogueWindow",
+                selected = values.activeDialogueWindow },
+            { text = "Always show that window", value = "activeWindowAlways",
+                selected = values.activeWindowAlways },
+        }, {
+            onChange = function(_, _, changedValue, selected)
+                Settings.set(changedValue, selected)
+                State.requestRenderAll()
+            end,
+        }, "Shows the dialogue box's current line in a window of its own, titled with who is speaking, while a "
+            .. "dialogue is going on. With Replace native dialogue UI on, pick options and continue in that window "
+            .. "instead. \"Always show that window\" keeps it up with no dialogue, so you can move and resize it.")
         settingCheckbox("Let clicks through the reader", "readerClickThrough", State.readerClickThrough(),
             "Clicks on the reader reach the game. Will not work on screens with scroll bars due to implementation "
             .. "limitations.", Reader.clickThroughChanged)
@@ -487,19 +516,6 @@ local function buildSettings(page)
             .. "instead. Number keys and the space bar still work.<br>Cannot be changed while a dialogue box is "
             .. "open.")
         if values.gameFullScreenDialogue then page:AddText(FULL_SCREEN_NOTE) end
-        checkbox({
-            { text = "Show the current dialogue in its own window", value = "activeDialogueWindow",
-                selected = values.activeDialogueWindow },
-            { text = "Always show that window", value = "activeWindowAlways",
-                selected = values.activeWindowAlways },
-        }, {
-            onChange = function(_, _, changedValue, selected)
-                Settings.set(changedValue, selected)
-                State.requestRenderAll()
-            end,
-        }, "Shows the dialogue box's current line in a window of its own, titled with who is speaking, while a "
-            .. "dialogue is going on. With Replace native dialogue UI on, pick options and continue in that window "
-            .. "instead. \"Always show that window\" keeps it up with no dialogue, so you can move and resize it.")
         if Reader.debug then Reader.debug.settings(page) end
     end
     -- Every setting back to how it starts, after asking (as clearing the history does); saved dialogue and

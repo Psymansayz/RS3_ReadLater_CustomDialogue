@@ -55,6 +55,7 @@ package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
+    onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
@@ -202,6 +203,7 @@ History.addLine({ role = "narration", speaker = "", text = "You find a coin." },
 History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
 History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
 local Reader = require("src/ui/reader")
+PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 Reader.init(PrettyUI)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
@@ -230,7 +232,8 @@ end
 for _, c in ipairs(labels()) do assert(c.isShadowed == false, "no shadow on the dark reader: " .. c.content) end
 
 -- Standing in for the game's box (replace native dialogue UI, no window of its own): Bob's is the
--- dialogue in progress.
+-- dialogue in progress, in the current dialogue's text colour (light here, to need a shadow).
+Settings.values.activeTextColour = 0xF0F0F0FF
 OptionButtons.enabled = true
 Settings.values.activeDialogueWindow = false
 inProgress = true
@@ -245,7 +248,7 @@ for _ = 1, 3 do Reader.tick(0.5) end
 assert(label("Axes!").isShadowed == false, "light text on a dark background: none")
 -- Dark text on the light one: none.
 Settings.values.activeBackground = 0xCCBA9AFF
-Settings.values.textColour = 0x202020FF
+Settings.values.activeTextColour = 0x202020FF
 Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(label("Axes!").isShadowed == false, "dark text on a light background: none")

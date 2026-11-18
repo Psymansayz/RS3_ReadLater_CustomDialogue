@@ -62,6 +62,7 @@ package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
+    onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
@@ -119,6 +120,7 @@ Settings.values.npcNameColours = false -- (written when this defaulted to off)
 local History = require("src/data/history")
 History.load("x")
 local Reader = require("src/ui/reader")
+PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 Reader.init(PrettyUI)
 local box = nil
 Reader.boxOnScreen = function() return box end
@@ -146,13 +148,22 @@ tick(0.2)
 assert(#windows == 0, "on, but no box up: not shown")
 
 History.addLine({ role = "npc", speaker = "Hans", text = "Hello there." }, true)
-History.addLine({ role = "choice", speaker = "", text = "Choose an option:", options = { "Hi.", "Bye." } }, false)
+History.addLine({ role = "choice", speaker = "", text = "Are you sure?", options = { "Hi.", "Bye." } }, false)
 box = 1184
 tick(0.3)
 local w = windows[1]
 assert(w ~= nil and w.title == "Zezima", "titled with who is speaking (an options box: the player): " .. tostring(w.title))
 assert(w.titleText.rgba == Settings.values.playerColour, "the player's name colour in the title")
 assert(w.options.hideCloseButton == true, "no close button")
+-- A generic prompt ("What would you like to say?") heads the options instead of the player's name (the
+-- window's title here), not a line of the text; once an option is picked it isn't shown at all.
+local DialogueTab = package.loaded["src/ui/dialogue_tab"]
+local ask = { role = "choice", speaker = "", text = "What would you like to say?", options = { "Hi.", "Bye." } }
+assert(DialogueTab.promptHeading(ask) == "What would you like to say?", "the prompt heads the options")
+assert(DialogueTab.promptHeading({ role = "choice", speaker = "", text = "Are you sure?", options = { "Yes" } }) == nil,
+    "a real question stays in the text")
+ask.chosen = 1
+assert(DialogueTab.promptHeading(ask) == nil, "an option picked: not shown")
 -- With the dialogue picked in it, never shorter than the game's dialogue box laid under it needs.
 assert(w.minHeight == 121, "room for the game's box: " .. tostring(w.minHeight))
 -- Never narrower than a character of its text and the continue arrow at its widest (5 lines of text tall,

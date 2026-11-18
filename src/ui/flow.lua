@@ -6,6 +6,7 @@ local Settings = require("src/data/settings")
 local State = require("src/ui/reader_state")
 local PAD = State.PAD
 local SCROLLBAR_RESERVE = State.SCROLLBAR_RESERVE
+local SCROLLBAR_WIDTH = State.SCROLLBAR_WIDTH
 local TOOLTIP_WIDTH = State.TOOLTIP_WIDTH
 
 local Flow = {}
@@ -17,8 +18,11 @@ Flow.ARROW = { ratio = 0.4, gap = 10, lines = 5, space = 8 }
 
 -- A flow on a page, from y = top. flow.background: the colour behind its text (0xRRGGBBAA), or nil for
 -- the window's own, which is dark.
-function Flow.new(page, top)
-    return setmetatable({ page = page, top = top, components = {}, panels = {}, y = 0, background = nil }, Flow)
+-- fitScrollbar: the right margin matches the left one, with room for the scrollbar only while it shows
+-- (Finish says when the page has to be laid out again for it). Otherwise the scrollbar's room is always kept.
+function Flow.new(page, top, fitScrollbar)
+    return setmetatable({ page = page, top = top, components = {}, panels = {}, y = 0, background = nil,
+        fitScrollbar = fitScrollbar == true, scrollbar = false, narrow = 0 }, Flow)
 end
 
 -- Whether a colour (0xRRGGBBAA) is light: its brightness as the eye sees it, over half.
@@ -43,7 +47,7 @@ end
 
 -- A filled (or outlined) rectangle at x, y on the page; size it once its contents are placed.
 function Flow:Rect(x, y, colour, outline)
-    local rect = ui.Rectangle.new(self.page.content)
+    local rect = State.PrettyUI.NewComponent(ui.Rectangle, self.page.content)
     rect:SetPos(x, y)
     rect.fill = not outline
     if outline then rect.outlineThickness = 1 end
@@ -55,7 +59,7 @@ function Flow:Rect(x, y, colour, outline)
 end
 
 function Flow:Sprite(spriteID, x, y, size)
-    local sprite = ui.Sprite.new(self.page.content)
+    local sprite = State.PrettyUI.NewComponent(ui.Sprite, self.page.content)
     sprite.spriteID = spriteID
     sprite:SetPos(x, y)
     sprite:SetSize(size, size)
@@ -173,7 +177,7 @@ function Flow:Chevron(x, y, width, height)
         end
     end
 
-    local canvas = ui.Canvas.new(self.page.content)
+    local canvas = State.PrettyUI.NewComponent(ui.Canvas, self.page.content)
     canvas:SetPos(x, y)
     canvas:SetSize(width, height)
     canvas.clickthrough = true
@@ -229,11 +233,14 @@ function Flow:ClipChevron()
     chevron.draw(top, bottom)
 end
 
--- The width text can take on the page (its scrollbar's room and margins left out).
+-- The width text can take on the page (its scrollbar's room and margins left out), less narrow: how far
+-- the panel being drawn is kept in from the right.
 function Flow:Width()
     local width = self.page.root.width
     if width <= 0 then width = 400 end -- (not laid out yet)
-    return math.max(60, width - SCROLLBAR_RESERVE - PAD * 2)
+    local reserve = SCROLLBAR_RESERVE
+    if self.fitScrollbar then reserve = self.scrollbar and SCROLLBAR_WIDTH or 0 end
+    return math.max(60, width - reserve - PAD * 2 - self.narrow)
 end
 
 -- Height of text wrapped to width in font, at most maxLines lines if given. The game's font measuring is
@@ -290,7 +297,7 @@ function Flow:Add(text, style)
     local height = Flow.Measure(text, font, width, style.maxLines)
 
     self.y = self.y + (style.gap or 0)
-    local label = ui.Text.new(self.page.content)
+    local label = State.PrettyUI.NewComponent(ui.Text, self.page.content)
     label:SetPos(PAD + indent, self.top + self.y)
     label:SetSize(width, height)
     label.font = font.id
@@ -317,8 +324,17 @@ function Flow:Tooltip(target, text)
     return tooltip
 end
 
+-- Returns true when the page has to be laid out again: with fitScrollbar, its scrollbar comes or goes with
+-- this content, and the lines were wrapped to the width without it (or with it). It settles on the second
+-- pass, as a scrollbar only makes the lines taller.
 function Flow:Finish()
-    self.page:SetContentHeight(self.top + self.y + PAD)
+    local height = self.top + self.y + PAD
+    self.page:SetContentHeight(height)
+    if not self.fitScrollbar then return false end
+    local scrollbar = height > State.viewArea(self.page).height
+    if scrollbar == self.scrollbar then return false end
+    self.scrollbar = scrollbar
+    return true
 end
 
 return Flow

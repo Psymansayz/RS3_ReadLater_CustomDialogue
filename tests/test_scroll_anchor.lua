@@ -55,6 +55,7 @@ package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
+    onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
@@ -180,6 +181,7 @@ History.load("x")
 Settings.values.newestOnTop = true
 for i = 1, 6 do History.addLine({ role = "npc", speaker = "NPC " .. i, text = "Line " .. i .. "." }, true) end
 local Reader = require("src/ui/reader")
+PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 Reader.init(PrettyUI)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end

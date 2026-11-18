@@ -307,6 +307,7 @@ function Probe.open(PrettyUI)
     if parent == nil then return false end
 
     window = PrettyUI.Window.new(parent, {
+        categoryID = "auto",
         title = "Read Later probe", x = 520,
         width = 300,
         height = 380,

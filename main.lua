@@ -232,7 +232,6 @@ local chatHeadsStep = guarded("chat heads", function()
     ChatHeads.enabled = values.chatHeadPanels ~= false
     ChatHeads.alwaysVisible.npc = values.chatHeadsAlwaysNpc == true
     ChatHeads.alwaysVisible.player = values.chatHeadsAlwaysPlayer == true
-    ChatHeads.headsOnly = values.chatHeadsOnly == true
     ChatHeads.followScreen = values.chatHeadsFollow == true
     ChatHeads.update(Capture.heads, Capture.dialogueShowing)
 end)
@@ -325,7 +324,8 @@ end))
 Event.ContentLayerReady.Subscribe("read_later_content", guarded("ribbon page", function(event)
     if launcher ~= nil then launcher:Destroy() end
     local parent = event.component
-    launcher = PrettyUI.SimpleView.new(parent, { width = parent.width, height = parent.height })
+    launcher = PrettyUI.SimpleView.new(parent, { categoryID = "auto", width = parent.width,
+        height = parent.height })
     launcher:AddTitle("Read Later")
     launcher:AddText("Dialogue and books you read are saved here to read again later.")
     launcher:AddText(#History.conversations .. " conversations, " .. #History.books

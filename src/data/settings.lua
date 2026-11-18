@@ -67,7 +67,7 @@ local DEFAULTS = {
     chatHeadPanels = true,      -- panels showing the heads of who is talking (src/ui/chat_heads.lua)
     chatHeadsAlwaysNpc = true,  -- ... the NPC's shown even with nobody talking (off once its X closes it)
     chatHeadsAlwaysPlayer = true, -- ... and the player's
-    chatHeadsOnly = false,      -- ... the panels invisible and click-through: only the heads show
+    chatHeadTransparency = 0,   -- ... the panels' own transparency, 0 to 100 (100: invisible, only the heads show)
     chatHeadsFollow = true,     -- ... the heads turned by where their panel is on screen
     gameColours = true,         -- text the game colours keeps its colours
     welcomeDismissed = false,   -- the "nothing here yet" panel closed for good
@@ -85,7 +85,7 @@ local DEFAULTS = {
     optionColour = 0x0007FFFF,  -- options that can be picked now
     searchColour = 0xFF3333FF,  -- search matches
     activeBackground = 0xCCBA9AFF, -- the current dialogue window's background (the game's dialogue box's)
-    activeTextColour = 0x000000FF, -- ... its text (black, as the game's dialogue box)
+    activeTextColour = 0x000000FF, -- the current dialogue's text, there and in the reader (black, as the game's box)
     npcNameColours = true,      -- each NPC's name in a colour of its own
     captureDialogue = true,
     captureBooks = true,
@@ -102,6 +102,7 @@ local DEFAULTS = {
     window = { width = 440, height = 520 }, -- (no x, y until moved: it starts in the middle of the screen)
     separateDialogue = false,   -- the Dialogue tab in a window of its own
     separateBooks = false,      -- the Books tab in a window of its own
+    -- The separate Dialogue and Books panels' first places (PrettyUI keeps them from then on).
     dialogueWindow = { x = 540, y = 80, width = 440, height = 520 },
     booksWindow = { x = 1000, y = 80, width = 440, height = 520 },
 }

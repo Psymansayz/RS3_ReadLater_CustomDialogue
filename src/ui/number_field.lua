@@ -2,6 +2,8 @@
 -- numeric input with up/down arrow buttons inside its right edge, which repeat while held.
 -- Here it is a PrettyUI text field (so the page's flow places it) with the arrows laid over it.
 
+local State = require("src/ui/reader_state")
+
 local NumberField = {}
 
 local DISABLED = Vector4.new(0.19, 0.18, 0.17, 1.0)
@@ -43,7 +45,7 @@ local function roundedBox(parent, width, height, fillColour)
     local function shape(inset)
         local rectangles = {}
         local function add(x, y, rectWidth, rectHeight)
-            local rectangle = ui.Rectangle.new(parent)
+            local rectangle = State.PrettyUI.NewComponent(ui.Rectangle, parent)
             rectangle.fill = true
             rectangle.clickthrough = true
             rectangle:SetPos(x, y)
@@ -73,13 +75,13 @@ end
 local function button(parent, options)
     local self = {}
     local enabled, hovered = true, false
-    local root = ui.Layer.new(parent)
+    local root = State.PrettyUI.NewComponent(ui.Layer, parent)
     root.clickthrough = false
     root:SetPos(options.x, options.y)
     root:SetSize(options.width, options.height)
     self.root = root
     local box = roundedBox(root, options.width, options.height, ZONE)
-    local label = ui.Text.new(root)
+    local label = State.PrettyUI.NewComponent(ui.Text, root)
     label.font = id.Font.MUSEO_SANS_11PT_REGULAR
     label.content = options.text
     label.isShadowed = false

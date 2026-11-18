@@ -55,6 +55,7 @@ package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
+    onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
@@ -191,6 +192,8 @@ History.load("x")
 History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
 History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
 local Reader = require("src/ui/reader")
+PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
+PrettyUI.NisPanel = require("tests/nis_stub")(PrettyUI.Window.new) -- (PrettyUI 1.4.0's panels)
 Reader.init(PrettyUI)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
@@ -271,21 +274,20 @@ assert(live("Read Later").root.hidden == true, "the reader stays hidden when mad
 target, _, shown = State.liveTarget()
 assert(target == live("Dialogue") and shown == true, "still picked in the Dialogue window")
 -- Then the last own window closed: the reader closed too.
-live("Books").options.onClose()
+live("Books"):Close()
 assert(Settings.values.windowOpen == true, "one window still open")
-live("Dialogue").options.onClose()
+live("Dialogue"):Close()
 assert(Settings.values.windowOpen == false, "every window closed: the reader closed")
 assert(select(3, State.liveTarget()) == false, "nothing shown")
 -- Its X closes it; opening the reader brings it back.
 Reader.show()
 assert(live("Read Later").root.hidden ~= true, "the reader back")
 dialogue = live("Dialogue")
-dialogue.options.onClose()
-dialogue.root.hidden = true
+dialogue:Close()
 Reader.show()
 assert(dialogue.root.hidden ~= true, "back with the reader")
 -- Closed with its X, it stays closed when the windows are made again, until the reader's next opened.
-live("Dialogue").options.onClose()
+live("Dialogue"):Close()
 Reader.rebuild()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(live("Dialogue").root.hidden == true, "still closed when made again")

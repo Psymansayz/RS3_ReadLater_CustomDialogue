@@ -31,19 +31,34 @@ W.setOpaque(win, true)
 assert(win.nativeTransparency == false, "kept opaque")
 W.setOpaque(win, false)
 assert(win.nativeTransparency == true, "following it again")
-W.setGhost(win, true)
-assert(win.background.hidden and win.closeButton.hidden and win.titleText.hidden, "frame hidden")
-assert(win.root.clickthrough and win.content.clickthrough and win._scroll.root.clickthrough, "click-through")
-assert(win.titleDrag.hidden == true and enabled == false, "can't be moved or resized")
-assert(win.respectLock == false, "unlocking the interface doesn't turn resizing back on")
+-- A plain panel (PrettyUI.Panel: the chat heads): its own transparency, not the game's setting. Part
+-- transparent, its background fades; fully, invisible: its frame and X hidden, locked whatever the game's
+-- lock setting (no moving or resizing), unless it keeps its frame; then back, following the game's lock.
+local windows = {}
+ui.Hook = setmetatable({}, { __index = function(_, key) return key end })
+local plain = require("tests/panel_stub")({}, windows).new(nil, { x = 0, y = 0, width = 100, height = 100 })
+plain.closeButton = c()
+W.attachPlainPanel(plain)
+assert(plain.nativeTransparency ~= true, "a plain panel doesn't follow the game's transparency")
+assert(W.setPanelTransparency(plain, 0.5) == false and plain.dock.background.alpha == 0.5
+  and not plain.dock.top.hidden, "half: the background fades, the frame stays")
+assert(W.setPanelTransparency(plain, 1, true) == false and not plain.dock.top.hidden and not plain.closeButton.hidden
+  and plain.dock.background.alpha == 0 and not plain.locked, "full, keeping its frame: frame and X stay")
+assert(W.setPanelTransparency(plain, 1) == true, "full: invisible")
+assert(plain.dock.background.hidden and plain.dock.top.hidden and plain.dock.bottomRight.hidden
+  and plain.closeButton.hidden, "frame and X hidden")
+assert(plain.locked and not plain.respectLock, "locked, not following the game's lock")
 assert(heads.hidden == false, "the heads show")
-W.show(win)
-assert(win.titleDrag.hidden == true, "shown again, still not movable while invisible")
-W.setGhost(win, false)
-assert(not win.background.hidden and not win.closeButton.hidden and not win.root.clickthrough and not win.content.clickthrough, "back as it was")
-assert(win.titleDrag.hidden == false and enabled == true, "movable and resizable again")
-assert(win.respectLock == true, "following the lock again")
-assert(win.viewport.clickthrough == false and win.content.clickthrough == false, "put back")
+W.setPanelTransparency(plain, 0)
+assert(not plain.dock.background.hidden and not plain.closeButton.hidden and plain.dock.background.alpha == 1,
+  "back, opaque")
+assert(not plain.locked and plain.respectLock, "following the game's lock again")
+W.setClickThrough(plain, true)
+assert(plain.root.clickthrough and plain.dock.background.clickthrough and plain.dock.container.clickthrough
+  and plain.dock.scroll.clickthrough, "a plain panel lets clicks through")
+assert(plain.closeButton.clickthrough == false, "its X still takes them")
+W.setClickThrough(plain, false)
+assert(not plain.root.clickthrough and not plain.dock.scroll.clickthrough, "back as it was")
 -- No X while the game's box is under the window: the button gone and the title bar's right end without
 -- its frame (the left end, flipped); both back after.
 local function placeable(t)
@@ -77,3 +92,44 @@ assert(win.closeButton.clickthrough == false and win.titleDrag.clickthrough == f
 W.setClickThrough(win, false)
 assert(not win.root.clickthrough and not win.background.clickthrough and not win.content.clickthrough, "back as it was")
 print("ok click-through")
+-- A NIS panel (PrettyUI 1.4.0): what's asked is applied again each time PrettyUI lays it out.
+local function stubWindow(_, o)
+  local w = { root = { hidden = false, clickthrough = false }, closeButton = { hidden = false },
+    content = { clickthrough = false }, options = o }
+  w._scroll = { root = { clickthrough = false }, viewport = { clickthrough = false }, content = w.content }
+  w.Destroy = function() end
+  return w
+end
+local panel = require("tests/nis_stub")(stubWindow).new(nil, { id = "test:panel" })
+panel.locked = false
+W.attachPanel(panel)
+W.setClickThrough(panel, true)
+assert(panel.root.clickthrough and panel.surface.background.clickthrough and panel.content.clickthrough,
+  "clicks go through")
+panel.locked = true
+panel:_LayoutBody() panel:_SyncChrome() -- (PrettyUI on the interface locked)
+assert(panel.root.clickthrough and panel.surface.background.clickthrough, "still, after PrettyUI's own layout")
+W.setClickThrough(panel, false)
+assert(not panel.root.clickthrough and not panel.content.clickthrough,
+  "back as PrettyUI lays it out, its content's clicks as they were")
+panel:_SetBackgroundTransparency(0.4)
+assert(panel.transparency == 0.4, "follows the game's transparency")
+W.setOpaque(panel, true)
+assert(panel.transparency == 0, "kept opaque")
+panel:_SetBackgroundTransparency(0.6)
+assert(panel.transparency == 0, "still opaque as the game's setting changes")
+W.setOpaque(panel, false)
+assert(panel.transparency == 0.6, "following it again, as it is now")
+panel.locked = false
+panel:_SyncChrome()
+W.setCloseHidden(panel, true)
+assert(panel.closeButton.hidden and panel.closeButton.enabled == false, "no X")
+panel:_SyncChrome()
+assert(panel.closeButton.hidden, "still none after PrettyUI shows its header again")
+W.setCloseHidden(panel, false)
+assert(not panel.closeButton.hidden, "X back")
+W.setClickThrough(panel, true)
+panel:Hide()
+panel:Show() -- (its content made again: a new one)
+assert(panel.content.clickthrough, "new content lets clicks through too")
+print("ok nis")

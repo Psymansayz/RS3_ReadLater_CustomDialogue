@@ -55,6 +55,7 @@ package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
+    onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
@@ -222,6 +223,8 @@ History.load("x")
 History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
 History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
 local Reader = require("src/ui/reader")
+PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
+PrettyUI.NisPanel = require("tests/nis_stub")(PrettyUI.Window.new) -- (PrettyUI 1.4.0's panels)
 Reader.init(PrettyUI)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
@@ -401,7 +404,7 @@ local dialogueWindow
 for i = #windows, 1, -1 do if not windows[i].destroyed and windows[i].title == "Dialogue" then dialogueWindow = windows[i] break end end
 assert(dialogueWindow ~= nil, "the separate dialogue window")
 local own = dialogueWindow._scroll
-dialogueWindow.leftBorder, dialogueWindow.titleLeft = { rgba = 0xFFFFFFFF }, { rgba = 0xFFFFFFFF }
+dialogueWindow.surface.left, dialogueWindow.headerLeft = { rgba = 0xFFFFFFFF }, { rgba = 0xFFFFFFFF }
 own.height = 5000 -- (all of it in view to start with)
 box = 1184
 History.addLine({ role = "npc", speaker = "Hans", text = "Still there?" }, true)
@@ -410,30 +413,30 @@ for _ = 1, 3 do Reader.tick(0.2) end
 own.scrollY, own.height = 100000, 50 -- (scrolled far below it)
 Reader.tick(0.05)
 assert(own.upArrow.rgba == 0xFAD794FF, "its up arrow flashes")
--- ... and the window's title bar and borders, until the mouse goes over the window.
-assert(dialogueWindow.leftBorder.rgba == 0xFAD794FF and dialogueWindow.titleLeft.rgba == 0xFAD794FF, "its frame flashes")
+-- ... and the panel's frame and header, until the mouse goes over the panel.
+assert(dialogueWindow.surface.left.rgba == 0xFAD794FF and dialogueWindow.headerLeft.rgba == 0xFAD794FF, "its frame flashes")
 Reader.tick(0.5)
-assert(dialogueWindow.leftBorder.rgba == 0xFFFFFFFF, "in turn")
+assert(dialogueWindow.surface.left.rgba == 0xFFFFFFFF, "in turn")
 local overlay
 for _, c in ipairs(dialogueWindow.root.children) do
     if not c.destroyed and c.clickthrough == true and c.hooks and c.hooks.ONMOUSEOVER then overlay = c end
 end
 assert(overlay ~= nil, "a see-through layer over the window notices the mouse")
 Reader.tick(0.5)
-assert(dialogueWindow.leftBorder.rgba == 0xFAD794FF, "flashing again")
+assert(dialogueWindow.surface.left.rgba == 0xFAD794FF, "flashing again")
 overlay.hooks.ONMOUSEOVER(overlay)
 Reader.tick(0.05)
-assert(dialogueWindow.leftBorder.rgba == 0xFFFFFFFF and dialogueWindow.titleLeft.rgba == 0xFFFFFFFF, "noticed: its own colours")
+assert(dialogueWindow.surface.left.rgba == 0xFFFFFFFF and dialogueWindow.headerLeft.rgba == 0xFFFFFFFF, "noticed: its own colours")
 assert(overlay.destroyed == true, "the layer gone")
 Reader.tick(0.5)
 Reader.tick(0.5)
-assert(dialogueWindow.leftBorder.rgba == 0xFFFFFFFF, "not again while still scrolled away")
+assert(dialogueWindow.surface.left.rgba == 0xFFFFFFFF, "not again while still scrolled away")
 -- Seen, then scrolled away again: flashes again.
 own.scrollY, own.height = 0, 5000
 Reader.tick(0.05)
 own.scrollY, own.height = 100000, 50
 Reader.tick(0.05)
-assert(dialogueWindow.leftBorder.rgba == 0xFAD794FF, "scrolled away again: flashes again")
+assert(dialogueWindow.surface.left.rgba == 0xFAD794FF, "scrolled away again: flashes again")
 local ownCatcher
 for _, c in ipairs(own.root.children) do
     if not c.destroyed and c.clickthrough == false and c.hooks and c.hooks.ONCLICK then ownCatcher = c end

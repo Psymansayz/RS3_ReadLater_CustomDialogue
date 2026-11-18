@@ -11,31 +11,7 @@ ui.Model = { new = function()
   models[#models + 1] = m
   return m end }
 local windows = {}
--- The window's other parts (borders, title pieces, scroll parts) made on first use, as PrettyUI has them all.
-local PART = {}
-for name in ("background leftBorder rightBorder bottomBorder bottomLeft bottomRight titleLeft titleCentreLeft titleCentre "
-    .. "titleCentreRight titleRight titleText closeButton root viewport content track upArrow downArrow thumbDrag"):gmatch("%S+") do
-  PART[name] = true
-end
-local function withParts(t)
-  return setmetatable(t, { __index = function(self, k) if PART[k] then local c = {} rawset(self, k, c) return c end end })
-end
-local PrettyUI = { Window = { new = function(_, o)
-  local w = { options = o, root = { hidden = false, x = o.x, y = o.y, width = o.width, height = o.height, MoveToFront = function() end },
-    titleDrag = { hidden = false, MoveToFront = function() end }, content = { width = 160, height = 180 }, background = {} }
-  w._scroll = withParts({ content = w.content })
-  function w:SetRespectInterfaceLock(on) self.respectLock = on end
-  w.resize = { SetEnabled = function() end }
-  withParts(w)
-  function w:Show() self.root.hidden = false end
-  function w:Hide() if self._stopDrag then self._stopDrag() end self.root.hidden = true end
-  function w:SetUseNativeTransparency(on) self.nativeTransparency = on end
-  function w:SetTitle(t) self.title = t end
-  function w:_SyncOverlays() end
-  function w:Destroy() self.destroyed = true end
-  w._stopDrag = function() w.dragStopped = (w.dragStopped or 0) + 1 end
-  windows[#windows + 1] = w
-  return w end } }
+local PrettyUI = {}
 Vector3 = { new = function(x, y, z) return { x = x, y = y, z = z } end }
 local Settings = require("src/data/settings")
 -- Every head drawn in a model group, its camera going round it.
@@ -62,6 +38,8 @@ ui.Model.new = function(parent) local m = oldNew(parent) m.parent = parent retur
 local Settings = require("src/data/settings")
 Settings.load()
 local H = require("src/ui/chat_heads")
+PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
+PrettyUI.Panel = require("tests/panel_stub")(PrettyUI, windows) -- (the chat head panels)
 H.init(PrettyUI)
 local function away(c)
   local dx, dy, dz = c.pos.x - c.look.x, c.pos.y - c.look.y, c.pos.z - c.look.z

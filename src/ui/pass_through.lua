@@ -142,7 +142,7 @@ local function startPassThrough(target, flow, block, rects, label)
     local parent = target.root.parent
     local function blocker(x, y, width, height)
         if width <= 0 or height <= 0 then return end
-        local layer = ui.Layer.new(parent)
+        local layer = State.PrettyUI.NewComponent(ui.Layer, parent)
         local origin = parent.xyGlobal
         layer:SetPos(x - origin.x, y - origin.y)
         layer:SetSize(width, height)

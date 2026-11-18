@@ -50,22 +50,26 @@ Reader.onRebuildAll = function() end
 
 -- Window
 
--- A page over a window of its own, for a separate tab: what a tab's page has (its scroll area, and the
--- window's Add... controls, called on the window).
-local function ownWindowPage(window)
+-- A page over a separate tab's NIS panel: what a tab's page has (its scroll area, and the panel's Add...
+-- controls, called on the panel). Made each time PrettyUI makes the panel's content (buildContent): its
+-- scroll area is new each time.
+local function panelPage(panel)
     local page = {
-        content = window.content, root = window._scroll.root, _scroll = window._scroll,
-        _onScrollWheel = window._onScrollWheel,
+        content = panel.content, root = panel._scroll.root, _scroll = panel._scroll,
+        _onScrollWheel = panel._onScrollWheel,
     }
     return setmetatable(page, { __index = function(_, key)
-        local value = window[key]
-        if type(value) == "function" then return function(_, ...) return value(window, ...) end end
+        local value = panel[key]
+        if type(value) == "function" then return function(_, ...) return value(panel, ...) end end
         return value
     end })
 end
 
 -- The search on the Dialogue and Books pages: a magnifying glass, in the reader's tab row (at its right,
--- for the tab shown) or in a window of its own beside its X. Clicking it opens a text box to its left;
+-- for the tab shown) or at the right of a separate panel's first row (its header is only a thin strip,
+-- shown while the interface is unlocked): beside the Books dropdown, or the first conversation (narrowed
+-- to keep clear of it). On the separate Dialogue panel, the open box takes a row of its own above the
+-- conversations (placeDialogueSearch). Clicking it opens a text box to its left;
 -- clicking it again (or Enter) filters the page by what's typed. Emptying the box shows everything
 -- again at once and closes the box a moment later (SEARCH_HIDE_DELAY), unless it still has the
 -- keyboard (then a moment after it loses it), as does clicking the glass with it empty.
@@ -74,9 +78,7 @@ local SEARCH_FIELD_WIDTH, SEARCH_FIELD_HEIGHT = 150, 24
 local SEARCH_BUTTON = 24
 local SEARCH_GAP = 4
 local SEARCH_HIDE_DELAY = 1.5
--- PrettyUI's window close button: its size, its gap from the window's right edge, its top.
-local CLOSE_SIZE, CLOSE_RIGHT, CLOSE_TOP = 20, 8, 7
-local SEARCH_BESIDE_CLOSE = CLOSE_RIGHT + CLOSE_SIZE + SEARCH_GAP -- from a window's right edge to the glass
+local PRETTYUI_PADDING = 14 -- PrettyUI's page padding at the sides (its layout's default)
 
 local searchBars = {} -- key -> { bar, field, button, open, hideIn, focused, inTabs }
 
@@ -87,16 +89,17 @@ local function raiseSearch(entry)
 end
 
 local function setSearchOpen(entry, open)
+    local changed = entry.open ~= nil and entry.open ~= open
     entry.open, entry.hideIn = open, nil
     if not open then entry.focused = false end
     entry.field.root.hidden = not open
     entry.field.root.clickthrough = not open
     if open then raiseSearch(entry) end
-end
-
--- The width the glass (and the box, when open) takes, for the title drag area to stop short of.
-local function searchWidth(entry)
-    return SEARCH_BUTTON + (entry.open and SEARCH_FIELD_WIDTH + SEARCH_GAP or 0)
+    -- (moved to its own row at once; the conversations follow on the next render)
+    if changed and entry.place then
+        entry.place()
+        State.renderSoon(entry.key)
+    end
 end
 
 local function searchIsBlank(entry)
@@ -114,10 +117,10 @@ local function showTabSearch()
     end
 end
 
--- Every frame while the reader is up: boxes emptied a moment ago closed, open boxes kept in front of the
--- tabs, and windows' title drag areas kept off the glass.
+-- Every frame while the reader is up: boxes emptied a moment ago closed, and open boxes kept in front of
+-- the tabs.
 local function tickSearch(dt)
-    for key, entry in pairs(searchBars) do
+    for _, entry in pairs(searchBars) do
         if entry.open then raiseSearch(entry) end
         if entry.hideIn ~= nil then
             entry.hideIn = entry.hideIn - dt
@@ -127,42 +130,31 @@ local function tickSearch(dt)
                 if not entry.focused and searchIsBlank(entry) then setSearchOpen(entry, false) end
             end
         end
-        if not entry.inTabs then
-            local window = State.separate[key].window
-            local drag = window.titleDrag
-            -- (while dragging, the drag area covers the screen: left alone)
-            if window.dragFeedback == nil then
-                local width = math.max(0, window.root.width - SEARCH_BESIDE_CLOSE - searchWidth(entry))
-                if drag.width ~= width then drag:SetSize(width, drag.height) end
-            end
-        end
     end
 end
 
--- host: the tabs' layer (inTabs) or the page's own window's root.
+-- host: the tabs' layer (inTabs) or a separate panel's page content (its row placed by placeSearchRow).
+-- Returns the search's entry.
+local SEARCH_WIDTH = SEARCH_FIELD_WIDTH + SEARCH_GAP + SEARCH_BUTTON
 local function addSearchBar(key, host, inTabs)
-    local y, rightInset, rowHeight
-    if inTabs then
-        y, rightInset, rowHeight = 0, SEARCH_GAP, TAB_ROW
-    else
-        y, rightInset, rowHeight = CLOSE_TOP, SEARCH_BESIDE_CLOSE, CLOSE_SIZE
-    end
-    local width = SEARCH_FIELD_WIDTH + SEARCH_GAP + SEARCH_BUTTON
-    local bar = ui.Layer.new(host)
+    local rowHeight = inTabs and TAB_ROW or SEARCH_BUTTON
+    local bar = State.PrettyUI.NewComponent(ui.Layer, host)
     bar.clickthrough = true
-    bar:SetPos(-(width + rightInset), y, 1.0)
-    bar:SetSize(width, rowHeight)
-    local entry = { bar = bar, inTabs = inTabs }
-    raiseSearch(entry) -- (over the tabs, or the window's title)
+    bar:SetPos(-(SEARCH_WIDTH + SEARCH_GAP), 0, 1.0)
+    bar:SetSize(SEARCH_WIDTH, rowHeight)
+    local entry = { key = key, bar = bar, inTabs = inTabs }
+    raiseSearch(entry) -- (over the tabs)
     local function apply(text)
         text = TextClean.plain(text)
         if text == State.search[key] then return end
         State.search[key] = text
         State.renderSoon(key)
     end
+    -- (the box fills the bar left of the glass, so a wider bar widens it)
     entry.field = State.PrettyUI.TextField.new(bar, {
         x = 0, y = math.floor((rowHeight - SEARCH_FIELD_HEIGHT) / 2),
-        width = SEARCH_FIELD_WIDTH, height = SEARCH_FIELD_HEIGHT,
+        width = -(SEARCH_GAP + SEARCH_BUTTON), widthAnchor = 1.0, height = SEARCH_FIELD_HEIGHT,
+        categoryID = "auto",
         placeholder = "Search", text = State.search[key], maxLength = 100,
         onChange = function(_, reason, content)
             -- Whether it has the keyboard: there's no telling directly, but clicking into it or typing
@@ -188,24 +180,77 @@ local function addSearchBar(key, host, inTabs)
         apply(text)
         if TextClean.plain(text) == "" then setSearchOpen(entry, false) end
     end, {
-        x = SEARCH_FIELD_WIDTH + SEARCH_GAP, y = math.floor((rowHeight - SEARCH_BUTTON) / 2),
-        size = SEARCH_BUTTON, tooltip = "Search",
+        x = -SEARCH_BUTTON, xAnchor = 1.0, y = math.floor((rowHeight - SEARCH_BUTTON) / 2),
+        -- Workaround: a tooltip's box is made in its parent, by default the button's (the bar), which has
+        -- an ID of its own (PrettyUI 1.3.0's automatic IDs), and PrettyUI refuses to make it there ("cannot
+        -- host a content container"); so it's made in the host (the tab row, or the page's content).
+        categoryID = "auto", size = SEARCH_BUTTON, tooltip = { text = "Search", parent = host },
     })
     setSearchOpen(entry, State.search[key] ~= "") -- (still searching when made again: open)
     searchBars[key] = entry
+    return entry
 end
 
--- A tab's contents, built on page (host: the layer it's on).
-local function buildTab(key, page, host)
+-- A separate panel's search, at the right of its page's row at y (its glass's top, in the page's content).
+local function placeSearchRow(entry, y)
+    entry.bar:SetPos(-(SEARCH_WIDTH + SEARCH_GAP), y, 1.0)
+end
+
+-- The separate Dialogue panel's search, placed as its page is drawn (right: the conversations' right edge).
+-- Closed, its glass is level with the first conversation's icons and that panel ends left of it; open, the
+-- box and glass take a row of their own above the conversations, as wide as they are. Returns the
+-- conversations' top and the corner they keep clear of (DialogueTab: flow.corner), if any.
+local function placeDialogueSearch(entry, right)
+    entry.right = right
+    local bar = entry.bar
+    if entry.open then
+        bar:SetPos(PAD, PAD)
+        bar:SetSize(right - PAD, SEARCH_BUTTON)
+        return PAD + SEARCH_BUTTON + PAD, nil
+    end
+    local glassY = PAD + PANEL_PAD + math.floor((State.ICON_SIZE - SEARCH_BUTTON) / 2)
+    bar:SetPos(right - SEARCH_WIDTH, glassY)
+    bar:SetSize(SEARCH_WIDTH, SEARCH_BUTTON)
+    return PAD, { bottom = glassY + SEARCH_BUTTON, left = right - SEARCH_BUTTON }
+end
+
+-- Workaround: a separate panel's page is drawn after its search is made, and its conversations' panels
+-- would cover the glass (and take its clicks); so the glasses are raised after each render.
+local function raisePageSearches()
+    for _, entry in pairs(searchBars) do
+        if not entry.inTabs then entry.bar:MoveToFront() end
+    end
+end
+
+-- A tab's contents, built on page: a tab in the reader, or a separate tab's panel (separate), whose page
+-- has the search at the right of its first row.
+local function buildTab(key, page, separate)
     State.pages[key] = page
-    if key ~= "settings" then addSearchBar(key, host or State.tabs.root, host == nil) end
+    local search = nil
+    if key ~= "settings" then
+        if separate then
+            search = addSearchBar(key, page.content, false)
+        else
+            addSearchBar(key, State.tabs.root, true)
+        end
+    end
     if key == "dialogue" then
-        State.dialogueFlow = Flow.new(page, PAD)
+        State.dialogueFlow = Flow.new(page, PAD, true)
+        if search ~= nil then
+            search.place = function()
+                if search.right then placeDialogueSearch(search, search.right) end -- (once drawn)
+            end
+            State.dialogueFlow.placeSearch = function(right) return placeDialogueSearch(search, right) end
+        end
         -- Back where the last window was being read, if it was made again; else at the newest end.
         State.pendingView, State.savedView = State.savedView, nil
         State.firstDialogueRender = State.pendingView == nil
     elseif key == "books" then
+        -- (In a separate panel, the dropdown leaves room at its right for the search's glass: from PrettyUI's
+        -- left padding to the glass, with a gap each side of it.)
+        local comboWidth = separate and -(PRETTYUI_PADDING + SEARCH_BUTTON + SEARCH_GAP * 2) or nil
         State.bookCombo = page:AddComboBox({
+            width = comboWidth, widthAnchor = comboWidth and 1.0 or nil,
             entries = {},
             onChange = function(_, entryID, _, eventType)
                 if State.suppressBookCombo or not SettingsPage.isSelected(eventType) then return end
@@ -223,15 +268,44 @@ local function buildTab(key, page, host)
             BooksTab.titleCover.hide()
             return false
         end)
-        State.bookFlow = Flow.new(page, State.bookCombo.root.y + State.bookCombo.root.height + 12)
+        State.bookFlow = Flow.new(page, State.bookCombo.root.y + State.bookCombo.root.height + 12, true)
+        if search ~= nil then -- (level with the dropdown)
+            local combo = State.bookCombo.root
+            placeSearchRow(search, combo.y + math.floor((combo.height - SEARCH_BUTTON) / 2))
+        end
     else
         SettingsPage.buildSettings(page)
     end
 end
 
+-- A separate tab's panel content let go (hidden, closed, another tab picked in its group, or the panel
+-- destroyed): what was made on its page forgotten, before PrettyUI destroys it. It's made again with the
+-- content (buildContent), the Dialogue tab where it was being read.
+local function forgetTab(key)
+    local entry = searchBars[key]
+    if entry ~= nil then
+        entry.field:Destroy()
+        entry.button:Destroy()
+        searchBars[key] = nil
+    end
+    if key == "dialogue" then
+        -- (the game's buttons laid under its lines, and its components let clicks through: put back)
+        PassThrough.stopPassThrough()
+        OptionButtons.clear()
+        -- (no flow if its build failed part way)
+        if State.dialogueFlow ~= nil then State.savedView = DialogueTab.captureView(State.dialogueFlow) end
+        State.dialogueFlow = nil
+        DialogueTab.forgetFlashes()
+    else
+        State.bookFlow, State.bookCombo = nil, nil
+        BooksTab.titleCover.label, BooksTab.titleCover.saved = nil, nil
+    end
+    State.pages[key] = nil
+end
+
 local function anySeparateOpen()
-    for key in pairs(State.separate) do
-        if not State.closedWindows[key] then return true end
+    for _, own in pairs(State.separate) do
+        if own.window:IsActive() then return true end
     end
     return false
 end
@@ -241,28 +315,62 @@ local function closeReader()
     Settings.set("windowOpen", false)
 end
 
--- A separate tab's window, where it was (kept on the screen). Its X closes it till the reader is next
--- opened (Reader.show), and the reader with it if the reader was already closed.
-local function createSeparate(parent, tab)
+-- A separate tab's NIS panel. PrettyUI keeps its place, size, docking and whether it's enabled (by id);
+-- the place it was kept in before is only its first. Its X (or its ribbon button) turns it off till the
+-- reader is next opened (Reader.show) or it's turned on from the ribbon; the X closes the reader with it if
+-- the reader was already closed. top: made in the top plugin layer (WindowStyle.parentLayer).
+local function createSeparate(tab, parent, top)
     local saved = Settings.values[tab.geometry]
     local x, y, width, height = Settings.fitToScreen(saved.x, saved.y, saved.width, saved.height,
         parent.width, parent.height)
-    local own = { tab = tab }
-    local minHeight = Reader.minHeightFor("separate:" .. tab.key, WindowStyle.MIN_HEIGHT)
-    own.window = State.PrettyUI.Window.new(parent, {
-        title = tab.label,
-        x = x, y = y, width = width, height = height, -- (PrettyUI keeps it within the smallest size)
-        minWidth = WindowStyle.MIN_WIDTH, minHeight = minHeight,
-        resizable = true,
-        scrollable = true,
+    local own = { tab = tab, top = top }
+    own.window = State.PrettyUI.NisPanel.new(parent, {
+        id = "read_later:" .. tab.key,
+        tabText = tab.label,
+        x = x, y = y, width = width, height = height,
+        minHeight = Reader.minHeightFor("separate:" .. tab.key, WindowStyle.MIN_HEIGHT),
+        buildContent = function(panel)
+            buildTab(tab.key, panelPage(panel), true)
+            State.renderSoon(tab.key)
+            return function() forgetTab(tab.key) end
+        end,
         onClose = function()
-            State.closedWindows[tab.key] = true
             if State.readerClosed and not anySeparateOpen() then closeReader() end
         end,
     })
-    WindowStyle.attach(own.window)
+    WindowStyle.attachPanel(own.window)
     State.separate[tab.key] = own
-    return ownWindowPage(own.window)
+end
+
+local function destroySeparate(key)
+    local own = State.separate[key]
+    State.separate[key] = nil
+    WindowStyle.detach(own.window)
+    own.window:Destroy() -- (its content's cleanup forgets the tab: forgetTab)
+end
+
+-- The tabs set to panels of their own, each in the layer WindowStyle.parentLayer gives it now. They're
+-- kept as the reader is made again; one is made again only to change layer (PrettyUI allows one live
+-- panel per id, so the old one goes first), and made or destroyed as its setting is turned on or off.
+-- The ones to go are destroyed before the reader's tabs are built (dropSeparate), as a tab coming back
+-- into the reader is built there (and their cleanup would forget it); the new ones after (addSeparate).
+local function dropSeparate()
+    for _, tab in ipairs(TABS) do
+        local own = tab.setting and State.separate[tab.key]
+        if own and (Settings.values[tab.setting] ~= true
+            or own.top ~= WindowStyle.onTopLayer("separate:" .. tab.key)) then
+            destroySeparate(tab.key)
+        end
+    end
+end
+
+local function addSeparate()
+    for _, tab in ipairs(TABS) do
+        if tab.setting and Settings.values[tab.setting] == true and State.separate[tab.key] == nil then
+            local key = "separate:" .. tab.key
+            createSeparate(tab, WindowStyle.parentLayer(key), WindowStyle.onTopLayer(key))
+        end
+    end
 end
 
 -- The reader's smallest height: its title bar, the tab row (TABS_TOP down, TAB_ROW high), its bottom
@@ -272,6 +380,7 @@ local READER_MIN_HEIGHT = TITLE_BAR + TABS_TOP + TAB_ROW + WINDOW_BORDER + Windo
 local function create()
     local parent = WindowStyle.parentLayer("reader")
     if parent == nil then return false end
+    dropSeparate()
 
     -- Where it was left (the middle of the screen until moved), kept on the screen.
     local x, y, width, height = Settings.readerRect(parent.width, parent.height)
@@ -279,6 +388,7 @@ local function create()
     local minHeight = Reader.minHeightFor("reader", READER_MIN_HEIGHT)
 
     State.window = State.PrettyUI.Window.new(parent, {
+        categoryID = "auto",
         title = "Read Later",
         x = x,
         y = y,
@@ -325,6 +435,7 @@ local function create()
     State.openTabKey = State.tabKeys[openIndex]
 
     State.tabs = State.PrettyUI.Tabs.new(State.window.content, entries, {
+        categoryID = "auto",
         x = 0,
         y = TABS_TOP,
         width = 0,
@@ -343,15 +454,9 @@ local function create()
             showTabSearch()
         end,
     })
-    for index, key in ipairs(State.tabKeys) do buildTab(key, State.tabs:GetPage(index)) end
+    for index, key in ipairs(State.tabKeys) do buildTab(key, State.tabs:GetPage(index), false) end
     showTabSearch()
-    for _, tab in ipairs(TABS) do
-        if tab.setting and Settings.values[tab.setting] == true then
-            local page = createSeparate(WindowStyle.parentLayer("separate:" .. tab.key), tab)
-            buildTab(tab.key, page, State.separate[tab.key].window.root)
-            if State.closedWindows[tab.key] then State.separate[tab.key].window:Hide() end -- (closed with its X)
-        end
-    end
+    addSeparate()
 
     -- (drawn on the next tickReader, as they're all new sizes there)
     State.lastWidth, State.lastHeight = nil, nil
@@ -374,7 +479,6 @@ function Reader.show()
         Reader.closedTabs = {}
         if State.window ~= nil then State.layoutPending = true end
     end
-    State.closedWindows = {}
     if State.window ~= nil then
         State.window:Show()
         for _, own in pairs(State.separate) do own.window:Show() end
@@ -466,17 +570,25 @@ function Reader.targetKey()
     return "reader"
 end
 
--- The windows and what goes with them taken out of State, which is left with none, to be destroyed
--- (destroyWindows). The Dialogue tab's view is saved for the next windows (State.savedView).
+-- The reader and the current dialogue's window, and what goes with them, taken out of State to be
+-- destroyed (destroyWindows); the separate tabs' panels stay (syncSeparate). The Dialogue tab's view, if
+-- it's in the reader, is saved for the next windows (State.savedView).
 local function takeWindows()
-    if State.dialogueFlow ~= nil then State.savedView = DialogueTab.captureView(State.dialogueFlow) end
-    local taken = { window = State.window, tabs = State.tabs, separate = State.separate,
-        active = State.active.window, searchBars = searchBars }
-    searchBars = {}
-    DialogueTab.forgetFlashes()
-    State.window, State.tabs, State.dialogueFlow, State.bookFlow, State.bookCombo = nil, nil, nil, nil, nil
-    State.settingsControls, State.closeLocked = nil, nil
-    State.pages, State.tabKeys, State.separate, State.active = {}, {}, {}, {}
+    local taken = { window = State.window, tabs = State.tabs, active = State.active.window, searchBars = {} }
+    for _, key in ipairs(State.tabKeys) do
+        if key == "dialogue" then
+            -- (no flow if the reader's build failed part way: Reader.destroy cleans that up too)
+            if State.dialogueFlow ~= nil then State.savedView = DialogueTab.captureView(State.dialogueFlow) end
+            State.dialogueFlow = nil
+            DialogueTab.forgetFlashes()
+        elseif key == "books" then
+            State.bookFlow, State.bookCombo = nil, nil
+        end
+        taken.searchBars[key], searchBars[key] = searchBars[key], nil
+        State.pages[key] = nil
+    end
+    State.window, State.tabs, State.settingsControls, State.closeLocked = nil, nil, nil, nil
+    State.tabKeys, State.active = {}, {}
     return taken
 end
 
@@ -495,7 +607,6 @@ local function destroyWindows(taken)
         window:Destroy()
     end
     destroy(taken.window)
-    for _, own in pairs(taken.separate) do destroy(own.window) end
     destroy(taken.active)
 end
 
@@ -511,7 +622,6 @@ local SWAP_MIN_FRAMES, SWAP_MAX_FRAMES = 2, 10
 -- The new windows, each with whether it's to be shown once the old ones go.
 local function eachNewWindow(visit)
     if State.window ~= nil then visit(State.window, State.wantOpen and not State.readerClosed) end
-    for key, own in pairs(State.separate) do visit(own.window, not State.closedWindows[key]) end
     if State.active.window ~= nil then visit(State.active.window, State.active.shown == true) end
 end
 
@@ -526,7 +636,7 @@ local function tickSwap()
         and not (pending.dialogue or pending.books or pending.active)
         and settled(State.dialogueFlow) and settled(State.active.flow)
     if (drawn and swap.frames >= SWAP_MIN_FRAMES) or swap.frames >= SWAP_MAX_FRAMES then
-        eachNewWindow(function(window, wanted) if wanted then WindowStyle.show(window) end end)
+        eachNewWindow(function(window, wanted) if wanted then window:Show() end end)
         destroyWindows(swap.old)
         swap = nil
         return
@@ -536,7 +646,8 @@ end
 
 -- The windows made again, in the layer WindowStyle.parentLayer gives now, as they were: the reader if it
 -- was open, the current dialogue's window when wanted. With windows on screen, the new ones replace them
--- without a gap (swap); without, they're made on the next frame.
+-- without a gap (swap); without, they're made on the next frame. The separate tabs' panels are kept, or
+-- made again only to change layer, as the reader is made (syncSeparate).
 function Reader.rebuild()
     PassThrough.stopPassThrough() -- (it changed the old windows' components)
     OptionButtons.clear()
@@ -574,6 +685,7 @@ function Reader.destroy()
     OptionButtons.clear()
     OptionButtons.cover(nil)
     destroyWindows(takeWindows())
+    for key in pairs(State.separate) do destroySeparate(key) end
     if swap ~= nil then -- (mid-swap, the view is the old windows')
         State.savedView = swap.view
         destroyWindows(swap.old)
@@ -703,16 +815,19 @@ local function tickReader(dt)
         end
         State.lastWidth, State.lastHeight = width, height
     end
-    -- Separate tabs' windows: where they are kept, and their text fitted as they're resized.
+    -- Separate tabs' panels (PrettyUI keeps their places): their text fitted as they're resized, while their
+    -- pages are made.
     for key, own in pairs(State.separate) do
-        local ownRoot = own.window.root
-        Settings.trackWindow(own.tab.geometry, ownRoot)
-        if ownRoot.width ~= own.width or ownRoot.height ~= own.height then
+        local page, ownRoot = State.pages[key], own.window.root
+        if page ~= nil and (ownRoot.width ~= own.width or ownRoot.height ~= own.height) then
             own.width, own.height = ownRoot.width, ownRoot.height
-            State.refreshScroll(State.pages[key])
+            State.refreshScroll(page)
             State.pending[key] = true
         end
     end
+    -- The reader closed (only hidden) while a separate panel stayed up, and that panel since turned off from
+    -- its ribbon button (which doesn't count as closing it): the reader closed now.
+    if State.readerClosed and not anySeparateOpen() then closeReader() end
     DialogueTab.applyFollow(State.dialogueFlow)
     State.tickPageInput()
     tickReplacing()
@@ -793,6 +908,7 @@ function Reader.tick(dt)
             pending.active = false
             if State.active.flow ~= nil and State.active.shown then ActiveWindow.renderActive() end
         end
+        raisePageSearches()
     end
 end
 

@@ -56,7 +56,7 @@ function titleCover.show(title)
     end
     local label = titleCover.label
     if label == nil then
-        label = ui.Text.new(root.parent)
+        label = State.PrettyUI.NewComponent(ui.Text, root.parent)
         label.clickthrough = true
         label.maxLines = 1
         label.alignHorizontal = ui.AlignMode.TOPLEFT
@@ -226,7 +226,7 @@ local function renderBooks()
             flow.y = flow.y + ICON_SIZE
         end
     end
-    flow:Finish()
+    if flow:Finish() then return renderBooks() end -- (laid out again for the scrollbar)
 end
 
 BooksTab.bookKeys = bookKeys

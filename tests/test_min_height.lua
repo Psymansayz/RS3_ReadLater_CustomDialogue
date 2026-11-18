@@ -55,6 +55,7 @@ package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
+    onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
@@ -201,6 +202,8 @@ History.addLine({ role = "narration", speaker = "", text = "You find a coin." },
 History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
 History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
 local Reader = require("src/ui/reader")
+PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
+PrettyUI.NisPanel = require("tests/nis_stub")(PrettyUI.Window.new) -- (PrettyUI 1.4.0's panels)
 Reader.init(PrettyUI)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
@@ -220,6 +223,6 @@ assert(reader.root.height == reader.options.minHeight, "a saved smaller size is 
 Settings.values.separateDialogue = true
 Reader.rebuild()
 Reader.tick(0.5)
-local own = live(function(w) return w.options.onClose and w.options.minHeight == 70 end)
-assert(own ~= nil, "a separate window: the shared minimum, 70")
+local own = live(function(w) return w.nis and w.options.minHeight == 70 end)
+assert(own ~= nil, "a separate panel: the shared minimum, 70")
 print("ok")

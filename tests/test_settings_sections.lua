@@ -55,6 +55,7 @@ package.loaded["src/ui/number_field"] = { tick = function() end, wrap = function
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
+    onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
@@ -223,6 +224,7 @@ History.addLine({ role = "narration", speaker = "", text = "You find a coin." },
 History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
 History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
 local Reader = require("src/ui/reader")
+PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 Reader.init(PrettyUI)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
@@ -261,7 +263,8 @@ header("Interfaces").options.onToggle(header("Interfaces"), true)
 assert(not has("separateDialogue", before), "not made again inside the click")
 Reader.tick(0.1)
 assert(has("separateDialogue", before) and has("readerClickThrough", before), "Interfaces' settings")
-assert(not has("activeDialogueWindow", before), "the current dialogue window isn't in Interfaces")
+assert(has("activeDialogueWindow", before) and has("activeWindowAlways", before),
+    "the current dialogue window in Interfaces")
 assert(not has("chatHeadPanels", before) and not has("captureDialogue", before), "not the other categories'")
 assert(titles(headersBefore) == "Text,Chat heads,Interfaces,Transcribed text,Plugin behaviour", "every header again")
 assert(header("Interfaces").options.expanded == true and header("Text").options.expanded == false, "shown open and closed")
@@ -285,7 +288,7 @@ header("Plugin behaviour").options.onToggle(header("Plugin behaviour"), true)
 header("Transcribed text").options.onToggle(header("Transcribed text"), true)
 Reader.tick(0.1)
 assert(has("pickOptionsInReader", before) and has("captureDialogue", before) and has("newestOnTop", before), "those two")
-assert(has("activeDialogueWindow", before) and has("activeWindowAlways", before), "the current dialogue window in Plugin behaviour")
+assert(not has("activeDialogueWindow", before), "the current dialogue window isn't in Plugin behaviour")
 -- Each kind of transcribed text a checkbox of its own, with what it captures in its "i".
 local kinds = { captureDialogue = "Dialogue capture cannot be disabled when Replace native dialogue UI is enabled", -- (replace on: default)
     captureBooks = "Books, scrolls",
@@ -493,7 +496,7 @@ headsBox.options.onChange(headsBox, nil, "chatHeadPanels", false)
 before = #checkboxes + 1
 Reader.tick(0.1)
 assert(has("chatHeadPanels", before), "the setting itself still there")
-assert(not has("chatHeadsAlwaysNpc", before) and not has("chatHeadsOnly", before) and not has("chatHeadsFollow", before),
+assert(not has("chatHeadsAlwaysNpc", before) and not has("chatHeadsFollow", before),
     "the rest hidden")
 headsBox = checkboxes[#checkboxes]
 for i = #checkboxes, before, -1 do

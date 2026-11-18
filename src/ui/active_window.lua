@@ -57,6 +57,7 @@ local function createActive()
     -- Moved by its title bar, which names the speaker; no close button (it comes and goes with
     -- the dialogue box, or stays with "always show").
     local ok, window = pcall(State.PrettyUI.Window.new, parent, {
+        categoryID = "auto",
         title = ACTIVE_TITLE,
         x = x, y = y, width = width, height = height,
         minWidth = WindowStyle.MIN_WIDTH, minHeight = WindowStyle.MIN_HEIGHT,
@@ -72,7 +73,7 @@ local function createActive()
     -- Its background in a colour of its own (the game's dialogue box's).
     -- Workaround: PrettyUI's background is a dark texture a tint can't lighten; so it's hidden and a plain
     -- rectangle drawn behind everything instead, always fully opaque (backdropColour; kept by renderActive).
-    local backdrop = ui.Rectangle.new(window.root)
+    local backdrop = State.PrettyUI.NewComponent(ui.Rectangle, window.root)
     backdrop.fill = true
     backdrop.rgba = backdropColour()
     backdrop.clickthrough = true
@@ -103,10 +104,13 @@ end
 
 -- The window's title: who is speaking in the box on screen, coloured as their name is in the
 -- reader (an NPC's own colour with "give each NPC's name its own colour" on). An options box is the
--- player's; a box with nobody speaking, narration or a game message. Returns the title and its
--- colour (nil: PrettyUI's own title colour).
+-- player's, or its generic prompt ("What would you like to say?", DialogueTab.promptHeading); a box
+-- with nobody speaking, narration or a game message. Returns the title and its colour (nil: PrettyUI's
+-- own title colour).
 local function boxTitle(conversation, line)
     local values = Settings.values
+    local heading = DialogueTab.promptHeading(line)
+    if heading ~= nil then return heading, values.playerColour end
     local isPlayer = line.role == "player" or line.role == "choice"
     local name = line.speaker
     if (name == nil or name == "") and isPlayer then name = DialogueTab.playerNameIn(conversation) end
@@ -168,11 +172,11 @@ end
 local function makeTitleBands(window)
     local bands = {}
     for _, name in ipairs(BANDS) do
-        local layer = ui.Layer.new(window.root)
+        local layer = State.PrettyUI.NewComponent(ui.Layer, window.root)
         layer.clickthrough = true
         local band = { layer = layer, sprites = {} }
         for index, piece in ipairs(titlePieces(window)) do
-            local sprite = ui.Sprite.new(layer)
+            local sprite = State.PrettyUI.NewComponent(ui.Sprite, layer)
             sprite.spriteID = piece.sprite.spriteID
             sprite.isFlippedHorizontally = piece.flipped == true
             -- The middle band's copy of the tiled piece is stretched (tiling would repeat its rows).

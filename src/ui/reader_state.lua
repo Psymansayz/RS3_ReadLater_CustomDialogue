@@ -13,14 +13,14 @@ State.OPEN_RETRY = 1.0       -- seconds between attempts to make the reader whil
 State.PrettyUI = nil
 State.window = nil           -- the reader's window
 State.tabs = nil             -- its tabs
-State.pages = {}             -- key -> the page a tab's contents are built on (in the reader's tabs, or its own window)
+State.pages = {}             -- key -> the page a tab's contents are built on (in the reader's tabs, or its own
+                             -- panel while PrettyUI has its content made)
 State.tabKeys = {}           -- the reader's tab index -> key
-State.separate = {}          -- key -> { window, tab, width, height }: a tab in a window of its own
+State.separate = {}          -- key -> { window (its NIS panel), tab, top, width, height }: a tab in a panel of its own
 State.closeLocked = nil     -- the window whose X is hidden while the game's dialogue box is under it
-State.closedWindows = {}     -- key -> true: a tab's own window closed with its X, until the reader's next opened
 State.openTabKey = "dialogue" -- the reader's tab shown (kept when it's made again)
 State.wantOpen = false       -- the reader should be open (made again when it can be)
-State.readerClosed = false   -- its last tab closed while a tab's own window stays open: only the reader hidden
+State.readerClosed = false   -- its last tab closed while a tab's own panel stays open: only the reader hidden
 State.sinceOpenAttempt = State.OPEN_RETRY
 State.layoutPending = false  -- a tab made separate or put back, or closed: the windows made again on the next frame
 State.rebuildAllPending = false -- settings restored: every window (the chat head panels too) made again next frame
@@ -66,6 +66,7 @@ local RENDER_INTERVAL = State.RENDER_INTERVAL
 
 local PAD = 12               -- the pages' margins
 local SCROLLBAR_RESERVE = 22 -- room kept on the right for a page's scrollbar
+local SCROLLBAR_WIDTH = 18   -- PrettyUI's scrollbar and the gap before it (src/core/scroll.lua)
 local TOOLTIP_WIDTH = 300
 local PANEL_PAD = 8          -- inside a conversation's panel
 local ICON_SIZE = 20
@@ -75,8 +76,9 @@ local TITLE_BAR = 32
 local TAB_ROW = 42 -- PrettyUI's tab row (its tabs' baseline), from the top of the tabs
 local TABS_TOP = 4 -- the tabs' top, below the title bar
 
--- The reader's tabs. Dialogue and Books can each be a window of its own instead ("separate dialogue
--- window", "separate books window": setting, and where it is: geometry); Settings stays in the reader.
+-- The reader's tabs. Dialogue and Books can each be a NIS panel of its own instead ("separate dialogue
+-- window", "separate books window": setting; geometry: its first place, as PrettyUI keeps it from then
+-- on); Settings stays in the reader.
 local TABS = {
     { key = "dialogue", label = "Dialogue", setting = "separateDialogue", geometry = "dialogueWindow" },
     { key = "books", label = "Books", setting = "separateBooks", geometry = "booksWindow" },
@@ -186,13 +188,20 @@ local function activeWindowOn()
     return Settings.values.activeDialogueWindow == true
 end
 
+-- Whether a separate tab's panel is up with its page made: enabled, and its tab the one picked if it's in
+-- a group (PrettyUI makes the content of the picked one only).
+local function separateShown(key)
+    local own = State.separate[key]
+    return own ~= nil and own.window.content ~= nil and own.window.root.hidden ~= true
+end
+
 -- Where the dialogue in progress is picked and continued, and the game's dialogue box laid under:
--- the current dialogue's own window when that's on, else the reader. Returns its window, its flow
--- and whether it's on screen.
+-- the current dialogue's own window when that's on, else the separate Dialogue panel or the reader.
+-- Returns its window, its flow and whether it's on screen.
 local function liveTarget()
     if activeWindowOn() then return State.active.window, State.active.flow, State.active.shown == true end
     local own = State.separate.dialogue
-    if own ~= nil then return own.window, State.dialogueFlow, State.wantOpen and not State.closedWindows.dialogue end
+    if own ~= nil then return own.window, State.dialogueFlow, State.wantOpen and separateShown("dialogue") end
     -- (the Dialogue tab closed with the reader's X: not shown; the game's box comes back)
     return State.window, State.dialogueFlow,
         State.wantOpen and not State.readerClosed and State.window ~= nil and State.dialogueFlow ~= nil
@@ -313,6 +322,7 @@ State.OPTION_HIT_PAD = OPTION_HIT_PAD
 State.PAD = PAD
 State.PANEL_PAD = PANEL_PAD
 State.SCROLLBAR_RESERVE = SCROLLBAR_RESERVE
+State.SCROLLBAR_WIDTH = SCROLLBAR_WIDTH
 State.SPRITES = SPRITES
 State.TABS = TABS
 State.TABS_TOP = TABS_TOP
@@ -326,6 +336,7 @@ State.dimmed = dimmed
 State.highlight = highlight
 State.lineMatches = lineMatches
 State.liveTarget = liveTarget
+State.separateShown = separateShown
 State.noMatches = noMatches
 State.npcColour = npcColour
 State.readerClickThrough = readerClickThrough
