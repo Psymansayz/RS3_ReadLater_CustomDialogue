@@ -529,12 +529,14 @@ local function buildSettings(page)
         if values.gameFullScreenDialogue then page:AddText(FULL_SCREEN_NOTE) end
         if Reader.debug then Reader.debug.settings(page) end
     end
-    -- Every setting back to how it starts, after asking (as clearing the history does); saved dialogue and
-    -- books kept. The windows are made again from them, on the next frame (not inside this click).
+    -- Every setting back to how it starts, after asking (as clearing the history does), and the remembered chat
+    -- icon forgotten; saved dialogue and books kept. The windows are made again from them, on the next frame (not
+    -- inside this click).
     page:AddSimpleButton("Restore default settings", function()
         confirm("Restore default settings", "Put every setting back to its default? Saved dialogue and books are kept.",
             function()
                 Settings.restoreDefaults(State.replaceLocked)
+                Reader.onDefaultsRestored()
                 State.rebuildAllPending = true
             end, "Restore")
     end)

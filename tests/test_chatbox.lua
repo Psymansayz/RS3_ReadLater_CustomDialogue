@@ -52,10 +52,10 @@ msg(0, "Snotgut: Say <col=ff0000>sorry</col>!")
 assert(chat[5].text == "Say sorry!" and chat[5].markup == "Say <col=ff0000>sorry</col>!", "colours kept, name taken off: " .. tostring(chat[5].markup))
 local changed = 0
 C.onConversationChanged = function() changed = changed + 1 end
-for _ = 1, 99 do C.poll() end
-assert(C.chatConversation() == groups[1], "still going after 99 quiet ticks")
+for _ = 1, 49 do C.poll() end
+assert(C.chatConversation() == groups[1], "still going after 49 quiet ticks")
 C.poll()
-assert(C.chatConversation() == nil and C.lastChatConversation() == groups[1] and changed >= 1, "over after 100 ticks: reader told")
+assert(C.chatConversation() == nil and C.lastChatConversation() == groups[1] and changed >= 1, "over after 50 ticks: reader told")
 msg(2, "Anyone?", "Mage\194\160Lady")
 assert(#chat == 5, "scene over: your chat isn't taken")
 msg(0, "Scrambles: Much later.")
@@ -67,13 +67,14 @@ msg(0, "Bob: Over here!")
 assert(#dialogue == before and chat[#chat].text == "Over here!", "a chatbox line, not the box's conversation")
 -- With an icon it's real typed chat: never taken, and from then on icon-less lines are scripted.
 local me = "Mage" .. string.char(194, 160) .. "Lady"
-msg(2, "brb", me, " Hardcore Ironwoman " .. me) -- typed: the icon's gap in front
+msg(2, "brb", me, "<sprite=1234,0> <col=c0a060>Hardcore Ironwoman</col> " .. me) -- typed: the icon's sprite in front
 assert(#chat == 7, "typed chat (icon) not taken")
 interfaces = {} -- Bob's box closes
 for _ = 1, 40 do C.poll() end -- no scene and no dialogue going
-msg(2, "Ouch!", me, "Hardcore Ironwoman " .. me)
+msg(2, "Ouch!", me, "<col=c0a060>Hardcore Ironwoman</col> " .. me) -- scripted: the title's colour first
 assert(chat[#chat].text == "Ouch!" and chat[#chat].role == "player", "scripted (no icon) taken even outside a scene")
+local taken = #chat
 C.enabled.chatbox = false
 msg(0, "Snotgut: Ignored.")
-assert(#chat == 8, "setting off")
+assert(#chat == taken, "setting off")
 print("ok")

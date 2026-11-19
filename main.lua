@@ -141,6 +141,11 @@ Reader.onRebuildAll = function()
     Reader.rebuild()
     ChatHeads.rebuild()
 end
+-- ... and the character's remembered chat icon forgotten (saved and in this session), to be found again.
+Reader.onDefaultsRestored = function()
+    if characterKnown() then History.clearChatIcon() end
+    Capture.forgetChatIcon()
+end
 ChatHeads.init(PrettyUI)
 -- A chat head panel closed with its X: no longer always shown (that panel's setting off).
 ChatHeads.onClosed = function(kind)

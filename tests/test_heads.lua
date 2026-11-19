@@ -18,7 +18,9 @@ function ui.Interfaces:GetComponent(i, s)
 end
 id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
 Player = { GetEntity = function() return { displayName = "Mage Lady" } end }
--- (no config.NPC: names are never read from the models, only from the box's own text)
+-- (the NPCs' names in the game's data: read only for the pair box, which never shows a name)
+local names = { [100] = "Snotgut", [200] = "Scrambles", [19785] = "Elen", [300] = "null" }
+config = { NPC = { FromID = function(i) return { name = names[i] } end } }
 id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1477 << 16 | 2 }
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 require("tests/interface_names") -- (the game's interface ids by name)
@@ -32,29 +34,30 @@ assert(C.heads.npc[1].speaker == nil, "no name from the model")
 assert(got[1].speaker == "Elen" and got[1].text == "Bring me three bones."
     and got[1].markup == "Bring me <col=ff0000>three</col> bones.", "colour kept as markup")
 
--- CHAT_V2_PAIR (generic layout): two NPC heads, the box's title naming both.
-interfaces = { [1187] = { [4] = label("Snotgut and Scrambles", 0), [8] = model(2, 100, 1), [13] = model(2, 200, 2), [15] = label("Yes!", 20) } }; C.poll()
+-- CHAT_V2_PAIR: its title always empty in game, so its two speakers are named from its heads.
+interfaces = { [1187] = { [4] = label("", 0), [8] = model(2, 100, 1), [13] = model(2, 200, 2), [15] = label("Yes!", 20) } }; C.poll()
 assert(#C.heads.npc == 1 and C.heads.npc[1].id == 100, "first NPC: the NPC panel")
 assert(#C.heads.player == 1 and C.heads.player[1].id == 200, "second NPC: the player's panel")
 local yes = got[#got]
-assert(yes.text == "Yes!" and yes.role == "npc" and yes.speaker == "Snotgut and Scrambles", "named by the box: " .. tostring(yes.speaker))
+assert(yes.text == "Yes!" and yes.role == "npc" and yes.speaker == "Snotgut and Scrambles", "named from the heads: " .. tostring(yes.speaker))
 assert(yes.markup == nil, "no colour: no markup")
 assert(yes.speakers and #yes.speakers == 2 and yes.speakers[1].name == "Snotgut" and yes.speakers[2].name == "Scrambles"
     and not yes.speakers[1].player, "each speaker named, in order, for their own colours")
--- An NPC and the player in one box: each head by its type; the player's name told by the name.
-interfaces = { [1187] = { [4] = label("Snotgut and Mage Lady", 0), [8] = model(2, 100, 1), [13] = model(3, 8, 2), [15] = label("Go!", 20) } }; C.poll()
+-- One NPC's data name is "null": that one goes unnamed.
+interfaces = { [1187] = { [4] = label("", 0), [8] = model(2, 300, 1), [13] = model(2, 200, 2), [15] = label("No!", 20) } }; C.poll()
+local no = got[#got]
+assert(no.speaker == "Scrambles" and no.role == "npc" and no.speakers == nil, "only the named one: " .. tostring(no.speaker))
+-- An NPC and the player: each head by its type; the player's name told by the name.
+interfaces = { [1187] = { [4] = label("", 0), [8] = model(2, 100, 1), [13] = model(3, 8, 2), [15] = label("Go!", 20) } }; C.poll()
 assert(#C.heads.npc == 1 and C.heads.npc[1].id == 100 and #C.heads.player == 1 and C.heads.player[1].id == -1, "by type")
 local go = got[#got]
-assert(go.speakers and #go.speakers == 2 and go.speakers[2].name == "Mage Lady" and go.speakers[2].player,
-    "the player among them: " .. tostring(go.speaker))
--- The title naming both with no heads: split the same.
-interfaces = { [1187] = { [4] = label("Scrambles and Snotgut", 0), [15] = label("Punch!", 20) } }; C.poll()
-local punch = got[#got]
-assert(punch.speakers and #punch.speakers == 2 and punch.speakers[1].name == "Scrambles"
-    and punch.speakers[2].name == "Snotgut", "split from the title")
--- A box naming nobody: no speaker, whatever heads it shows.
-interfaces = { [1187] = { [8] = model(2, 100, 1), [15] = label("Hm.", 20) } }; C.poll()
-assert(got[#got].speaker == "" and #C.heads.npc == 1, "no name shown: none taken from the head")
+assert(go.speaker == "Snotgut and Mage Lady" and go.speakers and go.speakers[2].player, "the player among them: " .. tostring(go.speaker))
+-- Every head "null": no name at all.
+interfaces = { [1187] = { [4] = label("", 0), [8] = model(2, 300, 1), [15] = label("Hm.", 20) } }; C.poll()
+assert(got[#got].speaker == "", "no name")
+-- Any other box never takes a name from its heads: a speech box with an empty title stays unnamed.
+interfaces = { [1184] = { [4] = label("", 0), [8] = model(2, 100, 1), [10] = label("Hmm.", 20) } }; C.poll()
+assert(got[#got].speaker == "" and got[#got].text == "Hmm.", "not from the head: " .. tostring(got[#got].speaker))
 
 interfaces = { [1191] = { [4] = label("Mage Lady", 0), [8] = model(3, 8, 37930), [10] = label("Hi.", 20) } }; C.poll()
 assert(#C.heads.player == 1 and C.heads.npc == nil, "your head")

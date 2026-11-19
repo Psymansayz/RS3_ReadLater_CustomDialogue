@@ -48,6 +48,8 @@ Reader.boxOnScreen = function() return nil end
 Reader.hasChatAccess = function() return false end
 -- Makes every window again, the chat head panels too (the settings restored).
 Reader.onRebuildAll = function() end
+-- What else "Restore default settings" resets, beyond the settings: the remembered chat icon.
+Reader.onDefaultsRestored = function() end
 
 -- Window
 

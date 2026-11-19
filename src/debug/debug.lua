@@ -13,34 +13,6 @@ function Debug.log(message)
     print("[read_later] " .. message)
 end
 
--- TEMPORARY, once at load: DOCARROWLOG|: every watched document window's parts whose names suggest a next page
--- arrow (from the game's names, so no window needs opening), to add to src/data/document_arrows.lua. Only the
--- first MAX_ARROW_SCAN parts of each are named.
-local MAX_ARROW_SCAN = 150
-local ARROW_WORDS = { "ARROW", "NEXT", "PAGE", "FORWARD" }
-local function logDocumentArrows(documentNames)
-    local found = {}
-    for _, entry in ipairs(documentNames) do
-        local name, interfaceID = entry:match("^(.-) %((%d+)%)$")
-        interfaceID = tonumber(interfaceID)
-        local parts = {}
-        for staticID = 0, MAX_ARROW_SCAN do
-            local ok, part = pcall(function() return id.Component.FromID((interfaceID << 16) | staticID) end)
-            part = ok and part ~= nil and tostring(part) or nil
-            if part ~= nil then
-                for _, word in ipairs(ARROW_WORDS) do
-                    if part:find(word, 1, true) then
-                        parts[#parts + 1] = part:gsub("^" .. name .. "__", "") .. " (" .. staticID .. ")"
-                        break
-                    end
-                end
-            end
-        end
-        if #parts > 0 then found[#found + 1] = name .. ": " .. table.concat(parts, ", ") end
-    end
-    Debug.log("DOCARROWLOG|" .. (#found > 0 and table.concat(found, "; ") or "no arrow-like parts found"))
-end
-
 -- modules: { Capture, OptionButtons, ChatHeads, Reader, PrettyUI }
 function Debug.install(modules)
     modules.Capture.debug = require("src/debug/capture_debug")
@@ -49,7 +21,6 @@ function Debug.install(modules)
     modules.Reader.debug = require("src/debug/reader_debug").new(modules.PrettyUI, modules.ChatHeads, Probe)
     local documentNames = modules.Capture.documentNames()
     Debug.log("watching for documents in: " .. table.concat(documentNames, ", "))
-    logDocumentArrows(documentNames) -- TEMPORARY
     -- (interfaces and parts the game no longer knows by these names: left out, or read generically)
     local unknown = require("src/game/game_ids").unknown or {}
     if #unknown > 0 then Debug.log("names the game doesn't know: " .. table.concat(unknown, ", ")) end

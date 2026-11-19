@@ -28,19 +28,21 @@ C.onChatLine = function(line, group)
 end
 local function msg(text, t) C.onChatMessage({ chatType = t or 2, chatMessage = text, senderNameSimple = t and "" or me,
   senderNameUnfiltered = me, senderNameFiltered = "Hardcore Ironwoman " .. me }) end
--- A dialogue ends, then the game has the player say a line in the chatbox: it starts a scene (chatbox lines never
--- join a dialogue box's conversation).
+-- No icon known (the account may have none): a line of the player's can't be told from typed chat, so it's only taken
+-- inside a scene an NPC started. Just after a dialogue, before any NPC chat: not taken, and no scene started.
 interfaces[1184] = { [4] = label("Snotgut", 0), [10] = label("You play Punch The Hungry Sheeps?", 20) }; C.poll()
 interfaces = {}; C.poll()
 C.dialogueShowing = false
 local boxLines = #dialogue
 msg("Puuuunch!")
-assert(#dialogue == boxLines and #chat == 1 and chat[1].text == "Puuuunch!" and #groups == 1, "starts a scene")
-assert(C.chatConversation() == groups[1], "the scene in progress")
+assert(#dialogue == boxLines and #chat == 0 and C.chatConversation() == nil, "no scene yet: not taken")
+-- An NPC's line starts the scene; the player's next line joins it.
 msg("Snotgut: Snotgut hungry.", 0)
-assert(#chat == 2 and #groups == 1, "the NPC joins it")
+assert(#chat == 1 and #groups == 1 and C.chatConversation() == groups[1], "the NPC starts a scene")
+msg("Puuuunch!")
+assert(#chat == 2 and #groups == 1 and chat[2].text == "Puuuunch!", "the player joins it")
 -- Long after, with no scene and no icon known: can't tell it from typed chat, so not taken.
-for _ = 1, 110 do C.poll() end -- (past the scene's 100 quiet ticks)
+for _ = 1, 60 do C.poll() end -- (past the scene's 50 quiet ticks)
 msg("hello")
 assert(#chat == 2, "not taken")
 -- A later session: the saved flag says typed chat has an icon, so the first icon-less line counts.
@@ -48,7 +50,7 @@ local saved = false
 C.chatIconKnown = function() return saved end
 C.onChatIconSeen = function() saved = true end
 C.onChatMessage({ chatType = 2, chatMessage = "typed", senderNameSimple = me, senderNameUnfiltered = me,
-  senderNameFiltered = " Hardcore Ironwoman " .. me })
+  senderNameFiltered = "<sprite=1234,0> Hardcore Ironwoman " .. me })
 assert(saved and #chat == 2, "typed chat: flag saved, line not taken")
 package.loaded["src/game/capture"] = nil
 C = require("src/game/capture")

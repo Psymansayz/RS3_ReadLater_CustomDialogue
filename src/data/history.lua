@@ -121,6 +121,13 @@ function History.setChatIcon()
     changedIndex()
 end
 
+-- Forgotten ("Restore default settings"): found again from the chat input or the next typed line.
+function History.clearChatIcon()
+    if not History.chatIcon then return end
+    History.chatIcon = false
+    changedIndex()
+end
+
 local function ids(list)
     local result = {}
     for index, entry in ipairs(list) do result[index] = entry.id end

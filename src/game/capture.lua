@@ -57,13 +57,18 @@ local PLACEHOLDERS = { ["Name"] = true, ["(Text)"] = true, ["X"] = true }
 -- (see readGenericSpeech) until their layout is known. In debug builds, generic reads log each label's
 -- static id so the layout can be pinned down.
 local DIALOGUE = {
-    -- (heads: the parts holding its chat heads, by name; seen in game for all but the two overlays, named as theirs)
+    -- (heads: the parts holding its chat heads, by name; the overlays have the same parts as their boxes, seen in the
+    -- game's part names)
     { name = "CHAT_V2_LEFT", role = "npc", speaker = "TITLE_TEXT", text = "CHAT_TEXT", heads = { "CHATHEAD_1" } },
     { name = "CHAT_V2_RIGHT", role = "player", speaker = "TITLE_TEXT", text = "CHAT_TEXT", heads = { "CHATHEAD_1" } },
-    { name = "CHAT_V2_LEFT_OVERLAY", role = "npc", heads = { "CHATHEAD_1" } },
-    { name = "CHAT_V2_RIGHT_OVERLAY", role = "player", heads = { "CHATHEAD_1" } },
-    -- (pair: it names two speakers at once, "Scrambles and Snotgut")
-    { name = "CHAT_V2_PAIR", heads = { "CHATHEAD_LEFT", "CHATHEAD_RIGHT" }, pair = true },
+    { name = "CHAT_V2_LEFT_OVERLAY", role = "npc", speaker = "TITLE_TEXT", text = "CHAT_TEXT",
+        heads = { "CHATHEAD_1" } },
+    { name = "CHAT_V2_RIGHT_OVERLAY", role = "player", speaker = "TITLE_TEXT", text = "CHAT_TEXT",
+        heads = { "CHATHEAD_1" } },
+    -- Two speakers at once (pair). Seen in game: its title is always empty, the game showing only the two heads, so
+    -- its speakers are named from its heads (namedByHeads: the one box whose names come from its models).
+    { name = "CHAT_V2_PAIR", speaker = "TITLE_TEXT", text = "CHAT_TEXT", heads = { "CHATHEAD_LEFT", "CHATHEAD_RIGHT" },
+        pair = true, namedByHeads = true },
     { name = "CHAT_V3", heads = { "CHATHEAD_L", "CHATHEAD_R" } },
     { name = "CHAT_V3_OVERLAY", heads = { "CHATHEAD_L", "CHATHEAD_R" } },
     -- A cutscene's subtitles: not a dialogue box, but text to read and replace as one (seen in game: one text part,
@@ -469,7 +474,24 @@ end
 --     size, and why it doesn't count (hidden, empty, screen-sized); a subtitle panel: its text shown, a cutscene on.
 --     Logged when it changes. (Why a new options box isn't noticed; whether the detached and size checks are needed.)
 --   BOXLOADED|<box>: the first time each box loads this session (boxes never seen could be dropped).
+--   DOCLAYOUT|<box>: every part of each box (hidden ones too, with their names, types and text), once per session
+--     as it first shows: which of the full-screen boxes' name parts (CHAT_LEFT/RIGHT_NAME_TEXT) holds the speaker.
 local boxStates, boxesLoaded = {}, {}
+-- AUTOLOG|<box>: a speech box's text, whether it shows and whether it's attached, every time any of those changes
+-- while it's loaded (read whatever capture makes of the box): whether a box the game moves on by itself keeps
+-- showing new lines while it counts as detached (seen once: CHAT_V2_LEFT detached, still full size, mid-minigame).
+local lastAutoText = {}
+local function watchAutoText(spec)
+    local control = get(spec.interfaceID, spec.textID)
+    local text = tostring(control ~= nil and control.content or nil)
+    local shownText = control ~= nil and control.visibleGlobal == true and "shown" or "hidden"
+    local attachedBox = isAttachedBox(spec.interfaceID) and "attached" or "detached"
+    local key = text .. shownText .. attachedBox
+    if key ~= lastAutoText[spec.interfaceID] then
+        lastAutoText[spec.interfaceID] = key
+        log(("AUTOLOG|%s '%s' text %s, box %s, tick %d"):format(spec.name, text, shownText, attachedBox, serverTicks))
+    end
+end
 local function describeParent(control)
     local chain = {}
     local parent = control.parent
@@ -489,6 +511,8 @@ function Capture.debugBoxChecks()
                 boxesLoaded[spec.name] = true
                 log("BOXLOADED|" .. spec.name .. " (" .. spec.interfaceID .. ")")
             end
+            Capture.debug.documentLayout(spec) -- (dumps on its second call: the frame after it loads)
+            if spec.textID ~= nil and not spec.subtitles then pcall(watchAutoText, spec) end
             local parts = {}
             for staticID = 0, 2 do parts[#parts + 1] = get(spec.interfaceID, staticID) end
             local isAttached = isAttachedBox(spec.interfaceID)
@@ -833,8 +857,8 @@ end
 
 -- Chat heads: the dialogue box's head models (its spec.heads parts; CHAT_V2_PAIR shows two at once), noted every
 -- poll for the chat head panels to copy (src/ui/chat_heads.lua). Capture.heads = { npc = { head... },
--- player = { head... } }, each head the model's plain values; sorted by the model's type, not by the box. The heads
--- are only ever drawn: who is speaking is read from the box's own text, never from its models.
+-- player = { head... } }, each head the model's plain values; sorted by the model's type, not by the box. Who is
+-- speaking is read from the box's own text, not its models, but for a box that never shows a name (namedByHeads).
 Capture.heads = {}
 Capture.dialogueShowing = false -- any dialogue box (speech, message, options) shown this poll
 local NPC_HEAD, PLAYER_HEAD = ui.ModelType.NPC_HEAD, ui.ModelType.PLAYER_HEAD
@@ -886,6 +910,39 @@ local function noteHeads(heads)
     end
 end
 
+local function readNpcName(npcID)
+    return config.NPC.FromID(npcID).name
+end
+
+-- An NPC's display name from the game's data, or nil. Kept by NPC id once looked up (a display name doesn't change
+-- during a session): id -> name, or false for none.
+-- Workaround: NPCs without a real name (some quest stand-ins) carry the placeholder "null": no name.
+local npcNames = {}
+local function npcName(npcID)
+    local known = npcNames[npcID]
+    if known ~= nil then return known or nil end
+    local ok, name = pcall(readNpcName, npcID)
+    name = ok and type(name) == "string" and TextClean.plain(name) or ""
+    if name == "" or name:lower() == "null" then name = false end
+    npcNames[npcID] = name
+    return name or nil
+end
+
+-- The speakers of a box that never shows a name (spec.namedByHeads): its heads' names, joined ("Scrambles and
+-- Snotgut"), and the role (the player only if theirs is the only head); nil if none has a name.
+local function speakerFromHeads(heads)
+    local names, onlyPlayer = {}, #heads > 0
+    for _, head in ipairs(heads) do
+        local name = head.kind == "player" and playerName() or npcName(head.values.id)
+        if name ~= nil and name ~= "" then names[#names + 1] = name end
+        if head.kind ~= "player" then onlyPlayer = false end
+    end
+    if #names == 0 then return nil end
+    local speaker = #names == 1 and names[1]
+        or table.concat(names, ", ", 1, #names - 1) .. " and " .. names[#names]
+    return speaker, onlyPlayer and "player" or "npc"
+end
+
 -- Returns true while the interface shows (or is about to show) dialogue.
 local function pollSpeech(spec)
     -- A cutscene's subtitle panel stays loaded outside its lines, its text hidden (after a skipped cutscene, through
@@ -908,6 +965,10 @@ local function pollSpeech(spec)
         if text == nil then return false end
     end
     local role = spec.role
+    if speaker == "" and spec.namedByHeads then
+        local fromHeads, headRole = speakerFromHeads(heads)
+        if fromHeads then speaker, role = fromHeads, headRole end
+    end
     noteHeads(heads)
     local signature = speaker .. "\n" .. text
     if lastSeen[spec.interfaceID] == signature then return true end
@@ -1140,7 +1201,9 @@ end
 -- game updates, so it isn't saved data). A generic read only counts once it holds MIN_DOCUMENT_CHARS of
 -- text, so menus that merely share a word with books are ignored.
 local DOCUMENT_WORDS = { "BOOK", "SCROLL", "PARCHMENT", "LETTER", "JOURNAL", "DIARY", "TOME" }
-local DOCUMENT_EXCLUDE = { "ABILITY_BOOK", "SPELLBOOK", "TOPLEVEL", "DROPDOWN", "TOOLTIP", "BOOKCASE", "SCROLLBAR" }
+-- (ARCH_JOURNAL, the archaeology journal, and FMC_JOURNAL_..., are game menus rather than books: not read)
+local DOCUMENT_EXCLUDE = { "ABILITY_BOOK", "SPELLBOOK", "TOPLEVEL", "DROPDOWN", "TOOLTIP", "BOOKCASE", "SCROLLBAR",
+    "ARCH_JOURNAL", "FMC_JOURNAL" }
 local MIN_DOCUMENT_CHARS = 40
 local MAX_DOCUMENT_SCAN_ID = 200
 local MAX_DOCUMENT_GAP = 60
@@ -1517,11 +1580,11 @@ Capture._paragraphs = paragraphs -- exposed for offline tests
 -- conversation). The player's own lines in such a scene come as their public chat (type 2), and
 -- are taken only while NPCs are talking in the chatbox; nobody else's chat is ever taken.
 -- A line from someone in the conversation in progress joins it; others are grouped into a panel of
--- their own while they keep coming: a chatbox scene, which ends after CHAT_GROUP_TICKS server ticks (~60 s) without
+-- their own while they keep coming: a chatbox scene, which ends after CHAT_GROUP_TICKS server ticks (~30 s) without
 -- an NPC line. (Such scenes often play like cutscenes, with long gaps between lines, and carry on around the
 -- dialogue boxes they open.) Counted in ticks: plugins have no clock to check between messages.
 local CHAT_GAME_MESSAGE, CHAT_PUBLIC, CHAT_NPC = ChatType.GENERAL, ChatType.PUBLIC, ChatType.NPC_CHAT
-local CHAT_GROUP_TICKS = 100
+local CHAT_GROUP_TICKS = 50
 local chatGroup = nil -- the scene in progress: { conversation, quiet = server ticks since its last NPC line }
 
 -- The NPC speaking in a "Name: text" game message (one in the conversation, or nearby), and the text; nil if it
@@ -1541,10 +1604,43 @@ Capture.chatIconKnown = nil -- function(): true if this character's typed chat i
 Capture.onChatIconSeen = nil -- function(): this character's typed chat was just seen with an icon
 local playerHasIcon = false
 
--- An icon in front of a filtered sender name: an image tag, or the gap it leaves where the tag is
--- drawn (the console shows typed chat's name as " Hardcore Ironwoman Name").
-local function hasIcon(name)
-    return name:lower():find("<img=", 1, true) ~= nil or name:match("^%s") ~= nil
+-- A chat icon in a tagged name (a chat line's filtered sender name, or the chat input's): a sprite or image tag before
+-- the player's own name (plain, as GamePlayer.name gives it). Seen in game: the player's typed chat carries their
+-- icon ("<sprite=..." or "<img=..."), while the game's scripted lines for them never do; icons always come before
+-- titles and the name (titles, before or after the name, are on both kinds of line).
+local function hasIcon(tagged, name)
+    local spaced = tagged:gsub("\194?\160", " ") -- (the name's non-breaking space, as in the plain name)
+    local at = name ~= "" and spaced:find(name, 1, true) or nil
+    if at == nil then return false end -- (not their name: nothing before it to look at)
+    local before = spaced:sub(1, at - 1):lower()
+    return before:find("<sprite=", 1, true) ~= nil or before:find("<img=", 1, true) ~= nil
+end
+
+-- The chatbox's input line shows the player's name as their typed chat will carry it, so a chat icon shown there is
+-- known before they send anything. Read once per character, on the first server tick its label is there. Seen in
+-- game: "<img=11>Psyman Plays <col=...>the Totally Quackers</col><img=3>:" (the "<img=3>" after the name is on every
+-- account, with no icon too: hasIcon only looks before the name). Some icons don't show there (an account whose typed
+-- chat starts with a "<sprite=" showed none): those are learned from the first typed line instead.
+local CHAT_INPUT_NAME = GameIDs.component("CHATDEFAULT__PLAYER_NAME")
+local chatIconCheckedFor = nil -- the player whose input line was read
+
+-- The chat icon forgotten ("Restore default settings", which clears the saved flag too): the chat input read again on
+-- the next server tick, and typed lines watched for one again.
+function Capture.forgetChatIcon()
+    playerHasIcon, chatIconCheckedFor = false, nil
+end
+local function checkChatInputIcon()
+    local me = playerName()
+    if CHAT_INPUT_NAME == nil or me == "" or me == chatIconCheckedFor then return end
+    local label = ui.Interfaces:GetComponent(CHAT_INPUT_NAME)
+    if label == nil or type(label.content) ~= "string" then return end
+    chatIconCheckedFor = me
+    playerHasIcon = false -- (another character: not known for them yet)
+    if hasIcon(label.content, me) then
+        if Capture.onChatIconSeen then Capture.onChatIconSeen() end
+        playerHasIcon = true
+        if Capture.debug then log("chat icon shown in the chat input: your icon-less lines are scripted") end
+    end
 end
 
 local lastChatConversation = nil -- the latest scene's conversation, kept after it ends
@@ -1574,19 +1670,10 @@ function Capture.onChatMessage(event)
     local chatType, raw = event.chatType, event.chatMessage
     local sender, filtered = TextClean.plain(event.senderNameSimple), event.senderNameFiltered
     if Capture.debug then
+        -- (tags shown with { for <: the console hides anything in <...>, the chat icon's sprite and title colours too)
+        local function shown(text) return (tostring(text):gsub("<", "{")) end
         log(("chat message type %s from '%s' (unfiltered '%s', filtered '%s'): %s"):format(
-            tostring(chatType), sender, event.senderNameUnfiltered, filtered, raw))
-        -- TEMPORARY (CHATTYPELOG): which chat type the player's own lines come as, scripted ones (no chat icon)
-        -- especially: public chat (taken as the player's) or NPC chat (which would be taken as an NPC's line).
-        if sender ~= "" and sender == playerName() then
-            local kind = chatType == CHAT_NPC and "NPC chat" or chatType == CHAT_PUBLIC and "public chat" or "other"
-            -- (the filtered name's first bytes: what stands in front of a typed line's name, where the icon goes)
-            local bytes = { filtered:byte(1, 6) }
-            log(("CHATTYPELOG|the player's own line as type %s (%s), %s; filtered name starts with bytes %s: %s")
-                :format(tostring(chatType), kind,
-                    hasIcon(filtered) and "typed (chat icon)" or "scripted (no chat icon)",
-                    table.concat(bytes, " "), TextClean.plain(raw)))
-        end
+            tostring(chatType), sender, shown(event.senderNameUnfiltered), shown(filtered), shown(raw)))
     end
     if not Capture.enabled.chatbox then return end
     local text = TextClean.plain(raw)
@@ -1600,19 +1687,19 @@ function Capture.onChatMessage(event)
     elseif chatType == CHAT_NPC then
         line = { role = "npc", speaker = sender, text = text, source = "chat" }
     elseif chatType == CHAT_PUBLIC and sender ~= "" and sender == playerName() then
-        -- Workaround: real typed chat shows the player's chat icon in front of their filtered name (with their
-        -- title: "<icon> Hardcore Ironwoman Name"); the game's scripted lines for them keep the
-        -- title but never the icon ("Hardcore Ironwoman Name").
-        if hasIcon(filtered) then
+        -- Workaround: the event doesn't say whether the player typed it or the game scripted it for them; only the
+        -- chat icon tells (hasIcon). With an icon, it's typed: never taken.
+        if hasIcon(filtered, sender) then
             if not playerHasIcon and Capture.onChatIconSeen then Capture.onChatIconSeen() end
             playerHasIcon = true
             return
         end
-        -- Without an icon it is scripted, if this player's typed chat is known to carry one; if not
-        -- (no icon seen yet: maybe the account has none), only within a chatbox scene or a dialogue
-        -- that is going on or has just ended (a scripted line after picking an option).
+        -- Without an icon: scripted, if this character's typed chat is known to carry one (seen in the chat input or
+        -- on a typed line, and saved: icons hardly ever change), so it's taken and can start a chatbox scene. If no
+        -- icon has been seen (maybe the account has none, and then typed and scripted lines look the same), it's only
+        -- taken inside a chatbox scene an NPC's line started.
         local iconKnown = playerHasIcon or Capture.chatIconKnown() == true
-        if not (iconKnown or chatGroup ~= nil or conversationOpen) then return end
+        if not (iconKnown or chatGroup ~= nil) then return end
         line = { role = "player", speaker = sender, text = text, source = "chat" }
     else
         return
@@ -1646,6 +1733,7 @@ function Capture.poll()
         updateCutscene()
     end
     pollDialogue(true)
+    checkChatInputIcon()
     chatTick()
     if Capture.enabled.books then pollDocuments() end
 end

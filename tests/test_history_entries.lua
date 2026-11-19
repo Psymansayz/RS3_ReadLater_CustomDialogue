@@ -26,6 +26,13 @@ assert(#H.conversations == 2 and #H.books == 1 and H.chatIcon, "saved and loaded
 assert(store["history:Zez:c:1"].title == "Hans" and store["history:Zez:c:2"].title == "Bob", "a conversation per entry")
 assert(store["history:Zez:b:3"].title == "Diary", "a book per entry")
 assert(store["history:Zez"].conversations[2] == 2 and store["history:Zez"].books[1] == 3 and store["history:Zez"].chatIcon, "index lists them")
+-- "Restore default settings" forgets the chat icon: saved as forgotten, the history kept.
+H.clearChatIcon()
+H.flush()
+H.load("Zez")
+assert(not H.chatIcon and #H.conversations == 2, "chat icon forgotten, history kept")
+H.setChatIcon()
+H.flush()
 
 -- A new line in a conversation: only that conversation is written.
 reset()
