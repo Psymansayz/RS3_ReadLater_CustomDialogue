@@ -1,6 +1,12 @@
 -- Read Later: saves the text of dialogue and books as you play, and shows it in a reader window
 -- with adjustable font, size, colours and spacing.
 
+-- Debug builds install the tools in src/debug (logging, the discovery probe, debug settings). The release
+-- (the main branch) has neither this flag nor src/debug.
+local DEBUG = true
+-- (debug builds list the names the game doesn't know, from the first module that looks one up)
+if DEBUG then require("src/game/game_ids").unknown = {} end
+
 local Settings = require("src/data/settings")
 local History = require("src/data/history")
 local Capture = require("src/game/capture")
@@ -10,9 +16,6 @@ local ChatHeads = require("src/ui/chat_heads")
 local WindowStyle = require("src/ui/window_style")
 local GamePlayer = require("src/game/player")
 
--- Debug builds install the tools in src/debug (logging, the discovery probe, debug settings). The release
--- (the main branch) has neither this flag nor src/debug.
-local DEBUG = true
 local Debug = DEBUG and require("src/debug/debug") or nil
 
 local function debugLog(message)
@@ -78,7 +81,7 @@ Capture.onConversationChanged = function() Reader.dialogueChanged() end -- shows
 -- A cutscene started or ended: the windows hidden but the one needed, or shown again.
 Capture.onCutsceneChanged = function(playing)
     Reader.cutsceneChanged(playing)
-    ChatHeads.inCutscene = playing -- (its panels follow on the next frame: ChatHeads.tick)
+    ChatHeads.cutsceneChanged(playing)
 end
 
 -- The game's dialogue box on screen this frame (its interface id, or nil): read once per frame (onDraw)
@@ -114,14 +117,10 @@ end
 -- windows are made again when that changes (Reader.targetChanged, from the settings it depends on).
 WindowStyle.onTop = function(key) return OptionButtons.enabled and key == Reader.targetKey() end
 
--- The setting read as the game reports it; failing that, told by which kind of box the game shows.
+-- The setting as the game reports it (on entering the game, and whenever its variable is transmitted).
 local function checkFullScreenSetting()
     local fullScreen = Capture.readFullScreenSetting()
     if fullScreen ~= nil then setFullScreenDialogue(fullScreen) end
-end
-
-Capture.onDialogueStyle = function(fullScreen)
-    if Capture.readFullScreenSetting() == nil then setFullScreenDialogue(fullScreen) end
 end
 
 Capture.onChoiceMade = function(line)
@@ -171,7 +170,8 @@ Reader.hasChatAccess = function() return chatAccess end
 -- The settings other modules keep a copy of, given to them at load and whenever a setting or the chat access
 -- permission changes (Settings.onChanged), not polled. "Replace native dialogue UI" before any window is made
 -- (which one is kept on top depends on it).
-local function syncModules()
+-- key: the setting changed (Settings.set), or nil when any may have.
+local function syncModules(key)
     local values = Settings.values
     Capture.enabled.dialogue = values.captureDialogue
     Capture.enabled.choices = values.captureDialogue -- (option lists are part of the dialogue)
@@ -186,7 +186,9 @@ local function syncModules()
     ChatHeads.alwaysVisible.npc = values.chatHeadsAlwaysNpc
     ChatHeads.alwaysVisible.player = values.chatHeadsAlwaysPlayer
     ChatHeads.followScreen = values.chatHeadsFollow
+    ChatHeads.settingsChanged() -- (transparency, "always show"; and the heads again if the panels were turned on)
     OptionButtons.enabled = values.pickOptionsInReader
+    Reader.settingsChanged(key) -- (the windows' smallest sizes depend on some settings)
 end
 Settings.onChanged = syncModules
 syncModules()
@@ -199,15 +201,21 @@ local function saveAndClose()
     ChatHeads.destroy()
 end
 
+-- In the game (on entering it, or loading while in it): the character's history, the game's dialogue style and
+-- whether a cutscene plays read, and the reader opened again if it was open.
+local function enterGame()
+    inGame = true
+    useCurrentCharacter()
+    checkFullScreenSetting()
+    Capture.readCutscene()
+    Reader.restore()
+end
+
 -- Leaving the game (lobby, login screen, world hop) saves everything and closes the window, which
 -- has no game screen to sit on; it reopens when the game screen is back.
 Event.GameStateChanged.Subscribe("read_later_state", guarded("game state", function(event)
     if event.newState == GameState.GAME then
-        inGame = true
-        useCurrentCharacter()
-        checkFullScreenSetting()
-        Capture.readCutscene()
-        Reader.restore()
+        enterGame()
     elseif event.oldState == GameState.GAME then
         inGame = false
         character = nil -- (the next character's history loaded once its name is known)
@@ -229,45 +237,54 @@ local function stillGoing(conversation)
         or conversation == Capture.chatConversation()
 end
 local pruneStep = guarded("prune", function()
-    local keep = Settings.settledKeep()
+    local keep = Settings.values.conversationsKept
     if keep >= Settings.KEEP_MAX or #History.conversations <= keep then return end -- (nothing past it to delete)
     if History.prune(keep, stillGoing) then Reader.dialogueChanged() end
 end)
 
-local chatHeadsStep = guarded("chat heads", function()
-    ChatHeads.update(Capture.heads, Capture.dialogueShowing)
-end)
+-- The chat head panels told about the heads only when they or whether dialogue shows changed.
+local function updateChatHeads()
+    if Capture.takeHeadsChange() then ChatHeads.update(Capture.heads, Capture.dialogueShowing) end
+end
+local chatHeadsStep = guarded("chat heads", updateChatHeads)
 
 local characterStep = guarded("character", useCurrentCharacter)
 
 Event.ServerLogic.Subscribe("read_later_capture", function()
-    if inGame and character == nil then characterStep() end
+    if not inGame then return end -- (no dialogue, books or chat heads in the lobby)
+    if character == nil then characterStep() end
     captureStep()
     pruneStep()
-    if inGame then chatHeadsStep() end
+    chatHeadsStep()
 end)
 
 -- Every frame. What runs here, and why it can't wait for a server tick:
---   * a dialogue box about to change is read every frame for a moment (Capture.pollFast, after
---     Capture.requestPoll), and the box on screen is told before its text is read (OptionButtons.seen);
+--   * a dialogue box on screen is read every frame (Capture.pollFast), and is told to the option buttons before
+--     its text is read (OptionButtons.seen);
 --   * the reader and the chat head panels follow the mouse (drags, resizes, hovers) and the game's box
 --     under them is kept in place (Reader.tick, ChatHeads.tick);
 --   * the delayed saves of the history and the settings (History.tick, Settings.tick).
 -- Each step is guarded on its own, as on the server tick.
 local fastPollStep = guarded("draw: fast poll", function()
-    if Capture.pollFast() and inGame then ChatHeads.update(Capture.heads, Capture.dialogueShowing) end
+    if Capture.pollFast(boxOnScreen ~= nil) then updateChatHeads() end
 end)
+local lastBox = nil -- TEMPORARY: for the BOXSEEN log
 local boxStep = guarded("draw: box on screen", function()
     boxOnScreen = Capture.boxOnScreen()
+    if Debug then -- TEMPORARY: the box checks' open questions
+        Capture.debugBoxChecks()
+        if boxOnScreen ~= lastBox and Capture.inCutscene then
+            debugLog("BOXSEEN|" .. tostring(lastBox) .. " -> " .. tostring(boxOnScreen))
+        end
+        lastBox = boxOnScreen
+    end
     if OptionButtons.enabled then OptionButtons.seen(boxOnScreen) end
 end)
 -- Switching "replace native dialogue UI" during a dialogue moves the game's box between the reader and the
 -- chatbox mid-line, so it's locked while a box is up. It's freed only once no box has been up for a moment,
 -- so the checkbox doesn't flicker between one box and the next.
-local boxGoneFor = math.huge
-local replaceLockStep = guarded("draw: replace lock", function(deltaSeconds)
-    boxGoneFor = boxOnScreen ~= nil and 0 or boxGoneFor + deltaSeconds
-    Reader.setReplaceLocked(boxGoneFor < WindowStyle.HIDE_DELAY)
+local replaceLockStep = guarded("draw: replace lock", function()
+    Reader.setReplaceLocked(Reader.boxGoneFor() < WindowStyle.HIDE_DELAY) -- (after the reader's tick has counted it)
 end)
 local readerStep = guarded("draw: reader", Reader.tick)
 local chatHeadsTickStep = guarded("draw: chat heads", ChatHeads.tick)
@@ -276,12 +293,14 @@ local settingsStep = guarded("draw: settings", Settings.tick)
 
 Event.Draw.Subscribe("read_later_draw", function(event)
     local deltaSeconds = event.timeDeltaSecs
-    fastPollStep()
-    boxOnScreen = nil -- (if the read fails)
-    boxStep()
-    replaceLockStep(deltaSeconds)
+    boxOnScreen = nil -- (if the read fails, or out of the game: no dialogue boxes there)
+    if inGame then
+        boxStep()
+        fastPollStep()
+    end
     readerStep(deltaSeconds, inGame)
-    if inGame then chatHeadsTickStep(deltaSeconds, boxOnScreen ~= nil) end
+    replaceLockStep()
+    if inGame then chatHeadsTickStep(deltaSeconds, Reader.boxGoneFor()) end
     historyStep(deltaSeconds)
     settingsStep(deltaSeconds)
 end)
@@ -335,10 +354,7 @@ Event.ContentLayerReady.Subscribe("read_later_content", guarded("ribbon page", f
     launcher:AddSimpleButton("Open reader", function() Reader.show() end)
 end))
 
-inGame = useCurrentCharacter() -- (a player only exists in game)
-checkFullScreenSetting()
-if inGame then Capture.readCutscene() end
-Reader.restore() -- waits for the game screen
+if GamePlayer.name() ~= "" then enterGame() end -- (loaded in the game: a player only exists there)
 
 function PluginShutdown()
     Event.GameStateChanged.Unsubscribe("read_later_state")

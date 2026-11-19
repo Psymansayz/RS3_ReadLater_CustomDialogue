@@ -11,7 +11,8 @@
 --   MESSAGESCROLL                 scroll:    read generically (see Documents below)
 --   Other dialogue interfaces (CHAT_V2 overlays, CHAT_V3, message boxes, ...) are read generically.
 -- Before text arrives, labels hold placeholders ("Name", "(Text)", "X"); those reads are skipped.
--- Every read of the game's components is guarded (pcall): they can change or go under us between frames.
+-- The game's components are read directly: seen in game, a part that's missing, or of a box that isn't loaded,
+-- reads nil, and a closed box's components can still be read. Anything unexpected is reported by main's guard.
 
 local DocumentArrows = require("src/data/document_arrows")
 local GameIDs = require("src/game/game_ids")
@@ -29,6 +30,7 @@ Capture.onBookPage = nil  -- function(title, pageNumber, paragraphs, more, sourc
                           -- source = what it was opened from ("obj:<id>", "loc:<id>"), nil if not known
 Capture.onChoiceMade = nil -- function(line): an already reported choice line got its `chosen` option
 Capture.onConversationChanged = nil -- function(): Capture.inConversation() changed
+Capture.onCutsceneChanged = nil -- function(playing): a cutscene started or ended (Capture.inCutscene)
 Capture.onChatLine = nil -- function(line, group): a chatbox dialogue line outside a conversation;
                          -- group is the saved conversation to add it to (or nil: a new one), and
                          -- the conversation it went to is returned
@@ -55,22 +57,22 @@ local PLACEHOLDERS = { ["Name"] = true, ["(Text)"] = true, ["X"] = true }
 -- (see readGenericSpeech) until their layout is known. In debug builds, generic reads log each label's
 -- static id so the layout can be pinned down.
 local DIALOGUE = {
-    { name = "CHAT_V2_LEFT", role = "npc", speaker = "TITLE_TEXT", text = "CHAT_TEXT" },
-    { name = "CHAT_V2_RIGHT", role = "player", speaker = "TITLE_TEXT", text = "CHAT_TEXT" },
-    { name = "CHAT_V2_LEFT_OVERLAY", role = "npc" },
-    { name = "CHAT_V2_RIGHT_OVERLAY", role = "player" },
-    { name = "CHAT_V2_PAIR" },
-    { name = "CHAT_V3", fullScreen = true },
-    { name = "CHAT_V3_OVERLAY", fullScreen = true },
+    -- (heads: the parts holding its chat heads, by name; seen in game for all but the two overlays, named as theirs)
+    { name = "CHAT_V2_LEFT", role = "npc", speaker = "TITLE_TEXT", text = "CHAT_TEXT", heads = { "CHATHEAD_1" } },
+    { name = "CHAT_V2_RIGHT", role = "player", speaker = "TITLE_TEXT", text = "CHAT_TEXT", heads = { "CHATHEAD_1" } },
+    { name = "CHAT_V2_LEFT_OVERLAY", role = "npc", heads = { "CHATHEAD_1" } },
+    { name = "CHAT_V2_RIGHT_OVERLAY", role = "player", heads = { "CHATHEAD_1" } },
+    { name = "CHAT_V2_PAIR", heads = { "CHATHEAD_LEFT", "CHATHEAD_RIGHT" } },
+    { name = "CHAT_V3", heads = { "CHATHEAD_L", "CHATHEAD_R" } },
+    { name = "CHAT_V3_OVERLAY", heads = { "CHATHEAD_L", "CHATHEAD_R" } },
     -- A cutscene's subtitles: not a dialogue box, but text to read and replace as one (seen in game: one text part,
     -- TEXT, with a copy for its drop shadow; nobody named; hidden for a moment between lines while it stays open).
-    -- Not one of either dialogue style (anyStyle): it doesn't tell which the game uses. Never continued
-    -- (noContinue): the game moves it on by itself. Every line of one cutscene in one conversation (subtitles).
-    { name = "CUTSCENE_SUBTITLE_PANEL", text = "TEXT", anyStyle = true, noContinue = true, subtitles = true },
+    -- Never continued (noContinue): the game moves it on by itself. Every line of one cutscene in one
+    -- conversation (subtitles).
+    { name = "CUTSCENE_SUBTITLE_PANEL", text = "TEXT", noContinue = true, subtitles = true },
 }
 
--- Message and item boxes have no speaker. Their component ids are a guess (unverified): every
--- visible label is read, minus the continue prompt.
+-- Message and item boxes have no speaker: every visible label is read, minus the continue prompt.
 local NARRATION = {
     { name = "MESBOX_V2" },
     { name = "OBJBOX_V2" },
@@ -95,7 +97,7 @@ local CHOICES = {
     -- labels in CHOICE_BUTTONS_DRAW (with their numbers).
     -- Workaround: it stays loaded and shown, without options, all through a full-screen conversation,
     -- so only options count.
-    { name = "CHAT_V3_CHOICE", title = "TITLE_TEXT", skip = { "CHAT_RIGHT_NAME_TEXT" }, fullScreen = true },
+    { name = "CHAT_V3_CHOICE", title = "TITLE_TEXT", skip = { "CHAT_RIGHT_NAME_TEXT" } },
     { name = "MULTICHOICE" },
 }
 local CHOICE_DEFAULT_TITLE = "Select an Option"
@@ -113,6 +115,17 @@ DIALOGUE = GameIDs.withInterfaces(DIALOGUE)
 NARRATION = GameIDs.withInterfaces(NARRATION)
 CHOICES = GameIDs.withInterfaces(CHOICES)
 for _, spec in ipairs(CHOICES) do spec.noContinue = true end -- (an options box is picked from, not continued)
+
+-- Each speech box's chat head parts (spec.headIDs), their static ids found by name (a name the game doesn't know is
+-- left out, and reported in debug builds); the box under the reader has them hidden (OptionButtons.setHeadParts).
+for _, spec in ipairs(DIALOGUE) do
+    spec.headIDs = {}
+    for _, part in ipairs(spec.heads or {}) do
+        local staticID = partID(spec, part)
+        if staticID ~= nil then spec.headIDs[#spec.headIDs + 1] = staticID end
+    end
+    OptionButtons.setHeadParts(spec.interfaceID, spec.headIDs)
+end
 
 -- Speech boxes with a known layout: their parts' static ids (all known, or the box is read generically). A box
 -- that names nobody (no speaker part) has only its text.
@@ -145,27 +158,25 @@ for _, spec in ipairs(CHOICES) do
     end
 end
 
--- The game's full-screen dialogue boxes (its "use full screen dialogue boxes" setting). One of them shown
--- means the setting is on; any other dialogue box shown, that it's off. (By interface id: { [id] = true }.)
-local reportedStyle = nil -- the style last reported to Capture.onDialogueStyle
-
 -- The game's "use full screen dialogue boxes" setting: bit 23 of the variable OPTION_TOGGLE3 (seen in
--- game: it went 8397073 <-> 8465 as the setting was toggled, set while on). Returns nil if it can't be
--- read (not transmitted yet).
+-- game: it went 8397073 <-> 8465 as the setting was toggled, set while on, and read on every login). Returns nil
+-- if the game doesn't know the variable by this name.
 local FULL_SCREEN_BIT = 1 << 23
 
--- (the game's variable is the boundary: one it no longer knows by this name reads as unknown)
+-- A player variable's value, or nil if the game doesn't know it by this name (it reads nil).
+local function flag(name)
+    local variable = var.VarPlayer[name]
+    return variable and variable.value
+end
+
 function Capture.readFullScreenSetting()
-    local ok, value = pcall(function() return var.VarPlayer.OPTION_TOGGLE3.value end)
-    if not ok or value == nil then return nil end
+    local value = flag("OPTION_TOGGLE3")
+    if value == nil then return nil end
     return value & FULL_SCREEN_BIT ~= 0
 end
 
--- The variables watched through Event.VarTransmit, by id (resolved once here from id.VarPlayer; compared
--- by id, never by name): CHAT_V3_UPDATE_INTERFACE (8180), which the game sets as a dialogue box changes,
--- so the box is read at once rather than on the next tick; and OPTION_TOGGLE3, the full-screen setting.
-local DIALOGUE_UPDATE_VAR = id.VarPlayer.CHAT_V3_UPDATE_INTERFACE
-local FULL_SCREEN_VAR = id.VarPlayer.OPTION_TOGGLE3
+-- The full-screen setting's variable, watched through Event.VarTransmit (resolved once here; compared by id).
+local FULL_SCREEN_VAR = GameIDs.variable("OPTION_TOGGLE3")
 
 -- A cutscene playing (Capture.inCutscene), from the flags the game holds in CUTSCENE_VAR: CUTSCENE_STATUS (set by
 -- full cutscenes) or CUTSCENE_HIDETOPLEVELFEATURES (the game hiding its own interfaces: seen in every cutscene so
@@ -173,16 +184,12 @@ local FULL_SCREEN_VAR = id.VarPlayer.OPTION_TOGGLE3
 -- CUTSCENE_KEEP_UI asks for the interface to stay (not seen set yet). The game transmits the whole CUTSCENE_VAR, so a
 -- change of it is when the flags are read. Capture.onCutsceneChanged, if set, is called as a cutscene starts or
 -- ends.
-local CUTSCENE_VAR = id.VarPlayer.CUTSCENE_VAR
+local CUTSCENE_VAR = GameIDs.variable("CUTSCENE_VAR")
 Capture.inCutscene = false
-Capture.onCutsceneChanged = nil
 
 -- Cutscenes that don't set CUTSCENE_VAR: one told in still pictures (IMAGE_SEQUENCE, seen in game replaying
 -- "Opening cutscene"). One counts while its interface is open, checked once per server tick (Capture.poll).
-local CUTSCENE_INTERFACES = {}
-for _, name in ipairs({ "IMAGE_SEQUENCE" }) do
-    CUTSCENE_INTERFACES[#CUTSCENE_INTERFACES + 1] = GameIDs.interface(name)
-end
+local IMAGE_SEQUENCE = GameIDs.interface("IMAGE_SEQUENCE")
 local cutsceneVarSet, cutsceneInterfaceOpen = false, false
 
 -- A cutscene's subtitles are being shown: they go in one conversation (pollSpeech), until the cutscene ends.
@@ -191,28 +198,31 @@ local subtitleScene = false
 local function updateCutscene()
     local playing = cutsceneVarSet or cutsceneInterfaceOpen
     if playing == Capture.inCutscene then return end
+    local wasInConversation = Capture.inConversation()
     Capture.inCutscene = playing
     subtitleScene = false -- (the next cutscene's subtitles a conversation of their own)
     if Capture.onCutsceneChanged then Capture.onCutsceneChanged(playing) end
+    -- (a subtitled cutscene's conversation goes on till it ends: Capture.inConversation)
+    if Capture.inConversation() ~= wasInConversation and Capture.onConversationChanged then
+        Capture.onConversationChanged()
+    end
 end
 
--- Whether a cutscene is playing now, read from the game (the game's variable is the boundary: read guarded;
--- unknown counts as none).
+-- Whether a cutscene is playing now, read from the game (unknown counts as none).
 function Capture.readCutscene()
-    local ok, status, hidesInterface, keepsInterface = pcall(function()
-        local flags = var.VarPlayer
-        return flags.CUTSCENE_STATUS.value, flags.CUTSCENE_HIDETOPLEVELFEATURES.value, flags.CUTSCENE_KEEP_UI.value
-    end)
-    cutsceneVarSet = ok and (status == 1 or hidesInterface == 1) and keepsInterface ~= 1
-    log(("cutscene flags: status %s, hides the interface %s, keeps it %s"):format(tostring(status),
-        tostring(hidesInterface), tostring(keepsInterface)))
+    local status, hidesInterface = flag("CUTSCENE_STATUS"), flag("CUTSCENE_HIDETOPLEVELFEATURES")
+    local keepsInterface = flag("CUTSCENE_KEEP_UI")
+    cutsceneVarSet = (status == 1 or hidesInterface == 1) and keepsInterface ~= 1
+    if Capture.debug then
+        log(("cutscene flags: status %s, hides the interface %s, keeps it %s"):format(tostring(status),
+            tostring(hidesInterface), tostring(keepsInterface)))
+    end
     updateCutscene()
 end
 
 -- Event.VarTransmit. Returns true if the full-screen dialogue setting may have changed.
 function Capture.onVarTransmit(event)
     local changed = event.var.id
-    if changed == DIALOGUE_UPDATE_VAR then Capture.requestPoll() end
     if changed == CUTSCENE_VAR then Capture.readCutscene() end
     return changed == FULL_SCREEN_VAR
 end
@@ -231,47 +241,21 @@ local MAX_SPEAKER_LENGTH = 40
 
 local MAX_SCAN_ID = 120
 
--- Component helpers. All reads are guarded: built-in components can change under us. Each guarded read
--- is a plain function handed to pcall with its arguments, so no closure is made per read.
+-- Component helpers.
 
-local function getComponent(interface, staticID)
+local function get(interface, staticID)
     return ui.Interfaces:GetComponent(interface, staticID)
 end
 
-local function get(interface, staticID)
-    local ok, component = pcall(getComponent, interface, staticID)
-    return ok and component or nil
-end
-
-local function readIsVisibleLabel(component)
-    return component.type == ui.ComponentType.LABEL and component.visibleGlobal == true
-end
-
 local function isVisibleLabel(component)
-    local ok, result = pcall(readIsVisibleLabel, component)
-    return ok and result
-end
-
-local function readContent(component)
-    return component.content
-end
-
-local function rawContent(component)
-    local ok, text = pcall(readContent, component)
-    return ok and text or nil
-end
-
-local function readLabel(component)
-    if component.type ~= ui.ComponentType.LABEL or component.visibleGlobal ~= true then return nil end
-    local position = component.xyGlobal
-    return component.content, position.x, position.y, component.height
+    return component.type == ui.ComponentType.LABEL and component.visibleGlobal == true
 end
 
 -- A visible label's raw content, position and height, read at once; nil if it isn't a visible label.
 local function visibleLabel(component)
-    local ok, raw, x, y, height = pcall(readLabel, component)
-    if not ok then return nil end
-    return raw, x, y, height
+    if not isVisibleLabel(component) then return nil end
+    local position = component.xyGlobal
+    return component.content, position.x, position.y, component.height
 end
 
 local collected = nil -- the dynamic children collectChild has found, made only once there is one
@@ -286,6 +270,8 @@ local function iterateChildren(component)
 end
 
 -- A component's dynamic children, or nil if it has none.
+-- Some of the game's components have no IterateDynamicComponents at all (seen in game on the dialogue boxes'
+-- parts as a box changes), so the call is guarded: such a component has no children.
 local function dynamicChildren(component)
     collected = nil
     pcall(iterateChildren, component)
@@ -307,63 +293,78 @@ local function findLabel(interface, staticID)
     return nil
 end
 
+-- A label's text cleaned (TextClean.plain), each raw text once: a box's labels are read again on every poll, mostly
+-- unchanged, so cleaning them again each time was wasted. Started over past PLAIN_MEMO_SIZE texts.
+local PLAIN_MEMO_SIZE = 500
+local plainMemo, plainMemoCount = {}, 0
+local function plainOf(raw)
+    local text = plainMemo[raw]
+    if text == nil then
+        text = TextClean.plain(raw)
+        if plainMemoCount >= PLAIN_MEMO_SIZE then plainMemo, plainMemoCount = {}, 0 end
+        plainMemo[raw], plainMemoCount = text, plainMemoCount + 1
+    end
+    return text
+end
+
 -- Clean text of a visible label and its raw content, or nil if missing, hidden or a placeholder.
 local function labelText(interface, staticID)
     local label = findLabel(interface, staticID)
     if label == nil then return nil end
-    local raw = rawContent(label)
-    local text = TextClean.plain(raw)
+    local raw = label.content
+    local text = plainOf(raw)
     if text == "" or PLACEHOLDERS[text] then return nil end
     return text, raw
 end
 
-local function getInterface(interface)
-    return ui.Interfaces:GetInterface(interface)
-end
-
 local function isLoaded(interface)
-    local ok, loaded = pcall(getInterface, interface)
-    return ok and loaded ~= nil
+    return ui.Interfaces:GetInterface(interface) ~= nil
 end
 
-local function readAttached(interface)
-    for staticID = 0, 2 do
-        local control = ui.Interfaces:GetComponent(interface, staticID)
-        if control ~= nil then
-            local parent = control.parent
-            while parent ~= nil do
-                if parent.interfaceID ~= interface then return true end
-                parent = parent.parent
-            end
-            return false
-        end
+local serverTicks = 0 -- Capture.poll calls (one per server tick)
+
+-- A box's component in the game's interface tree: its parents lead out of its own interface (into the chat area
+-- that holds it).
+-- Workaround: a box the game has closed can stay loaded but detached from its chat area, still reporting
+-- itself and its text visible; it counted as shown until the next dialogue, so the current dialogue's
+-- window never hid. A detached box's parents end inside it.
+local function attached(control)
+    local parent = control.parent
+    while parent ~= nil do
+        if parent.interfaceID ~= control.interfaceID then return true end
+        parent = parent.parent
     end
     return false
 end
 
--- A dialogue box loaded and in the game's interface tree: its first outer component's parents lead out
--- of its own interface (into the chat area that holds it).
--- Workaround: a box the game has closed can stay loaded but detached from its chat area, still reporting
--- itself and its text visible; it counted as shown until the next dialogue, so the current dialogue's
--- window never hid. A detached box's parents end inside it.
-local serverTicks = 0 -- Capture.poll calls (one per server tick)
-
+-- A dialogue box loaded and attached (its first outer component, of static ids 0..2).
 local function isAttachedBox(interface)
     if not isLoaded(interface) then return false end
-    local ok, attached = pcall(readAttached, interface)
-    return ok and attached
+    for staticID = 0, 2 do
+        local control = get(interface, staticID)
+        if control ~= nil then return attached(control) end
+    end
+    return false
 end
 
 -- An interface's static ids that exist (of 0..MAX_SCAN_ID), looked up once per opening rather than on every
 -- read: interfaceID -> { staticID... }. Forgotten when the interface is closed (Capture.forgetParts), so a
 -- box opened again is looked at afresh.
 local existingParts = {}
-local function partsOf(interface)
+-- last: the highest static id looked at (MAX_SCAN_ID if nil); maxGap: stop after this many missing in a row
+-- (none if nil).
+local function partsOf(interface, last, maxGap)
     local parts = existingParts[interface]
     if parts == nil then
         parts = {}
-        for staticID = 0, MAX_SCAN_ID do
-            if get(interface, staticID) ~= nil then parts[#parts + 1] = staticID end
+        local gap = 0
+        for staticID = 0, last or MAX_SCAN_ID do
+            if get(interface, staticID) ~= nil then
+                parts[#parts + 1], gap = staticID, 0
+            else
+                gap = gap + 1
+                if maxGap ~= nil and gap > maxGap then break end
+            end
         end
         existingParts[interface] = parts
     end
@@ -377,7 +378,7 @@ local function visibleLabels(interface, skip)
     local function add(component, staticID)
         local raw, x, y, height = visibleLabel(component)
         if raw == nil then return end
-        local text = TextClean.plain(raw)
+        local text = plainOf(raw)
         if text == "" then return end
         labels[#labels + 1] = { staticID = staticID, text = text, raw = raw, x = x, y = y, height = height }
     end
@@ -415,54 +416,139 @@ local function readScreenSize()
     return area.width, area.height
 end
 
-local function readShown(control, screenWidth, screenHeight)
-    return control ~= nil and control.visibleGlobal == true
-        and control.width > 0 and control.height > 0
-        and not (control.width >= screenWidth * 0.9 and control.height >= screenHeight * 0.9)
+local function shown(control)
+    if control.visibleGlobal ~= true or control.width <= 0 or control.height <= 0 then return false end
+    local screenWidth, screenHeight = readScreenSize()
+    return not (control.width >= screenWidth * 0.9 and control.height >= screenHeight * 0.9)
 end
 
--- A cutscene's subtitle panel counts while it's open during a cutscene, even in the moment its text hides between
--- lines (so what stands in for it doesn't blink), but only with no other box up (an options box shown during a
--- cutscene). Workaround: the panel stays loaded with its text hidden outside its lines (after a skipped cutscene,
--- and through a cutscene's silent parts), so it counts only while a cutscene plays (Capture.inCutscene) and its
--- text shows, or showed within SUBTITLE_GAP_TICKS server ticks (the moment between two lines).
+-- A cutscene's subtitle panel counts while it's open during a cutscene, but only with no other box up (an options
+-- box shown during a cutscene). Once it has shown a line it counts till the cutscene ends (subtitleScene), through
+-- the pauses between lines and the cutscene's silent parts, so what stands in for it stays up as long as the
+-- cutscene plays (as the current dialogue's window does). Before its first line, it counts while its text shows,
+-- or showed within SUBTITLE_GAP_TICKS server ticks (the moment before the line is read).
+-- Workaround: the panel stays loaded with its text hidden after a skipped cutscene, so it counts only while a
+-- cutscene plays (Capture.inCutscene).
 local SUBTITLE_GAP_TICKS = 3
 local subtitleShownTick = nil -- serverTicks when a subtitle's text last showed
 local function subtitleShowing(spec)
+    if subtitleScene then return true end
     local text = get(spec.interfaceID, spec.textID)
     if text ~= nil and text.visibleGlobal == true then subtitleShownTick = serverTicks end
     return subtitleShownTick ~= nil and serverTicks - subtitleShownTick <= SUBTITLE_GAP_TICKS
 end
 
+-- (the subtitle panel looked at only during a cutscene; the boxes' parents walked only for one that shows)
+local SUBTITLES = nil -- the subtitle panel's spec
+for _, spec in ipairs(ALL_BOXES) do
+    if spec.subtitles then SUBTITLES = spec end
+end
+
 function Capture.boxOnScreen()
-    local screenWidth, screenHeight = nil, nil -- (read once a box is found attached, not every frame)
-    local subtitles = nil
     for _, spec in ipairs(ALL_BOXES) do
-        if isAttachedBox(spec.interfaceID) then
-            if screenWidth == nil then
-                local okScreen
-                okScreen, screenWidth, screenHeight = pcall(readScreenSize)
-                if not okScreen then screenWidth, screenHeight = math.huge, math.huge end
-            end
-            if spec.subtitles then
-                if Capture.inCutscene and subtitleShowing(spec) then
-                    subtitles = spec.interfaceID
-                end
-            else
-                for staticID = 0, 2 do
-                    local ok, shown = pcall(readShown, get(spec.interfaceID, staticID), screenWidth, screenHeight)
-                    if ok and shown then return spec.interfaceID end
+        if not spec.subtitles and isLoaded(spec.interfaceID) then
+            for staticID = 0, 2 do
+                local control = get(spec.interfaceID, staticID)
+                if control ~= nil and shown(control) then
+                    if attached(control) then return spec.interfaceID end
+                    break -- (detached: the whole box is)
                 end
             end
         end
     end
-    return subtitles
+    if SUBTITLES ~= nil and Capture.inCutscene and isAttachedBox(SUBTITLES.interfaceID)
+        and subtitleShowing(SUBTITLES) then
+        return SUBTITLES.interfaceID
+    end
+    return nil
 end
 
--- Whether the conversation in progress is still going: dialogue was open within the last
--- FINISHED_TICKS ticks.
+-- TEMPORARY (debug builds), every frame: what the per-frame box check sees, for the questions still open.
+--   BOXCHECK|<box>: not loaded / attached or detached (with the detached one's parents); each outer part: shown,
+--     size, and why it doesn't count (hidden, empty, screen-sized); a subtitle panel: its text shown, a cutscene on.
+--     Logged when it changes. (Why a new options box isn't noticed; whether the detached and size checks are needed.)
+--   BOXLOADED|<box>: the first time each box loads this session (boxes never seen could be dropped).
+--   GETLOG|: whether GetComponent throws for a missing part, and whether a closed box's component can still be read.
+local boxStates, boxesLoaded, lastHandle, probed, probedUnloaded = {}, {}, nil, false, false
+local function describeParent(control)
+    local chain = {}
+    local parent = control.parent
+    while parent ~= nil and #chain < 8 do
+        chain[#chain + 1] = parent.interfaceID .. "/" .. parent.staticID
+        parent = parent.parent
+    end
+    return #chain > 0 and table.concat(chain, " < ") or "no parent"
+end
+function Capture.debugBoxChecks()
+    if not probedUnloaded and not isLoaded(CHOICES[1].interfaceID) then
+        probedUnloaded = true
+        local spec = CHOICES[1]
+        local ok, result = pcall(ui.Interfaces.GetComponent, ui.Interfaces, spec.interfaceID, 0)
+        log(("GETLOG|a part of a box not loaded (%s/0): %s"):format(spec.name, ok and ("returned " .. tostring(result))
+            or ("threw " .. tostring(result))))
+    end
+    if not probed then
+        probed = true
+        local spec = CHOICES[1]
+        local ok, result = pcall(ui.Interfaces.GetComponent, ui.Interfaces, spec.interfaceID, 999)
+        log(("GETLOG|a missing part (%s/999): %s"):format(spec.name, ok and ("returned " .. tostring(result))
+            or ("threw " .. tostring(result))))
+    end
+    local screen = nil
+    pcall(function() screen = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA) end)
+    for _, spec in ipairs(ALL_BOXES) do
+        local state = "not loaded"
+        if isLoaded(spec.interfaceID) then
+            if not boxesLoaded[spec.name] then
+                boxesLoaded[spec.name] = true
+                log("BOXLOADED|" .. spec.name .. " (" .. spec.interfaceID .. ")")
+            end
+            local parts = {}
+            for staticID = 0, 2 do parts[#parts + 1] = get(spec.interfaceID, staticID) end
+            local isAttached = isAttachedBox(spec.interfaceID)
+            local lines = { isAttached and "attached" or "detached" }
+            if not isAttached and parts[1] ~= nil then
+                lines[#lines + 1] = "parents " .. describeParent(parts[1])
+            end
+            for _, control in ipairs(parts) do
+                if lastHandle == nil or lastHandle.spec ~= spec then lastHandle = { spec = spec, control = control } end
+                local okRead, text = pcall(function()
+                    local why = control.visibleGlobal ~= true and "hidden"
+                        or (control.width <= 0 or control.height <= 0) and "empty"
+                        or (screen ~= nil and control.width >= screen.width * 0.9
+                            and control.height >= screen.height * 0.9) and "screen-sized" or "counts"
+                    return ("%s: %dx%d %s"):format(tostring(control.staticID), control.width, control.height, why)
+                end)
+                lines[#lines + 1] = okRead and text or "?"
+            end
+            if spec.subtitles then
+                local text = get(spec.interfaceID, spec.textID)
+                lines[#lines + 1] = "text shown " .. tostring(text ~= nil and text.visibleGlobal == true)
+                    .. ", cutscene " .. tostring(Capture.inCutscene)
+            end
+            state = table.concat(lines, "; ")
+        elseif lastHandle ~= nil and lastHandle.spec == spec then
+            local handle = lastHandle.control
+            lastHandle = nil
+            local ok, result = pcall(function() return tostring(handle.visibleGlobal) .. " " .. handle.width end)
+            log(("GETLOG|a component of %s read after it closed: %s"):format(spec.name,
+                ok and ("returned " .. result) or ("threw " .. tostring(result))))
+        end
+        -- (only what's still in question: a detached box, a part that doesn't count, the subtitle panel)
+        local telling = spec.subtitles or state:find("detached", 1, true) or state:find("hidden", 1, true)
+            or state:find("empty", 1, true) or state:find("screen-sized", 1, true)
+        if state ~= boxStates[spec.interfaceID] then
+            boxStates[spec.interfaceID] = state
+            if telling then log("BOXCHECK|" .. spec.name .. ": " .. state) end
+        end
+    end
+end
+
+-- Whether the conversation in progress is still going: dialogue was open within the last FINISHED_TICKS ticks,
+-- or a cutscene told in subtitles is still playing (its subtitle panel hides between lines, sometimes for longer
+-- than that, but the scene goes on till the cutscene ends).
 function Capture.inConversation()
-    return conversationOpen and ticksSinceDialogue < FINISHED_TICKS
+    return conversationOpen and (ticksSinceDialogue < FINISHED_TICKS or (subtitleScene and Capture.inCutscene))
 end
 
 local playerName = GamePlayer.name
@@ -477,7 +563,6 @@ local function choose(line, index)
     if line.chosen ~= nil or line.options[index] == nil then return end
     line.chosen = index
     OptionButtons.picked(line)
-    log("chose " .. index .. ": " .. line.options[index])
     if Capture.onChoiceMade then Capture.onChoiceMade(line) end
 end
 
@@ -497,23 +582,19 @@ local inputSinceLine = nil
 local conversationNPC = nil -- first NPC to speak in the open conversation
 local conversationSpeakers = {}
 
-local function interactedSinceLine()
-    return inputSinceLine == "interaction"
-end
-
 -- Whether the conversation can still go on: new dialogue would join it. Over once no box has been
 -- up for a few seconds, or at once when the player does something else with no box up (walks off,
 -- talks to someone else...): the next box would start a new conversation.
 function Capture.conversationGoing()
     if not conversationOpen then return false end
-    return not (ticksSinceDialogue > 0 and interactedSinceLine())
+    return not (ticksSinceDialogue > 0 and inputSinceLine == "interaction")
 end
 
 -- Where `line` goes: "join" the open conversation, "new" (a new conversation from here on) or
 -- "separate" (a panel of its own, after which the open conversation carries on).
 local function placement(line)
     if not conversationOpen then return "new" end
-    if interactedSinceLine() then return "new" end
+    if inputSinceLine == "interaction" then return "new" end
     if inputSinceLine == "continue" then return "join" end
     if line.role ~= "narration" and conversationSpeakers[line.speaker] then return "join" end
     if line.role == "narration" and conversationNPC ~= nil and line.text:find(conversationNPC, 1, true) then
@@ -570,21 +651,22 @@ end
 local function pickFromClick(entry)
     local entryText = nil
     pcall(function() entryText = TextClean.plain(entry.fullText) end)
-    local ok, interfaceID, staticID, y, height, text = pcall(function()
+    local ok, clicked, interfaceID, staticID, y, height, text = pcall(function()
         local component = entry.componentData.component
         local content = component.type == ui.ComponentType.LABEL and component.content or nil
-        return component.interfaceID, component.staticID, component.xyGlobal.y, component.height, content
+        return component, component.interfaceID, component.staticID, component.xyGlobal.y, component.height,
+            content
     end)
     if Capture.debug then
-        log(("click while choosing: '%s' on %s/%s y=%s height=%s text=%s"):format(
-            tostring(entryText), tostring(ok and interfaceID), tostring(ok and staticID),
+        local dynamicID = ok and pcall(function() return clicked.dynamicID end) and clicked.dynamicID or "?"
+        log(("click while choosing: '%s' on %s/%s (dynamic %s) y=%s height=%s text=%s"):format(
+            tostring(entryText), tostring(ok and interfaceID), tostring(ok and staticID), tostring(dynamicID),
             tostring(ok and y), tostring(ok and height), tostring(ok and text)))
     end
     text = ok and text and TextClean.plain(text) or nil
 
     -- 0. One of the game's option buttons moved into the reader (Settings > pick options in the reader).
-    local okComponent, clicked = pcall(function() return entry.componentData.component end)
-    local moved = okComponent and OptionButtons.indexOf(clicked) or nil
+    local moved = ok and OptionButtons.indexOf(clicked) or nil
     if moved then
         choose(openChoice.line, moved)
         return
@@ -609,8 +691,7 @@ local function pickFromClick(entry)
     -- Workaround: the list is laid out again after its text arrives, so positions from when it was
     -- captured can be stale: they are read now. A click spanning several options is left to the
     -- next-line match.
-    if not ok or interfaceID ~= openChoice.interfaceID or type(y) ~= "number" then return end
-    if type(height) ~= "number" then height = 0 end
+    if not ok or interfaceID ~= openChoice.interfaceID then return end
     local within = nil
     for _, label in ipairs(openChoice.readLabels()) do
         local middle = label.y + label.height / 2
@@ -694,7 +775,6 @@ function Capture.onMiniMenuEntrySelected(entry)
         local name, source = subjectOf(entry, entryType)
         lastSubject = name and { name = name, source = source, at = serverTicks } or nil
     end
-    Capture.requestPoll() -- the next box (or a first one) may be on its way
     if Capture.debug and conversationOpen then
         local text = ""
         pcall(function() text = TextClean.plain(entry.fullText) end)
@@ -719,7 +799,6 @@ function Capture.onKeyDown(gameKey)
     local number = NUMBER_KEYS[gameKey]
     if gameKey == GameKey.SPACE or number ~= nil then
         inputSinceLine = "continue"
-        Capture.requestPoll()
     end
     if openChoice == nil then return end
     if Capture.debug then log("key while choosing: " .. gameKey) end
@@ -781,52 +860,54 @@ Capture.heads = {}
 Capture.dialogueShowing = false -- any dialogue box (speech, message, options) shown this poll
 local NPC_HEAD, PLAYER_HEAD = ui.ModelType.NPC_HEAD, ui.ModelType.PLAYER_HEAD
 
-local function readVisible(control)
-    return control.visibleGlobal == true
-end
-
 -- The box's shown head models, counting those hidden under the reader (OptionButtons.hidesHead).
 local function headComponents(spec)
     local shown = {}
-    for _, staticID in ipairs(OptionButtons.modelsOf(spec.interfaceID)) do
+    for _, staticID in ipairs(spec.headIDs) do
         local control = get(spec.interfaceID, staticID)
-        local ok, visible = pcall(readVisible, control)
-        if ok and (visible or OptionButtons.hidesHead(spec.interfaceID, staticID)) then
+        local hiddenHere = OptionButtons.hidesHead(spec.interfaceID, staticID)
+        if control ~= nil and (control.visibleGlobal == true or hiddenHere) then
             shown[#shown + 1] = control
         end
     end
     return shown
 end
 
--- An NPC's display name from the game's data, or nil.
--- Workaround: NPCs without a real name (some quest stand-ins) carry the placeholder "null": no name.
 local function readNpcName(npcID)
     return config.NPC.FromID(npcID).name
 end
 
+-- An NPC's display name from the game's data, or nil. Kept by NPC id once looked up (a display name doesn't change
+-- during a session): id -> name, or false for none.
+-- Workaround: NPCs without a real name (some quest stand-ins) carry the placeholder "null": no name.
+local npcNames = {}
 local function npcName(npcID)
+    local known = npcNames[npcID]
+    if known ~= nil then return known or nil end
     local ok, name = pcall(readNpcName, npcID)
-    if not ok or type(name) ~= "string" then return nil end
-    name = TextClean.plain(name)
-    if name == "" or name:lower() == "null" then return nil end
-    return name
+    name = ok and type(name) == "string" and TextClean.plain(name) or ""
+    if name == "" or name:lower() == "null" then name = false end
+    npcNames[npcID] = name
+    return name or nil
 end
 
+-- A head's plain values, read once here for capture and the chat head panels alike.
+-- Workaround: copying the game's engine objects onto the plugin's models crashed the game; so only plain values
+-- are passed on, never the game's own objects.
 local function readModel(component)
-    return component.modelType, component.modelID1
+    return { modelType = component.modelType, id = component.modelID1, anim = component.animID,
+        view = component.viewDistance, ortho = component.orthographic == true }
 end
 
 -- The heads in a speech box, as { kind = "npc" / "player", component, name }.
 local function readHeads(spec)
     local heads = {}
     for _, component in ipairs(headComponents(spec)) do
-        local ok, modelType, id1 = pcall(readModel, component)
-        if ok then
-            if modelType == PLAYER_HEAD then
-                heads[#heads + 1] = { kind = "player", component = component, name = playerName() }
-            elseif modelType == NPC_HEAD then
-                heads[#heads + 1] = { kind = "npc", component = component, name = npcName(id1) }
-            end
+        local values = readModel(component)
+        if values.modelType == PLAYER_HEAD then
+            heads[#heads + 1] = { kind = "player", component = component, values = values, name = playerName() }
+        elseif values.modelType == NPC_HEAD then
+            heads[#heads + 1] = { kind = "npc", component = component, values = values, name = npcName(values.id) }
         end
     end
     return heads
@@ -854,7 +935,10 @@ local function noteHeads(heads, speaker)
         -- others it could be one of theirs.
         local name = head.name
         if name == nil and #heads == 1 and speaker ~= "" then name = speaker end
-        list[#list + 1] = { component = head.component, speaker = name }
+        -- (the player's own head: the local player, -1; the box's id is an index into the box's players)
+        local values = head.values
+        list[#list + 1] = { modelType = values.modelType, id = values.modelType == PLAYER_HEAD and -1 or values.id,
+            anim = values.anim, view = values.view, ortho = values.ortho, speaker = name }
     end
 end
 
@@ -971,9 +1055,6 @@ local function pollChoice(spec)
     local signature = prompt .. "\n" .. table.concat(options, "\n")
     if lastSeen[spec.interfaceID] == signature then return true end
     if moving and prompt == openChoice.line.text and isSubset(options, openChoice.line.options) then
-        if Capture.debug and #options ~= #openChoice.line.options then
-            log("options box laid out again under the reader: not captured again")
-        end
         return true
     end
     -- The options are the player's to say, so the line carries their name even if none is picked.
@@ -995,8 +1076,31 @@ local function waitsToContinue(spec)
     return button ~= nil and button.visibleGlobal == true
 end
 
+-- Whether the heads (Capture.heads) or Capture.dialogueShowing changed since the chat head panels were last told
+-- (Capture.takeHeadsChange): they're told only then, not on every frame's read.
+local headsSignature, headsChanged = nil, true
+local function headsPart(parts, list)
+    for _, head in ipairs(list or {}) do
+        parts[#parts + 1] = ("%s,%s,%s,%s,%s,%s"):format(tostring(head.modelType), tostring(head.id),
+            tostring(head.anim), tostring(head.view), tostring(head.ortho), tostring(head.speaker))
+    end
+end
+local function noteHeadsChange()
+    local parts = { tostring(Capture.dialogueShowing), "npc" }
+    headsPart(parts, Capture.heads.npc)
+    parts[#parts + 1] = "player"
+    headsPart(parts, Capture.heads.player)
+    local signature = table.concat(parts, ";")
+    if signature ~= headsSignature then headsSignature, headsChanged = signature, true end
+end
+function Capture.takeHeadsChange()
+    local changed = headsChanged
+    headsChanged = false
+    return changed
+end
+
 -- serverTick: a regular poll (once per server tick), which also keeps the conversation's timing;
--- fast polls between ticks (see Capture.requestPoll) only read what is shown.
+-- fast reads between ticks (Capture.pollFast) only read what is shown.
 local function pollDialogue(serverTick)
     local anyOpen, shownInterface, shownContinue = false, nil, false
     local subtitles = nil -- the subtitle panel open: the box shown only if no other is (a message box in a cutscene)
@@ -1004,7 +1108,8 @@ local function pollDialogue(serverTick)
     -- Dialogue interfaces can stay loaded, hidden or empty, between conversations, so only shown
     -- dialogue counts as open, and anything else forgets the last line (saying it again is new speech).
     local function check(spec, enabled, poll)
-        if enabled and isAttachedBox(spec.interfaceID) and poll(spec) then
+        if enabled and (Capture.inCutscene or not spec.subtitles) and isAttachedBox(spec.interfaceID)
+            and poll(spec) then
             anyOpen = true
             if spec.subtitles then
                 subtitles = spec.interfaceID
@@ -1012,16 +1117,11 @@ local function pollDialogue(serverTick)
                 shownInterface, shownContinue = spec.interfaceID, not spec.noContinue
                     and waitsToContinue(spec)
             end
-            -- Which kind of dialogue box the game shows (its full-screen setting): told when it changes.
-            local fullScreen = spec.fullScreen == true
-            if not spec.anyStyle and fullScreen ~= reportedStyle then
-                reportedStyle = fullScreen
-                log("the game shows " .. (fullScreen and "full-screen" or "legacy") .. " dialogue boxes")
-                if Capture.onDialogueStyle then Capture.onDialogueStyle(fullScreen) end
-            end
         else
             lastSeen[spec.interfaceID] = nil
-            if not isLoaded(spec.interfaceID) then existingParts[spec.interfaceID] = nil end
+            if existingParts[spec.interfaceID] ~= nil and not isLoaded(spec.interfaceID) then
+                existingParts[spec.interfaceID] = nil
+            end
             if openChoice ~= nil and openChoice.interfaceID == spec.interfaceID then
                 openChoice = nil
                 OptionButtons.finish()
@@ -1034,14 +1134,18 @@ local function pollDialogue(serverTick)
 
     if shownInterface == nil then shownInterface = subtitles end
     Capture.dialogueShowing = anyOpen
+    noteHeadsChange()
     -- Laid under the reader ("replace native dialogue UI"); a continue box's button under its panel.
-    OptionButtons.showing(shownInterface, shownContinue, shownInterface and lastSeen[shownInterface])
+    OptionButtons.showing(shownInterface, shownContinue, shownInterface and lastSeen[shownInterface], serverTick)
     local wasInConversation = Capture.inConversation()
     if anyOpen then
         ticksSinceDialogue = 0
     elseif serverTick then -- quiet time is counted in server ticks only
         ticksSinceDialogue = ticksSinceDialogue + 1
-        if conversationOpen and ticksSinceDialogue >= NEW_CONVERSATION_TICKS then conversationOpen = false end
+        if conversationOpen and ticksSinceDialogue >= NEW_CONVERSATION_TICKS
+            and not (subtitleScene and Capture.inCutscene) then
+            conversationOpen = false
+        end
     end
     if Capture.inConversation() ~= wasInConversation and Capture.onConversationChanged then
         Capture.onConversationChanged()
@@ -1277,7 +1381,7 @@ local function readKnownDocument(spec)
         if component ~= nil then
             local raw, x, y = visibleLabel(component)
             if raw ~= nil then
-                local text = TextClean.plain(raw)
+                local text = plainOf(raw)
                 if PLACEHOLDERS[text] or isDocumentPlaceholder(text) then return nil end
                 lines[#lines + 1] = { text = text, raw = raw, x = x, y = y }
             end
@@ -1288,7 +1392,7 @@ local function readKnownDocument(spec)
         local component = findLabel(spec.interfaceID, staticID)
         if component ~= nil then
             local raw, x = visibleLabel(component)
-            local value = tonumber(TextClean.plain(raw))
+            local value = tonumber(plainOf(raw))
             if value then numbers[#numbers + 1] = { number = math.tointeger(value) or value, x = x } end
         end
     end
@@ -1322,7 +1426,7 @@ local function readGenericDocument(spec)
     local function add(component, isTitle)
         local raw, x, y = visibleLabel(component)
         if raw == nil then return true end
-        local text = TextClean.plain(raw)
+        local text = plainOf(raw)
         -- Workaround: an "X" label in a document window is its close button, not the placeholder a dialogue
         -- box shows; so it is skipped, not taken as "still loading".
         if text == "X" then return true end
@@ -1340,20 +1444,15 @@ local function readGenericDocument(spec)
         return true
     end
 
-    local gap = 0
-    for staticID = 0, MAX_DOCUMENT_SCAN_ID do
+    -- (its parts looked up once per opening, not on every tick it stays open: partsOf)
+    for _, staticID in ipairs(partsOf(spec.interfaceID, MAX_DOCUMENT_SCAN_ID, MAX_DOCUMENT_GAP)) do
         local component = get(spec.interfaceID, staticID)
-        if component == nil then
-            gap = gap + 1
-            if gap > MAX_DOCUMENT_GAP then break end
-        else
-            gap = 0
+        if component ~= nil then
             if not add(component, false) then return nil end
             local children = dynamicChildren(component)
             if children then
                 for _, child in ipairs(children) do
-                    local ok, isTitle = pcall(readIsTitle, child)
-                    if not add(child, ok and isTitle) then return nil end
+                    if not add(child, readIsTitle(child)) then return nil end
                 end
             end
         end
@@ -1472,6 +1571,7 @@ local function pollDocuments()
         else
             lastDocumentSignature[interfaceID] = nil
             documentSubject[interfaceID] = nil
+            existingParts[interfaceID] = nil -- (opened again: its parts looked up afresh)
             countedPages[interfaceID] = nil
             if Capture.debug then Capture.debug.documentClosed(spec) end -- TEMPORARY
         end
@@ -1611,11 +1711,10 @@ end
 
 function Capture.poll()
     serverTicks = serverTicks + 1
-    local open = false
-    for _, interfaceID in ipairs(CUTSCENE_INTERFACES) do open = open or isLoaded(interfaceID) end
+    local open = IMAGE_SEQUENCE ~= nil and isLoaded(IMAGE_SEQUENCE)
     if open ~= cutsceneInterfaceOpen then
         cutsceneInterfaceOpen = open
-        log("cutscene interface " .. (open and "open" or "closed"))
+        if Capture.debug then log("cutscene interface " .. (open and "open" or "closed")) end
         updateCutscene()
     end
     pollDialogue(true)
@@ -1623,19 +1722,16 @@ function Capture.poll()
     if Capture.enabled.books then pollDocuments() end
 end
 
--- Fast polls: a dialogue box is read on every frame for a moment after something says it is about
--- to change (the game's CHAT_V3_UPDATE_INTERFACE var, the player continuing or starting an
--- interaction), instead of waiting up to a server tick (0.6 s). Long enough for its text to replace
--- the placeholders, then it stops: no reading every frame otherwise.
+-- Fast reads: while dialogue is up (a box seen on screen by main.lua's per-frame check, or found by the last read)
+-- it is read on every frame, so each line, and the box replacing it, shows at once rather than on the next server
+-- tick (0.6 s). They go on for FAST_POLL_FRAMES after it went, for a box coming next. Nothing is read per frame
+-- outside dialogue.
 local FAST_POLL_FRAMES = 30
 local fastPolls = 0
 
-function Capture.requestPoll()
-    fastPolls = FAST_POLL_FRAMES
-end
-
--- Called every frame; returns true if it read the dialogue this frame.
-function Capture.pollFast()
+-- Called every frame with whether a box is on screen; returns true if it read the dialogue this frame.
+function Capture.pollFast(boxShown)
+    if boxShown or Capture.dialogueShowing then fastPolls = FAST_POLL_FRAMES end
     if fastPolls <= 0 then return false end
     fastPolls = fastPolls - 1
     pollDialogue(false)

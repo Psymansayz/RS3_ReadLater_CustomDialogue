@@ -14,6 +14,10 @@ function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
 function ui.Interfaces:GetComponent(i, s)
   local control = interfaces[i] and interfaces[i][s] or nil
   if control == nil and s == 0 and interfaces[i] then control = { interfaceID = i, parent = { interfaceID = 1477 } } end
+  -- (no dynamic children unless a test gives some, as the game's components have the method)
+  if control ~= nil and control.IterateDynamicComponents == nil then
+    control.IterateDynamicComponents = function() end
+  end
   return control
 end
 id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
@@ -47,19 +51,25 @@ show("Enough!")
 assert(#lines == 1 and lines[1].line.text == "Enough!" and lines[1].new == true and lines[1].line.source == "subtitle",
   "the first subtitle: read once, a new conversation, even with narration not captured: " .. tostring(lines[1] and lines[1].line.text))
 interfaces[1372][2].visibleGlobal, interfaces[1372][3].visibleGlobal = false, false
+local endedEarly = false
+C.onConversationChanged = function() endedEarly = endedEarly or not C.inConversation() end
 for _ = 1, 10 do C.poll() end -- (hidden a moment between lines, longer than a conversation's pause)
+C.onConversationChanged = nil
 assert(C.inCutscene, "still in the cutscene")
+assert(C.inConversation() and not endedEarly,
+  "the scene's conversation still going (the reader stands in for its box till the cutscene ends)")
 show("You are Legatus Maximus, you are supposed to be loyal.")
 show("Never.")
 assert(#lines == 3 and not lines[2].new and not lines[2].separate and not lines[3].new and not lines[3].separate,
   "the rest join it (not panels of their own)")
 assert(C.boxOnScreen() == 1372, "the open panel counts as on screen")
--- Its text hidden: still counted a moment (between two lines), then not (a silent part of the cutscene).
+-- Its text hidden: still counted (between two lines), and on through a silent part, till the cutscene ends (what
+-- stands in for it stays up as long as the cutscene plays).
 interfaces[1372][2].visibleGlobal, interfaces[1372][3].visibleGlobal = false, false
 C.poll() C.poll()
 assert(C.boxOnScreen() == 1372, "between two lines: still counts")
-C.poll() C.poll()
-assert(C.boxOnScreen() == nil, "no line for a while: no box")
+for _ = 1, 10 do C.poll() end
+assert(C.boxOnScreen() == 1372, "no line for a while, the cutscene still playing: still counts")
 interfaces[1372] = nil
 C.poll()
 assert(C.boxOnScreen() == nil, "closed: gone")
@@ -68,8 +78,13 @@ show("Kill these traitors!")
 assert(#lines == 4 and lines[4].new == true, "the next cutscene: a new conversation")
 -- Skipped: the cutscene ends with the panel still loaded, its text hidden. Not on screen any more, nothing read.
 interfaces[1372][2].visibleGlobal, interfaces[1372][3].visibleGlobal = false, false
+local endedConversation = false
+C.onConversationChanged = function() endedConversation = not C.inConversation() end
 cutscene(256)
 assert(not C.inCutscene and changes[4] == false, "the cutscene over")
+C.poll() C.poll()
+assert(not C.inConversation() and endedConversation, "its conversation over a moment after it, and told")
+C.onConversationChanged = nil
 C.poll()
 assert(C.boxOnScreen() == nil, "skipped: the panel left loaded doesn't count")
 interfaces[1372][3].visibleGlobal = true

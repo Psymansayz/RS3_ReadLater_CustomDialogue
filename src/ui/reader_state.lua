@@ -21,6 +21,7 @@ State.closeLocked = nil     -- the window whose X is hidden while the game's dia
 State.openTabKey = "dialogue" -- the reader's tab shown (kept when it's made again)
 State.wantOpen = false       -- the reader should be open (made again when it can be)
 State.readerClosed = false   -- its last tab closed while a tab's own panel stays open: only the reader hidden
+State.boxGoneFor = math.huge -- seconds since a dialogue box was last on screen (Reader.tick; 0 while one is)
 State.swapping = false       -- windows made again replacing old ones: the new ones made hidden till drawn (tickSwap)
 State.inCutscene = false     -- a cutscene playing: the windows hidden but the one needed (Reader.hiddenForCutscene)
 State.madeOnTop = nil        -- the key of the window made to be on top (Reader.targetChanged), nil for none
@@ -44,10 +45,8 @@ State.replaceLocked = false  -- a dialogue box is up, so "replace native dialogu
 State.pending = { dialogue = false, books = false, active = false }
 State.sinceRender = State.RENDER_INTERVAL
 
--- The Dialogue tab's view: firstDialogueRender, the window just made (start at the end where new things
--- are); savedView, where it was being read, kept while the windows are made again; pendingView, that
--- view for the first rebuild of the new window.
-State.firstDialogueRender = true
+-- The Dialogue tab's view: savedView, where it was being read, kept while the windows are made again;
+-- pendingView, the view for the next render (that view in a new window, or the newest end: { stick = true }).
 State.savedView = nil
 State.pendingView = nil
 
@@ -58,6 +57,7 @@ State.active = {}
 -- Clicks let through the windows to the game's dialogue buttons laid under them (src/ui/pass_through.lua).
 State.passThrough = nil
 
+local GameIDs = require("src/game/game_ids")
 local History = require("src/data/history")
 local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
@@ -75,8 +75,8 @@ local TOOLTIP_WIDTH = 300
 local PANEL_PAD = 8          -- inside a conversation's panel
 local ICON_SIZE = 20
 local OPTION_HIT_PAD = 6     -- extra width past an option's text that still picks it
--- PrettyUI 1.2.0's window measurements (src/window.lua).
-local TITLE_BAR = 32
+-- PrettyUI 1.4.0's window measurements (src/window.lua).
+local TITLE_BAR = WindowStyle.TITLE_BAR
 local TAB_ROW = 42 -- PrettyUI's tab row (its tabs' baseline), from the top of the tabs
 local TABS_TOP = 4 -- the tabs' top, below the title bar
 
@@ -163,7 +163,6 @@ local function npcColour(name)
     local value = NAME_VALUE_MIN + (NAME_VALUE_MAX - NAME_VALUE_MIN) * valuePart
     return nameColour(hash % NAME_HUES, saturation, value)
 end
-Reader.npcColour = npcColour -- for tests
 
 local function activeWindowOn()
     return Settings.values.activeDialogueWindow
@@ -215,6 +214,8 @@ end
 -- through is left out of the match and put back after it. query: lower case, as searchText makes it.
 local function highlight(text, query)
     if query == nil or query == "" then return text end
+    -- (no tags, and the query not in it: nothing to do)
+    if not text:find("<", 1, true) and not text:lower():find(query, 1, true) then return text end
     local shown, starts, ends = {}, {}, {}
     local i = 1
     while i <= #text do
@@ -235,6 +236,7 @@ local function highlight(text, query)
     local plain = table.concat(shown)
     local colour = ("<col=%06x>"):format(Settings.values.searchColour >> 8)
     local out, copied, from = {}, 0, 1
+    local current = nil -- the colour the text is in where the last match ended (carried forward, match by match)
     while true do
         local first, last = plain:find(query, from, true)
         if first == nil then break end
@@ -242,8 +244,7 @@ local function highlight(text, query)
         out[#out + 1] = text:sub(copied + 1, a - 1)
         out[#out + 1] = colour .. text:sub(a, b):gsub("</?[cC][oO][lL]=?%x*>", "") .. "</col>"
         -- The colour the text was in where the match ends, back on.
-        local current = nil
-        for closing, hex in text:sub(1, b):gmatch("<(/?)[cC][oO][lL]=?(%x*)>") do
+        for closing, hex in text:sub(copied + 1, b):gmatch("<(/?)[cC][oO][lL]=?(%x*)>") do
             current = closing == "" and hex or nil
         end
         if current ~= nil then out[#out + 1] = "<col=" .. current .. ">" end
@@ -262,14 +263,12 @@ local SEARCH_CACHE_IDLE = 300
 local searchCache = setmetatable({}, { __mode = "k" })
 local searchCacheIdle = nil -- seconds since it was last used, nil while empty
 
--- Whether the entry's searchable text holds query (lower case). parts(entry): its texts (nil ones skipped).
+-- Whether the entry's searchable text holds query (lower case). parts(entry): a list of its texts.
 local function entryMatches(entry, query, parts)
     local revision = History.revision(entry)
     local cached = searchCache[entry]
     if cached == nil or cached.revision ~= revision then
-        local texts = {}
-        for _, text in ipairs(parts(entry)) do texts[#texts + 1] = text end
-        cached = { revision = revision, text = table.concat(texts, "\n"):lower() }
+        cached = { revision = revision, text = table.concat(parts(entry), "\n"):lower() }
         searchCache[entry] = cached
     end
     searchCacheIdle = 0
@@ -306,13 +305,18 @@ function State.pageOver(owner)
     end })
 end
 
+-- The Dialogue tab's place among the reader's tabs, or nil if it isn't one of them.
+function State.dialogueTabIndex()
+    for index, key in ipairs(State.tabKeys) do
+        if key == "dialogue" then return index end
+    end
+    return nil
+end
+
 -- Sprites and drawing again
 
--- The game's sprite by its id.Sprite name, or nil (the game's sprite table is the boundary here).
-local function spriteID(name)
-    local ok, value = pcall(function() return id.Sprite[name] end)
-    return ok and value or nil
-end
+-- The game's sprites by their id.Sprite names (one the game doesn't know: nil, and reported on dev).
+local spriteID = GameIDs.sprite
 
 local SPRITES = {
     collapsed = spriteID("RS3_ICON_DIRECTION_RIGHT_32PX_2"),
@@ -324,9 +328,10 @@ local SPRITES = {
 }
 
 -- A tab (or "active": the current dialogue's window) drawn again on the next render.
+-- (the current dialogue's own window is drawn again only for a new line: Reader.dialogueChanged; searching,
+-- expanding or deleting on the Dialogue tab doesn't change it)
 local function renderSoon(what)
     State.pending[what] = true
-    if what == "dialogue" then State.pending.active = true end -- its own window shows it too
     State.sinceRender = RENDER_INTERVAL
 end
 

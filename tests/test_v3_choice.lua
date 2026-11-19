@@ -18,6 +18,10 @@ function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
 function ui.Interfaces:GetComponent(i, s)
     local control = interfaces[i] and interfaces[i][s] or nil
     if control == nil and s == 0 and interfaces[i] then control = { interfaceID = i, parent = { interfaceID = 1477 } } end
+    -- (no dynamic children unless a test gives some, as the game's components have the method)
+    if control ~= nil and control.IterateDynamicComponents == nil then
+        control.IterateDynamicComponents = function() end
+    end
     return control
 end
 id = { Component = {}, Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
@@ -26,9 +30,8 @@ id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BU
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
-local lines, styles = {}, {}
+local lines = {}
 C.onLine = function(line) lines[#lines + 1] = line end
-C.onDialogueStyle = function(fullScreen) styles[#styles + 1] = fullScreen end
 C.enabled.dialogue, C.enabled.choices = true, true
 
 -- Shown, but only the prompt and the name: not open, nothing captured.
@@ -51,17 +54,6 @@ assert(#lines[1].options == 3 and lines[1].options[1] == opts[1] and lines[1].op
   "the three options: " .. table.concat(lines[1].options, " | "))
 assert(lines[1].text == "", "the generic prompt left out: '" .. tostring(lines[1].text) .. "'")
 assert(C.dialogueShowing, "showing")
--- Which style of box the game shows: full-screen, told once.
-assert(#styles == 1 and styles[1] == true, "full-screen boxes seen")
-C.poll()
-assert(#styles == 1, "told only when it changes")
--- A legacy speech box (the setting turned off): legacy, told.
-interfaces[387] = nil
-interfaces[1184] = { [4] = label("Bob", 10, 4), [10] = label("Hello.", 30, 10) }
-for _, c in pairs(interfaces[1184]) do c.interfaceID = 1184 end
-C.poll()
-assert(#styles == 2 and styles[2] == false, "legacy boxes seen")
-
 print("ok")
 -- The game's setting itself: bit 23 of OPTION_TOGGLE3 (as seen in game: 8397073 on, 8465 off).
 var = { VarPlayer = { OPTION_TOGGLE3 = { value = 8397073 } } }

@@ -1,6 +1,6 @@
 local f = io.open("src/ui/reader_state.lua") local src = f:read("a") f:close()
 local a = src:find("local NAME_HUES", 1, true)
-local b = src:find("Reader.npcColour = npcColour", 1, true)
+local b = src:find("local function activeWindowOn()", 1, true) -- (the code after npcColour)
 Settings = { values = { npcNameColours = true, accentColour = 0x11223344 } }
 local chunk = "local Settings = Settings\n" .. src:sub(a, b - 1) .. "\nreturn npcColour, nameColour"
 local npcColour, nameColour = assert(load(chunk))()

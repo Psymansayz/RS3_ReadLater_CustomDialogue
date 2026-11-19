@@ -16,21 +16,26 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local got = {}
 C.onLine = function(line) got[#got + 1] = line.text end
-assert(C.pollFast() == false, "nothing asked: no fast reads")
-C.requestPoll()
--- The box shows placeholders for a few frames, then its text.
+assert(C.pollFast(false) == false, "no dialogue: no reads per frame")
+-- A box on screen: read every frame. It shows placeholders for a few frames, then its text.
 interfaces[1184] = { [4] = label("Name", 0), [10] = label("", 20) }
-for _ = 1, 3 do assert(C.pollFast() == true) end
+for _ = 1, 3 do assert(C.pollFast(true) == true) end
 interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Hello!", 20) }
-assert(C.pollFast() == true)
+assert(C.pollFast(true) == true)
 assert(got[1] == "Hello!", "captured between server ticks")
-local frames = 4
-while C.pollFast() do frames = frames + 1 end
-assert(frames == 30, "a 30-frame burst, then it stops: " .. frames)
+for _ = 1, 100 do assert(C.pollFast(true) == true, "every frame while the box is up") end
+-- Gone: read for 30 more frames (for a box coming next), then it stops.
+interfaces = {}
+local frames = 0
+while C.pollFast(false) do frames = frames + 1 end
+assert(frames == 30, "30 frames after the box went, then it stops: " .. frames)
+-- A box the per-frame check misses but a read found (Capture.dialogueShowing) is read every frame too.
+interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Again!", 20) }
+C.poll()
+for _ = 1, 100 do assert(C.pollFast(false) == true, "dialogue found by a read") end
 -- Fast reads don't move the conversation's timing: only server ticks do.
 interfaces = {}
-C.requestPoll()
-for _ = 1, 30 do C.pollFast() end
+for _ = 1, 40 do C.pollFast(false) end
 assert(C.inConversation() == true, "fast reads don't end the conversation")
 C.poll() C.poll()
 assert(C.inConversation() == false, "two quiet server ticks do")

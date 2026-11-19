@@ -16,27 +16,20 @@ assert(H.prune(0, isGoing) and #H.conversations == 0 and H.currentConversation()
 local S = require("src/data/settings")
 S.load()
 assert(S.KEEP_MAX == 200 and S.values.conversationsKept == S.KEEP_MAX, "at most 200, the default")
--- Typed into the box: 150 passes through 1 and 15 on its way, a server tick or two apart. The history is
--- pruned only to the value saved (3 seconds after the last change), so nothing below 150 is deleted.
+-- Set (the number field only sets it once it's done with: Enter or focus lost, test_settings_sections): the
+-- history pruned to it on the next server tick.
 H.load("y")
 for i = 1, 180 do H.addLine(line("k" .. i), true) end
 local function notGoing() return false end
-local function tick() -- (a server tick: Settings.tick runs every frame, about 0.6 s of them)
-    S.tick(0.6)
-    local keep = S.settledKeep()
+local function tick() -- (a server tick, as main.lua's prune step)
+    local keep = S.values.conversationsKept
     if keep < S.KEEP_MAX then H.prune(keep, notGoing) end
 end
-assert(S.settledKeep() == 200, "settled at what was loaded")
-for _, typed in ipairs({ 1, 15, 150 }) do
-    S.set("conversationsKept", typed)
-    tick()
-    tick()
-    assert(#H.conversations == 180, "nothing deleted while typing " .. typed)
-end
-tick() tick()
-assert(#H.conversations == 180, "still nothing deleted 2.4 s after the last key")
-for _ = 1, 10 do tick() end
-assert(S.settledKeep() == 150 and #H.conversations == 150, "pruned to 150 once it stayed: " .. #H.conversations)
+tick()
+assert(#H.conversations == 180, "at the default (200): nothing deleted")
+S.set("conversationsKept", 150)
+tick()
+assert(#H.conversations == 150, "pruned to 150: " .. #H.conversations)
 assert(H.conversations[1].lines[1].text == "k31", "the oldest went")
 -- Restored to the default: no wait needed for nothing to be deleted.
 S.restoreDefaults()

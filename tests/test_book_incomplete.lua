@@ -44,7 +44,7 @@ local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
     -- (as if capture read the box every frame: the game's box laid under the window every frame)
-    pollCount = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
+    boxRevision = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
@@ -58,12 +58,18 @@ local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
     onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
+    -- (as WindowStyle: fn run as PrettyUI lays the window out, shown, moved or resized)
+    onLaidOut = function(window, fn)
+        local sync = window._SyncOverlays
+        window._SyncOverlays = function(self, hidden) sync(self, hidden) if not hidden then fn() end end
+    end,
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
     setCloseHidden = function(window, on) window.closeHidden = on end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
+    TITLE_BAR = 32, BORDER = 8, CORNER = 16, TITLE_LEFT = 28, TITLE_INNER = 64, TITLE_RIGHT = 64, TITLE_CLOSED_INNER = 100,
     MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
 }
 
@@ -89,15 +95,16 @@ local function window(parent, o)
         Refresh = function() end, SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
     w._scroll.root:SetPos(8, 32)
     w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
-    w.Show = function(self) self.root.hidden = false end
+    w.Show = function(self) self.root.hidden = false self:_SyncOverlays(false) end
     w.Hide = function(self) self.root.hidden = true end
     w.SetContentHeight = function() end
     w.SetScrollPosition = function() end
     w._SyncOverlays = function() end
     w.SetSize = function(self, width, height)
         self.root.width, self.root.height = math.max(width, self.minWidth), math.max(height, self.minHeight)
+        self:_SyncOverlays(false)
     end
-    w.Destroy = function(self) self.destroyed = true end
+    w.Destroy = function(self) self:_SyncOverlays(false) self.destroyed = true end -- (as PrettyUI: a drag stopped)
     windows[#windows + 1] = w
     return w
 end
@@ -114,6 +121,9 @@ local function page()
     p._scroll = { root = comp(p.root), viewport = comp(nil), content = p.content, scrollY = 0, scrollHeight = 0, height = 100, Refresh = function() end,
         SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
     p.SetContentHeight = function() end
+    -- (as PrettyUI configures a page when it's made: its layout, and its content width, here its root's)
+    p._flowLayout = { paddingLeft = 14, paddingRight = 14, startY = 0 }
+    setmetatable(p, { __index = function(self, key) if key == "contentWidth" then return self.root.width end end })
     p.SetScrollPosition = function() end
     p.AddTitle = function() return control() end
     p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
@@ -204,6 +214,7 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
 local Settings = require("src/data/settings")
 Settings.load()
 local History = require("src/data/history")
+local splitPart = require("tests/locals")(History, "splitPart")
 History.load("x")
 History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
 History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
@@ -305,11 +316,11 @@ for _, e in ipairs(combo.entries) do labels[e.label] = true end
 assert(labels["Short"], "re-reading an early page doesn't make it incomplete again")
 -- A title naming a part ("... page 2", "... (Part 3)", any case): split into the book's title, the part, and the
 -- title any part has.
-local base, part, format = History._splitPart("Behemoth Notes (Part 3)")
+local base, part, format = splitPart("Behemoth Notes (Part 3)")
 assert(base == "Behemoth Notes" and part == 3 and format == "Behemoth Notes (Part %d)", "(Part 3): " .. tostring(format))
-base, part, format = History._splitPart("Custodian's log page 12")
+base, part, format = splitPart("Custodian's log page 12")
 assert(base == "Custodian's log" and part == 12 and format == "Custodian's log page %d", "page 12: " .. tostring(format))
-assert(History._splitPart("A journal page") == nil and History._splitPart("Page 2") == nil, "not parts")
+assert(splitPart("A journal page") == nil and splitPart("Page 2") == nil, "not parts")
 -- A book in parts: one book under the title without the part (whatever item each part was read from), each
 -- part's title over its pages, and the parts not read yet noted where they're missing (parts start at 1).
 local _, key = History.setBookPage("Custodian's log page 2", 1, { { text = "Prison log." } }, false, "obj:1")

@@ -140,20 +140,26 @@ end
 -- How a book is listed in the dropdown: its title (with its first few words when another book has the
 -- same title), marked if not every page has been read.
 -- counts: titleCounts().
+-- Kept per book until it changes (History.revision) or another book comes to share its title (or stops):
+-- book -> { revision, shared, label }.
+local labelCache = setmetatable({}, { __mode = "k" })
 local function bookLabel(book, counts)
+    local revision, shared = History.revision(book), counts[book.title] > 1
+    local cached = labelCache[book]
+    if cached ~= nil and cached.revision == revision and cached.shared == shared then return cached.label end
     local label = book.title
-    if counts[book.title] > 1 then
+    if shared then
         local words = firstWords(book)
         if words ~= "" then label = label .. " (" .. words .. ")" end
     end
-    return label .. (bookIncomplete(book) and " (incomplete)" or "")
+    label = label .. (bookIncomplete(book) and " (incomplete)" or "")
+    labelCache[book] = { revision = revision, shared = shared, label = label }
+    return label
 end
 
 -- The dropdown's first entry, always there: no book, the page left blank. Its key is no book's.
 Reader.BLANK_BOOK, Reader.BLANK_LABEL = "blank:", "(Blank page)" -- (book keys are titles, or obj:/loc: ids)
 
--- Whether the searched text (query, as State.searchText makes it) is in a book's title or a paragraph,
--- ignoring case. Both are stored plain, so they are only lowered, not cleaned again.
 -- What a book is searched by: its title and every paragraph.
 local function bookTexts(book)
     local texts = { book.title }
@@ -168,10 +174,8 @@ local function bookMatches(book, query)
 end
 
 -- How far down each book's page was scrolled (by History.bookKey), for this session: a book picked again
--- opens where it was left. The Dialogue tab's follow (flow.follow) does the scrolling, for a few frames as
--- the layout can lag.
+-- opens where it was left. The Dialogue tab's follow (flow.follow) does the scrolling.
 local places = {}
-local PLACE_FRAMES = 3
 
 -- Forgotten with the history they belong to (another character's).
 function BooksTab.forgetPlaces()
@@ -271,20 +275,20 @@ local function renderBooks()
     end
     -- The book shown: the one chosen if it's listed, else the first listed (unless the blank page is chosen).
     local blank = State.selectedBook == Reader.BLANK_BOOK
-    local keys, book = {}, nil
+    local keys, book, shownKey = {}, nil, nil
     for index, listedBook in ipairs(listed) do
         keys[index] = History.bookKey(listedBook)
-        if keys[index] == State.selectedBook then book = listedBook end
+        if keys[index] == State.selectedBook then book, shownKey = listedBook, keys[index] end
     end
     if book == nil and not blank and listed[1] ~= nil then
-        State.selectedBook, book = keys[1], listed[1]
+        State.selectedBook, book, shownKey = keys[1], listed[1], keys[1]
     end
     -- The dropdown: the blank page first, then the books A to Z by how they're listed (ignoring case).
     local counts = titleCounts()
-    local sorted, labels = {}, {}
+    local sorted, shownLabel = {}, nil
     for index, listedBook in ipairs(listed) do
         local label = bookLabel(listedBook, counts)
-        labels[keys[index]] = label
+        if keys[index] == shownKey then shownLabel = label end
         sorted[index] = { label = label, order = label:lower(), key = keys[index] }
     end
     table.sort(sorted, function(a, b)
@@ -301,11 +305,10 @@ local function renderBooks()
 
     local flow = State.bookFlow
     -- Another book shown: where the last one was left remembered, and this one opened where it was left.
-    local shownKey = book ~= nil and History.bookKey(book) or nil
     if shownKey ~= flow.shownBook then
         if flow.shownBook ~= nil then places[flow.shownBook] = flow.page._scroll.scrollY end
         flow.shownBook = shownKey
-        flow.follow = { position = shownKey ~= nil and places[shownKey] or 0, frames = PLACE_FRAMES }
+        flow.follow = { position = shownKey ~= nil and places[shownKey] or 0 }
     end
     -- Laid out, and again if that made a scrollbar come or go (the search, labels and order above don't change).
     repeat
@@ -315,12 +318,18 @@ local function renderBooks()
     -- The dropdown, once the page has settled (not again on the pass laid out again for the scrollbar).
     local combo = State.bookCombo
     if combo ~= nil then
-        State.suppressBookCombo = true
-        combo:SetEntries(entries, selectedID)
-        if selectedID ~= nil and combo:GetSelectedID() ~= selectedID then combo:Select(selectedID, false) end
-        State.suppressBookCombo = false
+        -- (its list given again only when it changed: PrettyUI makes the whole list again each time)
+        local parts = { tostring(selectedID) }
+        for _, entry in ipairs(entries) do parts[#parts + 1] = entry.id .. "=" .. entry.label end
+        local signature = table.concat(parts, "\n")
+        if signature ~= combo.readLaterEntries then
+            combo.readLaterEntries = signature
+            State.suppressBookCombo = true
+            combo:SetEntries(entries, selectedID)
+            State.suppressBookCombo = false
+        end
         if titleCover.wanted and book ~= nil then
-            titleCover.show(labels[shownKey])
+            titleCover.show(shownLabel)
         else
             titleCover.hide()
         end

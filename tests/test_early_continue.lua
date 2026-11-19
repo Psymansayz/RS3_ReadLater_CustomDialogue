@@ -14,7 +14,8 @@ local function comp(t, parent)
   c.hooks = {}
   c.Subscribe = function(self, hook, name, fn) self.hooks[hook .. name] = fn end
   c.Unsubscribe = function(self, hook, name) self.hooks[hook .. name] = nil end
-  return setmetatable(c, { __index = function(self, k)
+  -- (as in game, == on two components can't be trusted: here it says any two are equal)
+  return setmetatable(c, { __eq = function() return true end, __index = function(self, k)
     if k == "x" then return self.position.x end
     if k == "y" then return self.position.y end
     if k == "xyGlobal" then
@@ -45,6 +46,7 @@ function ui.Interfaces:GetComponent(i, s)
 end
 require("tests/interface_names") -- (the game's interface ids by name)
 local B = require("src/game/option_buttons")
+local continueBox = require("tests/locals")(B, "continueBox")
 B.enabled = true
 local window = { x = 1200, y = 300, width = 280, height = 500 }
 local panel = { x = 1210, y = 330, width = 260, height = 300 }
@@ -56,7 +58,7 @@ assert(B.placeContinue(panel, window) and boxes[1191][15].xyGlobal.x == 1210, "1
 -- Continued: the NPC's box comes up; capture hasn't read it yet (still says 1191).
 B.seen(1184)
 B.cover(window)
-assert(B.continueBox() == 1184, "the new box, unread")
+assert(continueBox() == 1184, "the new box, unread")
 assert(B.placeContinue(panel, window), "laid out at once")
 assert(boxes[1184][15].xyGlobal.x == 1210 and boxes[1184][15].height == 300, "1184's button under the panel before its text is read")
 -- Read: the same box, now with its text; still under the panel.
@@ -64,13 +66,13 @@ B.showing(1184, true, "Bob\nDo you still have it?")
 assert(B.placeContinue(panel, window) and boxes[1184][15].xyGlobal.x == 1210, "still there once read")
 -- Seen again as the same box: nothing unread.
 B.seen(1184)
-assert(B.continueBox() == 1184, "the read box")
--- An unknown box come up (not one with a known continue button): waits for capture as before.
-B.seen(1186)
-assert(B.continueBox() == 1184, "unknown box: the read one stays")
+assert(continueBox() == 1184, "the read box")
+-- A box with no continue button come up (an overlay, OBJBOX_OVERLAY_V2): waits for capture as before.
+B.seen(1190)
+assert(continueBox() == 1184, "no button: the read one stays")
 -- No box: nothing.
 B.showing(nil)
 B.seen(nil)
-assert(B.continueBox() == nil and not B.placeContinue(panel, window), "no box")
+assert(continueBox() == nil and not B.placeContinue(panel, window), "no box")
 B.finish(true)
 print("ok")

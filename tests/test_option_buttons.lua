@@ -14,7 +14,8 @@ local function comp(t, parent)
   c.hooks = {}
   c.Subscribe = function(self, hook, name, fn) self.hooks[hook .. name] = fn end
   c.Unsubscribe = function(self, hook, name) self.hooks[hook .. name] = nil end
-  return setmetatable(c, { __index = function(self, k)
+  -- (as in game, == on two components can't be trusted: here it says any two are equal)
+  return setmetatable(c, { __eq = function() return true end, __index = function(self, k)
     if k == "x" then return self.position.x end
     if k == "y" then return self.position.y end
     if k == "xyGlobal" then
@@ -42,6 +43,7 @@ for i, text in ipairs(options) do
 end
 id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
 ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave" }
+function ui.Interfaces:GetInterface() return {} end -- (every box still loaded when put back)
 function ui.Interfaces:GetComponent(i, s)
   if i == "game area" then return screen end
   if i == 137 and s == 3 then return chatArea end
@@ -53,7 +55,10 @@ local B = require("src/game/option_buttons")
 B.enabled = true
 local line = { options = options }
 B.begin(1188, line)
+B.showing(1188, false, "options")
 assert(B.isOpen(line) and B.isLive(line), "live at once: no fixed wait")
+-- (as the reader does: the chat area laid under the window first, then the buttons in it)
+local function place(r, w) B.cover(w) return B.placeAll(r, w) end
 
 -- The reader window, and option text rects inside it (2nd option wraps: two lines tall).
 local window = { x = 1200, y = 300, width = 280, height = 500 }
@@ -62,7 +67,7 @@ local rects = {
   [2] = { x = 1224, y = 424, width = 230, height = 48 },
   [3] = { x = 1224, y = 472, width = 60, height = 24 },
 }
-assert(B.placeAll(rects, window), "placed")
+assert(place(rects, window), "placed")
 local function rectOf(c) local g = c.xyGlobal return g.x, g.y, c.width, c.height end
 -- Chat area: exactly the window. Box: offset 0,0 in it. Container: offset 10,20 (the header above it), to the far edges.
 local x, y, w, h = rectOf(chatArea)
@@ -78,12 +83,10 @@ for i, r in pairs(rects) do
   assert(bx == r.x and by == r.y and bw == r.width and bh == r.height, "button " .. i .. " on its text")
   assert(B.indexOf(b) == i)
 end
+assert(B.indexOf({ interfaceID = 1188, staticID = 13 }) == 2,
+  "another handle of option 2's button (as a click gives it, no dynamic id): still option 2")
+assert(B.indexOf({ interfaceID = 1188, staticID = 14, dynamicID = -1 }) == nil, "its artwork isn't an option")
 assert(statics[9].xyGlobal.y == 400, "artwork moves with its button")
-for k = 1, 4 do
-  local art = statics[8 + k]
-  assert(art.width == 150 and art.height == 24 and art.xyGlobal.x == 1224, "artwork " .. (8 + k) .. " fits its button")
-end
-assert(statics[19].width == 60, "artwork of option 3 fits its narrower button")
 -- Hovering a laid-out button tells the reader.
 local hovered = {}
 B.onHover = function(i, over) hovered[i] = over end
@@ -94,33 +97,33 @@ assert(hovered[2] == false, "mouse left option 2")
 
 -- The game lays the box out again and moves a placed button: put back on its line.
 statics[13].position = { x = 0, y = 20 }
-assert(B.placeAll(rects, window) and statics[13].xyGlobal.y == 424, "button put back on its line")
+assert(place(rects, window) and statics[13].xyGlobal.y == 424, "button put back on its line")
 
 -- Option 3's line scrolls out of view: its button shrunk to nothing (in the box, now under the reader,
 -- it could be under another option's line and take its click).
-assert(B.placeAll({ [1] = rects[1], [2] = rects[2] }, window))
+assert(place({ [1] = rects[1], [2] = rects[2] }, window))
 assert(statics[18].width == 0 and statics[18].height == 0 and B.indexOf(statics[18]) == nil, "shrunk to nothing")
 assert(statics[18].hooks["overread_later_option_hover"] == nil, "its hover hook is gone")
 -- The game moves the chat area back: laid over the window again.
 chatArea.position = { x = 100, y = 700 }
-assert(B.placeAll({ [1] = rects[1], [2] = rects[2] }, window) and chatArea.xyGlobal.x == 1200, "moved again")
+assert(place({ [1] = rects[1], [2] = rects[2] }, window) and chatArea.xyGlobal.x == 1200, "moved again")
 -- The reader window moves and grows: the chat area follows.
 local moved = { x = 900, y = 200, width = 400, height = 600 }
-assert(B.placeAll(rects, moved))
+assert(place(rects, moved))
 x, y, w, h = rectOf(chatArea)
 assert(x == 900 and y == 200 and w == 400 and h == 600, "follows the window")
 
-B.clear()
+B.clear() B.cover(nil)
 assert(chatArea.position.x == 100 and chatArea.position.y == 700 and chatArea.alpha == 1 and chatArea.width == 500, "chat area restored")
 assert(container.position.x == 10 and container.position.y == 20 and container.width == 480 and box.height == 200, "containers restored")
 assert(statics[8].position.x == 0 and statics[8].position.y == 0 and statics[8].width == 300, "button restored")
-assert(statics[9].width == 300 and statics[9].height == 18, "artwork restored")
+assert(statics[9].width == 300 and statics[9].height == 18, "artwork left as it was")
 
-assert(B.placeAll(rects, window))
+assert(place(rects, window))
 statics[8] = comp({ staticID = 8, type = 20, x = 0, y = 0, width = 300, height = 18 }, container) -- replaced by the game
 local replaced = statics[8]
 replaced.position = { x = 5, y = 5 }
-B.finish()
+B.finish(true) -- (no box any more: the chat area back too)
 assert(replaced.position.x == 5, "never restores onto a replacement")
 assert(chatArea.position.x == 100 and chatArea.alpha == 1, "chat area restored on finish")
 
@@ -128,22 +131,25 @@ assert(chatArea.position.x == 100 and chatArea.alpha == 1, "chat area restored o
 -- back after.
 local line3 = { options = options }
 B.begin(1188, line3)
-assert(B.placeAll({ [1] = rects[1] }, window))
+B.showing(1188, false, "options")
+assert(place({ [1] = rects[1] }, window))
 assert(statics[13].width == 0 and statics[18].width == 0, "options 2 and 3 can't be clicked")
 assert(statics[8].width == 150, "option 1 on its line")
 -- Scrolled: option 2 in view now, option 1 off.
-assert(B.placeAll({ [2] = rects[2] }, window))
+assert(place({ [2] = rects[2] }, window))
 assert(statics[8].width == 0 and statics[13].width == 230 and statics[18].width == 0, "only option 2 clickable")
 B.clear()
 assert(statics[13].width == 300 and statics[18].width == 300 and statics[18].position.y == 40, "all put back")
 B.finish()
 
--- After a pick: everything goes back to the game's layout at once, and the box is left alone.
+-- After a pick: everything inside the chat area goes back to the game's layout at once, and the box is left
+-- alone (the chat area itself stays under the reader, the cover's, for the box that comes next).
 local line2 = { options = options }
 B.begin(1188, line2)
-assert(B.placeAll(rects, window))
+B.showing(1188, false, "options")
+assert(place(rects, window))
 B.picked(line2)
-assert(chatArea.position.x == 100 and chatArea.position.y == 700 and chatArea.width == 500 and chatArea.alpha == 1, "chat area back")
+assert(chatArea.xyGlobal.x == 1200 and chatArea.alpha == 0, "the chat area stays under the reader")
 assert(container.position.x == 10 and statics[13].position.y == 20 and statics[13].width == 300, "inside back")
 assert(not B.isLive(line2), "no longer live: nothing will move it again")
 assert(B.indexOf(statics[13]) == nil)

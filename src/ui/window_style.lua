@@ -19,14 +19,21 @@ local WindowStyle = {}
 
 local windows = setmetatable({}, { __mode = "k" }) -- window -> { opaque, closeHidden, ghost, clickThrough... }
 
--- The smallest a window can be made: its frame (PrettyUI 1.2.0's): its two 16-wide corners across, its
--- 32-high title bar and 8-high bottom border down, and at least 30 of contents (MIN_CONTENT). (Left out,
--- PrettyUI would use 220 by 140.)
+-- PrettyUI's window frame, in one place for every module that lays things out by it: the title bar's height,
+-- the side and bottom borders' thickness, a bottom corner's size, and the title bar's pieces: its left end, the
+-- pieces beside each end, its right end (which holds the close button's frame), and the stretch it puts before
+-- the left end flipped on a window without an X.
+WindowStyle.TITLE_BAR, WindowStyle.BORDER, WindowStyle.CORNER = 32, 8, 16
+WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER, WindowStyle.TITLE_RIGHT = 28, 64, 64
+WindowStyle.TITLE_CLOSED_INNER = 100
+
+-- The smallest a window can be made: its frame: its two corners across, its title bar and bottom border down,
+-- and at least MIN_CONTENT of contents. (Left out, PrettyUI would use 220 by 140.)
 -- Workaround: the game's dialogue box laid under a window shrunk to none (or nearly) would be too small,
 -- and the game keeps making it again; so the contents never go below MIN_CONTENT.
 WindowStyle.MIN_CONTENT = 30
-WindowStyle.MIN_WIDTH = 16 * 2
-WindowStyle.MIN_HEIGHT = 32 + 8 + WindowStyle.MIN_CONTENT
+WindowStyle.MIN_WIDTH = WindowStyle.CORNER * 2
+WindowStyle.MIN_HEIGHT = WindowStyle.TITLE_BAR + WindowStyle.BORDER + WindowStyle.MIN_CONTENT
 
 -- How long a window shown with the game's dialogue box stays after the box goes (the current dialogue's
 -- window, the chat head panels), so it doesn't blink between one box and the next.
@@ -92,20 +99,24 @@ local function reapplyPanel(panel, state)
     end
 end
 
--- PrettyUI lays the panel out again, from scratch: frame and header as it has them, and then what's asked
--- here.
-local function relayPanel(panel, state)
-    panel:_LayoutBody()
-    panel:_SyncChrome()
+-- PrettyUI lays a window's overlays out (Window:_SyncOverlays, NisPanel:_SyncOverlays) whenever it's shown or
+-- resized, at the end of a move, and when the game window's size moves it: fn() runs then (while it shows), so
+-- what follows a window's place and size runs at those moments rather than reading them every frame.
+-- PrettyUI also lays a window out as it's destroyed (stopping any drag), after the plugin has let go of it: so fn
+-- must return at once for a window that's no longer the current one (an error there stops the Destroy, and the
+-- window's components are never deleted).
+function WindowStyle.onLaidOut(window, fn)
+    local sync = window._SyncOverlays
+    window._SyncOverlays = function(self, hidden, ...)
+        sync(self, hidden, ...)
+        if not hidden then fn() end
+    end
 end
 
+-- (only PrettyUI's _SyncChrome touches the close button, so only it is followed)
 local function wrapPanel(panel, state)
-    local layoutBody, syncChrome = panel._LayoutBody, panel._SyncChrome
+    local syncChrome = panel._SyncChrome
     local setTransparency = panel._SetBackgroundTransparency
-    panel._LayoutBody = function(self, ...)
-        layoutBody(self, ...)
-        reapplyPanel(self, state)
-    end
     panel._SyncChrome = function(self, ...)
         syncChrome(self, ...)
         reapplyPanel(self, state)
@@ -144,10 +155,9 @@ function WindowStyle.setPanelTransparency(panel, amount, keepFrame)
     return invisible
 end
 
--- A newly created window takes on the shared behaviour.
+-- A newly created window (made with useNativeTransparency) takes on the shared behaviour.
 function WindowStyle.attach(window)
     windows[window] = { opaque = false, closeHidden = false }
-    window:SetUseNativeTransparency(true)
 end
 
 -- A newly created NIS panel likewise (it follows the game's transparency itself).
@@ -163,9 +173,8 @@ function WindowStyle.attachPlainPanel(panel)
     windows[panel] = { plain = true, opaque = false, ghost = false, clickThrough = false } -- (transparency: set first)
 end
 
--- PrettyUI's title bar sizes: its left end, the pieces beside each end, its right end (which holds the
--- close button's frame), and the stretch it puts before the left end flipped on a window without an X.
-local TITLE_LEFT_WIDTH, TITLE_INNER_WIDTH, TITLE_RIGHT_WIDTH, TITLE_CLOSED_INNER = 28, 64, 64, 100
+local TITLE_LEFT_WIDTH, TITLE_INNER_WIDTH = WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER
+local TITLE_RIGHT_WIDTH, TITLE_CLOSED_INNER = WindowStyle.TITLE_RIGHT, WindowStyle.TITLE_CLOSED_INNER
 
 -- The title bar's right end with the close button's frame (closeHidden false), or without it, the left end
 -- flipped as PrettyUI builds a window without a close button.
@@ -200,7 +209,7 @@ function WindowStyle.setCloseHidden(window, on)
     if state == nil or window.closeButton == nil or state.closeHidden == on then return end
     state.closeHidden = on
     -- (a NIS panel's X sits in its header, shown only while the interface is unlocked: no frame to swap)
-    if state.nis then return relayPanel(window, state) end
+    if state.nis then return window:_SyncChrome() end -- (PrettyUI sets it again, and then what's asked here)
     window.closeButton.hidden = on
     setTitleEnd(window, state, on)
 end

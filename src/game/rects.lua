@@ -31,4 +31,14 @@ function Rects.sameSet(rects, kept)
     return count == kept.count
 end
 
+-- The rectangle round every one of a keyed set (at least one), as { x, y, width, height }.
+function Rects.bounds(rects)
+    local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+    for _, rect in pairs(rects) do
+        left, top = math.min(left, rect.x), math.min(top, rect.y)
+        right, bottom = math.max(right, rect.x + rect.width), math.max(bottom, rect.y + rect.height)
+    end
+    return { x = left, y = top, width = right - left, height = bottom - top }
+end
+
 return Rects

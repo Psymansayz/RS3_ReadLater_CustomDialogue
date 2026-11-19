@@ -35,28 +35,6 @@ function CaptureDebug.documentParts(spec)
     CaptureDebug.log("document " .. spec.name .. " parts: " .. (#names > 0 and table.concat(names, ", ") or "none"))
 end
 
--- TEMPORARY: the part names of every dialogue box that can be continued, once at load, to list each one's continue
--- button by name (option_buttons.lua's KNOWN_CONTINUE) instead of looking names up at run time:
--- "BOXNAMES|<box> (<id>): <static>=<name>, ...".
-local CONTINUE_BOXES = { "CHAT_V2_LEFT", "CHAT_V2_RIGHT", "CHAT_V2_LEFT_OVERLAY", "CHAT_V2_RIGHT_OVERLAY",
-    "CHAT_V2_PAIR", "CHAT_V3", "CHAT_V3_OVERLAY", "MESBOX_V2", "OBJBOX_V2", "OBJBOX_OVERLAY_V2" }
-function CaptureDebug.continueBoxNames()
-    for _, box in ipairs(CONTINUE_BOXES) do
-        local interfaceID = id.Interface[box]
-        local names = {}
-        if interfaceID ~= nil and interfaceID >= 0 then
-            for staticID = 0, MAX_PART_ID do
-                local ok, name = pcall(function() return id.Component.FromID((interfaceID << 16) | staticID) end)
-                if ok and name ~= nil and tostring(name) ~= "" then
-                    names[#names + 1] = staticID .. "=" .. tostring(name):gsub("^.-__", "")
-                end
-            end
-        end
-        CaptureDebug.log(("BOXNAMES|%s (%s): %s"):format(box, tostring(interfaceID),
-            #names > 0 and table.concat(names, ", ") or "none"))
-    end
-end
-
 -- TEMPORARY: every component of a document window, as it shows the second server tick after it opens (once its
 -- text has come), so windows read wrongly can get a layout of their own: "DOCLAYOUT|<window> <static> <name>
 -- <type> <shown or hidden> x,y wxh '<raw text>'", dynamic children as "<static>.<dynamic>". Once per opening.

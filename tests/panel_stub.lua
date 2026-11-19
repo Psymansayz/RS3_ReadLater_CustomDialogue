@@ -36,6 +36,14 @@ return function(PrettyUI, made)
         function dock.scroll:SetClickthrough(on) self.clickthrough = on content.clickthrough = on end
         local p = { options = o, plain = true, root = root, content = content, dock = dock, locked = false,
             respectLock = true, backgroundAlpha = 1, transparencyScale = 1 }
+        -- (the sizes PrettyUI keeps in Lua, followed from the content's here: its width, and the panel's height
+        -- round it, a 4-wide border)
+        setmetatable(p, { __index = function(_, key)
+            if key == "contentWidth" then return content.width end
+            if key == "height" then return content.height + 8 end
+        end })
+        -- (PrettyUI's drag bounds, told of each move and resize: a test moving the panel calls RememberPosition)
+        p.dockBounds = { RememberPosition = function() end, onResize = function() end }
         function p:Show() self.root.hidden = false end
         function p:Hide() self.root.hidden = true end
         function p:Close()

@@ -14,7 +14,8 @@ local function comp(t, parent)
   c.hooks = {}
   c.Subscribe = function(self, hook, name, fn) self.hooks[hook .. name] = fn end
   c.Unsubscribe = function(self, hook, name) self.hooks[hook .. name] = nil end
-  return setmetatable(c, { __index = function(self, k)
+  -- (as in game, == on two components can't be trusted: here it says any two are equal)
+  return setmetatable(c, { __eq = function() return true end, __index = function(self, k)
     if k == "x" then return self.position.x end
     if k == "y" then return self.position.y end
     if k == "xyGlobal" then
@@ -48,6 +49,7 @@ spareHead.hidden = true
 statics[40], statics[41] = head, spareHead
 id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
 ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave" }
+function ui.Interfaces:GetInterface() return {} end -- (every box still loaded when put back)
 function ui.Interfaces:GetComponent(i, s)
   if i == "game area" then return screen end
   if i == 137 and s == 3 then return chatArea end
@@ -56,6 +58,7 @@ end
 
 require("tests/interface_names") -- (the game's interface ids by name)
 local B = require("src/game/option_buttons")
+B.setHeadParts(1188, { 40, 41 }) -- (its chat head parts, as capture tells them)
 B.enabled = true
 local line = { options = options }
 B.begin(1188, line)

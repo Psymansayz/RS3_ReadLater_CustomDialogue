@@ -47,7 +47,7 @@ local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
     -- (as if capture read the box every frame: the game's box laid under the window every frame)
-    pollCount = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
+    boxRevision = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
@@ -61,12 +61,18 @@ local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
     onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
+    -- (as WindowStyle: fn run as PrettyUI lays the window out, shown, moved or resized)
+    onLaidOut = function(window, fn)
+        local sync = window._SyncOverlays
+        window._SyncOverlays = function(self, hidden) sync(self, hidden) if not hidden then fn() end end
+    end,
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
     setCloseHidden = function(window, on) window.closeHidden = on end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
+    TITLE_BAR = 32, BORDER = 8, CORNER = 16, TITLE_LEFT = 28, TITLE_INNER = 64, TITLE_RIGHT = 64, TITLE_CLOSED_INNER = 100,
     MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
 }
 
@@ -92,15 +98,16 @@ local function window(parent, o)
         Refresh = function() end, SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
     w._scroll.root:SetPos(8, 32)
     w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
-    w.Show = function(self) self.root.hidden = false end
+    w.Show = function(self) self.root.hidden = false self:_SyncOverlays(false) end
     w.Hide = function(self) self.root.hidden = true end
     w.SetContentHeight = function() end
     w.SetScrollPosition = function() end
     w._SyncOverlays = function() end
     w.SetSize = function(self, width, height)
         self.root.width, self.root.height = math.max(width, self.minWidth), math.max(height, self.minHeight)
+        self:_SyncOverlays(false)
     end
-    w.Destroy = function(self) self.destroyed = true end
+    w.Destroy = function(self) self:_SyncOverlays(false) self.destroyed = true end -- (as PrettyUI: a drag stopped)
     windows[#windows + 1] = w
     return w
 end
@@ -117,6 +124,9 @@ local function page()
     p._scroll = { root = comp(p.root), viewport = comp(nil), content = p.content, scrollY = 0, scrollHeight = 0, height = 100, Refresh = function() end,
         SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
     p.SetContentHeight = function() end
+    -- (as PrettyUI configures a page when it's made: its layout, and its content width, here its root's)
+    p._flowLayout = { paddingLeft = 14, paddingRight = 14, startY = 0 }
+    setmetatable(p, { __index = function(self, key) if key == "contentWidth" then return self.root.width end end })
     p.SetScrollPosition = function() end
     p.AddTitle = function() return control() end
     p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
@@ -196,7 +206,7 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
         local b = { root = comp(parent), name = name, action = action, o = o }
         buttons[#buttons + 1] = b
         return b
-    end }, Tooltip = { attach = function() return nil end },
+    end }, Tooltip = { attach = function() return { Destroy = function() end } end },
     Tabs = { new = function(_, values, o)
       o.values = values
       tabsMade[#tabsMade + 1] = o
@@ -544,10 +554,15 @@ OptionButtons.onContinueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(#arrows() == 0, "not in the reader with its own window")
 CONTINUE_SHOWING = false
--- The game's box laid under the window only while something may have changed (a new read of the box, the
--- window moved, resized or scrolled, a render...): for 30 frames after, then nothing.
+-- The game's box laid under the window only while something may have changed (the box changing as it's read, a
+-- server tick's read, the window moved, resized or scrolled, a render...): for 30 frames after, then nothing, even
+-- while the box stays up.
 Settings.values.activeDialogueWindow = false
-OptionButtons.pollCount = function() return 7 end -- (no new reads of the box)
+local noBox = Reader.boxOnScreen
+Reader.boxOnScreen = function() return 1184 end -- (a box up: with none, nothing is looked at)
+local flashWas = Reader.tickDialogueFlash
+Reader.tickDialogueFlash = function() end -- (the Dialogue tab's flash, not tested here)
+OptionButtons.boxRevision = function() return 7 end -- (the box unchanged)
 for _ = 1, 40 do Reader.tick(0.02) end
 local calls = COVER_CALLS
 for _ = 1, 10 do Reader.tick(0.02) end
@@ -557,9 +572,11 @@ Reader.tick(0.02)
 assert(COVER_CALLS == calls + 1, "moved: laid again")
 for _ = 1, 40 do Reader.tick(0.02) end
 calls = COVER_CALLS
-OptionButtons.pollCount = function() return 8 end -- (the box read again)
+OptionButtons.boxRevision = function() return 8 end -- (the box changed, or a server tick's read)
 Reader.tick(0.02)
-assert(COVER_CALLS == calls + 1, "read again: laid again")
+assert(COVER_CALLS == calls + 1, "the box changed: laid again")
+Reader.boxOnScreen = noBox
+Reader.tickDialogueFlash = flashWas
 -- A cutscene: the reader hidden, unless it's where the dialogue is picked and a dialogue box is up; shown again
 -- once it ends.
 local boxWas = Reader.boxOnScreen

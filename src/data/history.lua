@@ -22,6 +22,7 @@
 
 local Settings = require("src/data/settings")
 
+local DelayedSave = require("src/data/delayed_save")
 local History = {}
 
 local KEY_PREFIX = "history:"
@@ -37,13 +38,11 @@ local nextID = 1      -- small whole numbers: PersistentDB keeps numbers as 32-b
 local changed = {}    -- conversation or book -> true: to be written
 local removed = {}    -- entry key -> true: to be deleted
 local indexChanged = false
-local dirty = false
 local current = nil -- the conversation new lines go to (not always the newest: see addLine)
-local sinceChange = 0
+local saver = nil -- (DelayedSave: made once save is defined below)
 
 local function markDirty()
-    dirty = true
-    sinceChange = 0
+    saver.mark()
 end
 
 local function conversationEntryKey(entryID) return indexKey .. ":c:" .. entryID end
@@ -106,7 +105,7 @@ end
 function History.load(characterName)
     History.flush()
     current = nil
-    changed, removed, indexChanged, dirty, nextID = {}, {}, false, false, 1
+    changed, removed, indexChanged, nextID = {}, {}, false, 1
     indexKey = KEY_PREFIX .. characterName
     local stored = get(indexKey)
     if stored == nil then
@@ -136,7 +135,6 @@ end
 -- Writes the conversations and books that changed, then the index if it changed, then deletes
 -- the entries no longer listed (so the index never lists one that isn't there).
 local function save()
-    dirty = false
     if indexKey == nil then return end
     local failed = nil
     local function store(action)
@@ -159,15 +157,9 @@ local function save()
     if failed ~= nil then print("[read_later] could not save history: " .. tostring(failed)) end
 end
 
-function History.tick(dt)
-    if not dirty then return end
-    sinceChange = sinceChange + dt
-    if sinceChange >= SAVE_DELAY then save() end
-end
-
-function History.flush()
-    if dirty then save() end
-end
+saver = DelayedSave.new(save, SAVE_DELAY)
+History.tick = saver.tick
+History.flush = saver.flush
 
 -- A line added to the end of a conversation (which takes its title from the first named NPC), the
 -- oldest dropped past MAX_LINES_PER_CONVERSATION.
@@ -228,9 +220,6 @@ function History.bookKey(book)
     return book.title .. "\1" .. book.source
 end
 
--- Stores one page of a book, keyed by title, source and page number (more, source: see books above).
--- A book of that title read before its source was known takes this source. Returns true if anything
--- changed, and the book's key.
 -- A book title naming one part of a book ("Custodian's log page 2", "Behemoth Notes (Part 3)", any case):
 -- the title without it, the part's number, and the title as a format with "%d" for the number (for parts not
 -- read yet). Not a part: nil.
@@ -252,13 +241,15 @@ local function splitPart(title)
     end
     return nil
 end
-History._splitPart = splitPart -- for tests
 
 local function pageOrder(a, b)
     if (a.part or 0) ~= (b.part or 0) then return (a.part or 0) < (b.part or 0) end
     return a.number < b.number
 end
 
+-- Stores one page of a book, keyed by title, source and page number (more, source: see books above).
+-- A book of that title read before its source was known takes this source. Returns true if anything
+-- changed, and the book's key.
 function History.setBookPage(title, number, paragraphs, more, source)
     -- One part of a book: saved in the book under the title without the part (its parts are items of their own,
     -- so what each was read from doesn't keep them apart).
@@ -306,14 +297,22 @@ end
 
 -- A stored line was changed in place (a choice got its chosen option): its conversation is saved
 -- again. A line no longer in the history (its conversation deleted) has nothing to save.
+-- (looked for from the newest end: it's nearly always one of the last lines of the conversation going on)
+local function holds(conversation, line)
+    local lines = conversation.lines
+    for index = #lines, 1, -1 do
+        if lines[index] == line then return true end
+    end
+    return false
+end
+
+-- (from the newest conversation: nearly always the one going on)
 function History.touch(line)
     for index = #History.conversations, 1, -1 do
         local conversation = History.conversations[index]
-        for _, entry in ipairs(conversation.lines) do
-            if entry == line then
-                changedEntry(conversation)
-                return
-            end
+        if holds(conversation, line) then
+            changedEntry(conversation)
+            return
         end
     end
 end

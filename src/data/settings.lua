@@ -1,6 +1,8 @@
 -- The plugin's settings (fonts, colours, spacing, what's captured, window places and sizes), saved in
 -- PersistentDB. Shared by every character on this PC.
 
+local DelayedSave = require("src/data/delayed_save")
+
 local Settings = {}
 
 -- The most conversations kept: the history holds no more, and the "conversations kept" setting offers no
@@ -8,7 +10,7 @@ local Settings = {}
 Settings.KEEP_MAX = 200
 
 local KEY = "settings"
-local SAVE_DELAY = 3.0 -- seconds after the last change (also how long "conversations kept" takes to settle)
+local SAVE_DELAY = 3.0 -- seconds after the last change
 
 local function range(first, last)
     local sizes = {}
@@ -118,8 +120,6 @@ local COLOUR_KEYS = { "textColour", "accentColour", "playerColour", "messageColo
 
 Settings.values = {}
 
-local dirty = false
-local sinceChange = 0
 
 local function copy(value)
     if type(value) ~= "table" then return value end
@@ -143,12 +143,7 @@ end
 
 -- Loading and saving
 
--- "Old conversations to keep" as it applies to the history: the value last saved (Settings.settledKeep).
-local settledKeep = nil
-
 local function save()
-    dirty = false
-    settledKeep = Settings.values.conversationsKept
     local data = copy(Settings.values)
     for _, key in ipairs(COLOUR_KEYS) do data[key] = colourForSaving(Settings.values[key]) end
     local ok, err = pcall(function() PersistentDB:SetStructuredData(KEY, data) end)
@@ -168,7 +163,7 @@ local function applyRules(values)
 end
 
 -- Called after any setting changes (Settings.set, restoring the defaults), for whatever copies settings into
--- other modules (main.lua).
+-- other modules (main.lua): function(key), key being the setting changed, or nil when they all may have.
 Settings.onChanged = nil
 
 -- What's saved, over the defaults (a saved value of the wrong type ignored).
@@ -197,8 +192,11 @@ function Settings.load()
     values.nameSize = Settings.snapSize(Settings.nameFamily(), values.nameSize, values.nameSize, true)
         or values.nameSize
     applyRules(values)
-    settledKeep = values.conversationsKept
 end
+
+local saver = DelayedSave.new(save, SAVE_DELAY)
+Settings.tick = saver.tick
+Settings.flush = saver.flush
 
 -- Every setting back to its default (windows' places and sizes too), saved at once.
 -- keepReplace: "replace native dialogue UI" kept as it is (a dialogue box is up, so it can't change now).
@@ -209,34 +207,17 @@ function Settings.restoreDefaults(keepReplace)
     Settings.values = copy(DEFAULTS)
     for key, value in pairs(kept) do Settings.values[key] = value end
     applyRules(Settings.values)
-    save()
+    saver.mark()
+    saver.flush()
     if Settings.onChanged then Settings.onChanged() end
 end
 
--- A change, saved a moment later (so dragging a slider doesn't write every frame).
+-- A change, saved a moment later (DelayedSave), and given to whatever copies settings (Settings.onChanged).
 function Settings.set(key, value)
     Settings.values[key] = value
     if RULE_KEYS[key] then applyRules(Settings.values) end
-    dirty = true
-    sinceChange = 0
-    if Settings.onChanged then Settings.onChanged() end
-end
-
-function Settings.tick(dt)
-    if not dirty then return end
-    sinceChange = sinceChange + dt
-    if sinceChange >= SAVE_DELAY then save() end
-end
-
-function Settings.flush()
-    if dirty then save() end
-end
-
--- "Old conversations to keep" takes effect only once saved, SAVE_DELAY after the last change: typing 150
--- passes through 1 and 15, which would delete conversations for good. Returns the value the history is
--- pruned to.
-function Settings.settledKeep()
-    return settledKeep
+    saver.mark()
+    if Settings.onChanged then Settings.onChanged(key) end
 end
 
 -- Where windows start, and where they are left
@@ -251,14 +232,15 @@ function Settings.fitToScreen(x, y, width, height, screenWidth, screenHeight)
 end
 
 -- Remembers where a window (its root component) was moved or resized to, in the setting `key` (a
--- { x, y, width, height } table), when that differs from what's saved. Returns true if it was saved.
+-- { x, y, width, height } table), when that differs from what's saved.
 function Settings.trackWindow(key, root)
     local saved = Settings.values[key]
     if root.x == saved.x and root.y == saved.y and root.width == saved.width and root.height == saved.height then
-        return false
+        return
     end
-    Settings.set(key, { x = root.x, y = root.y, width = root.width, height = root.height })
-    return true
+    -- (saved, but not given to the other modules: none of them copies a window's place)
+    Settings.values[key] = { x = root.x, y = root.y, width = root.width, height = root.height }
+    saver.mark()
 end
 
 -- The reader: where it was left, or (never moved) in the middle of a screenWidth x screenHeight screen.
@@ -321,7 +303,7 @@ Settings.gameFont = fontByName
 
 -- The height of a line of text in a font (fontByName's), or nil.
 local function lineHeight(font)
-    if font == nil or font.config == nil then return nil end
+    if font == nil then return nil end
     local ok, height = pcall(function()
         return font.config:GetStringHeightAndLineCount("Ag", 1000, font.config.baseline, false, false, false)
     end)

@@ -16,13 +16,26 @@ Flow.__index = Flow
 -- most, gap in from the box's edge, space clear of the panel's top and bottom.
 Flow.ARROW = { ratio = 0.4, gap = 10, lines = 5, space = 8 }
 
+-- The continue arrow's width for a height.
+function Flow.arrowWidth(height)
+    return math.max(8, math.floor(height * Flow.ARROW.ratio))
+end
+
+-- TEMPORARY: logged once each, to see whether the fallbacks below are ever needed.
+local reportedOnce = {}
+local function reportOnce(tag, message)
+    if reportedOnce[tag] or not (State.Reader and State.Reader.debug) then return end
+    reportedOnce[tag] = true
+    State.Reader.debug.log(tag .. "|" .. message)
+end
+
 -- A flow on a page, from y = top. flow.background: the colour behind its text (0xRRGGBBAA), or nil for
 -- the window's own, which is dark.
 -- fitScrollbar: the right margin matches the left one, with room for the scrollbar only while it shows
 -- (Finish says when the page has to be laid out again for it). Otherwise the scrollbar's room is always kept.
 function Flow.new(page, top, fitScrollbar)
     return setmetatable({ page = page, top = top, components = {}, panels = {}, y = 0, background = nil,
-        fitScrollbar = fitScrollbar == true, scrollbar = false, narrow = 0,
+        fitScrollbar = fitScrollbar == true, scrollbar = false, narrow = 0, renders = 0,
         floating = setmetatable({}, { __mode = "k" }) }, Flow)
 end
 
@@ -46,10 +59,14 @@ local function needsShadow(colour, background)
     return background ~= nil and isLight(colour) and isLight(background)
 end
 
--- Destroys every component, newest first (so a tooltip goes before the component it is attached to).
-function Flow:Clear()
-    self.renders = (self.renders or 0) + 1 -- (drawn again: what's laid under it may have moved)
-    for index = #self.components, 1, -1 do self.components[index]:Destroy() end
+-- Destroys every component, newest first (so a tooltip goes before the component it is attached to), but those
+-- in keep ({ component -> true }, or nil): kept for the caller to place again.
+function Flow:Clear(keep)
+    self.renders = self.renders + 1 -- (drawn again: what's laid under it may have moved)
+    for index = #self.components, 1, -1 do
+        local component = self.components[index]
+        if not (keep and keep[component]) then component:Destroy() end
+    end
     self.components = {}
     self.panels = {} -- (the conversation panels drawn: addPanel)
     self.chevron = nil
@@ -83,7 +100,6 @@ end
 -- The corners each piece's triangles are fanned from: a see-through piece's from one (overlapping
 -- see-through triangles show darker), a solid one's from two, so there's no seam inside it.
 local FAN_ONCE = { 1 }
-local fanTwice = { 1, 0 } -- (the second corner set per piece: its middle one)
 
 -- A ">" drawn on a canvas to fill x, y, width, height, its point at the very right edge: the gold of the
 -- game's clickable arrows, shaded across, outlined in black. Clicks go through it (the game's continue
@@ -203,15 +219,8 @@ function Flow:Chevron(x, y, width, height)
             if #points >= 3 and bottomEdge < height then points = cut(points, 2, bottomEdge, false) end
             local n = #points
             if n >= 3 then
-                local corners = {}
-                for index, pt in ipairs(points) do
-                    corners[index] = { math.floor(pt[1] + 0.5), math.floor(pt[2] + 0.5) }
-                end
-                local fans = FAN_ONCE
-                if piece[3] then
-                    fanTwice[2] = n // 2 + 1
-                    fans = fanTwice
-                end
+                local corners = rounded(points)
+                local fans = piece[3] and { 1, n // 2 + 1 } or FAN_ONCE -- (a solid one's second: its middle corner)
                 for _, from in ipairs(fans) do
                     for k = 1, n - 2 do
                         local a = corners[from]
@@ -248,7 +257,10 @@ end
 -- the panel being drawn is kept in from the right.
 function Flow:Width()
     local width = self.page.root.width
-    if width <= 0 then width = 400 end -- (not laid out yet)
+    if width <= 0 then -- (not laid out yet)
+        reportOnce("WIDTH0", "a page was laid out before it had a width")
+        width = 400
+    end
     local reserve = SCROLLBAR_RESERVE
     if self.fitScrollbar then reserve = self.scrollbar and SCROLLBAR_WIDTH or 0 end
     return math.max(60, width - reserve - PAD * 2 - self.narrow)
@@ -267,6 +279,7 @@ function Flow.Measure(text, font, width, maxLines)
             end
             return h + 2
         end
+        reportOnce("MEASURELOG", "a font's height measure failed: " .. tostring(h))
     end
     return (font.size + 8) * (maxLines or 1)
 end
@@ -277,25 +290,29 @@ function Flow.TextWidth(text, font)
     if config ~= nil then
         local ok, width = pcall(config.GetStringWidth, config, text, false)
         if ok then return width end
+        reportOnce("MEASURELOG", "a font's width measure failed: " .. tostring(width))
     end
     return #text * math.ceil(font.size * 0.55)
 end
 
 -- Width of the longest line of text wrapped (at spaces) to width in font.
+-- Each word measured once and the lines added up from them (a space between words), rather than measuring every
+-- growing line again.
 function Flow.WrappedWidth(text, font, width)
     local whole = Flow.TextWidth(text, font)
     if whole <= width then return whole end
+    local space = Flow.TextWidth(" ", font)
     local longest, line = 0, nil
     for word in text:gmatch("%S+") do
-        local candidate = line and (line .. " " .. word) or word
-        if line ~= nil and Flow.TextWidth(candidate, font) > width then
-            longest = math.max(longest, Flow.TextWidth(line, font))
-            line = word
+        local wordWidth = Flow.TextWidth(word, font)
+        if line ~= nil and line + space + wordWidth > width then
+            longest = math.max(longest, line)
+            line = wordWidth
         else
-            line = candidate
+            line = line and (line + space + wordWidth) or wordWidth
         end
     end
-    if line ~= nil then longest = math.max(longest, Flow.TextWidth(line, font)) end
+    if line ~= nil then longest = math.max(longest, line) end
     return math.min(longest, width)
 end
 
@@ -337,12 +354,10 @@ function Flow:Button(text, onClick)
     return button
 end
 
--- A PrettyUI tooltip on target: a floating panel shown while the mouse is over it, or nil if PrettyUI
--- made none.
+-- A PrettyUI tooltip on target: a floating panel shown while the mouse is over it.
 function Flow:Tooltip(target, text)
     local tooltip = State.PrettyUI.Tooltip.attach(target, self.page.content,
         { text = text, maxWidth = TOOLTIP_WIDTH, placement = "left" })
-    if tooltip == nil then return nil end
     self.floating[tooltip] = true
     self.components[#self.components + 1] = tooltip
     return tooltip
@@ -359,6 +374,25 @@ function Flow:Finish()
     if scrollbar == self.scrollbar then return false end
     self.scrollbar = scrollbar
     return true
+end
+
+-- Whether a page's view is at its top, and at its bottom (within a few units).
+function Flow.scrollState(page)
+    local scroll = page._scroll
+    local maxScroll = math.max(0, scroll.scrollHeight - scroll.height)
+    return scroll.scrollY <= 4, scroll.scrollY >= maxScroll - 4
+end
+
+-- Scrolls to the flow's new end, or to follow.position (flow.follow = { toBottom, position }), on the frame after
+-- it's laid out (once the scroll area has taken the new content height). Seen in game: that one frame's scroll
+-- always got there, for new lines, a window opened and a book opened where it was left alike.
+function Flow:ApplyFollow()
+    local follow = self.follow
+    if follow == nil then return end
+    self.follow = nil
+    local page = self.page
+    State.refreshScroll(page)
+    page:SetScrollPosition(follow.position or (follow.toBottom and math.maxinteger or 0))
 end
 
 return Flow

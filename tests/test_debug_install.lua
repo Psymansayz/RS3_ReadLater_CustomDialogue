@@ -30,8 +30,7 @@ print = realPrint
 -- Every module's hooks set.
 assert(type(modules.Capture.debug.log) == "function" and type(modules.Capture.debug.layout) == "function",
     "capture's hooks")
-assert(type(modules.OptionButtons.debug.log) == "function" and type(modules.OptionButtons.debug.dump) == "function"
-    and modules.OptionButtons.debug.showMoved == false, "the option buttons' hooks")
+assert(type(modules.OptionButtons.debug.log) == "function" and modules.OptionButtons.debug.showMoved == false, "the option buttons' hooks")
 assert(type(modules.ChatHeads.debug.log) == "function", "the chat heads' log")
 assert(type(modules.Reader.debug.log) == "function" and type(modules.Reader.debug.settings) == "function", "the reader's hooks")
 subscribed["read_later_interface_log"] = nil -- (the TEMPORARY interface log: always on)

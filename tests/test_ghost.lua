@@ -25,8 +25,8 @@ function win:SetRespectInterfaceLock(on)
 end
 function win:Show() self.root.hidden = false self.titleDrag.hidden = false end
 local heads = c({ hidden = false, clickthrough = true }) -- a head inside the content: left alone
+win.nativeTransparency = true -- (made with useNativeTransparency: the game's transparency, PrettyUI's own)
 W.attach(win)
-assert(win.nativeTransparency == true, "follows the game's transparency (PrettyUI's own)")
 W.setOpaque(win, true)
 assert(win.nativeTransparency == false, "kept opaque")
 W.setOpaque(win, false)

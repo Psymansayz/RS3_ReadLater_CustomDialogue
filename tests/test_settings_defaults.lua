@@ -101,7 +101,7 @@ assert(v.family == 1 and v.nameFamily == 7, "unlisted fonts: the defaults")
 assert(Settings.family().id == 1 and Settings.nameFamily().id == 7, "their families")
 assert(math.type(v.size) == "integer" and v.size == 16 and math.type(v.conversationsKept) == "integer", "integers")
 assert(v.paragraphGap == 2.5, "a real fraction kept")
-assert(Settings.settledKeep() == 150, "conversations kept: settled at what was loaded")
+assert(v.conversationsKept == 150, "conversations kept: as saved")
 
 -- Fonts: an unknown id.Font name reads -1 in the game, so it isn't taken for a font. Noto Sans 20 is
 -- missing here: the nearest size the game has is used instead.

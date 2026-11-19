@@ -2,15 +2,15 @@
 
 local TextClean = {}
 
--- Non-breaking spaces: the player's name comes with the UTF-8 pair, other text with the single Latin-1 byte.
-local NBSP_UTF8 = "\194\160"
-local NBSP_LATIN1 = "\160"
+-- Non-breaking spaces: the player's name comes with the UTF-8 pair, other text with the single Latin-1 byte (one
+-- pattern for both: the pair's first byte optional).
+local NBSP = "\194?\160"
 
 -- The cleaning plain and markup share: non-breaking spaces and line breaks made spaces (<br> too, so the
 -- text can rewrap), every tag dropped, runs of spaces collapsed and ends trimmed. The game's <lt> and <gt>
 -- escapes are left as the bytes 4 and 5, and with keepColour its colour tags as 1 rrggbb 2 and 3.
 local function clean(text, keepColour)
-    text = text:gsub(NBSP_UTF8, " "):gsub(NBSP_LATIN1, " ")
+    text = text:gsub(NBSP, " ")
     text = text:gsub("<[bB][rR] */?>", " ")
     if keepColour then
         text = text:gsub("<[cC][oO][lL]=(%x%x%x%x%x%x)>", "\1%1\2")
@@ -20,7 +20,7 @@ local function clean(text, keepColour)
     text = text:gsub("<[^>]*>", "")
     -- On some locales %s also matches Latin-1 letters, so the whitespace is spelt out.
     text = text:gsub("[ \t\r\n]+", " ")
-    return (text:gsub("^ ", ""):gsub(" $", ""))
+    return (text:match("^ ?(.-) ?$")) -- (one space at most at each end, after the collapse)
 end
 
 -- Tags removed, the game's <lt> and <gt> escapes made < and >.

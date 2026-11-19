@@ -11,7 +11,8 @@ local function comp(t, parent)
   c.IterateDynamicComponents = function() end
   c.Subscribe = function() end
   c.Unsubscribe = function() end
-  return setmetatable(c, { __index = function(self, k)
+  -- (as in game, == on two components can't be trusted: here it says any two are equal)
+  return setmetatable(c, { __eq = function() return true end, __index = function(self, k)
     if k == "xyGlobal" then local p = self.parent and self.parent.xyGlobal or { x = 0, y = 0 }
       return { x = p.x + self.position.x, y = p.y + self.position.y } end
     if k == "x" then return self.position.x end
@@ -36,17 +37,14 @@ local line = { options = { "Yes", "No" } }
 B.begin(1188, line)
 local window = { x = 1000, y = 200, width = 300, height = 400 }
 local rects = { [1] = { x = 1020, y = 300, width = 40, height = 20 }, [2] = { x = 1020, y = 320, width = 40, height = 20 } }
+B.showing(1188, false, "options")
+B.cover(window) -- (as the reader does: the chat area under the window first)
 assert(not B.placeAll(rects, window), "not yet: option 2 has no button")
-assert(box.xyGlobal.x == 300, "nothing moved")
+assert(statics[8].position.y == 0, "no button moved")
 -- The box finishes its layout.
 statics[13] = comp({ staticID = 13, type = 20, x = 0, y = 20, width = 300, height = 18 }, box)
 statics[33].position = { x = 10, y = 22 }
--- Looked for again once per capture poll, not every frame.
-local reads = 0
-local get = ui.Interfaces.GetComponent
-function ui.Interfaces:GetComponent(i, s) reads = reads + 1 return get(self, i, s) end
-assert(not B.placeAll(rects, window) and reads == 0, "no new search until capture polls again")
-B.showing(1188, false, "Yes\nNo")
+-- Looked for again the next frame.
 assert(B.placeAll(rects, window), "placed once complete")
 assert(statics[13].xyGlobal.y == 320 and statics[8].xyGlobal.y == 300)
 B.finish()

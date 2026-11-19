@@ -39,7 +39,7 @@ local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
     -- (as if capture read the box every frame: the game's box laid under the window every frame)
-    pollCount = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
+    boxRevision = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
@@ -53,12 +53,18 @@ local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
     onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
+    -- (as WindowStyle: fn run as PrettyUI lays the window out, shown, moved or resized)
+    onLaidOut = function(window, fn)
+        local sync = window._SyncOverlays
+        window._SyncOverlays = function(self, hidden) sync(self, hidden) if not hidden then fn() end end
+    end,
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
     setCloseHidden = function(window, on) window.closeHidden = on end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
+    TITLE_BAR = 32, BORDER = 8, CORNER = 16, TITLE_LEFT = 28, TITLE_INNER = 64, TITLE_RIGHT = 64, TITLE_CLOSED_INNER = 100,
     MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
 }
 
@@ -79,15 +85,16 @@ local function window(parent, o)
     w._scroll = { root = comp(w.root), viewport = comp(w.root), content = w.content, scrollY = 0, scrollHeight = 0, height = 100,
         Refresh = function() end }
     w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
-    w.Show = function(self) self.root.hidden = false end
+    w.Show = function(self) self.root.hidden = false self:_SyncOverlays(false) end
     w.Hide = function(self) self.root.hidden = true end
     w.SetContentHeight = function() end
     w.SetScrollPosition = function() end
     w._SyncOverlays = function() end
     w.SetSize = function(self, width, height)
         self.root.width, self.root.height = math.max(width, self.minWidth), math.max(height, self.minHeight)
+        self:_SyncOverlays(false)
     end
-    w.Destroy = function(self) self.destroyed = true end
+    w.Destroy = function(self) self:_SyncOverlays(false) self.destroyed = true end -- (as PrettyUI: a drag stopped)
     windows[#windows + 1] = w
     return w
 end
@@ -103,6 +110,9 @@ local function page()
     local p = { root = comp(nil), content = comp(nil) }
     p._scroll = { root = p.root, viewport = comp(nil), content = p.content, scrollY = 0, scrollHeight = 0, height = 100, Refresh = function() end }
     p.SetContentHeight = function() end
+    -- (as PrettyUI configures a page when it's made: its layout, and its content width, here its root's)
+    p._flowLayout = { paddingLeft = 14, paddingRight = 14, startY = 0 }
+    setmetatable(p, { __index = function(self, key) if key == "contentWidth" then return self.root.width end end })
     p.SetScrollPosition = function() end
     p.AddTitle = function() return control() end
     p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
@@ -151,7 +161,7 @@ local function page()
     end
     p.AddSlider = function(_, o)
         local s = control()
-        s.min, s.max, s.value, s.options = o.min, o.max, o.value, o
+        s.min, s.max, s.value, s.options, s.disabled = o.min, o.max, o.value, o, o.disabled == true
         s.SetValue = function(self, value) self.value = math.max(self.min, math.min(self.max, value)) end
         s.SetDisabled = function(self, d) self.disabled = d end
         assert(o.max > o.min, "a slider needs max > min")
@@ -161,7 +171,7 @@ local function page()
     return p
 end
 local pages = { page(), page(), page() }
-local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = function() return 200 end }, Tooltip = { attach = function() return nil end },
+local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = function() return 200 end }, Tooltip = { attach = function() return { Destroy = function() end } end },
     -- (the search bar: a text field and the glass)
     TextField = { new = function(parent, o)
         local f = { root = comp(parent), o = o, text = o.text or "" }
@@ -194,6 +204,16 @@ for _ = 1, 3 do Reader.tick(0.5) end
 -- combos[1]: books; [2] text font; [3] names font. sliders[1] text size, [2] names size.
 local textCombo, nameCombo = combos[2], combos[3]
 local textSlider, nameSlider = sliders[1], sliders[2]
+-- A font changed: the Settings page made again on the next frame (its sliders made with the new range); the new
+-- page's text and names menus and sliders picked up (made first on it, in that order).
+local function changeFont(combo, entryID)
+    local slidersBefore, combosBefore = #sliders, #combos
+    combo.options.onChange(combo, entryID, nil, ui.SelectionChangeEvent.SELECTED)
+    Reader.tick(0.05)
+    assert(#sliders > slidersBefore, "the page made again")
+    textCombo, nameCombo = combos[combosBefore + 1], combos[combosBefore + 2]
+    textSlider, nameSlider = sliders[slidersBefore + 1], sliders[slidersBefore + 2]
+end
 assert(textSlider.min == 9 and textSlider.max == 50, "Noto Sans: 9 to 50 (" .. textSlider.min .. "-" .. textSlider.max .. ")")
 assert(nameSlider.min == 10 and nameSlider.max == 50, "names: Noto Sans Bold, 10 to 50 (" .. nameSlider.min .. "-" .. nameSlider.max .. ")")
 assert(textCombo.selected == 1 and nameCombo.selected == 3, "the saved fonts selected: Noto Sans, Noto Sans Bold")
@@ -220,14 +240,14 @@ assert(Settings.values.nameSize == 30 and Settings.values.size == 20, "names siz
 assert(Settings.nameFont().size == 30 and Settings.font(false).size == 20, "fonts follow")
 
 -- A text font with a smaller range: the slider and the size come within it.
-textCombo.options.onChange(textCombo, 5, nil, ui.SelectionChangeEvent.SELECTED) -- Verdana: 11-15
+changeFont(textCombo, 5) -- Verdana: 11-15
 assert(Settings.values.family == 5 and textSlider.min == 11 and textSlider.max == 15, "Verdana's range")
 assert(Settings.values.size == 15 and textSlider.value == 15, "20 pulled in to 15")
 -- The names' font is its own: the text's change leaves it (and its size) as it was.
 assert(Settings.values.nameFamily == 3 and nameSlider.min == 10 and nameSlider.max == 50 and Settings.values.nameSize == 30,
     "names left alone")
 -- A one-size font: its slider can't move.
-nameCombo.options.onChange(nameCombo, 8, nil, ui.SelectionChangeEvent.SELECTED) -- Museo Sans Heavy Italic: 15
+changeFont(nameCombo, 8) -- Museo Sans Heavy Italic: 15
 assert(nameSlider.disabled == true and Settings.values.nameSize == 15, "one size: slider off")
 for i = #texts, 1, -1 do -- (the newest: the Settings page may have been made again)
     local t = texts[i]
@@ -236,7 +256,7 @@ for i = #texts, 1, -1 do -- (the newest: the Settings page may have been made ag
         break
     end
 end
-nameCombo.options.onChange(nameCombo, 7, nil, ui.SelectionChangeEvent.SELECTED) -- Cinzel 12-90
+changeFont(nameCombo, 7) -- Cinzel 12-90
 assert(nameSlider.disabled == false and nameSlider.min == 12 and nameSlider.max == 90, "Cinzel 12-90")
 assert(Settings.values.nameSize == 15, "15: a Cinzel size, kept")
 -- + and -: the next size Cinzel has (12 13 15 18 35 48 72 90), as PrettyUI's buttons do it (value + 1).
@@ -266,14 +286,17 @@ nameSlider.value = 50 nameSlider.options.onChange(nameSlider, 50)
 assert(Settings.values.nameSize == 48, "dragged to 50: 48")
 nameSlider.dragStart = nil
 -- A font without the size: moved to its nearest.
-textCombo.options.onChange(textCombo, 6, nil, ui.SelectionChangeEvent.SELECTED) -- Palatino: 14, 18
+changeFont(textCombo, 6) -- Palatino: 14, 18
 assert(Settings.values.size == 14 and textSlider.value == 14, "15 in Palatino: 14, got " .. Settings.values.size)
 press(textSlider, 1)
 assert(Settings.values.size == 18, "+ from 14: 18")
 press(textSlider, -1)
 assert(Settings.values.size == 14, "- from 18: 14")
 -- A menu entry's sizes end clear of the menu's arrow and its open list's scrollbar: 68 in from the right.
-local entry = Reader.menuEntry("Noto Sans", Settings.FAMILIES[1], 300)
+local Flow = require("src/ui/flow")
+local menuEntry = require("tests/locals")(require("src/ui/settings_page"), "menuEntry")
+local menuFont = Settings.gameFont("MUSEO_SANS_15PT_REGULAR")
+local entry = menuEntry("Noto Sans", Settings.FAMILIES[1], 300, menuFont, Flow.TextWidth(" ", menuFont))
 local used = #entry * 7 -- (these mocks' font: 7 a character)
 assert(used <= 300 - 68 and used > 300 - 68 - 7, ("the sizes end 68 in from the right: %d of 300"):format(used))
 print("ok")

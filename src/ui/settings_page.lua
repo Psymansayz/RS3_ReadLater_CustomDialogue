@@ -39,40 +39,23 @@ end
 local MENU_FONT = "MUSEO_SANS_15PT_REGULAR" -- PrettyUI's combo box font
 local MENU_INSIDE = 16 + 28 + 24 -- the menu's text margins, its arrow, and its open list's scrollbar (with a gap)
 
--- font: the menu's (Settings.gameFont(MENU_FONT)); space: the width of a space in it.
+-- font: the menu's (Settings.gameFont(MENU_FONT): the game's own default, always there); space: the width of a
+-- space in it.
 local function menuEntry(label, family, width, font, space)
     local range = rangeText(family)
-    local spaces = 2
-    if font ~= nil then
-        local gap = width - MENU_INSIDE - Flow.TextWidth(label, font) - Flow.TextWidth(range, font)
-        spaces = math.max(2, math.floor(gap / space))
-    end
-    return label .. string.rep(" ", spaces) .. range
+    local gap = width - MENU_INSIDE - Flow.TextWidth(label, font) - Flow.TextWidth(range, font)
+    return label .. string.rep(" ", math.max(2, math.floor(gap / space))) .. range
 end
 
 -- Every font's menu entry, for a menu `width` wide.
 local function menuEntries(width)
     local font = Settings.gameFont(MENU_FONT)
-    local space = font and Flow.TextWidth(" ", font)
+    local space = Flow.TextWidth(" ", font)
     local list = {}
     for _, family in ipairs(Settings.FAMILIES) do
         list[#list + 1] = { label = menuEntry(family.label, family, width, font, space), id = family.id }
     end
     return list
-end
-
-Reader.menuEntry = function(label, family, width) -- for tests
-    local font = Settings.gameFont(MENU_FONT)
-    return menuEntry(label, family, width, font, font and Flow.TextWidth(" ", font))
-end
-
--- Workaround: PrettyUI's sliders take their range only when made; so a slider's range is set on its parts
--- after it's made. A font with one size gets a slider that can't be moved.
-local function setSliderRange(slider, low, high, value)
-    slider.min, slider.max = low, math.max(high, low + 1) -- (a slider needs some range)
-    slider._valueLaidOut = false
-    slider:SetValue(value, false)
-    slider:SetDisabled(high <= low)
 end
 
 -- A confirmation (PrettyUI's Confirm window) before onConfirm runs; confirmLabel: the confirming button's
@@ -128,11 +111,16 @@ local function accentLabel(npcColours)
     return npcColours and "Headings and book titles" or "NPC names, headings, and book titles"
 end
 
--- A line of text on the page given new words, as wide as they need (the game's font measure is the boundary).
+-- A line of text on the page (PrettyUI's body font, Museo Sans 15) given new words, as wide as they need.
 local function relabel(text, words)
     text.content = words
-    local ok, width = pcall(function() return config.Font.FromID(text.font):GetStringWidth(words, false) end)
-    if ok and width ~= nil then text:SetWidth(width + 4) end -- (PrettyUI's own margin for a line's width)
+    text:SetWidth(Flow.TextWidth(words, Settings.gameFont(MENU_FONT)) + 4) -- (PrettyUI's own margin for a line)
+end
+
+-- A group of checkboxes' change: the setting it names set, and everything drawn again.
+local function setAndRender(_, _, changedValue, on)
+    Settings.set(changedValue, on)
+    State.requestRenderAll()
 end
 
 local function buildSettings(page)
@@ -146,20 +134,20 @@ local function buildSettings(page)
     -- Workaround: PrettyUI's checkbox rows are one line (22 high), cut off when the page is narrow; so
     -- each row is made as tall as its label wrapped to the room there is, measured in the checkbox's font.
     local ROW, LABEL_X, INFO_ROOM = 22, 22, 28 -- (PrettyUI's row and label inset; the "i" and its gap)
-    local museo = Settings.gameFont("MUSEO_SANS_15PT_REGULAR")
-    local checkFont = museo and { id = museo.id, config = museo.config, size = 15 }
+    local museo = Settings.gameFont(MENU_FONT)
+    local checkFont = { id = museo.id, config = museo.config, size = 15 }
+    -- (PrettyUI configures every page's layout, and sets its content width, when the page is made)
     local function room()
         local layout = page._flowLayout
-        local width = page.contentWidth or page.root.width
-        return width - ((layout and layout.paddingLeft) or 14) - ((layout and layout.paddingRight) or 14)
+        return page.contentWidth - layout.paddingLeft - layout.paddingRight
+    end
+    if Reader.debug and room() <= 0 then -- TEMPORARY: whether a page is ever built with no room yet
+        Reader.debug.log("ROOMLOG|the Settings page was built with no room: " .. room())
     end
     local function rowHeights(items, width)
         local heights, total = {}, 0
         for index, item in ipairs(items) do
-            local height = ROW
-            if checkFont ~= nil then
-                height = math.max(ROW, Flow.Measure(item.text, checkFont, math.max(1, width - LABEL_X)))
-            end
+            local height = math.max(ROW, Flow.Measure(item.text, checkFont, math.max(1, width - LABEL_X)))
             heights[index], total = height, total + height
         end
         return heights, total
@@ -226,24 +214,12 @@ local function buildSettings(page)
         -- dialogue box's: Noto Sans, and Cinzel). Each size slider goes from the smallest to the biggest size its
         -- font comes in, and each menu lists every font's sizes.
         local pickers = {}
-        -- After a font change: its size kept inside the new font's range, its slider and note set to match.
-        -- (A saved size is already one its font has: Settings.load.)
-        local function refreshSize(picker)
-            local family = picker.family()
-            local low, high = Settings.sizeRange(family)
-            local current = Settings.values[picker.sizeKey]
-            local size = Settings.snapSize(family, current, current, true)
-            if size ~= current then Settings.set(picker.sizeKey, size) end
-            setSliderRange(picker.slider, low, high, size)
-            picker.note.content = sizeNote(picker.names)
-        end
         -- The menus' entries, their sizes pushed right to fit the menus' width.
+        -- (both menus are as wide as the page: their entries worked out once)
         local function relabelMenus()
-            for _, picker in ipairs(pickers) do
-                picker.combo:SetEntries(menuEntries(picker.combo.root.width), Settings.values[picker.key])
-            end
+            local entries = menuEntries(pickers[1].combo.root.width)
+            for _, picker in ipairs(pickers) do picker.combo:SetEntries(entries, Settings.values[picker.key]) end
         end
-        State.settingsControls.refreshFonts = relabelMenus
         local function fontPicker(label, key, sizeKey, names)
             local picker = { key = key, sizeKey = sizeKey, names = names,
                 family = names and Settings.nameFamily or Settings.family }
@@ -253,8 +229,13 @@ local function buildSettings(page)
                 entries = {},
                 onChange = function(_, entryID, _, eventType)
                     if not isSelected(eventType) or entryID == Settings.values[key] then return end
-                    Settings.set(key, entryID)
-                    refreshSize(picker)
+                    -- Its size kept to one the new font has; the page made again (on the next frame) so its
+                    -- slider is made with the new font's range (a PrettyUI slider takes its range when made).
+                    -- (the font and its size one change: saved and told together, by the size's Settings.set)
+                    Settings.values[key] = entryID
+                    local current = Settings.values[sizeKey]
+                    Settings.set(sizeKey, Settings.snapSize(picker.family(), current, current, true) or current)
+                    sections.pending = true
                     State.requestRenderAll()
                 end,
             })
@@ -262,7 +243,8 @@ local function buildSettings(page)
             local low, high = Settings.sizeRange(picker.family())
             picker.slider = page:AddSlider({
                 min = low,
-                max = math.max(high, low + 1),
+                max = math.max(high, low + 1), -- (a slider needs some range)
+                disabled = high <= low, -- (a font in one size)
                 step = 1,
                 value = values[sizeKey],
                 -- Only sizes the font has: + and - go to the next one, a click or drag to the nearest.
@@ -369,7 +351,7 @@ local function buildSettings(page)
             end,
         }, "Shown even with nobody talking, so you can move and resize the panels where you want them. "
             .. "Closing a panel with its X disables this setting.")
-        -- (The panels follow it as it's dragged: ChatHeads reads it each frame.)
+        -- (The panels follow it as it's dragged: each step is a setting change, ChatHeads.settingsChanged.)
         local transparencyText = function(value)
             return "Chat head panel transparency: " .. value .. "%"
                 .. (value >= 100 and " (only the heads show, unless always shown)" or "")
@@ -464,10 +446,7 @@ local function buildSettings(page)
             end
             checkbox({ { text = kind.text, value = kind.value, selected = selected } }, {
                 disabled = locked,
-                onChange = function(_, _, changedValue, on)
-                    Settings.set(changedValue, on)
-                    State.requestRenderAll()
-                end,
+                onChange = setAndRender,
             }, explanation)
         end
         page:AddTitle("Shown on the Dialogue tab")
@@ -476,17 +455,14 @@ local function buildSettings(page)
             { text = "Narration", value = "showNarration", selected = values.showNarration },
             { text = "Chatbox dialogue", value = "showChatbox", selected = values.showChatbox },
         }, {
-            onChange = function(_, _, changedValue, on)
-                Settings.set(changedValue, on)
-                State.requestRenderAll()
-            end,
+            onChange = setAndRender,
         }, "Which kinds of saved conversation the Dialogue tab shows. Hidden ones are still saved, and searching "
             .. "finds them.")
         page:AddTitle("History")
         settingCheckbox("Newest at the top", "newestOnTop", values.newestOnTop,
             "Reverses the order of the saved dialogue transcripts: the newest conversations (and lines) at the top "
             .. "instead of the bottom.", function()
-                State.firstDialogueRender = true -- jump to where the new things now are
+                State.pendingView = { stick = true } -- jump to where the new things now are
                 State.requestRenderAll()
             end)
         -- How many finished conversations are kept: 0 to 200 (as many as the history holds), typed in a text
@@ -574,16 +550,16 @@ local function rebuildSettings()
     local page = State.pages.settings
     if page == nil then return end
     local scrollY = page.scrollY
+    -- (as PrettyUI's own Layout.destroyManaged, which it doesn't expose; the page is only made again while it's
+    -- there, so its interface is loaded)
     local entries = page._managedFlowEntries or {}
     page._destroyingManagedFlow = true
     for index = #entries, 1, -1 do entries[index].component:Destroy() end
     page._destroyingManagedFlow = nil
     page._managedFlowEntries = {}
     local layout = page._flowLayout
-    if layout ~= nil then
-        layout.nextY, layout.row, layout.hasItems = layout.startY, nil, false
-        page:SetContentHeight(layout.minimumContentHeight or 0)
-    end
+    layout.nextY, layout.row, layout.hasItems = layout.startY, nil, false
+    page:SetContentHeight(layout.minimumContentHeight or 0)
     buildSettings(page)
     State.refreshScroll(page)
     page:SetScrollPosition(scrollY)
@@ -592,6 +568,21 @@ end
 SettingsPage.buildSettings = buildSettings
 SettingsPage.isSelected = isSelected
 SettingsPage.rebuildSettings = rebuildSettings
+
+-- Every frame (Reader.tick): the page made again when a category is opened or closed (not from inside its
+-- header's click), or once the reader stops being resized (its labels re-wrapped), but only when its tab is
+-- the one shown (sections.rewrap waits till then).
+function SettingsPage.tick(dt)
+    if sections.rewrapIn ~= nil then
+        sections.rewrapIn = sections.rewrapIn - dt
+        if sections.rewrapIn <= 0 then sections.rewrapIn, sections.rewrap = nil, true end
+    end
+    if sections.rewrap and State.openTabKey == "settings" then sections.rewrap, sections.pending = false, true end
+    if sections.pending then
+        sections.pending = false
+        rebuildSettings()
+    end
+end
 SettingsPage.sections = sections
 
 return SettingsPage

@@ -1,5 +1,6 @@
 -- "Show the current dialogue in its own window": a window holding only the dialogue box on screen,
--- titled with its speaker, which takes the reader's place over the game's dialogue box.
+-- titled with its speaker, which takes the reader's place over the game's dialogue box. Shown while one of the
+-- game's dialogue boxes is on screen (and WindowStyle.HIDE_DELAY after), or always with "always show" on.
 
 local History = require("src/data/history")
 local Settings = require("src/data/settings")
@@ -14,19 +15,14 @@ local TITLE_BAR = State.TITLE_BAR
 
 local ActiveWindow = {}
 
--- The current dialogue's own window ("show the current dialogue in its own window")
-
--- Shown while one of the game's dialogue boxes is on screen (and WindowStyle.HIDE_DELAY after), or
--- always with "always show" on.
 local ACTIVE_TITLE = "Dialogue" -- with nobody named speaking
+
+local windowChanged -- (below: it lays out with the title bar)
 
 -- The conversation it shows: the one in progress, if it's from the game's dialogue boxes (a
 -- chatbox scene isn't).
 local function activeConversation()
-    local conversation = History.currentConversation()
-    if conversation == nil then return nil end
-    if not Reader.conversationInProgress() then return nil end
-    return conversation
+    return Reader.conversationInProgress() and History.currentConversation() or nil
 end
 
 -- The backdrop's colour, always fully opaque (whatever the interface transparency setting or the colour
@@ -52,6 +48,7 @@ local function createActive()
         resizable = true,
         scrollable = true,
         hideCloseButton = true,
+        useNativeTransparency = true,
     })
     if not ok then
         print("[read_later] could not open the current dialogue window: " .. tostring(window))
@@ -73,6 +70,10 @@ local function createActive()
     window.background.hidden = true
     State.active.flow = Flow.new(State.pageOver(window), PAD)
     WindowStyle.attach(window)
+    -- PrettyUI lays a window's overlays out whenever it's shown, moved or resized (Window:_SyncOverlays), and
+    -- sets the title drag area back to 32 high at those same moments: so the drag area is registered as one, and
+    -- what follows the window's place and size runs then, not every frame.
+    window:_RegisterOverlay(window.titleDrag, nil, function() windowChanged(window) end)
     State.active.shown, State.active.title = false, ACTIVE_TITLE -- (showActive shows it and starts its flow)
     return true
 end
@@ -113,8 +114,8 @@ local function boxTitle(conversation, line)
 end
 
 local ACTIVE_TITLE_COLOUR = 0xF4E4B8FF -- PrettyUI's window title colour
-local WINDOW_BORDER, WINDOW_CORNER = 8, 16
-local TITLE_LEFT, TITLE_INNER = 28, 64
+local WINDOW_BORDER, WINDOW_CORNER = WindowStyle.BORDER, WindowStyle.CORNER
+local TITLE_LEFT, TITLE_INNER = WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER
 local TITLE_TEXT_X, TITLE_TEXT_Y, TITLE_TEXT_NARROWER = 12, 2, 48
 local TITLE_PAD = 4 -- space above and below a title taller than the bar
 local BACKDROP_UNDER_TITLE = 8 -- how far the coloured background goes up behind the title bar
@@ -122,8 +123,8 @@ local BACKDROP_UNDER_TITLE = 8 -- how far the coloured background goes up behind
 -- The title bar grows to fit the title: the names' font at their size, on as many lines as it takes
 -- at the window's width, and everything below it moved down to match.
 -- Workaround: PrettyUI lays its title bar out 32 high once, so its parts are placed again here. It sets
--- its drag area back to 32 high after some moves and resizes, so that is put right every frame
--- (keepDragArea).
+-- its drag area back to 32 high after some moves and resizes, so that is put right as it lays the window out
+-- (windowChanged, keepDragArea).
 local function headerHeight(title, font)
     local width = math.max(20, State.active.window.root.width - TITLE_TEXT_NARROWER)
     return math.max(TITLE_BAR, Flow.Measure(title, font, width) + TITLE_PAD * 2)
@@ -132,45 +133,61 @@ end
 local function keepDragArea(window)
     local height = State.active.header or TITLE_BAR
     local drag = window.titleDrag
-    if drag == nil or window.dragFeedback ~= nil then return end -- (while dragging it covers the screen)
+    if window.dragFeedback ~= nil then return end -- (while dragging it covers the screen)
     local width = window.root.width -- (no close button to stop short of)
     if drag.height ~= height or drag.width ~= width then drag:SetSize(width, height) end
+end
+
+-- The window shown, moved or resized (its title drag area's overlay layout): the whole of a taller title bar
+-- drags it, its place is saved, and a new size rewraps it and refills its panel to the new height.
+windowChanged = function(window)
+    -- (an old window being replaced can still be laid out by PrettyUI: only the current one counts)
+    if window ~= State.active.window then return end
+    keepDragArea(window)
+    Settings.trackWindow("activeWindow", window.root)
+    local width, height = window.root.width, window.root.height
+    if width ~= State.active.width or height ~= State.active.height then
+        State.active.width, State.active.height = width, height
+        State.refreshScroll(State.active.flow.page)
+        State.pending.active = true
+    end
 end
 
 -- Workaround: PrettyUI's title bar is one 32-high strip, so stretched taller its edges would stretch
 -- too; it is drawn in three bands instead, each keeping its edges as thick as PrettyUI's: the artwork's
 -- top half (its top edge) at the top, its bottom half (its bottom edge) at the bottom, and between them
 -- a few of its middle rows stretched to fill. Each band is a layer showing part of full-size copies of
--- the bar's pieces (a layer clips what's inside it); PrettyUI's own pieces are hidden. With no close
--- button there's no frame for one either: PrettyUI's right end (64 wide, drawn with the button's frame)
--- is replaced by the left end mirrored, the middle widened to meet it.
+-- the bar's pieces (a layer clips what's inside it), as PrettyUI lays them out for a window without a close
+-- button (its sprites, flips and tiling copied); PrettyUI's own pieces are hidden.
 local TITLE_EDGE = TITLE_BAR / 2
 local MIDDLE_ROWS = 2 -- how many of the artwork's middle rows the middle band stretches
 local BANDS = { "top", "middle", "bottom" }
 
+local TITLE_RIGHT, TITLE_CLOSED_INNER = WindowStyle.TITLE_RIGHT, WindowStyle.TITLE_CLOSED_INNER
 local function titlePieces(window)
     return {
         { sprite = window.titleLeft, x = 0, width = TITLE_LEFT },
         { sprite = window.titleCentreLeft, x = TITLE_LEFT, width = TITLE_INNER },
-        { sprite = window.titleCentre, x = TITLE_LEFT + TITLE_INNER, width = -(TITLE_LEFT * 2 + TITLE_INNER * 2),
-            widthAnchor = 1.0, tiled = true },
-        { sprite = window.titleCentreRight, x = -(TITLE_LEFT + TITLE_INNER), xAnchor = 1.0, width = TITLE_INNER },
-        { sprite = window.titleLeft, x = -TITLE_LEFT, xAnchor = 1.0, width = TITLE_LEFT, flipped = true },
+        { sprite = window.titleCentre, x = TITLE_LEFT + TITLE_INNER,
+            width = -(TITLE_LEFT + TITLE_INNER * 2 + TITLE_RIGHT), widthAnchor = 1.0 },
+        { sprite = window.titleCentreRight, x = -(TITLE_LEFT + TITLE_CLOSED_INNER), xAnchor = 1.0,
+            width = TITLE_CLOSED_INNER },
+        { sprite = window.titleRight, x = -TITLE_LEFT, xAnchor = 1.0, width = TITLE_LEFT },
     }
 end
 
 local function makeTitleBands(window)
-    local bands = {}
+    local bands = { pieces = titlePieces(window) } -- (the pieces worked out once, for every band and every layout)
     for _, name in ipairs(BANDS) do
         local layer = State.PrettyUI.NewComponent(ui.Layer, window.root)
         layer.clickthrough = true
         local band = { layer = layer, sprites = {} }
-        for index, piece in ipairs(titlePieces(window)) do
+        for index, piece in ipairs(bands.pieces) do
             local sprite = State.PrettyUI.NewComponent(ui.Sprite, layer)
             sprite.spriteID = piece.sprite.spriteID
-            sprite.isFlippedHorizontally = piece.flipped == true
-            -- The middle band's copy of the tiled piece is stretched (tiling would repeat its rows).
-            sprite.isTiling = piece.tiled == true and name ~= "middle"
+            sprite.isFlippedHorizontally = piece.sprite.isFlippedHorizontally == true
+            -- The middle band's copies of the tiled pieces are stretched (tiling would repeat their rows).
+            sprite.isTiling = piece.sprite.isTiling == true and name ~= "middle"
             sprite.clickthrough = true
             band.sprites[index] = sprite
         end
@@ -197,14 +214,13 @@ local function placeTitleBands(bands, window, height)
         band.layer.hidden = at.height <= 0
         band.layer:SetPos(0, at.y)
         band.layer:SetSize(0, math.max(1, at.height), 1.0)
-        for index, piece in ipairs(titlePieces(window)) do
+        for index, piece in ipairs(bands.pieces) do
             local sprite = band.sprites[index]
             sprite:SetPos(piece.x, at.spriteY, piece.xAnchor or 0)
             sprite:SetSize(piece.width, at.spriteHeight, piece.widthAnchor or 0)
         end
     end
 end
-Reader.titleBandsFor = function() return State.active.bands end -- for tests
 
 local function placeHeader(window, height)
     if State.active.bands == nil then State.active.bands = makeTitleBands(window) end -- made with the first title
@@ -299,7 +315,6 @@ end
 
 local function renderActive()
     local flow = State.active.flow
-    if flow == nil then return end
     -- The backdrop's colour is kept here, as picking a colour asks for a render; the text is told it too,
     -- for its shadow.
     local colour = backdropColour()
@@ -310,7 +325,7 @@ local function renderActive()
     local newest = conversation and conversation.lines[#conversation.lines] or nil
     -- The title first: its height sets the room left for the text.
     if newest ~= nil then setActiveTitle(boxTitle(conversation, newest)) else setActiveTitle(ACTIVE_TITLE) end
-    local atTop, atBottom = DialogueTab.scrollState(flow.page)
+    local atTop, atBottom = Flow.scrollState(flow.page)
     -- (before the components it changed are destroyed; one in another window is left alone)
     if State.passThrough ~= nil and State.passThrough.flow == flow then PassThrough.stopPassThrough() end
     flow:Clear()
@@ -335,6 +350,7 @@ end
 -- it (its resize handle's polling) stays behind; made again when it's turned back on.
 local function destroyActive()
     if State.closeLocked == State.active.window then State.closeLocked = nil end
+    WindowStyle.detach(State.active.window)
     State.active.window:Destroy()
     State.active = {}
 end
@@ -345,13 +361,14 @@ local function tickActive(dt)
         if State.active.window ~= nil then destroyActive() end
         return
     end
-    if Reader.boxOnScreen() ~= nil then
-        State.active.boxGoneFor = 0
-    else
-        State.active.boxGoneFor = (State.active.boxGoneFor or WindowStyle.HIDE_DELAY) + dt
-    end
-    local wanted = (values.activeWindowAlways or State.active.boxGoneFor < WindowStyle.HIDE_DELAY)
+    local wanted = (values.activeWindowAlways or State.boxGoneFor < WindowStyle.HIDE_DELAY)
         and not Reader.hiddenForCutscene("active") -- (a cutscene playing, and it isn't needed)
+    if Reader.debug and wanted ~= State.active.reportedWanted then -- TEMPORARY: compared with the reader's STANDIN
+        State.active.reportedWanted = wanted
+        Reader.debug.log(("ACTIVEWIN|the current dialogue window %s (cutscene %s, box gone %.1f s, always %s)")
+            :format(wanted and "shown" or "hidden", tostring(State.inCutscene), State.boxGoneFor,
+                tostring(values.activeWindowAlways)))
+    end
     if not wanted then
         if State.active.window ~= nil then hideActive() end
         return
@@ -368,19 +385,9 @@ local function tickActive(dt)
         end
     end
     showActive()
-    local window = State.active.window
-    keepDragArea(window) -- the whole of a taller title bar drags it
-    Settings.trackWindow("activeWindow", window.root)
-    local width, height = window.root.width, window.root.height
-    if width ~= State.active.width or height ~= State.active.height then
-        State.active.width, State.active.height = width, height
-        State.refreshScroll(State.active.flow.page)
-        State.pending.active = true -- rewrapped, and its panel refilled to the new height
-    end
-    DialogueTab.applyFollow(State.active.flow)
+    State.active.flow:ApplyFollow()
 end
 
-ActiveWindow.WINDOW_BORDER = WINDOW_BORDER
 ActiveWindow.renderActive = renderActive
 ActiveWindow.tickActive = tickActive
 

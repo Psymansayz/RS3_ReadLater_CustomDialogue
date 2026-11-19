@@ -13,7 +13,7 @@ local root = { interfaceID = 1184 }
 local outer = { interfaceID = 1184, visibleGlobal = true, width = 506, height = 130 }
 function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
 function ui.Interfaces:GetComponent(i, s)
-    if type(i) ~= "number" then return { width = 1920, height = 1080 } end -- the game area
+    if s == nil then return { width = 1920, height = 1080 } end -- the game area (by its combined id)
     if interfaces[i] == nil then return nil end
     if s == 0 then
         root.parent = attached and chatArea or nil

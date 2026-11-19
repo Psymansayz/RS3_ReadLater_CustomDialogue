@@ -51,7 +51,7 @@ local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
     -- (as if capture read the box every frame: the game's box laid under the window every frame)
-    pollCount = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
+    boxRevision = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
@@ -65,12 +65,18 @@ local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = {
     onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
+    -- (as WindowStyle: fn run as PrettyUI lays the window out, shown, moved or resized)
+    onLaidOut = function(window, fn)
+        local sync = window._SyncOverlays
+        window._SyncOverlays = function(self, hidden) sync(self, hidden) if not hidden then fn() end end
+    end,
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
     setCloseHidden = function(window, on) window.closeHidden = on end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
+    TITLE_BAR = 32, BORDER = 8, CORNER = 16, TITLE_LEFT = 28, TITLE_INNER = 64, TITLE_RIGHT = 64, TITLE_CLOSED_INNER = 100,
     MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
 }
 
@@ -90,24 +96,32 @@ local function window(parent, o)
     w.closeButton = comp(w.root)
     for _, part in ipairs({ "titleLeft", "titleCentreLeft", "titleCentre", "titleCentreRight", "titleRight",
         "background", "leftBorder", "rightBorder" }) do w[part] = comp(w.root) end
+    -- (PrettyUI 1.4.0's title bar: its middle tiled; without a close button, the piece before the right end tiled
+    -- too and the right end the left end mirrored)
+    w.titleCentre.isTiling = true
+    if o.hideCloseButton then w.titleCentreRight.isTiling, w.titleRight.isFlippedHorizontally = true, true end
     w.titleDrag = comp(parent)
     w.titleDrag:SetSize(o.width - 34, 32)
     w._scroll = { root = scrollRoot, viewport = comp(w.root), content = w.content, scrollY = 0, scrollHeight = 0, height = 100,
         Refresh = function() end, SetSize = function(self, ...) self.root:SetSize(...) end }
     w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
-    w.Show = function(self) self.root.hidden = false end
+    -- (as PrettyUI: its overlays laid out whenever it's shown, moved or resized)
+    w.overlays = {}
+    w._RegisterOverlay = function(self, component, _, layout) self.overlays[component] = layout end
+    w._SyncOverlays = function(self) for _, layout in pairs(self.overlays) do layout() end end
+    w.Show = function(self) self.root.hidden = false self:_SyncOverlays(false) end
     w.Hide = function(self) self.root.hidden = true end
     w.SetContentHeight = function() end
     w.SetScrollPosition = function() end
-    w._SyncOverlays = function() end
     w.SetSize = function(self, width, height)
         self.root.width, self.root.height = math.max(width, self.minWidth), math.max(height, self.minHeight)
+        self:_SyncOverlays(false)
     end
-    w.Destroy = function(self) self.destroyed = true end
+    w.Destroy = function(self) self:_SyncOverlays(false) self.destroyed = true end -- (as PrettyUI: a drag stopped)
     windows[#windows + 1] = w
     return w
 end
-local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = function() return 200 end }, Tooltip = { attach = function() return nil end },
+local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = function() return 200 end }, Tooltip = { attach = function() return { Destroy = function() end } end },
     TextField = { new = function(parent, o)
         local f = { root = comp(parent), o = o, text = o.text or "" }
         f.GetText = function(self) return self.text end
@@ -127,6 +141,11 @@ Settings.values.npcNameColours = false -- (written when this defaulted to off)
 local History = require("src/data/history")
 History.load("x")
 local Reader = require("src/ui/reader")
+-- (the Dialogue tab's title colour, from its locals)
+local DialogueTab = require("src/ui/dialogue_tab")
+local titleColourOf = require("tests/locals")(DialogueTab, "titleColour")
+local conversationTitle = require("tests/locals")(DialogueTab, "conversationTitle")
+local function titleColour(conversation) return titleColourOf(conversationTitle(conversation)) end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 Reader.init(PrettyUI)
 local box = nil
@@ -193,7 +212,7 @@ Settings.set("hideContinueArrow", false)
 Reader.dialogueChanged()
 tick(0.3)
 -- The title bar in three bands of copies of its pieces; PrettyUI's own hidden.
-local bands = Reader.titleBandsFor()
+local bands = require("src/ui/reader_state").active.bands
 assert(bands and bands.top and bands.middle and bands.bottom, "three bands")
 assert(w.titleLeft.hidden == true and w.titleRight.hidden == true and w.titleCentre.hidden == true, "PrettyUI's pieces hidden")
 local function barHeight() return bands.bottom.layer.y + 16 end
@@ -205,10 +224,11 @@ local function edgesFixed()
         and bands.bottom.sprites[1].height == 32 and bands.bottom.sprites[1].y == -16
 end
 assert(edgesFixed(), "edges at their own thickness")
--- No close button frame: the right end is the left end mirrored, the middle meets it.
+-- No close button frame, as PrettyUI lays it out: the right end is the left end mirrored, a wider tiled piece
+-- before it.
 local right, centreRight = bands.top.sprites[5], bands.top.sprites[4]
 assert(right.isFlippedHorizontally == true and right.width == 28 and right.x == -28, "the left end mirrored at the right")
-assert(centreRight.x == -28 - 64, "the middle meets it")
+assert(centreRight.x == -28 - 100 and centreRight.width == 100 and centreRight.isTiling, "the piece before it")
 assert(w.titleDrag.width == w.root.width, "drags by the whole bar")
 assert(w.root.hidden ~= true, "shown")
 -- Under the window: inside its border at the sides and bottom (its scroll area's), from 4 below its top
@@ -260,7 +280,7 @@ assert(w.titleText.rgba == Settings.values.accentColour, "an NPC's name colour i
 Settings.set("npcNameColours", true)
 Reader.dialogueChanged()
 tick(0.3)
-assert(w.titleText.rgba == Reader.npcColour("Hans") and w.titleText.rgba ~= Settings.values.accentColour,
+assert(w.titleText.rgba == State.npcColour("Hans") and w.titleText.rgba ~= Settings.values.accentColour,
     ("Hans's own colour in the title: %08X"):format(w.titleText.rgba))
 Settings.set("npcNameColours", false)
 
@@ -298,9 +318,9 @@ for _, c in ipairs(w.root.children) do
     if c.movedToBack then assert(c.y == 44 - 8, "the backdrop too, a little up behind the bar: " .. tostring(c.y)) end
 end
 assert(w.titleDrag.height == 44, "the whole bar drags it: " .. tostring(w.titleDrag.height))
--- PrettyUI puts its drag area back to 32 after a resize: put right on the next frame.
+-- PrettyUI puts its drag area back to 32 after a resize, then lays its overlays out: put right then.
 w.titleDrag:SetSize(w.root.width - 34, 32)
-tick(0.05)
+w:_SyncOverlays(false)
 assert(w.titleDrag.height == 44, "drag area kept")
 -- A name too long for one line: more lines, a taller bar (520 - 48 = 472 wide; 15 per character at 30).
 History.addLine({ role = "npc", speaker = "Grand Exchange Tutor of the Western Kingdoms", text = "Welcome." }, false)
@@ -314,7 +334,7 @@ assert(w._scroll.root.y == 78, "text below the taller bar")
 -- box needs, 121): cut short to what fits, ending in "...", the bar no taller than leaves room for the text.
 local longName = "Grand Exchange Tutor of the Western Kingdoms and of All Their Many Allies"
 History.addLine({ role = "npc", speaker = longName, text = "Welcome again." }, false)
-w.root.height = 121
+w.root.height = 121 w:_SyncOverlays(false)
 Reader.dialogueChanged()
 tick(0.3)
 assert(w.minHeight == 121, "no taller than the box needs: " .. tostring(w.minHeight))
@@ -332,21 +352,21 @@ tick(0.3)
 -- So narrow a line holds only a few characters: one line, the "..." left off when it doesn't fit.
 local widthWas = w.root.width
 Settings.set("hideContinueArrow", true) -- (no room kept for it: as narrow as 98)
-w.root.width = 98 -- (98 - 48 = 50 across: 3 characters at 15 each)
+w.root.width = 98 -- (98 - 48 = 50 across: 3 characters at 15 each) w:_SyncOverlays(false)
 Reader.dialogueChanged()
 tick(0.3)
 assert(barHeight() == 44, "one line (44 at this name size): " .. tostring(barHeight()))
 assert(#w.title <= 3 and longName:find(w.title, 1, true) == 1, "as many characters as fit, no '...': " .. tostring(w.title))
 Settings.set("hideContinueArrow", false)
-w.root.width = widthWas
+w.root.width = widthWas w:_SyncOverlays(false)
 Reader.dialogueChanged()
 tick(0.3)
 -- Made taller: all of it.
-w.root.height = 300
+w.root.height = 300 w:_SyncOverlays(false)
 Reader.dialogueChanged()
 tick(0.3)
 assert(w.title == longName, "all of it with room: " .. tostring(w.title))
-w.root.height = 200
+w.root.height = 200 w:_SyncOverlays(false)
 History.addLine({ role = "npc", speaker = "Grand Exchange Tutor of the Western Kingdoms", text = "Welcome." }, false)
 Reader.dialogueChanged()
 tick(0.3)
@@ -395,12 +415,12 @@ assert(covered == nil, "reader closed: nothing covered")
 local v = Settings.values
 Settings.set("npcNameColours", true)
 local mine = { lines = { { role = "player", speaker = "Zezima", text = "Hmm." } } }
-assert(Reader.titleColour(mine) == v.playerColour, ("player's title: %08X"):format(Reader.titleColour(mine)))
+assert(titleColour(mine) == v.playerColour, ("player's title: %08X"):format(titleColour(mine)))
 Settings.set("npcNameColours", false)
-assert(Reader.titleColour(mine) == v.playerColour, "player's title, NPC colours off")
+assert(titleColour(mine) == v.playerColour, "player's title, NPC colours off")
 local theirs = { title = "Hans", lines = { { role = "npc", speaker = "Hans", text = "Hi." } } }
-assert(Reader.titleColour(theirs) == v.accentColour, "an NPC's title")
-assert(Reader.titleColour({ lines = { { role = "narration", text = "x" } } }) == v.messageColour, "game message")
+assert(titleColour(theirs) == v.accentColour, "an NPC's title")
+assert(titleColour({ lines = { { role = "narration", text = "x" } } }) == v.messageColour, "game message")
 -- Made again (a full-screen dialogue up: in the layer behind it): a new window in the layer given now.
 Settings.set("activeDialogueWindow", true)
 Settings.set("activeWindowAlways", true)

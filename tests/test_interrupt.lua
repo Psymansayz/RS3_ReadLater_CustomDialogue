@@ -7,6 +7,10 @@ function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
 function ui.Interfaces:GetComponent(i, s)
     local control = interfaces[i] and interfaces[i][s] or nil
     if control == nil and s == 0 and interfaces[i] then control = { interfaceID = i, parent = { interfaceID = 1477 } } end
+    -- (no dynamic children unless a test gives some, as the game's components have the method)
+    if control ~= nil and control.IterateDynamicComponents == nil then
+        control.IterateDynamicComponents = function() end
+    end
     return control
 end
 id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
