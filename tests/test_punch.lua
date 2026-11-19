@@ -17,6 +17,7 @@ id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BU
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
+C.chatIconKnown = function() return false end -- (main.lua always sets it)
 local dialogue, chat, groups = {}, {}, {}
 C.onLine = function(line, startNew) dialogue[#dialogue + 1] = { line = line, startNew = startNew } end
 C.onChatLine = function(line, group)
@@ -27,17 +28,19 @@ C.onChatLine = function(line, group)
 end
 local function msg(text, t) C.onChatMessage({ chatType = t or 2, chatMessage = text, senderNameSimple = t and "" or me,
   senderNameUnfiltered = me, senderNameFiltered = "Hardcore Ironwoman " .. me }) end
--- A dialogue ends, then the game has the player say a line in the chatbox: it starts a scene.
+-- A dialogue ends, then the game has the player say a line in the chatbox: it starts a scene (chatbox lines never
+-- join a dialogue box's conversation).
 interfaces[1184] = { [4] = label("Snotgut", 0), [10] = label("You play Punch The Hungry Sheeps?", 20) }; C.poll()
 interfaces = {}; C.poll()
 C.dialogueShowing = false
+local boxLines = #dialogue
 msg("Puuuunch!")
-assert(#chat == 1 and chat[1].text == "Puuuunch!" and #groups == 1, "starts a scene")
+assert(#dialogue == boxLines and #chat == 1 and chat[1].text == "Puuuunch!" and #groups == 1, "starts a scene")
 assert(C.chatConversation() == groups[1], "the scene in progress")
 msg("Snotgut: Snotgut hungry.", 0)
 assert(#chat == 2 and #groups == 1, "the NPC joins it")
 -- Long after, with no scene and no icon known: can't tell it from typed chat, so not taken.
-for _ = 1, 60 do C.poll() end
+for _ = 1, 110 do C.poll() end -- (past the scene's 100 quiet ticks)
 msg("hello")
 assert(#chat == 2, "not taken")
 -- A later session: the saved flag says typed chat has an icon, so the first icon-less line counts.

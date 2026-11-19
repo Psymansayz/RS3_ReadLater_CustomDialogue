@@ -63,7 +63,7 @@ package.loaded["src/ui/window_style"] = {
         window._SyncOverlays = function(self, hidden) sync(self, hidden) if not hidden then fn() end end
     end,
     parentLayer = function() return screen end,
-    bringToFront = function() end, attach = function() end, detach = function() end,
+    bringToFront = function() end, attach = function() end, detach = function() end, destroy = function(window) window:Destroy() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
     setCloseHidden = function(window, on) window.closeHidden = on end,
@@ -216,7 +216,7 @@ end
 assert(reader.clickThroughOn ~= true, "the reader takes clicks")
 
 -- An empty Dialogue tab: a "nothing here yet" panel, closed for good with its X.
-History.clearDialogue()
+History.clearDialogue(Reader.stillGoing)
 Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 local function welcomeText()
@@ -234,7 +234,7 @@ x.hooks.ONCLICK()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(welcomeText() == nil and Settings.values.welcomeDismissed == true, "closed: gone, and remembered")
 -- Still gone after more clearing and redrawing.
-History.clearDialogue()
+History.clearDialogue(Reader.stillGoing)
 Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(welcomeText() == nil, "not back")

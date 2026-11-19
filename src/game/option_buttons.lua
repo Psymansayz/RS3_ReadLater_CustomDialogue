@@ -13,7 +13,6 @@
 -- above or left of the box's header (under the reader's title bar). The game lays boxes out again
 -- whenever it likes; moved components are checked every frame and placed again.
 
-local GameIDs = require("src/game/game_ids")
 local Rects = require("src/game/rects")
 local TextClean = require("src/data/text_clean")
 
@@ -70,9 +69,9 @@ local function showMoved()
     return OptionButtons.debug ~= nil and OptionButtons.debug.showMoved == true
 end
 
+-- (a missing part, or one of a box that isn't loaded, reads nil: seen in game)
 local function component(interfaceID, staticID)
-    local ok, control = pcall(ui.Interfaces.GetComponent, ui.Interfaces, interfaceID, staticID)
-    return ok and control or nil
+    return ui.Interfaces:GetComponent(interfaceID, staticID)
 end
 
 -- Rectangles in absolute interface units.
@@ -87,11 +86,6 @@ end
 local function place(control, x, y, width, height)
     control:SetPos(x, y, 0, 0, 0, 0)
     if width ~= nil then control:SetSize(width, height, 0, 0) end
-end
-
-local function setGlobalPos(control, x, y)
-    local parent = control.parent.xyGlobal
-    place(control, x - parent.x, y - parent.y)
 end
 
 -- Workaround: the game's == on components can't be trusted (in game it called two different components equal),
@@ -272,8 +266,8 @@ local function remember(control)
     if session.saved[control] == nil then session.saved[control] = snapshotOf(control) end
 end
 
--- Puts a changed component back, while its box is still loaded (seen in game: a component is only ever gone
--- once its box has closed, never replaced while it's open).
+-- Puts a changed component back, while its box is still loaded. (A component the game has replaced since, the box
+-- rebuilt while open, gets the old place back on the old component, which no longer shows: harmless.)
 local function putBack(control, snapshot)
     pcall(function()
         if ui.Interfaces:GetInterface(snapshot.interfaceID) == nil then return end
@@ -364,13 +358,10 @@ end
 local unmovable = {} -- interfaceID -> true
 
 -- A continue box's button found (or not) for the box shown: { interfaceID, boxKey (what it says), button }.
--- Forgotten when
--- the box goes: a box opened again has new components, even with the same text (the same NPC
+-- Forgotten when the box goes: a box opened again has new components, even with the same text (the same NPC
 -- greeting again), and the old button is no longer the one on screen.
 local continueFound = nil
 
--- Static ids of an interface's model components (their type doesn't change), found once, as far as
--- capture reads a box's labels.
 -- Each dialogue box's chat head parts (their static ids), told by capture as it loads (OptionButtons.setHeadParts).
 local headParts = {}
 local NONE = {}
@@ -383,21 +374,15 @@ end
 -- { [interfaceID << 16 | staticID] = control } for each one hidden here.
 local hiddenHeads = {}
 
-local function readHidden(control)
-    return control.hidden
-end
-
-local function hide(control)
-    control.hidden = true
-end
-
 -- Every frame while a box is under the reader: its shown head models hidden (again: seen in game, the game
 -- sometimes shows a hidden head again). One the game hid itself is left alone.
 local function hideHeads(interfaceID)
     for _, staticID in ipairs(headParts[interfaceID] or NONE) do
         local control = component(interfaceID, staticID)
-        local ok, hidden = pcall(readHidden, control)
-        if ok and hidden == false and pcall(hide, control) then hiddenHeads[interfaceID << 16 | staticID] = control end
+        if control ~= nil and control.hidden == false then
+            control.hidden = true
+            hiddenHeads[interfaceID << 16 | staticID] = control
+        end
     end
 end
 
@@ -477,24 +462,13 @@ function OptionButtons.continueShowing()
     return showingContinue
 end
 
--- Continue boxes' buttons, by the game's names: each box's CLICK_CONTINUE part, the plain layer that takes the click.
--- Workaround: the speech boxes' button has no text or op names a plugin can read, so nothing else finds it. Every
--- continue box has one (seen in game) but the overlays drawn over a full-screen scene (CHAT_V3_OVERLAY,
--- OBJBOX_OVERLAY_V2), which aren't clicked to continue. (interface id -> the button's static id)
+-- Continue boxes' buttons: each box's CLICK_CONTINUE part, the plain layer that takes the click, told by capture as
+-- it loads (OptionButtons.setContinuePart). (interface id -> the button's static id)
+-- Workaround: the speech boxes' button has no text or op names a plugin can read, so nothing else finds it. A box
+-- without one (the overlays drawn over a full-screen scene) isn't clicked to continue.
 local KNOWN_CONTINUE = {}
-for _, name in ipairs({ "CHAT_V2_LEFT", "CHAT_V2_RIGHT", "CHAT_V2_LEFT_OVERLAY", "CHAT_V2_RIGHT_OVERLAY",
-    "CHAT_V2_PAIR", "CHAT_V3", "MESBOX_V2", "OBJBOX_V2" }) do
-    local interfaceID, staticID = GameIDs.interface(name), GameIDs.staticID(name .. "__CLICK_CONTINUE")
-    if interfaceID ~= nil and staticID ~= nil then KNOWN_CONTINUE[interfaceID] = staticID end
-end
-
--- A continue box's button, while it shows. Called guarded.
-local function findContinue(interfaceID)
-    local staticID = KNOWN_CONTINUE[interfaceID]
-    local control = ui.Interfaces:GetComponent(interfaceID, staticID)
-    if control == nil or control.visibleGlobal ~= true then return nil end
-    logOnce("continue " .. interfaceID, "continue button: " .. interfaceID .. "/" .. staticID)
-    return control
+function OptionButtons.setContinuePart(interfaceID, staticID)
+    KNOWN_CONTINUE[interfaceID] = staticID
 end
 
 local function endContinue()
@@ -574,8 +548,8 @@ function OptionButtons.cover(bounds)
         end
     end
     local ok, err = pcall(function()
-        setGlobalPos(host, bounds.x, bounds.y)
-        host:SetSize(bounds.width, bounds.height, 0, 0)
+        local parent = host.parent.xyGlobal
+        place(host, bounds.x - parent.x, bounds.y - parent.y, bounds.width, bounds.height)
         if not showMoved() then host.alpha = 0 end
         cover.set = { boundsX = bounds.x, boundsY = bounds.y, width = bounds.width, height = bounds.height,
             x = host.x, y = host.y }
@@ -651,6 +625,23 @@ local function allInPlace(set)
     return true
 end
 
+-- Whether the game has replaced one of the laid-out components with a new one: a fresh read of the same part
+-- disagrees with the one held. Seen in game: talking to the NPC again while its options box is up rebuilds the
+-- box, still open, with new components in the game's own layout, while the old ones keep reading where they were
+-- put. (Static parts only: they're read again by their ids.)
+local function anyReplaced(set)
+    for control in pairs(set) do
+        if dynamicOf(control) < 0 then
+            local now = component(control.interfaceID, control.staticID)
+            if now == nil or now.x ~= control.x or now.y ~= control.y or now.width ~= control.width
+                or now.height ~= control.height then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 -- Lays the game's buttons under the reader's option lines: rects = { option index -> rect } in
 -- absolute interface units, at least one; bounds = the reader window, whose place and size the chat
 -- area takes (laid there by OptionButtons.cover, first). Returns true if they are in place.
@@ -692,7 +683,17 @@ function OptionButtons.placeAll(rects, bounds)
     if sameRects and session.placedBounds ~= nil and Rects.same(session.placedBounds, bounds) then
         local ok, inPlace = pcall(allInPlace, session.set) -- (the game's components are the boundary)
         if ok and inPlace then
-            return true
+            local okFresh, replaced = pcall(anyReplaced, session.set)
+            if not (okFresh and replaced) then return true end
+            -- The box rebuilt under us: the old components let go of, and the new ones found and laid out. (A
+            -- continue box's button is looked for again on its next placement.)
+            log("the game rebuilt dialogue box " .. tostring(session.interfaceID) .. "; laying out its new components")
+            restoreAll()
+            if session.continue then
+                session, continueFound = nil, nil
+                return false
+            end
+            return OptionButtons.placeAll(rects, bounds)
         end
     end
 
@@ -814,9 +815,10 @@ function OptionButtons.placeContinue(rect, bounds)
     if KNOWN_CONTINUE[interfaceID] == nil then return false end -- (an overlay: not clicked to continue)
     if continueFound.button == nil then
         -- (looked for each time it's placed until it shows: one component read)
-        local ok, button = pcall(findContinue, interfaceID)
-        continueFound.button = ok and button or nil
-        if continueFound.button == nil then return false end
+        local button = component(interfaceID, KNOWN_CONTINUE[interfaceID])
+        if button == nil or button.visibleGlobal ~= true then return false end
+        continueFound.button = button
+        logOnce("continue " .. interfaceID, "continue button: " .. interfaceID .. "/" .. KNOWN_CONTINUE[interfaceID])
         if boxKey == "seen" and OptionButtons.debug then
             logOnce("early " .. tostring(interfaceID),
                 "continue button of " .. tostring(interfaceID) .. " laid out before its text was read")

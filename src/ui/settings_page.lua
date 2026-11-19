@@ -200,8 +200,8 @@ local function buildSettings(page)
         return open
     end
     -- A checkbox for one boolean setting, with an explanation (or nil); `after` runs after it's saved.
-    local function settingCheckbox(text, key, selected, explanation, after)
-        return checkbox({ { text = text, value = key, selected = selected } }, {
+    local function settingCheckbox(text, key, explanation, after)
+        return checkbox({ { text = text, value = key, selected = Settings.values[key] } }, {
             onChange = function(_, _, _, on)
                 Settings.set(key, on)
                 if after then after(on) end
@@ -214,12 +214,6 @@ local function buildSettings(page)
         -- dialogue box's: Noto Sans, and Cinzel). Each size slider goes from the smallest to the biggest size its
         -- font comes in, and each menu lists every font's sizes.
         local pickers = {}
-        -- The menus' entries, their sizes pushed right to fit the menus' width.
-        -- (both menus are as wide as the page: their entries worked out once)
-        local function relabelMenus()
-            local entries = menuEntries(pickers[1].combo.root.width)
-            for _, picker in ipairs(pickers) do picker.combo:SetEntries(entries, Settings.values[picker.key]) end
-        end
         local function fontPicker(label, key, sizeKey, names)
             local picker = { key = key, sizeKey = sizeKey, names = names,
                 family = names and Settings.nameFamily or Settings.family }
@@ -234,7 +228,7 @@ local function buildSettings(page)
                     -- (the font and its size one change: saved and told together, by the size's Settings.set)
                     Settings.values[key] = entryID
                     local current = Settings.values[sizeKey]
-                    Settings.set(sizeKey, Settings.snapSize(picker.family(), current, current, true) or current)
+                    Settings.set(sizeKey, Settings.snapSize(picker.family(), current, current, true))
                     sections.pending = true
                     State.requestRenderAll()
                 end,
@@ -261,7 +255,10 @@ local function buildSettings(page)
         end
         fontPicker("Text font", "family", "size", false)
         fontPicker("Names and headings font", "nameFamily", "nameSize", true)
-        relabelMenus()
+        -- The menus' entries, their sizes pushed right to fit the menus' width.
+        -- (both menus are as wide as the page: their entries worked out once)
+        local entries = menuEntries(pickers[1].combo.root.width)
+        for _, picker in ipairs(pickers) do picker.combo:SetEntries(entries, Settings.values[picker.key]) end
         local gap = page:AddText("Paragraph spacing: " .. values.paragraphGap)
         page:AddSlider({
             min = 0,
@@ -274,10 +271,9 @@ local function buildSettings(page)
                 State.requestRenderAll()
             end,
         })
-        settingCheckbox("Centre names in the reader", "centreNamesReader", values.centreNamesReader, nil,
+        settingCheckbox("Centre names in the reader", "centreNamesReader", nil,
             State.requestRenderAll)
         settingCheckbox("Keep the game's colours on specially coloured words", "gameColours",
-            values.gameColours,
             "Text the game displays in a unique colour retains that colour (usually warnings or important phrases).",
             State.requestRenderAll)
         page:AddTitle("Colours")
@@ -317,7 +313,7 @@ local function buildSettings(page)
             end
         end
 
-        settingCheckbox("Give each NPC's name a unique colour", "npcNameColours", values.npcNameColours,
+        settingCheckbox("Give each NPC's name a unique colour", "npcNameColours",
             "Derived from the NPC's name, so the same NPC always has the same colour.", function(on)
                 State.requestRenderAll()
                 relabel(accentText, accentLabel(on))
@@ -367,11 +363,10 @@ local function buildSettings(page)
                 transparency.content = transparencyText(value)
             end,
         })
-        settingCheckbox("Chat heads always look towards the centre of the screen", "chatHeadsFollow",
-            values.chatHeadsFollow)
+        settingCheckbox("Chat heads always look towards the centre of the screen", "chatHeadsFollow")
     end
     if section("interfaces", "Interfaces") then
-        settingCheckbox("Hide continue arrow", "hideContinueArrow", values.hideContinueArrow,
+        settingCheckbox("Hide continue arrow", "hideContinueArrow",
             "With Replace native dialogue UI on, the arrow beside the dialogue in progress when you can click it "
             .. "to continue.",
             OptionButtons.onContinueChanged) -- (the dialogue in progress drawn again, with or without it)
@@ -459,7 +454,7 @@ local function buildSettings(page)
         }, "Which kinds of saved conversation the Dialogue tab shows. Hidden ones are still saved, and searching "
             .. "finds them.")
         page:AddTitle("History")
-        settingCheckbox("Newest at the top", "newestOnTop", values.newestOnTop,
+        settingCheckbox("Newest at the top", "newestOnTop",
             "Reverses the order of the saved dialogue transcripts: the newest conversations (and lines) at the top "
             .. "instead of the bottom.", function()
                 State.pendingView = { stick = true } -- jump to where the new things now are
@@ -496,8 +491,9 @@ local function buildSettings(page)
         info("0 deletes each conversation when it ends; at most " .. Settings.KEEP_MAX
             .. ", after which the oldest goes. Saved separately for each character.")
         page:AddSimpleButton("Clear dialogue", function()
-            confirm("Clear dialogue", "Delete all saved dialogue for this character?", function()
-                History.clearDialogue()
+            confirm("Clear dialogue", "Delete all saved dialogue for this character? (Any conversation still going "
+                .. "on is kept.)", function()
+                History.clearDialogue(Reader.stillGoing)
                 State.requestRenderAll()
             end)
         end)

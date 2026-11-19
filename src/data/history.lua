@@ -41,10 +41,6 @@ local indexChanged = false
 local current = nil -- the conversation new lines go to (not always the newest: see addLine)
 local saver = nil -- (DelayedSave: made once save is defined below)
 
-local function markDirty()
-    saver.mark()
-end
-
 local function conversationEntryKey(entryID) return indexKey .. ":c:" .. entryID end
 local function bookEntryKey(entryID) return indexKey .. ":b:" .. entryID end
 
@@ -64,13 +60,13 @@ local function changedEntry(entry)
         indexChanged = true -- a new one: the index lists it
     end
     changed[entry] = true
-    markDirty()
+    saver.mark()
 end
 
 -- The list (or its order) changed: the index is written on the next save.
 local function changedIndex()
     indexChanged = true
-    markDirty()
+    saver.mark()
 end
 
 local function forget(entry, entryKey)
@@ -91,7 +87,6 @@ end
 local function loadList(entryIDs, entryKey)
     local list = {}
     for _, entryID in ipairs(entryIDs) do
-        entryID = math.tointeger(entryID) -- (saved as floats)
         local entry = get(entryKey(entryID))
         if entry ~= nil then
             entry.id = entryID
@@ -192,16 +187,20 @@ function History.addLine(line, startNew, separate)
     return conversation
 end
 
+-- Where `entry` is in `list`, or nil.
+local function indexOf(list, entry)
+    for index, listed in ipairs(list) do
+        if listed == entry then return index end
+    end
+    return nil
+end
+
 -- Adds a line to a given saved conversation (chatbox dialogue grouped into its own panel). Returns
 -- the conversation, or nil if it is gone (deleted or cleared).
 function History.appendTo(conversation, line)
-    for _, entry in ipairs(History.conversations) do
-        if entry == conversation then
-            appendLine(conversation, line)
-            return conversation
-        end
-    end
-    return nil
+    if indexOf(History.conversations, conversation) == nil then return nil end
+    appendLine(conversation, line)
+    return conversation
 end
 
 local function samePage(a, b)
@@ -318,14 +317,11 @@ function History.touch(line)
 end
 
 function History.removeConversation(conversation)
-    for index, entry in ipairs(History.conversations) do
-        if entry == conversation then
-            if entry == current then current = nil end
-            table.remove(History.conversations, index)
-            forgetConversation(entry)
-            return
-        end
-    end
+    local index = indexOf(History.conversations, conversation)
+    if index == nil then return end
+    if conversation == current then current = nil end
+    table.remove(History.conversations, index)
+    forgetConversation(conversation)
 end
 
 -- Deletes the oldest finished conversations past the newest `keep` finished ones (0: every
@@ -353,22 +349,28 @@ function History.currentConversation()
     return current
 end
 
-function History.clearDialogue()
-    current = nil
-    for _, conversation in ipairs(History.conversations) do forgetConversation(conversation) end
-    History.conversations = {}
+-- Deletes every conversation but those still going (isGoing(conversation): the dialogue in progress, or the chatbox
+-- scene in progress), which keep receiving their lines.
+function History.clearDialogue(isGoing)
+    local kept = {}
+    for _, conversation in ipairs(History.conversations) do
+        if isGoing(conversation) then
+            kept[#kept + 1] = conversation
+        else
+            if conversation == current then current = nil end
+            forgetConversation(conversation)
+        end
+    end
+    History.conversations = kept
     changedIndex()
 end
 
 -- Deletes one book (the Books tab's "Delete this book").
 function History.removeBook(book)
-    for index, entry in ipairs(History.books) do
-        if entry == book then
-            table.remove(History.books, index)
-            forgetBook(entry)
-            return
-        end
-    end
+    local index = indexOf(History.books, book)
+    if index == nil then return end
+    table.remove(History.books, index)
+    forgetBook(book)
 end
 
 function History.clearBooks()

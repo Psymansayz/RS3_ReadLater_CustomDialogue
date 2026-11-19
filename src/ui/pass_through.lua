@@ -107,19 +107,17 @@ local function placeBlockers(target, flow, area, rects)
 end
 
 -- target, flow: the window where the dialogue is picked and its flow (liveTarget).
--- block: the area of all the option rects; rects: { option index -> rect } where clicks go through
--- (the caller may reuse its tables: copies are kept).
+-- rects: { option index -> rect } where clicks go through (the caller may reuse its tables: copies are kept).
 -- The components let through are worked out once per window, line and flow: when the lines only scroll (or the
 -- window moves), the same ones still cover them, and just the blockers are moved.
--- shift: the page's scrollShift, worked out by the caller already. label: one of the lines; the components let
--- through are worked out once per container holding the lines (its parent), not per line, so scrolling one line
--- out of view doesn't start it all over.
-local function startPassThrough(target, flow, block, rects, label, shift)
+-- shift: the page's scrollShift, worked out by the caller already. holder: the container holding the lines; the
+-- components let through are worked out once per holder, not per line, so scrolling one line out of view doesn't
+-- start it all over.
+local function startPassThrough(target, flow, rects, holder, shift)
     local root = target.root
     local position = root.xyGlobal
     local area = { x = position.x, y = position.y, width = root.width, height = root.height }
     local current = State.passThrough
-    local holder = label.parent
     if current ~= nil and current.root == root and current.flow == flow and current.holder == holder then
         if Rects.same(area, current.area) and Rects.sameSet(rects, current.rects) then return end
         current.area, current.rects = area, Rects.copy(rects)
@@ -139,7 +137,7 @@ local function startPassThrough(target, flow, block, rects, label, shift)
 
     -- Every container from the line out to the window, and whatever inside them covers the lines.
     local chain = {}
-    local component = label.parent
+    local component = holder
     while component ~= nil do
         chain[#chain + 1] = component
         if component == root then break end
@@ -149,6 +147,7 @@ local function startPassThrough(target, flow, block, rects, label, shift)
     -- with them at the same, unscrolled, place. Children of containers inside the content are compared
     -- with the lines where they show (tested in game; the nested ones report scrolled positions).
     local content = flow.page.content
+    local block = Rects.bounds(rects)
     local unscrolled = { x = block.x, y = block.y + shift, width = block.width, height = block.height }
     for _, container in ipairs(chain) do
         letThrough(container)
@@ -168,7 +167,7 @@ end
 -- bounds: where the game's dialogue box goes (the inside of the window), as for the cover.
 local function placeOptionButtons(target, flow, bounds)
     local liveOptions = flow and flow.liveOptions
-    if liveOptions == nil or not OptionButtons.isLive(liveOptions.line) or target == nil then
+    if liveOptions == nil or not OptionButtons.isLive(liveOptions.line) then
         return false
     end
     local page = flow.page
@@ -200,7 +199,7 @@ local function placeOptionButtons(target, flow, bounds)
         end
     end
     if anyLabel ~= nil and OptionButtons.placeAll(rects, bounds) then
-        startPassThrough(target, flow, Rects.bounds(rects), rects, anyLabel, shift)
+        startPassThrough(target, flow, rects, anyLabel.parent, shift)
         return true
     end
     return false
@@ -213,7 +212,7 @@ end
 local continueRows = {} -- { rect } for startPassThrough, reused (it keeps copies)
 local function placeContinueButton(target, flow, bounds)
     local livePanel = flow and flow.livePanel or nil
-    if livePanel == nil or target == nil then
+    if livePanel == nil then
         OptionButtons.placeContinue(nil)
         return false
     end
@@ -240,7 +239,7 @@ local function placeContinueButton(target, flow, bounds)
     end
     if OptionButtons.placeContinue(rect, bounds) then
         continueRows[1] = rect
-        startPassThrough(target, flow, rect, continueRows, livePanel.background, shift)
+        startPassThrough(target, flow, continueRows, livePanel.background.parent, shift)
         return true
     end
     return false

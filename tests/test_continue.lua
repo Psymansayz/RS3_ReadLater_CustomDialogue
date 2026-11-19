@@ -47,6 +47,7 @@ function ui.Interfaces:GetComponent(i, s)
 end
 require("tests/interface_names") -- (the game's interface ids by name)
 local B = require("src/game/option_buttons")
+B.setContinuePart(1184, 15) B.setContinuePart(1186, 8) B.setContinuePart(1189, 20) -- (as capture tells it)
 B.enabled = true
 local wheel = function() end
 B.onWheel = wheel

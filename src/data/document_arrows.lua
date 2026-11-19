@@ -5,4 +5,5 @@
 -- known layout of its own, arrow included.)
 return {
     FT3_DOSSIER = { "NEXT_LAYER" }, -- (shown on every page but the last, with its back button from the second)
+    BOOK_INDEXED = { "RIGHT_ARROW" }, -- (Captain Dulcin's Journal; seen shown on its index page)
 }

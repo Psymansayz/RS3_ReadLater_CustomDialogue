@@ -113,6 +113,18 @@ assert(place(rects, moved))
 x, y, w, h = rectOf(chatArea)
 assert(x == 900 and y == 200 and w == 400 and h == 600, "follows the window")
 
+-- Talking to the NPC again rebuilds the box, still open: new buttons in the game's own layout, while the old ones
+-- keep reading where they were put (seen in game). The new ones are found and laid on the lines.
+local oldButton = statics[13]
+for i = 1, 3 do
+  local b = 8 + (i - 1) * 5
+  statics[b] = comp({ staticID = b, type = 20, x = 0, y = (i - 1) * 20, width = 300, height = 18 }, container)
+end
+assert(oldButton.xyGlobal.y == 424, "the old handle still reads where it was put")
+assert(place(rects, moved), "laid out again")
+assert(statics[13].xyGlobal.y == 424 and statics[13].width == 230 and B.indexOf(statics[13]) == 2,
+  "the new button on its line")
+
 B.clear() B.cover(nil)
 assert(chatArea.position.x == 100 and chatArea.position.y == 700 and chatArea.alpha == 1 and chatArea.width == 500, "chat area restored")
 assert(container.position.x == 10 and container.position.y == 20 and container.width == 480 and box.height == 200, "containers restored")

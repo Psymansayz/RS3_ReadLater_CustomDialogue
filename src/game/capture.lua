@@ -62,7 +62,8 @@ local DIALOGUE = {
     { name = "CHAT_V2_RIGHT", role = "player", speaker = "TITLE_TEXT", text = "CHAT_TEXT", heads = { "CHATHEAD_1" } },
     { name = "CHAT_V2_LEFT_OVERLAY", role = "npc", heads = { "CHATHEAD_1" } },
     { name = "CHAT_V2_RIGHT_OVERLAY", role = "player", heads = { "CHATHEAD_1" } },
-    { name = "CHAT_V2_PAIR", heads = { "CHATHEAD_LEFT", "CHATHEAD_RIGHT" } },
+    -- (pair: it names two speakers at once, "Scrambles and Snotgut")
+    { name = "CHAT_V2_PAIR", heads = { "CHATHEAD_LEFT", "CHATHEAD_RIGHT" }, pair = true },
     { name = "CHAT_V3", heads = { "CHATHEAD_L", "CHATHEAD_R" } },
     { name = "CHAT_V3_OVERLAY", heads = { "CHATHEAD_L", "CHATHEAD_R" } },
     -- A cutscene's subtitles: not a dialogue box, but text to read and replace as one (seen in game: one text part,
@@ -138,10 +139,15 @@ end
 
 -- A box's continue button (its CLICK_CONTINUE_BUTTON part, for the boxes that have one), which shows only while
 -- the box waits to be continued. Seen in game: some boxes move on by themselves, that part (and its hover and
--- press states) hidden, though the click layer (CLICK_CONTINUE) still shows.
+-- press states) hidden, though the click layer (CLICK_CONTINUE) still shows. The click layer is the one laid under
+-- the reader (OptionButtons.setContinuePart). (Neither is looked for under any other names: a box with no click layer
+-- isn't clicked to continue; the full-screen boxes' never matter, as nothing is laid under the reader while the
+-- game uses them.)
 for _, list in ipairs({ DIALOGUE, NARRATION }) do
     for _, spec in ipairs(list) do
         spec.continueButtonID = GameIDs.staticID(spec.name .. "__CLICK_CONTINUE_BUTTON", true)
+        local clickID = GameIDs.staticID(spec.name .. "__CLICK_CONTINUE", true)
+        if clickID ~= nil then OptionButtons.setContinuePart(spec.interfaceID, clickID) end
     end
 end
 
@@ -348,8 +354,8 @@ local function isAttachedBox(interface)
 end
 
 -- An interface's static ids that exist (of 0..MAX_SCAN_ID), looked up once per opening rather than on every
--- read: interfaceID -> { staticID... }. Forgotten when the interface is closed (Capture.forgetParts), so a
--- box opened again is looked at afresh.
+-- read: interfaceID -> { staticID... }. Forgotten when the interface is closed (by the polls), so a box
+-- opened again is looked at afresh.
 local existingParts = {}
 -- last: the highest static id looked at (MAX_SCAN_ID if nil); maxGap: stop after this many missing in a row
 -- (none if nil).
@@ -407,19 +413,12 @@ local lastSeen = {}          -- interfaceID -> signature of the last captured te
 local ticksSinceDialogue = NEW_CONVERSATION_TICKS
 local conversationOpen = false
 
--- The dialogue box on screen now, by a quick look (its outer components shown), before its text
--- is read: its interface id, or nil. Called every frame (OptionButtons.seen).
--- Workaround: a box the game opens without showing (a message box between two others) reports itself
--- shown but empty (0x0) or as big as the screen: those don't count, nor do detached ones (isAttachedBox).
-local function readScreenSize()
-    local area = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
-    return area.width, area.height
-end
-
+-- Whether a box's outer component shows. Workaround: a box the game opens without showing (a message box between
+-- two others) reports itself shown but empty (0x0) or as big as the screen: those don't count.
 local function shown(control)
     if control.visibleGlobal ~= true or control.width <= 0 or control.height <= 0 then return false end
-    local screenWidth, screenHeight = readScreenSize()
-    return not (control.width >= screenWidth * 0.9 and control.height >= screenHeight * 0.9)
+    local screen = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
+    return not (control.width >= screen.width * 0.9 and control.height >= screen.height * 0.9)
 end
 
 -- A cutscene's subtitle panel counts while it's open during a cutscene, but only with no other box up (an options
@@ -444,6 +443,8 @@ for _, spec in ipairs(ALL_BOXES) do
     if spec.subtitles then SUBTITLES = spec end
 end
 
+-- The dialogue box on screen now, by a quick look (its outer components shown and attached), before its text is
+-- read: its interface id, or nil. Called every frame (OptionButtons.seen).
 function Capture.boxOnScreen()
     for _, spec in ipairs(ALL_BOXES) do
         if not spec.subtitles and isLoaded(spec.interfaceID) then
@@ -468,8 +469,7 @@ end
 --     size, and why it doesn't count (hidden, empty, screen-sized); a subtitle panel: its text shown, a cutscene on.
 --     Logged when it changes. (Why a new options box isn't noticed; whether the detached and size checks are needed.)
 --   BOXLOADED|<box>: the first time each box loads this session (boxes never seen could be dropped).
---   GETLOG|: whether GetComponent throws for a missing part, and whether a closed box's component can still be read.
-local boxStates, boxesLoaded, lastHandle, probed, probedUnloaded = {}, {}, nil, false, false
+local boxStates, boxesLoaded = {}, {}
 local function describeParent(control)
     local chain = {}
     local parent = control.parent
@@ -480,20 +480,6 @@ local function describeParent(control)
     return #chain > 0 and table.concat(chain, " < ") or "no parent"
 end
 function Capture.debugBoxChecks()
-    if not probedUnloaded and not isLoaded(CHOICES[1].interfaceID) then
-        probedUnloaded = true
-        local spec = CHOICES[1]
-        local ok, result = pcall(ui.Interfaces.GetComponent, ui.Interfaces, spec.interfaceID, 0)
-        log(("GETLOG|a part of a box not loaded (%s/0): %s"):format(spec.name, ok and ("returned " .. tostring(result))
-            or ("threw " .. tostring(result))))
-    end
-    if not probed then
-        probed = true
-        local spec = CHOICES[1]
-        local ok, result = pcall(ui.Interfaces.GetComponent, ui.Interfaces, spec.interfaceID, 999)
-        log(("GETLOG|a missing part (%s/999): %s"):format(spec.name, ok and ("returned " .. tostring(result))
-            or ("threw " .. tostring(result))))
-    end
     local screen = nil
     pcall(function() screen = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA) end)
     for _, spec in ipairs(ALL_BOXES) do
@@ -511,7 +497,6 @@ function Capture.debugBoxChecks()
                 lines[#lines + 1] = "parents " .. describeParent(parts[1])
             end
             for _, control in ipairs(parts) do
-                if lastHandle == nil or lastHandle.spec ~= spec then lastHandle = { spec = spec, control = control } end
                 local okRead, text = pcall(function()
                     local why = control.visibleGlobal ~= true and "hidden"
                         or (control.width <= 0 or control.height <= 0) and "empty"
@@ -527,12 +512,6 @@ function Capture.debugBoxChecks()
                     .. ", cutscene " .. tostring(Capture.inCutscene)
             end
             state = table.concat(lines, "; ")
-        elseif lastHandle ~= nil and lastHandle.spec == spec then
-            local handle = lastHandle.control
-            lastHandle = nil
-            local ok, result = pcall(function() return tostring(handle.visibleGlobal) .. " " .. handle.width end)
-            log(("GETLOG|a component of %s read after it closed: %s"):format(spec.name,
-                ok and ("returned " .. result) or ("threw " .. tostring(result))))
         end
         -- (only what's still in question: a detached box, a part that doesn't count, the subtitle panel)
         local telling = spec.subtitles or state:find("detached", 1, true) or state:find("hidden", 1, true)
@@ -641,10 +620,10 @@ local function emit(line, place)
 end
 
 -- Captures `line`, read from the interface as `signature`; the polls skip a signature equal to
--- lastSeen[interface], so a line is captured once while the interface stays open.
-local function capture(interface, signature, line)
+-- lastSeen[interface], so a line is captured once while the interface stays open. place: as for emit.
+local function capture(interface, signature, line, place)
     lastSeen[interface] = signature
-    emit(line)
+    emit(line, place)
 end
 
 -- Which option of the open choice a click picked.
@@ -852,72 +831,41 @@ local function readGenericSpeech(spec)
     return speaker, table.concat(parts, " "), labels
 end
 
--- Chat heads: the dialogue box's model components (CHAT_V2_LEFT/RIGHT have one, static 8; a box
--- like CHAT_V2_PAIR shows two at once), noted every poll for the chat head panels to copy
--- (src/ui/chat_heads.lua). Capture.heads = { npc = { head... }, player = { head... } }, each head
--- { component, speaker }; sorted by the model's type, not by the box.
+-- Chat heads: the dialogue box's head models (its spec.heads parts; CHAT_V2_PAIR shows two at once), noted every
+-- poll for the chat head panels to copy (src/ui/chat_heads.lua). Capture.heads = { npc = { head... },
+-- player = { head... } }, each head the model's plain values; sorted by the model's type, not by the box. The heads
+-- are only ever drawn: who is speaking is read from the box's own text, never from its models.
 Capture.heads = {}
 Capture.dialogueShowing = false -- any dialogue box (speech, message, options) shown this poll
 local NPC_HEAD, PLAYER_HEAD = ui.ModelType.NPC_HEAD, ui.ModelType.PLAYER_HEAD
 
--- The box's shown head models, counting those hidden under the reader (OptionButtons.hidesHead).
-local function headComponents(spec)
-    local shown = {}
-    for _, staticID in ipairs(spec.headIDs) do
-        local control = get(spec.interfaceID, staticID)
-        local hiddenHere = OptionButtons.hidesHead(spec.interfaceID, staticID)
-        if control ~= nil and (control.visibleGlobal == true or hiddenHere) then
-            shown[#shown + 1] = control
-        end
-    end
-    return shown
-end
-
-local function readNpcName(npcID)
-    return config.NPC.FromID(npcID).name
-end
-
--- An NPC's display name from the game's data, or nil. Kept by NPC id once looked up (a display name doesn't change
--- during a session): id -> name, or false for none.
--- Workaround: NPCs without a real name (some quest stand-ins) carry the placeholder "null": no name.
-local npcNames = {}
-local function npcName(npcID)
-    local known = npcNames[npcID]
-    if known ~= nil then return known or nil end
-    local ok, name = pcall(readNpcName, npcID)
-    name = ok and type(name) == "string" and TextClean.plain(name) or ""
-    if name == "" or name:lower() == "null" then name = false end
-    npcNames[npcID] = name
-    return name or nil
-end
-
--- A head's plain values, read once here for capture and the chat head panels alike.
+-- The heads shown in a speech box (counting those hidden under the reader, OptionButtons.hidesHead), as
+-- { kind = "npc" / "player", values }: each model's plain values, for the chat head panels.
 -- Workaround: copying the game's engine objects onto the plugin's models crashed the game; so only plain values
 -- are passed on, never the game's own objects.
-local function readModel(component)
-    return { modelType = component.modelType, id = component.modelID1, anim = component.animID,
-        view = component.viewDistance, ortho = component.orthographic == true }
-end
-
--- The heads in a speech box, as { kind = "npc" / "player", component, name }.
 local function readHeads(spec)
     local heads = {}
-    for _, component in ipairs(headComponents(spec)) do
-        local values = readModel(component)
-        if values.modelType == PLAYER_HEAD then
-            heads[#heads + 1] = { kind = "player", component = component, values = values, name = playerName() }
-        elseif values.modelType == NPC_HEAD then
-            heads[#heads + 1] = { kind = "npc", component = component, values = values, name = npcName(values.id) }
+    for _, staticID in ipairs(spec.headIDs) do
+        local control = get(spec.interfaceID, staticID)
+        local hiddenHere = control ~= nil and OptionButtons.hidesHead(spec.interfaceID, staticID)
+        if control ~= nil and (control.visibleGlobal == true or hiddenHere) then
+            local values = { modelType = control.modelType, id = control.modelID1, anim = control.animID,
+                view = control.viewDistance, ortho = control.orthographic == true }
+            if values.modelType == PLAYER_HEAD then
+                heads[#heads + 1] = { kind = "player", values = values }
+            elseif values.modelType == NPC_HEAD then
+                heads[#heads + 1] = { kind = "npc", values = values }
+            end
         end
     end
     return heads
 end
 
--- For the chat head panels: every head in the box, the line's speaker as the fallback name.
+-- For the chat head panels: every head in the box.
 -- Which panel each head goes to: by its type, except that in a box of NPCs only (two talking at
 -- once, CHAT_V2_PAIR) the second goes to the player's panel, so the two face each other; any more
 -- stay with the first.
-local function noteHeads(heads, speaker)
+local function noteHeads(heads)
     local hasPlayer = false
     for _, head in ipairs(heads) do
         if head.kind == "player" then hasPlayer = true end
@@ -931,29 +879,11 @@ local function noteHeads(heads, speaker)
         end
         local list = Capture.heads[panel] or {}
         Capture.heads[panel] = list
-        -- The line's speaker stands in for an unnamed head only when it is the box's one head; beside
-        -- others it could be one of theirs.
-        local name = head.name
-        if name == nil and #heads == 1 and speaker ~= "" then name = speaker end
         -- (the player's own head: the local player, -1; the box's id is an index into the box's players)
         local values = head.values
         list[#list + 1] = { modelType = values.modelType, id = values.modelType == PLAYER_HEAD and -1 or values.id,
-            anim = values.anim, view = values.view, ortho = values.ortho, speaker = name }
+            anim = values.anim, view = values.view, ortho = values.ortho }
     end
-end
-
--- The speaker of a line whose box names nobody (CHAT_V2_PAIR's "Yes!"): its heads' names, joined,
--- and the role: the player only if theirs is the only head.
-local function speakerFromHeads(heads)
-    local names, onlyPlayer = {}, #heads > 0
-    for _, head in ipairs(heads) do
-        if head.name ~= nil and head.name ~= "" then names[#names + 1] = head.name end
-        if head.kind ~= "player" then onlyPlayer = false end
-    end
-    if #names == 0 then return nil end
-    local speaker = #names == 1 and names[1]
-        or table.concat(names, ", ", 1, #names - 1) .. " and " .. names[#names]
-    return speaker, onlyPlayer and "player" or "npc"
 end
 
 -- Returns true while the interface shows (or is about to show) dialogue.
@@ -969,7 +899,7 @@ local function pollSpeech(spec)
         if text == nil then
             -- Blank or placeholder while the next line loads: a repeat of the last line is new speech.
             lastSeen[spec.interfaceID] = nil
-            noteHeads(heads, nil) -- the heads stay up between lines
+            noteHeads(heads) -- the heads stay up between lines
             return true
         end
         speaker = spec.speakerID ~= nil and labelText(spec.interfaceID, spec.speakerID) or ""
@@ -978,12 +908,7 @@ local function pollSpeech(spec)
         if text == nil then return false end
     end
     local role = spec.role
-    if speaker == "" then
-        -- Nobody named, but heads show who is talking (two at once in CHAT_V2_PAIR).
-        local fromHeads, headRole = speakerFromHeads(heads)
-        if fromHeads then speaker, role = fromHeads, headRole end
-    end
-    noteHeads(heads, speaker)
+    noteHeads(heads)
     local signature = speaker .. "\n" .. text
     if lastSeen[spec.interfaceID] == signature then return true end
     if speaker ~= "" and speaker == playerName() then
@@ -996,12 +921,21 @@ local function pollSpeech(spec)
     local markup = labels and joinedMarkup(labels) or TextClean.markup(raw)
     local line = { role = role, speaker = speaker, text = text, markup = markup }
     if role == "narration" then line.source = "dialogue" end -- speakerless text in a dialogue box
+    -- A pair box's speakers ("Scrambles and Snotgut", or the player and an NPC), each name on its own, for the
+    -- reader to colour each as its own (line.speakers = { { name, player } }). Only the pair box is split, so an NPC
+    -- whose own name holds an "and" elsewhere stays whole.
+    if spec.pair and speaker:find(" and ", 1, true) then
+        local speakers = {}
+        for name in (speaker:gsub(" and ", ", ") .. ", "):gmatch("(.-), ") do
+            if name ~= "" then speakers[#speakers + 1] = { name = name, player = name == playerName() } end
+        end
+        if #speakers > 1 then line.speakers = speakers end
+    end
     if spec.subtitles then
         -- A cutscene's subtitles: the first starts a conversation of its own, the rest join it, until the cutscene
         -- ends (subtitleScene). Captured with dialogue (source "subtitle": not left out with narration).
         line.source = "subtitle"
-        lastSeen[spec.interfaceID] = signature
-        emit(line, subtitleScene and "join" or "new")
+        capture(spec.interfaceID, signature, line, subtitleScene and "join" or "new")
         subtitleScene = true
         return true
     end
@@ -1081,8 +1015,8 @@ end
 local headsSignature, headsChanged = nil, true
 local function headsPart(parts, list)
     for _, head in ipairs(list or {}) do
-        parts[#parts + 1] = ("%s,%s,%s,%s,%s,%s"):format(tostring(head.modelType), tostring(head.id),
-            tostring(head.anim), tostring(head.view), tostring(head.ortho), tostring(head.speaker))
+        parts[#parts + 1] = ("%s,%s,%s,%s,%s"):format(tostring(head.modelType), tostring(head.id),
+            tostring(head.anim), tostring(head.view), tostring(head.ortho))
     end
 end
 local function noteHeadsChange()
@@ -1259,15 +1193,13 @@ local function buildDocuments()
         documents[#documents + 1] = spec
     end
     pcall(function()
-        -- (iterating id.Interface yields number -> name; either order is accepted)
-        for k, v in pairs(id.Interface) do
-            local value, name = k, v
-            if type(k) ~= "number" then value, name = v, k end
+        -- (iterating id.Interface yields number -> name, though indexing it by name gives the number)
+        for interfaceID, name in pairs(id.Interface) do
             name = tostring(name)
-            if type(value) == "number" and not watched[value]
-                and containsAny(name, DOCUMENT_WORDS) and not containsAny(name, DOCUMENT_EXCLUDE) then
-                watched[value] = true
-                documents[#documents + 1] = { name = name, interfaceID = value }
+            if not watched[interfaceID] and containsAny(name, DOCUMENT_WORDS)
+                and not containsAny(name, DOCUMENT_EXCLUDE) then
+                watched[interfaceID] = true
+                documents[#documents + 1] = { name = name, interfaceID = interfaceID }
             end
         end
     end)
@@ -1291,7 +1223,7 @@ function Capture.documentNames()
 end
 
 -- Joins wrapped lines into paragraphs. Blank lines end a paragraph; "-- Heading --" lines
--- (possibly wrapped over several lines) become their own heading paragraph. A line is its text, or
+-- (possibly wrapped over several lines) become their own heading paragraph. Each line is
 -- { text, markup } (labelLines): a "\n" in it, a line break the game made, is kept, and markup (the game's
 -- colours) is joined alongside, kept on the paragraph if any of its lines had colour.
 local function paragraphs(lines)
@@ -1401,10 +1333,6 @@ local function readKnownDocument(spec)
     return title, lines, numbers, arrow ~= nil and arrow.visibleGlobal == true
 end
 
-local function readIsTitle(child)
-    return child.categoryID == TITLE_CATEGORY and child.dynamicID == TITLE_DYNAMIC
-end
-
 -- More pages after these: one of its next page arrows (spec.nextPageIDs, from src/data/document_arrows.lua)
 -- showing, or nil if none is known for it (can't be told).
 local function genericMore(spec)
@@ -1452,7 +1380,8 @@ local function readGenericDocument(spec)
             local children = dynamicChildren(component)
             if children then
                 for _, child in ipairs(children) do
-                    if not add(child, readIsTitle(child)) then return nil end
+                    local isTitle = child.categoryID == TITLE_CATEGORY and child.dynamicID == TITLE_DYNAMIC
+                    if not add(child, isTitle) then return nil end
                 end
             end
         end
@@ -1588,23 +1517,22 @@ Capture._paragraphs = paragraphs -- exposed for offline tests
 -- conversation). The player's own lines in such a scene come as their public chat (type 2), and
 -- are taken only while NPCs are talking in the chatbox; nobody else's chat is ever taken.
 -- A line from someone in the conversation in progress joins it; others are grouped into a panel of
--- their own while they keep coming: a chatbox scene, which ends after CHAT_GROUP_TICKS server ticks
--- (~20 s) without an NPC line. Counted in ticks: plugins have no clock to check between messages.
-local CHAT_GAME_MESSAGE, CHAT_PUBLIC, CHAT_NPC = 0, 2, 116 -- ChatType values
-local CHAT_GROUP_TICKS = 34
+-- their own while they keep coming: a chatbox scene, which ends after CHAT_GROUP_TICKS server ticks (~60 s) without
+-- an NPC line. (Such scenes often play like cutscenes, with long gaps between lines, and carry on around the
+-- dialogue boxes they open.) Counted in ticks: plugins have no clock to check between messages.
+local CHAT_GAME_MESSAGE, CHAT_PUBLIC, CHAT_NPC = ChatType.GENERAL, ChatType.PUBLIC, ChatType.NPC_CHAT
+local CHAT_GROUP_TICKS = 100
 local chatGroup = nil -- the scene in progress: { conversation, quiet = server ticks since its last NPC line }
 
-local function isNearbyNPC(name)
-    if conversationSpeakers[name] or name == conversationNPC then return true end
-    local ok, found = pcall(function() return NPCList.ByName(name) end)
-    return ok and type(found) == "table" and #found > 0
-end
-
--- The NPC speaking in a "Name: text" game message, and the text; nil if it isn't one.
+-- The NPC speaking in a "Name: text" game message (one in the conversation, or nearby), and the text; nil if it
+-- isn't one.
 local function npcLine(text)
     local name, rest = text:match("^([^:]+):%s+(.+)$")
-    if name == nil or #name > MAX_SPEAKER_LENGTH or not isNearbyNPC(name) then return nil end
-    return name, rest
+    if name == nil or #name > MAX_SPEAKER_LENGTH then return nil end
+    if conversationSpeakers[name] or name == conversationNPC then return name, rest end
+    local ok, found = pcall(function() return NPCList.ByName(name) end)
+    if ok and type(found) == "table" and #found > 0 then return name, rest end
+    return nil
 end
 
 -- Whether the player's own typed chat has been seen with an icon (then icon-less lines are scripted).
@@ -1612,10 +1540,6 @@ end
 Capture.chatIconKnown = nil -- function(): true if this character's typed chat is known to carry an icon
 Capture.onChatIconSeen = nil -- function(): this character's typed chat was just seen with an icon
 local playerHasIcon = false
-
-local function knownChatIcon()
-    return playerHasIcon or (Capture.chatIconKnown ~= nil and Capture.chatIconKnown() == true)
-end
 
 -- An icon in front of a filtered sender name: an image tag, or the gap it leaves where the tag is
 -- drawn (the console shows typed chat's name as " Hardcore Ironwoman Name").
@@ -1652,6 +1576,17 @@ function Capture.onChatMessage(event)
     if Capture.debug then
         log(("chat message type %s from '%s' (unfiltered '%s', filtered '%s'): %s"):format(
             tostring(chatType), sender, event.senderNameUnfiltered, filtered, raw))
+        -- TEMPORARY (CHATTYPELOG): which chat type the player's own lines come as, scripted ones (no chat icon)
+        -- especially: public chat (taken as the player's) or NPC chat (which would be taken as an NPC's line).
+        if sender ~= "" and sender == playerName() then
+            local kind = chatType == CHAT_NPC and "NPC chat" or chatType == CHAT_PUBLIC and "public chat" or "other"
+            -- (the filtered name's first bytes: what stands in front of a typed line's name, where the icon goes)
+            local bytes = { filtered:byte(1, 6) }
+            log(("CHATTYPELOG|the player's own line as type %s (%s), %s; filtered name starts with bytes %s: %s")
+                :format(tostring(chatType), kind,
+                    hasIcon(filtered) and "typed (chat icon)" or "scripted (no chat icon)",
+                    table.concat(bytes, " "), TextClean.plain(raw)))
+        end
     end
     if not Capture.enabled.chatbox then return end
     local text = TextClean.plain(raw)
@@ -1668,8 +1603,7 @@ function Capture.onChatMessage(event)
         -- Workaround: real typed chat shows the player's chat icon in front of their filtered name (with their
         -- title: "<icon> Hardcore Ironwoman Name"); the game's scripted lines for them keep the
         -- title but never the icon ("Hardcore Ironwoman Name").
-        local icon = hasIcon(filtered)
-        if icon then
+        if hasIcon(filtered) then
             if not playerHasIcon and Capture.onChatIconSeen then Capture.onChatIconSeen() end
             playerHasIcon = true
             return
@@ -1677,7 +1611,8 @@ function Capture.onChatMessage(event)
         -- Without an icon it is scripted, if this player's typed chat is known to carry one; if not
         -- (no icon seen yet: maybe the account has none), only within a chatbox scene or a dialogue
         -- that is going on or has just ended (a scripted line after picking an option).
-        if not (knownChatIcon() or chatGroup ~= nil or conversationOpen) then return end
+        local iconKnown = playerHasIcon or Capture.chatIconKnown() == true
+        if not (iconKnown or chatGroup ~= nil or conversationOpen) then return end
         line = { role = "player", speaker = sender, text = text, source = "chat" }
     else
         return
@@ -1689,16 +1624,9 @@ function Capture.onChatMessage(event)
         line.markup = markup
     end
 
-    -- Where it goes: a dialogue box on screen has priority (while one is up, almost anything the
-    -- player does closes it, so it is what's going on): a line from someone in its conversation, or
-    -- the player, joins it. Otherwise the chatbox scene, which nothing the player does interrupts;
-    -- with none going, the line starts one (a scripted line of the player's can be its first line).
-    local inDialogue = conversationOpen
-        and (line.role == "player" or conversationSpeakers[line.speaker] or line.speaker == conversationNPC)
-    if inDialogue and Capture.dialogueShowing then
-        emit(line, "join")
-        return
-    end
+    -- Where it goes: chatbox lines are only ever grouped with other chatbox lines, never with a dialogue box's: the
+    -- chatbox scene in progress, which nothing the player does interrupts, or a new one (a scripted line of the
+    -- player's can be its first line).
     local group = chatGroup and chatGroup.conversation or nil
     if Capture.onChatLine then
         local conversation = Capture.onChatLine(line, group)

@@ -101,26 +101,22 @@ Capture.onChatLine = function(line, group)
     return conversation
 end
 
--- The game's dialogue style (full-screen boxes or legacy): "replace native dialogue UI" off and locked
--- with full-screen boxes; remembered across logins.
-local function setFullScreenDialogue(fullScreen)
-    if Settings.values.gameFullScreenDialogue == fullScreen then return end
-    Settings.set("gameFullScreenDialogue", fullScreen)
-    -- Our windows in the layer the style calls for (WindowStyle.behindGame): made again there.
-    WindowStyle.behindGame = fullScreen
-    Reader.rebuild()
-    debugLog("the game's full-screen dialogue boxes are " .. (fullScreen and "on" or "off"))
-end
-
 -- The window kept above the game's interfaces (WindowStyle.onTop): the one the dialogue is picked in,
 -- with "replace native dialogue UI" on (the game's box laid under it); none with it off. The reader's
 -- windows are made again when that changes (Reader.targetChanged, from the settings it depends on).
 WindowStyle.onTop = function(key) return OptionButtons.enabled and key == Reader.targetKey() end
 
--- The setting as the game reports it (on entering the game, and whenever its variable is transmitted).
+-- The game's dialogue style (full-screen boxes or legacy), as the game reports it (on entering the game, and
+-- whenever its variable is transmitted): "replace native dialogue UI" off and locked with full-screen boxes;
+-- remembered across logins.
 local function checkFullScreenSetting()
     local fullScreen = Capture.readFullScreenSetting()
-    if fullScreen ~= nil then setFullScreenDialogue(fullScreen) end
+    if fullScreen == nil or Settings.values.gameFullScreenDialogue == fullScreen then return end
+    Settings.set("gameFullScreenDialogue", fullScreen)
+    -- Our windows in the layer the style calls for (WindowStyle.behindGame): made again there.
+    WindowStyle.behindGame = fullScreen
+    Reader.rebuild()
+    debugLog("the game's full-screen dialogue boxes are " .. (fullScreen and "on" or "off"))
 end
 
 Capture.onChoiceMade = function(line)
@@ -149,10 +145,7 @@ ChatHeads.init(PrettyUI)
 -- A chat head panel closed with its X: no longer always shown (that panel's setting off).
 ChatHeads.onClosed = function(kind)
     local key = kind == "npc" and "chatHeadsAlwaysNpc" or "chatHeadsAlwaysPlayer"
-    if Settings.values[key] then
-        Settings.set(key, false)
-        Reader.settingChanged(key)
-    end
+    if Settings.values[key] then Settings.set(key, false) end -- (its checkbox follows: Reader.settingsChanged)
 end
 
 if Debug then
@@ -161,10 +154,7 @@ if Debug then
 end
 
 -- The optional chat access permission, as last reported (Event.OptionalPermissionChanged keeps it current).
-local function hasChatAccess()
-    return Plugin.HasPermission(PluginPermissions.chatAccess) == true
-end
-local chatAccess = hasChatAccess()
+local chatAccess = Plugin.HasPermission(PluginPermissions.chatAccess) == true
 Reader.hasChatAccess = function() return chatAccess end
 
 -- The settings other modules keep a copy of, given to them at load and whenever a setting or the chat access
@@ -229,13 +219,15 @@ end))
 -- its own, so one module's error doesn't stop the others.
 local captureStep = guarded("capture", Capture.poll)
 
--- Old conversations past the number kept are deleted (Settings > History); at the most, the history
--- itself drops the oldest past its 200.
--- Kept while it can still go on (a few seconds, or until the player does something else).
+-- A conversation is kept while it can still go on (a few seconds, or until the player does something else): not
+-- pruned, nor deleted by Settings > History's "Clear dialogue".
 local function stillGoing(conversation)
     return (conversation == History.currentConversation() and Capture.conversationGoing())
         or conversation == Capture.chatConversation()
 end
+Reader.stillGoing = stillGoing
+-- Old conversations past the number kept are deleted (Settings > History); at the most, the history
+-- itself drops the oldest past its 200.
 local pruneStep = guarded("prune", function()
     local keep = Settings.values.conversationsKept
     if keep >= Settings.KEEP_MAX or #History.conversations <= keep then return end -- (nothing past it to delete)

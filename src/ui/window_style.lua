@@ -86,19 +86,6 @@ local function applyPlainGhost(panel, state, on)
     end
 end
 
--- NIS panels (PrettyUI.NisPanel: the separate Dialogue and Books windows). PrettyUI sets their frame's
--- parts again whenever it lays a panel out (resized, the interface locked or unlocked, the game's
--- transparency changed), so what's asked here (the X hidden, kept opaque) is applied again after each of
--- those, by wrapping those methods on the panel (wrapPanel). Turned off, PrettyUI lays the panel out again
--- itself.
-local function reapplyPanel(panel, state)
-    if panel.root == nil then return end -- (destroyed)
-    if state.closeHidden then
-        panel.closeButton.hidden = true
-        panel.closeButton.enabled = false
-    end
-end
-
 -- PrettyUI lays a window's overlays out (Window:_SyncOverlays, NisPanel:_SyncOverlays) whenever it's shown or
 -- resized, at the end of a move, and when the game window's size moves it: fn() runs then (while it shows), so
 -- what follows a window's place and size runs at those moments rather than reading them every frame.
@@ -110,21 +97,6 @@ function WindowStyle.onLaidOut(window, fn)
     window._SyncOverlays = function(self, hidden, ...)
         sync(self, hidden, ...)
         if not hidden then fn() end
-    end
-end
-
--- (only PrettyUI's _SyncChrome touches the close button, so only it is followed)
-local function wrapPanel(panel, state)
-    local syncChrome = panel._SyncChrome
-    local setTransparency = panel._SetBackgroundTransparency
-    panel._SyncChrome = function(self, ...)
-        syncChrome(self, ...)
-        reapplyPanel(self, state)
-    end
-    -- Kept opaque (setOpaque): the game's transparency remembered, but not used meanwhile.
-    panel._SetBackgroundTransparency = function(self, transparency)
-        state.transparency = transparency
-        setTransparency(self, state.opaque and 0 or transparency)
     end
 end
 
@@ -160,11 +132,29 @@ function WindowStyle.attach(window)
     windows[window] = { opaque = false, closeHidden = false }
 end
 
--- A newly created NIS panel likewise (it follows the game's transparency itself).
+-- A newly created NIS panel likewise (it follows the game's transparency itself: the separate Dialogue and
+-- Books windows). PrettyUI sets its frame's parts again whenever it lays the panel out (resized, the interface
+-- locked or unlocked, the game's transparency changed), so what's asked here (the X hidden, kept opaque) is
+-- applied again after each of those, by wrapping those methods on the panel. Turned off, PrettyUI lays the panel
+-- out again itself.
 function WindowStyle.attachPanel(panel)
     local state = { nis = true, opaque = false, closeHidden = false, transparency = 1 - panel.transparencyScale }
     windows[panel] = state
-    wrapPanel(panel, state)
+    -- (only PrettyUI's _SyncChrome touches the close button, so only it is followed)
+    local syncChrome = panel._SyncChrome
+    panel._SyncChrome = function(self, ...)
+        syncChrome(self, ...)
+        if self.root ~= nil and state.closeHidden then -- (root nil: destroyed)
+            self.closeButton.hidden = true
+            self.closeButton.enabled = false
+        end
+    end
+    -- Kept opaque (setOpaque): the game's transparency remembered, but not used meanwhile.
+    local setTransparency = panel._SetBackgroundTransparency
+    panel._SetBackgroundTransparency = function(self, transparency)
+        state.transparency = transparency
+        setTransparency(self, state.opaque and 0 or transparency)
+    end
 end
 
 -- A newly created plain panel likewise, but for the game's transparency setting: a plain panel doesn't follow
@@ -201,9 +191,8 @@ local function setTitleEnd(window, state, closeHidden)
     end
 end
 
--- The close button and its frame hidden (on) or shown again; an invisible window (setGhost) keeps the
--- button hidden either way. A window made without one (the current dialogue's) or already destroyed
--- (detached) is left alone.
+-- The close button and its frame hidden (on) or shown again. A window made without one (the current dialogue's)
+-- or already destroyed (detached) is left alone.
 function WindowStyle.setCloseHidden(window, on)
     local state = windows[window]
     if state == nil or window.closeButton == nil or state.closeHidden == on then return end
@@ -217,6 +206,12 @@ end
 -- Before the window is destroyed: forgotten.
 function WindowStyle.detach(window)
     windows[window] = nil
+end
+
+-- A window forgotten, then destroyed (its Destroy takes everything inside it).
+function WindowStyle.destroy(window)
+    windows[window] = nil
+    window:Destroy()
 end
 
 -- A plain panel's own parts letting clicks through to the game (or taking them again): its background, its

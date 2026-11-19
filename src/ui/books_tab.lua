@@ -104,10 +104,6 @@ local function incompletePages(book)
     return found
 end
 
-local function bookIncomplete(book)
-    return next(incompletePages(book)) ~= nil
-end
-
 -- Parts first to last not read yet, as one line ("Custodian's log page 1 not read yet", or "... page 2 to ...
 -- page 4 not read yet").
 local function missingParts(book, first, last)
@@ -140,21 +136,13 @@ end
 -- How a book is listed in the dropdown: its title (with its first few words when another book has the
 -- same title), marked if not every page has been read.
 -- counts: titleCounts().
--- Kept per book until it changes (History.revision) or another book comes to share its title (or stops):
--- book -> { revision, shared, label }.
-local labelCache = setmetatable({}, { __mode = "k" })
 local function bookLabel(book, counts)
-    local revision, shared = History.revision(book), counts[book.title] > 1
-    local cached = labelCache[book]
-    if cached ~= nil and cached.revision == revision and cached.shared == shared then return cached.label end
     local label = book.title
-    if shared then
+    if counts[book.title] > 1 then
         local words = firstWords(book)
         if words ~= "" then label = label .. " (" .. words .. ")" end
     end
-    label = label .. (bookIncomplete(book) and " (incomplete)" or "")
-    labelCache[book] = { revision = revision, shared = shared, label = label }
-    return label
+    return label .. (next(incompletePages(book)) ~= nil and " (incomplete)" or "")
 end
 
 -- The dropdown's first entry, always there: no book, the page left blank. Its key is no book's.
@@ -167,10 +155,6 @@ local function bookTexts(book)
         for _, paragraph in ipairs(page.paragraphs) do texts[#texts + 1] = paragraph.text end
     end
     return texts
-end
-
-local function bookMatches(book, query)
-    return State.entryMatches(book, query, bookTexts)
 end
 
 -- How far down each book's page was scrolled (by History.bookKey), for this session: a book picked again
@@ -262,8 +246,8 @@ local function layOut(flow, book, blank, shownKey, query)
     end
 end
 
+-- (only with its flow made: Reader.tick checks)
 local function renderBooks()
-    if State.bookFlow == nil then return end
 
     -- Searching: only the books with the text in a paragraph (or the title), the one shown among them.
     -- (listed: most recently read first, which picks the book shown when none is chosen; the dropdown lists
@@ -271,7 +255,7 @@ local function renderBooks()
     local query = State.searchText(State.search.books)
     local listed = {}
     for _, book in ipairs(History.books) do
-        if query == "" or bookMatches(book, query) then listed[#listed + 1] = book end
+        if query == "" or State.entryMatches(book, query, bookTexts) then listed[#listed + 1] = book end
     end
     -- The book shown: the one chosen if it's listed, else the first listed (unless the blank page is chosen).
     local blank = State.selectedBook == Reader.BLANK_BOOK
@@ -316,23 +300,21 @@ local function renderBooks()
         layOut(flow, book, blank, shownKey, query)
     until not flow:Finish()
     -- The dropdown, once the page has settled (not again on the pass laid out again for the scrollbar).
-    local combo = State.bookCombo
-    if combo ~= nil then
-        -- (its list given again only when it changed: PrettyUI makes the whole list again each time)
-        local parts = { tostring(selectedID) }
-        for _, entry in ipairs(entries) do parts[#parts + 1] = entry.id .. "=" .. entry.label end
-        local signature = table.concat(parts, "\n")
-        if signature ~= combo.readLaterEntries then
-            combo.readLaterEntries = signature
-            State.suppressBookCombo = true
-            combo:SetEntries(entries, selectedID)
-            State.suppressBookCombo = false
-        end
-        if titleCover.wanted and book ~= nil then
-            titleCover.show(shownLabel)
-        else
-            titleCover.hide()
-        end
+    local combo = State.bookCombo -- (made with the flow, buildTab)
+    -- (its list given again only when it changed: PrettyUI makes the whole list again each time)
+    local parts = { tostring(selectedID) }
+    for _, entry in ipairs(entries) do parts[#parts + 1] = entry.id .. "=" .. entry.label end
+    local signature = table.concat(parts, "\n")
+    if signature ~= combo.readLaterEntries then
+        combo.readLaterEntries = signature
+        State.suppressBookCombo = true
+        combo:SetEntries(entries, selectedID)
+        State.suppressBookCombo = false
+    end
+    if titleCover.wanted and book ~= nil then
+        titleCover.show(shownLabel)
+    else
+        titleCover.hide()
     end
 end
 

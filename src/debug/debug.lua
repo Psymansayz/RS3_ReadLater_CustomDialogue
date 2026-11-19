@@ -6,7 +6,6 @@
 
 local Probe = require("src/debug/probe")
 local InterfaceLog = require("src/debug/interface_log") -- TEMPORARY: a book window not watched
-local CutsceneLog = require("src/debug/cutscene_log") -- TEMPORARY: telling a cutscene is playing
 
 local Debug = {}
 
@@ -14,38 +13,32 @@ function Debug.log(message)
     print("[read_later] " .. message)
 end
 
--- TEMPORARY, once at load:
---   INTLOG|: whether PersistentDB gives whole numbers back as integers (then settings.lua's and history.lua's
---     math.tointeger conversions can go);
---   FONTLOG|: any named font that can't be measured (none: resolveNamed's fallback sizes can go).
-local function logChecks()
-    pcall(function()
-        local stored = PersistentDB:GetStructuredData("settings")
-        if type(stored) ~= "table" then return end
+-- TEMPORARY, once at load: DOCARROWLOG|: every watched document window's parts whose names suggest a next page
+-- arrow (from the game's names, so no window needs opening), to add to src/data/document_arrows.lua. Only the
+-- first MAX_ARROW_SCAN parts of each are named.
+local MAX_ARROW_SCAN = 150
+local ARROW_WORDS = { "ARROW", "NEXT", "PAGE", "FORWARD" }
+local function logDocumentArrows(documentNames)
+    local found = {}
+    for _, entry in ipairs(documentNames) do
+        local name, interfaceID = entry:match("^(.-) %((%d+)%)$")
+        interfaceID = tonumber(interfaceID)
         local parts = {}
-        for key, value in pairs(stored) do
-            if type(value) == "number" then
-                parts[#parts + 1] = key .. "=" .. tostring(value) .. " " .. math.type(value)
+        for staticID = 0, MAX_ARROW_SCAN do
+            local ok, part = pcall(function() return id.Component.FromID((interfaceID << 16) | staticID) end)
+            part = ok and part ~= nil and tostring(part) or nil
+            if part ~= nil then
+                for _, word in ipairs(ARROW_WORDS) do
+                    if part:find(word, 1, true) then
+                        parts[#parts + 1] = part:gsub("^" .. name .. "__", "") .. " (" .. staticID .. ")"
+                        break
+                    end
+                end
             end
         end
-        table.sort(parts)
-        Debug.log("INTLOG|saved settings' numbers: " .. table.concat(parts, ", "))
-    end)
-    local Settings = require("src/data/settings")
-    local failed = {}
-    for _, family in ipairs(Settings.FAMILIES) do
-        for _, names in ipairs({ family.named or {}, family.namedBold or {} }) do
-            for _, name in ipairs(names) do
-                local font = Settings.gameFont(name)
-                local ok, height = pcall(function()
-                    local fontConfig = font.config
-                    return fontConfig:GetStringHeightAndLineCount("Ag", 1000, fontConfig.baseline, false, false, false)
-                end)
-                if not (ok and type(height) == "number" and height > 0) then failed[#failed + 1] = name end
-            end
-        end
+        if #parts > 0 then found[#found + 1] = name .. ": " .. table.concat(parts, ", ") end
     end
-    Debug.log("FONTLOG|named fonts that can't be measured: " .. (#failed > 0 and table.concat(failed, ", ") or "none"))
+    Debug.log("DOCARROWLOG|" .. (#found > 0 and table.concat(found, "; ") or "no arrow-like parts found"))
 end
 
 -- modules: { Capture, OptionButtons, ChatHeads, Reader, PrettyUI }
@@ -54,19 +47,18 @@ function Debug.install(modules)
     modules.OptionButtons.debug = require("src/debug/option_buttons_debug")
     modules.ChatHeads.debug = { log = function(message) Debug.log("chat heads: " .. message) end }
     modules.Reader.debug = require("src/debug/reader_debug").new(modules.PrettyUI, modules.ChatHeads, Probe)
-    Debug.log("watching for documents in: " .. table.concat(modules.Capture.documentNames(), ", "))
+    local documentNames = modules.Capture.documentNames()
+    Debug.log("watching for documents in: " .. table.concat(documentNames, ", "))
+    logDocumentArrows(documentNames) -- TEMPORARY
     -- (interfaces and parts the game no longer knows by these names: left out, or read generically)
     local unknown = require("src/game/game_ids").unknown or {}
     if #unknown > 0 then Debug.log("names the game doesn't know: " .. table.concat(unknown, ", ")) end
     InterfaceLog.install(modules.Capture) -- TEMPORARY
-    CutsceneLog.install() -- TEMPORARY
-    logChecks() -- TEMPORARY
 end
 
 function Debug.shutdown()
     Probe.shutdown()
     InterfaceLog.shutdown() -- TEMPORARY
-    CutsceneLog.shutdown() -- TEMPORARY
 end
 
 return Debug

@@ -63,7 +63,7 @@ package.loaded["src/ui/window_style"] = {
         window._SyncOverlays = function(self, hidden) sync(self, hidden) if not hidden then fn() end end
     end,
     parentLayer = function() return screen end,
-    bringToFront = function() end, attach = function() end, detach = function() end,
+    bringToFront = function() end, attach = function() end, detach = function() end, destroy = function(window) window:Destroy() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
     setCloseHidden = function(window, on) window.closeHidden = on end,
@@ -230,6 +230,10 @@ History.addLine({ role = "npc", speaker = "Ted", text = "One." }, true)
 History.addLine({ role = "npc", speaker = "Ted", text = "Two." }, false)
 History.addLine({ role = "player", speaker = "Zezima", text = "Three." }, false)
 History.addLine({ role = "npc", speaker = "Ted", text = "Four." }, false)
+-- A pair box naming an NPC and the player: each name in its own colour.
+Settings.values.npcNameColours = true
+History.addLine({ role = "npc", speaker = "Snotgut and Zezima", text = "Five.",
+    speakers = { { name = "Snotgut" }, { name = "Zezima", player = true } } }, false)
 Reader.show()
 for _ = 1, 3 do Reader.tick(0.5) end
 local labels = {}
@@ -255,4 +259,8 @@ assert(zezima.y - (two.y + two.height) == gap + line, ("before a new name: %d"):
 assert(ted2.y - (three.y + three.height) == gap + line, "and back to the first speaker")
 -- The name and its line: together, as before.
 assert(three.y == zezima.y + zezima.height, "a name right above its line")
+local State = require("src/ui/reader_state")
+local pairName = ("<col=%06x>Snotgut</col> and <col=%06x>Zezima</col>"):format(State.npcColour("Snotgut") >> 8,
+    Settings.values.playerColour >> 8)
+label(pairName) -- (errors if it isn't there)
 print("ok")

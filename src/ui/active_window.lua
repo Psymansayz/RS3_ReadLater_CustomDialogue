@@ -19,12 +19,6 @@ local ACTIVE_TITLE = "Dialogue" -- with nobody named speaking
 
 local windowChanged -- (below: it lays out with the title bar)
 
--- The conversation it shows: the one in progress, if it's from the game's dialogue boxes (a
--- chatbox scene isn't).
-local function activeConversation()
-    return Reader.conversationInProgress() and History.currentConversation() or nil
-end
-
 -- The backdrop's colour, always fully opaque (whatever the interface transparency setting or the colour
 -- picked). Workaround: the game keeps making its dialogue box again, so the box laid under this window
 -- can't be made invisible: this window has to hide it.
@@ -164,8 +158,9 @@ local MIDDLE_ROWS = 2 -- how many of the artwork's middle rows the middle band s
 local BANDS = { "top", "middle", "bottom" }
 
 local TITLE_RIGHT, TITLE_CLOSED_INNER = WindowStyle.TITLE_RIGHT, WindowStyle.TITLE_CLOSED_INNER
-local function titlePieces(window)
-    return {
+local function makeTitleBands(window)
+    -- (the pieces worked out once, for every band and every layout)
+    local bands = { pieces = {
         { sprite = window.titleLeft, x = 0, width = TITLE_LEFT },
         { sprite = window.titleCentreLeft, x = TITLE_LEFT, width = TITLE_INNER },
         { sprite = window.titleCentre, x = TITLE_LEFT + TITLE_INNER,
@@ -173,11 +168,7 @@ local function titlePieces(window)
         { sprite = window.titleCentreRight, x = -(TITLE_LEFT + TITLE_CLOSED_INNER), xAnchor = 1.0,
             width = TITLE_CLOSED_INNER },
         { sprite = window.titleRight, x = -TITLE_LEFT, xAnchor = 1.0, width = TITLE_LEFT },
-    }
-end
-
-local function makeTitleBands(window)
-    local bands = { pieces = titlePieces(window) } -- (the pieces worked out once, for every band and every layout)
+    } }
     for _, name in ipairs(BANDS) do
         local layer = State.PrettyUI.NewComponent(ui.Layer, window.root)
         layer.clickthrough = true
@@ -321,7 +312,8 @@ local function renderActive()
     if State.active.backdrop.rgba ~= colour then State.active.backdrop.rgba = colour end
     flow.background = colour
     flow.liveOptions, flow.livePanel = nil, nil
-    local conversation = activeConversation()
+    -- (the conversation in progress, if it's from the game's dialogue boxes: a chatbox scene isn't)
+    local conversation = Reader.conversationInProgress() and History.currentConversation() or nil
     local newest = conversation and conversation.lines[#conversation.lines] or nil
     -- The title first: its height sets the room left for the text.
     if newest ~= nil then setActiveTitle(boxTitle(conversation, newest)) else setActiveTitle(ACTIVE_TITLE) end
@@ -350,8 +342,7 @@ end
 -- it (its resize handle's polling) stays behind; made again when it's turned back on.
 local function destroyActive()
     if State.closeLocked == State.active.window then State.closeLocked = nil end
-    WindowStyle.detach(State.active.window)
-    State.active.window:Destroy()
+    WindowStyle.destroy(State.active.window)
     State.active = {}
 end
 

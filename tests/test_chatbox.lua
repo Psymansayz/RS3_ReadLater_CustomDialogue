@@ -19,6 +19,7 @@ id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BU
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
+C.chatIconKnown = function() return false end -- (main.lua always sets it)
 local dialogue, chat, groups = {}, {}, {}
 C.onLine = function(line) dialogue[#dialogue + 1] = line end
 C.onChatLine = function(line, group)
@@ -51,27 +52,28 @@ msg(0, "Snotgut: Say <col=ff0000>sorry</col>!")
 assert(chat[5].text == "Say sorry!" and chat[5].markup == "Say <col=ff0000>sorry</col>!", "colours kept, name taken off: " .. tostring(chat[5].markup))
 local changed = 0
 C.onConversationChanged = function() changed = changed + 1 end
-for _ = 1, 33 do C.poll() end
-assert(C.chatConversation() == groups[1], "still going after 33 quiet ticks")
+for _ = 1, 99 do C.poll() end
+assert(C.chatConversation() == groups[1], "still going after 99 quiet ticks")
 C.poll()
-assert(C.chatConversation() == nil and C.lastChatConversation() == groups[1] and changed >= 1, "over after 34 ticks: reader told")
+assert(C.chatConversation() == nil and C.lastChatConversation() == groups[1] and changed >= 1, "over after 100 ticks: reader told")
 msg(2, "Anyone?", "Mage\194\160Lady")
 assert(#chat == 5, "scene over: your chat isn't taken")
 msg(0, "Scrambles: Much later.")
 assert(#groups == 2, "a pause starts a new panel")
--- Talking to Bob in a dialogue box: Bob's chatbox line joins that conversation.
+-- Talking to Bob in a dialogue box: Bob's chatbox line stays chatbox dialogue (the scene), never the box's.
 interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Hi.", 20) }; C.poll()
+local before = #dialogue
 msg(0, "Bob: Over here!")
-assert(dialogue[#dialogue].text == "Over here!", "joins the conversation in progress")
+assert(#dialogue == before and chat[#chat].text == "Over here!", "a chatbox line, not the box's conversation")
 -- With an icon it's real typed chat: never taken, and from then on icon-less lines are scripted.
 local me = "Mage" .. string.char(194, 160) .. "Lady"
 msg(2, "brb", me, " Hardcore Ironwoman " .. me) -- typed: the icon's gap in front
-assert(#chat == 6, "typed chat (icon) not taken")
+assert(#chat == 7, "typed chat (icon) not taken")
 interfaces = {} -- Bob's box closes
 for _ = 1, 40 do C.poll() end -- no scene and no dialogue going
 msg(2, "Ouch!", me, "Hardcore Ironwoman " .. me)
 assert(chat[#chat].text == "Ouch!" and chat[#chat].role == "player", "scripted (no icon) taken even outside a scene")
 C.enabled.chatbox = false
 msg(0, "Snotgut: Ignored.")
-assert(#chat == 7, "setting off")
+assert(#chat == 8, "setting off")
 print("ok")

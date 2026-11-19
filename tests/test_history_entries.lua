@@ -110,11 +110,23 @@ H.load("Other")
 H.addLine({ role = "npc", speaker = "Z", text = "z" }, true)
 H.flush()
 H.load("Zez")
-H.clearDialogue()
+H.clearDialogue(function() return false end)
 H.clearBooks()
 H.flush()
 for k in pairs(store) do assert(not k:find("^history:Zez:"), "left behind: " .. k) end
 assert(store["history:Other:c:1"] ~= nil, "the other character's kept")
+
+-- Clearing keeps a conversation still going: it stays, keeps its lines and goes on receiving new ones.
+H.load("Keep")
+local old = H.addLine({ role = "npc", speaker = "A", text = "Old." }, true)
+local going = H.addLine({ role = "npc", speaker = "B", text = "Going." }, true)
+H.clearDialogue(function(conversation) return conversation == going end)
+assert(#H.conversations == 1 and H.conversations[1] == going and H.currentConversation() == going, "the going one kept")
+assert(H.addLine({ role = "npc", speaker = "B", text = "Still." }, false) == going and #going.lines == 2, "still receiving")
+H.flush()
+local stored = 0
+for k in pairs(store) do if k:find("^history:Keep:c:") then stored = stored + 1 end end
+assert(stored == 1 and old.lines[1].text == "Old.", "only the going one still stored: " .. stored)
 
 -- The newest book, read again unchanged once its source is known: the source it takes is saved.
 H.load("Src")

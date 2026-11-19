@@ -46,6 +46,7 @@ function ui.Interfaces:GetComponent(i, s)
 end
 require("tests/interface_names") -- (the game's interface ids by name)
 local B = require("src/game/option_buttons")
+B.setContinuePart(1191, 15) B.setContinuePart(1184, 15) -- (as capture tells it)
 local continueBox = require("tests/locals")(B, "continueBox")
 B.enabled = true
 local window = { x = 1200, y = 300, width = 280, height = 500 }

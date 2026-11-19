@@ -175,8 +175,7 @@ function Settings.load()
     if type(stored) == "table" then
         for k, v in pairs(stored) do
             if DEFAULTS[k] ~= nil and type(v) == type(DEFAULTS[k]) then
-                -- PersistentDB may give whole numbers back as floats (20.0).
-                values[k] = type(v) == "number" and (math.tointeger(v) or v) or copy(v)
+                values[k] = copy(v)
             end
         end
         for _, key in ipairs(COLOUR_KEYS) do
@@ -186,11 +185,9 @@ function Settings.load()
     -- A font no longer offered goes back to the default.
     if familyByID[values.family] == nil then values.family = DEFAULTS.family end
     if familyByID[values.nameFamily] == nil then values.nameFamily = DEFAULTS.nameFamily end
-    -- Each size one its font comes in (the nearest), once here rather than wherever it's shown (left as saved
-    -- if the game has none of the font's sizes).
-    values.size = Settings.snapSize(Settings.family(), values.size, values.size, true) or values.size
+    -- Each size one its font comes in (the nearest), once here rather than wherever it's shown.
+    values.size = Settings.snapSize(Settings.family(), values.size, values.size, true)
     values.nameSize = Settings.snapSize(Settings.nameFamily(), values.nameSize, values.nameSize, true)
-        or values.nameSize
     applyRules(values)
 end
 
@@ -312,18 +309,15 @@ end
 
 -- Workaround: some of the game's fonts have no size in their names. A family of them gets sizes once, from
 -- each font's line height against Noto Sans 16's (the size Noto would have at that height, so the size
--- slider means the same in every family). A font that can't be measured gets a size from 10 up, in the
--- order listed.
+-- slider means the same in every family). (Every named font could be measured, seen in game.)
 local REFERENCE_SIZE = 16
 local function resolveNamed(family)
     if family.sizes ~= nil then return end
     local reference = lineHeight(fontByName("NOTOSANS_" .. REFERENCE_SIZE))
     local regular, bold, sizes = {}, {}, {}
     local function place(names, into)
-        for index, name in ipairs(names or {}) do
-            local height = lineHeight(fontByName(name))
-            local size = (reference and height) and math.max(1, math.floor(REFERENCE_SIZE * height / reference + 0.5))
-                or 8 + index * 2
+        for _, name in ipairs(names or {}) do
+            local size = math.max(1, math.floor(REFERENCE_SIZE * lineHeight(fontByName(name)) / reference + 0.5))
             while into[size] do size = size + 1 end -- (two the same height: still two sizes)
             into[size], sizes[size] = name, true
         end
@@ -335,23 +329,10 @@ local function resolveNamed(family)
     table.sort(family.sizes)
 end
 
+-- A font's name at a size: spec is a { size -> name } table, a name pattern with the size in it, or nil.
 local function fontName(spec, size)
     if type(spec) == "table" then return spec[size] end
-    if type(spec) == "string" then return string.format(spec, size) end
-    return nil
-end
-
--- A family's sizes, nearest the wanted size first.
-local function sizesByDistance(family, wanted)
-    resolveNamed(family)
-    local sizes = {}
-    for _, size in ipairs(family.sizes) do sizes[#sizes + 1] = size end
-    table.sort(sizes, function(a, b)
-        local da, db = math.abs(a - wanted), math.abs(b - wanted)
-        if da ~= db then return da < db end
-        return a < b
-    end)
-    return sizes
+    return spec and spec:format(size)
 end
 
 -- { id, config, size }: a font of the family at the size nearest `wanted`. At each size, from the nearest
@@ -360,7 +341,15 @@ local function findFont(family, bold, wanted)
     resolveNamed(family)
     local first, second = family.regular, family.bold
     if bold then first, second = family.bold, family.regular end
-    for _, size in ipairs(sizesByDistance(family, wanted)) do
+    -- (its sizes, nearest the wanted size first)
+    local sizes = {}
+    for _, size in ipairs(family.sizes) do sizes[#sizes + 1] = size end
+    table.sort(sizes, function(a, b)
+        local da, db = math.abs(a - wanted), math.abs(b - wanted)
+        if da ~= db then return da < db end
+        return a < b
+    end)
+    for _, size in ipairs(sizes) do
         for weight = 1, 2 do -- (either may be missing, so not ipairs)
             local name = fontName(weight == 1 and first or second, size)
             local font = name and fontByName(name)

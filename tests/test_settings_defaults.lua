@@ -92,14 +92,13 @@ assert(Settings.values.pickOptionsInReader == true, "with no box up, back to its
 store.settings = { gameFullScreenDialogue = true, pickOptionsInReader = true, captureDialogue = false }
 Settings.load()
 assert(Settings.values.pickOptionsInReader == false and Settings.values.captureDialogue == false, "replace off at load")
--- Old saves checked at load: a font no longer offered goes back to the default; whole numbers saved as
--- floats come back as integers.
-store.settings = { family = 99, nameFamily = 98, size = 16.0, conversationsKept = 150.0, paragraphGap = 2.5 }
+-- Old saves checked at load: a font no longer offered goes back to the default.
+store.settings = { family = 99, nameFamily = 98, size = 16, conversationsKept = 150, paragraphGap = 2.5 }
 Settings.load()
 v = Settings.values
 assert(v.family == 1 and v.nameFamily == 7, "unlisted fonts: the defaults")
 assert(Settings.family().id == 1 and Settings.nameFamily().id == 7, "their families")
-assert(math.type(v.size) == "integer" and v.size == 16 and math.type(v.conversationsKept) == "integer", "integers")
+assert(v.size == 16 and v.conversationsKept == 150, "numbers as saved")
 assert(v.paragraphGap == 2.5, "a real fraction kept")
 assert(v.conversationsKept == 150, "conversations kept: as saved")
 

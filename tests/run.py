@@ -20,6 +20,8 @@ def run(path):
     runtime = lua.LuaRuntime(encoding=None)
     runtime.globals().package.path = (ROOT.replace("\\", "/") + "/?.lua").encode()
     runtime.globals().TESTS_DIR = TESTS_DIR.replace("\\", "/").encode()
+    # The game's own global chat types (seen in game: the CHATTYPELOG debug log).
+    runtime.execute(b"ChatType = { GENERAL = 0, PUBLIC = 2, NPC_CHAT = 116 }")
     try:
         runtime.execute(open(path, "rb").read())
         return None

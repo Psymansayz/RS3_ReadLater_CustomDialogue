@@ -60,7 +60,6 @@ local function standsInForBox(conversation)
     return OptionButtons.enabled and not State.activeWindowOn() and conversation == History.currentConversation()
         and Reader.conversationInProgress()
 end
-local isLockedOpen = standsInForBox
 
 -- "Old conversations to keep" at 0: each conversation goes once it ends, so only one is ever shown.
 -- It fills the Dialogue tab and is always expanded (no arrow, no collapsing).
@@ -68,7 +67,7 @@ local function singleConversation()
     return Settings.values.conversationsKept == 0
 end
 
--- locked: isLockedOpen(conversation); latest: latestActive().
+-- locked: standsInForBox(conversation); latest: latestActive().
 local function isExpanded(conversation, locked, latest)
     if singleConversation() or locked then return true end
     local manual = manuallyOpen[conversation]
@@ -212,14 +211,32 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
         if values.gameColours and line.markup ~= nil then return line.markup end
         return TextClean.escape(line.text)
     end
-    -- Returns the text label's top. text is ready to show (escaped, or the game's markup).
-    local function speech(speaker, text, nameColour, right)
+    -- A line naming several speakers at once (line.speakers: a pair box's "Scrambles and Snotgut", maybe with the
+    -- player): each name in its own colour (the player's, or that NPC's), the words between in the text colour;
+    -- nil for any other line, or with NPC names all one colour.
+    local function speakersMarkup(line)
+        if line.speakers == nil or not values.npcNameColours then return nil end
+        local parts, from = {}, 1
+        for _, named in ipairs(line.speakers) do
+            local at = line.speaker:find(named.name, from, true)
+            if at == nil then return nil end
+            parts[#parts + 1] = TextClean.escape(line.speaker:sub(from, at - 1))
+            local colour = named.player and values.playerColour or State.npcColour(named.name)
+            parts[#parts + 1] = ("<col=%06x>%s</col>"):format(colour >> 8, TextClean.escape(named.name))
+            from = at + #named.name
+        end
+        parts[#parts + 1] = TextClean.escape(line.speaker:sub(from))
+        return table.concat(parts)
+    end
+    -- Returns the text label's top. text is ready to show (escaped, or the game's markup). nameText: the name as
+    -- shown, when it's markup of its own (speakersMarkup).
+    local function speech(speaker, text, nameColour, right, nameText)
         local textGap = gap
         if speaker ~= nil and speaker ~= "" and not noNames then
             if speaker == lastSpeaker then
                 textGap = gap + repeatGap
             else
-                add(TextClean.escape(speaker), style.name, nameColour, speakerGap, nil, centreNames)
+                add(nameText or TextClean.escape(speaker), style.name, nameColour, speakerGap, nil, centreNames)
                 textGap = 0
             end
         end
@@ -295,8 +312,10 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
             add(shown(line), style.body, State.dimmed(textColour), gap)
             lastSpeaker = nil
         else
-            local nameColour = line.role == "player" and values.playerColour or State.npcColour(line.speaker)
-            speech(line.speaker, shown(line), nameColour)
+            local names = speakersMarkup(line)
+            local nameColour = names and textColour
+                or (line.role == "player" and values.playerColour or State.npcColour(line.speaker))
+            speech(line.speaker, shown(line), nameColour, nil, names)
         end
     end
 end
@@ -315,7 +334,7 @@ end
 -- search, "" for none), lineHeight (a line of body text) and latest (latestActive()).
 local function addPanel(flow, conversation, first, style, inProgress, fill, bare)
     local values = Settings.values
-    local locked = not bare and isLockedOpen(conversation)
+    local locked = not bare and standsInForBox(conversation)
     local isOpen = bare or isExpanded(conversation, locked, style.latest)
     local top = flow.y + (first and 0 or PANEL_GAP)
     local x, y = PAD, flow.top + top
@@ -327,7 +346,7 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     end
     local width = flow:Width()
 
-    -- Standing in for the game's dialogue box (the dialogue in progress, picked here: isLockedOpen): in
+    -- Standing in for the game's dialogue box (the dialogue in progress, picked here: standsInForBox): in
     -- the current dialogue window's background, fully opaque, as that window would show it.
     local panelColour = PANEL_COLOUR
     local outerBackground = flow.background
@@ -408,14 +427,14 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     end
     -- Can't be collapsed: its options are picked here, or it stands in for the dialogue box. (Asked again by
     -- the mouse hooks, as that can change before the next render.)
-    local fixedNow = bare or singleConversation() or locked
-    local fixed = function() return bare or singleConversation() or isLockedOpen(conversation) end
+    local fixed = function() return bare or singleConversation() or standsInForBox(conversation) end
+    local fixedNow = fixed()
 
     local deleteX = x + width - PANEL_PAD - ICON_SIZE
     local iconY = y + PANEL_PAD
     local hasDelete = SPRITES.delete ~= nil and not inProgress and not bare -- (an X: not while it can still go on)
     local arrowID = isOpen and SPRITES.expanded or SPRITES.collapsed
-    -- (none on the dialogue in progress picked here: always expanded, isLockedOpen)
+    -- (none on the dialogue in progress picked here: always expanded, standsInForBox)
     if arrowID and not fixedNow then
         flow:Sprite(arrowID, deleteX - ICON_GAP - ICON_SIZE, iconY, ICON_SIZE)
     end
@@ -557,10 +576,6 @@ local function conversationTexts(conversation)
     return texts
 end
 
-local function conversationMatches(conversation, query)
-    return State.entryMatches(conversation, query, conversationTexts)
-end
-
 -- Panels kept from one render to the next. Rebuilding every panel for each new line was most of the cost of a
 -- render, so a panel whose look can't have changed is moved to its new place instead. Its key holds everything
 -- it's drawn from: the conversation and how often it has changed (History.revision), whether it's expanded,
@@ -601,8 +616,8 @@ local function placeKeptPanel(flow, panel)
     flow.y = top + height
 end
 
+-- (only with its flow made: Reader.tick checks)
 local function renderDialogue()
-    if State.dialogueFlow == nil then return end
     local values = Settings.values
     local flow = State.dialogueFlow
     local newestOnTop = values.newestOnTop
@@ -634,7 +649,7 @@ local function renderDialogue()
         -- hidden, the player couldn't see or continue it. Filtered as usual once its dialogue is over.
         local show
         if searching then
-            local match = conversationMatches(conversation, query)
+            local match = State.entryMatches(conversation, query, conversationTexts)
             if match then found = found + 1 end
             show = match or standsInForBox(conversation)
         else

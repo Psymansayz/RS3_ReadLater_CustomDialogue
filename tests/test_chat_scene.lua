@@ -17,6 +17,7 @@ id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BU
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
+C.chatIconKnown = function() return false end -- (main.lua always sets it)
 local dialogue, chat = {}, {}
 C.onLine = function(line, startNew, separate) dialogue[#dialogue + 1] = { line = line, startNew = startNew } end
 local scene = { name = "scene" }
@@ -36,14 +37,16 @@ assert(#dialogue == 1, "not into the dialogue conversation (and no new conversat
 assert(chat[#chat].line.text == "Stop shouting!" and chat[#chat].group == scene, "into the scene in progress")
 msg(0, "Scrambles: You stop complaining and run!")
 assert(chat[#chat].group == scene, "the scene carries on")
--- A dialogue box on screen has priority: Bob's chatbox line joins the dialogue with him, even mid-scene.
+-- Chatbox lines are only grouped with chatbox lines: Bob's chatbox line goes to the scene, even with a dialogue box
+-- with him on screen.
 interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Hi.", 20) }; C.poll()
 local before = #dialogue
 msg(0, "Bob: Over here!")
-assert(#dialogue == before + 1 and dialogue[#dialogue].line.text == "Over here!" and not dialogue[#dialogue].startNew,
-  "joins the dialogue on screen")
--- And clicking about during it doesn't make his next chatbox line a new conversation.
+assert(#dialogue == before and chat[#chat].line.text == "Over here!" and chat[#chat].group == scene,
+  "into the scene, not the dialogue on screen")
+-- And clicking about during it doesn't make his next chatbox line a new scene.
 C.onMiniMenuEntrySelected({ actionEntryType = 0, actionType = 23, fullText = "Walk here" })
 msg(0, "Bob: Still here!")
-assert(dialogue[#dialogue].line.text == "Still here!" and not dialogue[#dialogue].startNew, "chat lines never start one")
+assert(#dialogue == before and chat[#chat].line.text == "Still here!" and chat[#chat].group == scene,
+  "the scene carries on")
 print("ok")

@@ -73,13 +73,8 @@ end
 local function buildNames()
     names = {}
     pcall(function()
-        for k, v in pairs(id.Interface) do
-            if type(k) == "number" then
-                names[k] = tostring(v)
-            elseif type(v) == "number" then
-                names[v] = tostring(k)
-            end
-        end
+        -- (iterating id.Interface yields number -> name)
+        for interfaceID, name in pairs(id.Interface) do names[interfaceID] = tostring(name) end
     end)
 end
 

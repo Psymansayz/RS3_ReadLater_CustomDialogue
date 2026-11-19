@@ -59,7 +59,7 @@ package.loaded["src/ui/window_style"] = {
         window._SyncOverlays = function(self, hidden) sync(self, hidden) if not hidden then fn() end end
     end,
     parentLayer = function() return screen end,
-    bringToFront = function() end, attach = function() end, detach = function() end,
+    bringToFront = function() end, attach = function() end, detach = function() end, destroy = function(window) window:Destroy() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
     setGhost = function() end,
     setCloseHidden = function(window, on) window.closeHidden = on end,
@@ -213,7 +213,7 @@ assert(replace.disabled == true and replace.items[1].selected == false, "locked 
 local note
 for _, t in ipairs(texts) do if t.content and t.content:find("full screen dialogue boxes", 1, true) then note = t end end
 assert(note ~= nil, "the note says why")
--- The game back to legacy boxes: the windows made again (main.lua's setFullScreenDialogue), the option
+-- The game back to legacy boxes: the windows made again (main.lua's checkFullScreenSetting), the option
 -- unlocked and still off, the note gone.
 local function noteSince(from)
   for i = from, #texts do
