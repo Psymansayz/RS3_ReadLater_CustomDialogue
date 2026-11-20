@@ -596,5 +596,24 @@ assert(reader.root.hidden == true, "the box gone: hidden again")
 Reader.cutsceneChanged(false)
 Reader.tick(0.02)
 assert(reader.root.hidden == false, "the cutscene over: shown again")
+-- On another tab, the Dialogue tab still in the reader: kept up for the box, as on the Dialogue tab.
+local flashing = Reader.tickDialogueFlash
+Reader.tickDialogueFlash = function() end -- (the Dialogue tab's flash: not what's tested here)
+tabsMade[#tabsMade].onChange(nil, 2)
+Reader.cutsceneChanged(true)
+Reader.boxOnScreen = function() return 1188 end
+Reader.tick(0.02)
+assert(reader.root.hidden == false, "another tab, the Dialogue tab open: kept up")
+-- The Dialogue tab closed with the reader's X (the reader's tabs without it): hidden for the cutscene, box or not.
+local ReaderState = require("src/ui/reader_state")
+local tabKeys = ReaderState.tabKeys
+ReaderState.tabKeys = { "books", "settings" }
+Reader.tick(0.02)
+assert(reader.root.hidden == true, "the Dialogue tab closed: hidden")
+Reader.cutsceneChanged(false)
+Reader.tick(0.02)
+assert(reader.root.hidden == false, "shown again after")
+ReaderState.tabKeys = tabKeys
+Reader.tickDialogueFlash = flashing
 Reader.boxOnScreen = boxWas
 print("ok")

@@ -900,8 +900,11 @@ end
 -- ("replace native dialogue UI"), or was a moment ago (so it doesn't blink out between one box and the next); each
 -- shown again as it was once the cutscene ends. key: the window's, as Reader.targetKey gives them ("reader",
 -- "separate:<tab>", "active").
+-- The reader with its Dialogue tab closed (its X) is hidden too: the dialogue isn't picked in it then (the game's box
+-- stays in its own place).
 function Reader.hiddenForCutscene(key)
     if not State.inCutscene then return false end
+    if key == "reader" and State.dialogueTabIndex() == nil then return true end
     return not (OptionButtons.enabled and key == Reader.targetKey() and State.boxGoneFor < WindowStyle.HIDE_DELAY)
 end
 
