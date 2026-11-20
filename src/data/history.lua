@@ -317,6 +317,10 @@ function History.touch(line)
     for index = #History.conversations, 1, -1 do
         local conversation = History.conversations[index]
         if holds(conversation, line) then
+            -- (a line named after it was added, from its box's heads: the title it would have had)
+            if conversation.title == nil and line.role == "npc" and line.speaker ~= "" then
+                conversation.title = line.speaker
+            end
             changedEntry(conversation)
             return
         end

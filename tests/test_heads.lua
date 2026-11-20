@@ -43,6 +43,23 @@ assert(yes.text == "Yes!" and yes.role == "npc" and yes.speaker == "Snotgut and 
 assert(yes.markup == nil, "no colour: no markup")
 assert(yes.speakers and #yes.speakers == 2 and yes.speakers[1].name == "Snotgut" and yes.speakers[2].name == "Scrambles"
     and not yes.speakers[1].player, "each speaker named, in order, for their own colours")
+-- Its text up before its heads: taken at once, unnamed, and named in place once they show (never taken twice).
+local count, changed = #got, 0
+C.onLineChanged = function() changed = changed + 1 end
+interfaces = { [1187] = { [4] = label("", 0), [15] = label("Wait!", 20) } }; C.poll()
+assert(#got == count + 1 and got[#got].text == "Wait!" and got[#got].speaker == "" and got[#got].role == "npc",
+    "taken at once, unnamed")
+interfaces[1187][8] = model(2, 100, 1); C.poll()
+interfaces[1187][13] = model(2, 200, 2); C.poll()
+local wait = got[#got]
+assert(#got == count + 1 and changed == 2 and wait.speaker == "Snotgut and Scrambles" and #wait.speakers == 2,
+    "named in place as each head shows: " .. tostring(wait.speaker))
+interfaces[1187][8], interfaces[1187][13] = nil, nil; C.poll()
+assert(#got == count + 1 and wait.speaker == "Snotgut and Scrambles", "its heads gone: still named")
+-- The same words again after a blank: a new line.
+interfaces[1187][15] = label("", 20); C.poll()
+interfaces[1187][15] = label("Wait!", 20); interfaces[1187][8] = model(2, 100, 1); C.poll()
+assert(#got == count + 2 and got[#got].speaker == "Snotgut", "said again: taken again")
 -- One NPC's data name is "null": that one goes unnamed.
 interfaces = { [1187] = { [4] = label("", 0), [8] = model(2, 300, 1), [13] = model(2, 200, 2), [15] = label("No!", 20) } }; C.poll()
 local no = got[#got]

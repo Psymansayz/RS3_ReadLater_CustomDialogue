@@ -642,6 +642,14 @@ local function anyReplaced(set)
     return false
 end
 
+-- Whether the game rebuilt the open options box since its buttons were laid out (anyReplaced): its labels then
+-- show the new box's options in the game's own layout, not the old ones moved about by the reader.
+function OptionButtons.rebuilt(line)
+    if not OptionButtons.isOpen(line) or session.set == nil then return false end
+    local ok, replaced = pcall(anyReplaced, session.set) -- (the game's components are the boundary)
+    return ok and replaced
+end
+
 -- Lays the game's buttons under the reader's option lines: rects = { option index -> rect } in
 -- absolute interface units, at least one; bounds = the reader window, whose place and size the chat
 -- area takes (laid there by OptionButtons.cover, first). Returns true if they are in place.

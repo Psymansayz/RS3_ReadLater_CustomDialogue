@@ -54,13 +54,19 @@ assert(x == 300 and y == 400, "a panel where it was left")
 v.npcHeadWindow = { x = 1800, y = 1000, width = 180, height = 200 }
 x, y = Settings.headRect("npcHeadWindow", 1280, 720)
 assert(x == 1280 - 180 and y == 720 - 200, ("kept on a smaller screen: %d,%d"):format(x, y))
--- Saved with replace native dialogue UI on but dialogue not captured: dialogue captured (it has to be).
-store.settings = { pickOptionsInReader = true, captureDialogue = false }
+-- What relies on reading the dialogue boxes is off while they aren't read, and replacing and the chat heads with
+-- the game's full-screen boxes; the settings themselves kept, so each comes back as it was.
+store.settings = { readDialogueBoxes = false }
 Settings.load()
-assert(Settings.values.captureDialogue == true, "dialogue captured with replace on")
-store.settings = { pickOptionsInReader = false, captureDialogue = false }
-Settings.load()
-assert(Settings.values.captureDialogue == false, "left off with replace off")
+assert(not Settings.replacing() and not Settings.activeWindowOn() and not Settings.chatHeadsOn(), "boxes not read")
+assert(Settings.values.pickOptionsInReader and Settings.values.activeDialogueWindow and Settings.values.chatHeadPanels,
+  "the settings kept")
+Settings.set("readDialogueBoxes", true)
+assert(Settings.replacing() and Settings.activeWindowOn() and Settings.chatHeadsOn(), "back on with it")
+Settings.set("gameFullScreenDialogue", true)
+assert(not Settings.replacing() and not Settings.chatHeadsOn() and Settings.activeWindowOn(), "full-screen boxes")
+Settings.set("gameFullScreenDialogue", false)
+assert(Settings.replacing() and Settings.values.pickOptionsInReader, "full-screen off again: replacing as it was")
 -- Restored to the defaults: every setting (window places too), saved at once; whether the reader is
 -- open, the game's dialogue style as seen and the closed welcome panel kept.
 Settings.set("textColour", 0x112233FF)
@@ -77,21 +83,25 @@ assert(v.windowOpen == false and v.welcomeDismissed == true, "the reader's open 
 assert(store[next(store)] ~= nil, "saved")
 Settings.load()
 assert(Settings.values.size == 20 and Settings.values.windowOpen == false, "saved as restored")
--- With the game's full-screen dialogue boxes: "replace native dialogue UI" left off.
+-- With the game's full-screen dialogue boxes: kept as seen, replacing off with them.
 Settings.set("gameFullScreenDialogue", true)
-Settings.set("pickOptionsInReader", false)
 Settings.restoreDefaults()
-assert(Settings.values.gameFullScreenDialogue == true and Settings.values.pickOptionsInReader == false, "replace stays off")
--- Restored while a dialogue box is up: "replace native dialogue UI" can't change, so it's kept off.
+assert(Settings.values.gameFullScreenDialogue == true and not Settings.replacing(), "replacing off")
+-- Restored while a dialogue box is up: "replace native dialogue UI" and reading the boxes can't change, so they're
+-- kept.
 Settings.set("gameFullScreenDialogue", false)
+Settings.set("pickOptionsInReader", false)
+Settings.set("readDialogueBoxes", false)
 Settings.restoreDefaults(true)
-assert(Settings.values.pickOptionsInReader == false and Settings.values.size == 20, "replace kept, the rest restored")
+assert(Settings.values.pickOptionsInReader == false and Settings.values.readDialogueBoxes == false
+  and Settings.values.size == 20, "replace and reading kept, the rest restored")
 Settings.restoreDefaults()
-assert(Settings.values.pickOptionsInReader == true, "with no box up, back to its default")
--- Saved with full-screen boxes and replace on: replace loads off, and dialogue isn't forced on for it.
-store.settings = { gameFullScreenDialogue = true, pickOptionsInReader = true, captureDialogue = false }
+assert(Settings.values.pickOptionsInReader == true and Settings.values.readDialogueBoxes == true,
+  "with no box up, back to their defaults")
+-- Saved with full-screen boxes and replace on: replace kept, but not replacing.
+store.settings = { gameFullScreenDialogue = true, pickOptionsInReader = true }
 Settings.load()
-assert(Settings.values.pickOptionsInReader == false and Settings.values.captureDialogue == false, "replace off at load")
+assert(Settings.values.pickOptionsInReader == true and not Settings.replacing(), "kept, not replacing")
 -- Old saves checked at load: a font no longer offered goes back to the default.
 store.settings = { family = 99, nameFamily = 98, size = 16, conversationsKept = 150, paragraphGap = 2.5 }
 Settings.load()

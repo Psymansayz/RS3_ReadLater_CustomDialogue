@@ -88,10 +88,9 @@ local DEFAULTS = {
     activeBackground = 0xCCBA9AFF, -- the current dialogue window's background (the game's dialogue box's)
     activeTextColour = 0x000000FF, -- the current dialogue's text, there and in the reader (black, as the game's box)
     npcNameColours = true,      -- each NPC's name in a colour of its own
-    captureDialogue = true,
+    readDialogueBoxes = true,   -- the game's dialogue boxes read (what replace, the current dialogue window and the
+                                -- chat head panels need)
     captureBooks = true,
-    captureMessages = true,     -- game messages outside a conversation
-    captureNarration = true,    -- narration outside a conversation
     captureChatbox = true,      -- NPC dialogue in the chatbox (needs the chatAccess permission)
     showMessages = true,        -- game messages shown on the Dialogue tab (hidden ones still saved and searched)
     showNarration = true,       -- ... narration
@@ -150,16 +149,21 @@ local function save()
     if not ok then print("[read_later] could not save settings: " .. tostring(err)) end
 end
 
--- The rules between settings, kept wherever they change (load, restoring the defaults, Settings.set): with the
--- game's full-screen dialogue boxes, "replace native dialogue UI" can't be on; and with it on, dialogue, game
--- messages and narration are captured (their checkboxes greyed out meanwhile).
-local RULE_KEYS = { gameFullScreenDialogue = true, pickOptionsInReader = true, captureDialogue = true,
-    captureMessages = true, captureNarration = true }
-local function applyRules(values)
-    if values.gameFullScreenDialogue then values.pickOptionsInReader = false end
-    if values.pickOptionsInReader then
-        values.captureDialogue, values.captureMessages, values.captureNarration = true, true, true
-    end
+-- The features that rely on reading the game's dialogue boxes, as the settings allow: off while the boxes aren't
+-- read ("Dialogue boxes"), and replacing and the chat head panels off with the game's full-screen boxes too. The
+-- settings themselves are kept, so each comes back as it was once what it relies on does.
+function Settings.replacing()
+    local values = Settings.values
+    return values.readDialogueBoxes and values.pickOptionsInReader and not values.gameFullScreenDialogue
+end
+
+function Settings.activeWindowOn()
+    return Settings.values.readDialogueBoxes and Settings.values.activeDialogueWindow
+end
+
+function Settings.chatHeadsOn()
+    local values = Settings.values
+    return values.readDialogueBoxes and values.chatHeadPanels and not values.gameFullScreenDialogue
 end
 
 -- Called after any setting changes (Settings.set, restoring the defaults), for whatever copies settings into
@@ -188,7 +192,6 @@ function Settings.load()
     -- Each size one its font comes in (the nearest), once here rather than wherever it's shown.
     values.size = Settings.snapSize(Settings.family(), values.size, values.size, true)
     values.nameSize = Settings.snapSize(Settings.nameFamily(), values.nameSize, values.nameSize, true)
-    applyRules(values)
 end
 
 local saver = DelayedSave.new(save, SAVE_DELAY)
@@ -196,14 +199,17 @@ Settings.tick = saver.tick
 Settings.flush = saver.flush
 
 -- Every setting back to its default (windows' places and sizes too), saved at once.
--- keepReplace: "replace native dialogue UI" kept as it is (a dialogue box is up, so it can't change now).
+-- keepReplace: "replace native dialogue UI", and reading the boxes it relies on, kept as they are (a dialogue box
+-- is up, so they can't change now).
 function Settings.restoreDefaults(keepReplace)
     local kept = {}
     for key in pairs(KEPT_ON_RESTORE) do kept[key] = Settings.values[key] end
-    if keepReplace then kept.pickOptionsInReader = Settings.values.pickOptionsInReader end
+    if keepReplace then
+        kept.pickOptionsInReader = Settings.values.pickOptionsInReader
+        kept.readDialogueBoxes = Settings.values.readDialogueBoxes
+    end
     Settings.values = copy(DEFAULTS)
     for key, value in pairs(kept) do Settings.values[key] = value end
-    applyRules(Settings.values)
     saver.mark()
     saver.flush()
     if Settings.onChanged then Settings.onChanged() end
@@ -212,7 +218,6 @@ end
 -- A change, saved a moment later (DelayedSave), and given to whatever copies settings (Settings.onChanged).
 function Settings.set(key, value)
     Settings.values[key] = value
-    if RULE_KEYS[key] then applyRules(Settings.values) end
     saver.mark()
     if Settings.onChanged then Settings.onChanged(key) end
 end

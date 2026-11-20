@@ -5,7 +5,6 @@
 -- and makes the discovery probe (src/debug/probe.lua) available from the reader's Settings page.
 
 local Probe = require("src/debug/probe")
-local InterfaceLog = require("src/debug/interface_log") -- TEMPORARY: a book window not watched
 
 local Debug = {}
 
@@ -24,12 +23,10 @@ function Debug.install(modules)
     -- (interfaces and parts the game no longer knows by these names: left out, or read generically)
     local unknown = require("src/game/game_ids").unknown or {}
     if #unknown > 0 then Debug.log("names the game doesn't know: " .. table.concat(unknown, ", ")) end
-    InterfaceLog.install(modules.Capture) -- TEMPORARY
 end
 
 function Debug.shutdown()
     Probe.shutdown()
-    InterfaceLog.shutdown() -- TEMPORARY
 end
 
 return Debug

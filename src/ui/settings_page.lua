@@ -78,6 +78,7 @@ end
 
 -- Shown under "Replace native dialogue UI" while the game uses full-screen dialogue boxes.
 local FULL_SCREEN_NOTE = "Not available while the game's \"Use full screen dialogue boxes\" setting is enabled"
+local NEEDS_BOXES = "Needs Dialogue boxes (Transcribed text) enabled."
 
 -- The Settings tab's categories (see buildSettings).
 local sections = { open = {}, pending = false } -- open: key -> true (open); pending: to be made again
@@ -140,9 +141,6 @@ local function buildSettings(page)
     local function room()
         local layout = page._flowLayout
         return page.contentWidth - layout.paddingLeft - layout.paddingRight
-    end
-    if Reader.debug and room() <= 0 then -- TEMPORARY: whether a page is ever built with no room yet
-        Reader.debug.log("ROOMLOG|the Settings page was built with no room: " .. room())
     end
     local function rowHeights(items, width)
         local heights, total = {}, 0
@@ -291,7 +289,7 @@ local function buildSettings(page)
             { key = "activeTextColour", label = "Current Dialogue text color" },
             { key = "activeBackground", label = "Current dialogue window background" },
         }
-        local replacing = values.pickOptionsInReader
+        local replacing = Settings.replacing()
         local accentText = nil -- (the accent colour's label, relabelled as NPC colours are turned on or off)
         for _, entry in ipairs(colours) do
             local off = entry.needsReplace and not replacing
@@ -320,22 +318,22 @@ local function buildSettings(page)
             end)
     end
     local headsOpen = section("heads", "Chat heads")
-    -- Not with the game's full-screen dialogue boxes, which show their own chat heads: greyed out and unticked
-    -- meanwhile (the setting itself kept), the rest hidden.
+    -- Not with the game's full-screen dialogue boxes, which show their own chat heads, nor with the boxes not read:
+    -- greyed out and unticked meanwhile (the setting itself kept), the rest hidden.
     local fullScreen = values.gameFullScreenDialogue
+    local headsOn = Settings.chatHeadsOn()
     if headsOpen then
-        checkbox({ { text = "Show chat heads during dialogue", value = "chatHeadPanels",
-            selected = values.chatHeadPanels and not fullScreen } }, {
-            disabled = fullScreen,
+        checkbox({ { text = "Show chat heads during dialogue", value = "chatHeadPanels", selected = headsOn } }, {
+            disabled = fullScreen or not values.readDialogueBoxes,
             onChange = function(_, _, _, on)
                 Settings.set("chatHeadPanels", on)
                 sections.pending = true -- the page made again: the rest shown only with this on
             end,
         }, fullScreen and "Not available while the game uses its full screen dialogue boxes, which show their "
-            .. "own chat heads." or nil)
+            .. "own chat heads." or not values.readDialogueBoxes and NEEDS_BOXES or nil)
     end
     -- The rest of the chat head settings only matter with the heads shown.
-    if headsOpen and values.chatHeadPanels and not fullScreen then
+    if headsOpen and headsOn then
         State.settingsControls.headsAlways = checkbox({
             { text = "Always show the NPC chat head panel", value = "chatHeadsAlwaysNpc",
                 selected = values.chatHeadsAlwaysNpc },
@@ -384,10 +382,11 @@ local function buildSettings(page)
             .. "(\"Open reader\" in the Plugins window).")
         checkbox({
             { text = "Show the current dialogue in its own window", value = "activeDialogueWindow",
-                selected = values.activeDialogueWindow },
+                selected = Settings.activeWindowOn() },
             { text = "Always show that window", value = "activeWindowAlways",
                 selected = values.activeWindowAlways },
         }, {
+            disabled = not values.readDialogueBoxes,
             onChange = function(_, _, changedValue, selected)
                 Settings.set(changedValue, selected)
                 Reader.targetChanged()
@@ -395,21 +394,18 @@ local function buildSettings(page)
             end,
         }, "Shows the dialogue box's current line in a window of its own, titled with who is speaking, while a "
             .. "dialogue is going on. With Replace native dialogue UI on, pick options and continue in that window "
-            .. "instead. \"Always show that window\" keeps it up with no dialogue, so you can move and resize it.")
+            .. "instead. \"Always show that window\" keeps it up with no dialogue, so you can move and resize it."
+            .. (values.readDialogueBoxes and "" or "<br>" .. NEEDS_BOXES))
     end
     if section("captured", "Transcribed text") then
         -- Each kind of text, with what it captures in its "i".
         local captured = {
-            { text = "Dialogue", value = "captureDialogue",
-                info = "What NPCs and your character say in the game's dialogue boxes, and the options you're offered "
-                    .. "(and which one you picked), saved as conversations on the Dialogue tab." },
-            -- Outside a conversation only; saved ones are hidden while off. (Dialogue, game messages and
-            -- narration together: all three are shown in the game's dialogue box.)
-            { text = "Game messages", value = "captureMessages",
-                info = "Messages the game shows in its dialogue boxes outside a conversation." },
-            { text = "Narration", value = "captureNarration",
-                info = "Text in the dialogue box with nobody named speaking, outside a conversation (a scene being "
-                    .. "described)." },
+            { text = "Dialogue boxes", value = "readDialogueBoxes",
+                info = "What NPCs and your character say in the game's dialogue boxes, the options you're offered "
+                    .. "(and which one you picked), game messages and narration, saved as conversations on the "
+                    .. "Dialogue tab (\"Shown on the Dialogue tab\" picks which kinds it shows).<br>Replace native "
+                    .. "dialogue UI, the current dialogue window and chat heads rely on it, so they're off while it "
+                    .. "is.<br>Cannot be changed while a dialogue box is open." },
             { text = "Books", value = "captureBooks",
                 info = "Books, scrolls, letters and notes you open in game: every page you turn to is saved on the "
                     .. "Books tab." },
@@ -417,32 +413,32 @@ local function buildSettings(page)
                 info = "NPCs talking in the chatbox instead of a dialogue box, and your character's scripted lines "
                     .. "there." },
         }
-        -- Dialogue, game messages and narration can't be turned off while "replace native dialogue UI" is on:
-        -- what the game's dialogue box shows is picked and continued from them (greyed out and ticked, the
-        -- "i" saying why). Chatbox dialogue can't be read without the chat access permission: greyed out and
-        -- unticked until it's granted (the setting itself kept), its "i" saying how.
-        local replacing = values.pickOptionsInReader
+        -- Chatbox dialogue can't be read without the chat access permission: greyed out and unticked until it's
+        -- granted (the setting itself kept), its "i" saying how. Reading the dialogue boxes is locked while one
+        -- is up, as replacing them is (Reader.setReplaceLocked).
         local noChatAccess = not Reader.hasChatAccess()
-        local needed = {
-            captureDialogue = "Dialogue", captureMessages = "Game message", captureNarration = "Narration",
-        }
         for _, kind in ipairs(captured) do
             local selected = values[kind.value]
             local explanation = kind.info
             local locked = false
-            if needed[kind.value] ~= nil and replacing then
-                locked, selected = true, true
-                explanation = needed[kind.value] .. " capture cannot be disabled when Replace native dialogue UI is "
-                    .. "enabled."
+            if kind.value == "readDialogueBoxes" then
+                locked = State.replaceLocked
             elseif kind.value == "captureChatbox" and noChatAccess then
                 locked, selected = true, false
                 explanation = kind.info .. "<br>Requires the optional chat access permission: to enable it, open the "
                     .. "client's plugin list, select Read Later and grant it chat access."
             end
-            checkbox({ { text = kind.text, value = kind.value, selected = selected } }, {
+            local control = checkbox({ { text = kind.text, value = kind.value, selected = selected } }, {
                 disabled = locked,
-                onChange = setAndRender,
+                onChange = kind.value == "readDialogueBoxes" and function(_, _, changedValue, on)
+                    -- (what relies on it turned on or off with it: the windows and this page made again)
+                    Settings.set(changedValue, on)
+                    Reader.targetChanged()
+                    sections.pending = true
+                    State.requestRenderAll()
+                end or setAndRender,
             }, explanation)
+            if kind.value == "readDialogueBoxes" then State.settingsControls.readBoxes = control end
         end
         page:AddTitle("Shown on the Dialogue tab")
         checkbox({
@@ -510,14 +506,12 @@ local function buildSettings(page)
         -- Not with the game's full-screen dialogue boxes (they can't be laid under the reader): turned off
         -- and locked while the game shows those (the windows are made again when that changes). Also
         -- locked while a dialogue box is up (Reader.setReplaceLocked).
+        -- Unticked and greyed out while it can't be on (the setting itself kept, for when it can again).
         State.settingsControls.replaceNative = checkbox({
-            { text = "Replace native dialogue UI", value = "pickOptionsInReader",
-                selected = values.pickOptionsInReader },
+            { text = "Replace native dialogue UI", value = "pickOptionsInReader", selected = Settings.replacing() },
         }, {
-            disabled = values.gameFullScreenDialogue or State.replaceLocked,
+            disabled = values.gameFullScreenDialogue or not values.readDialogueBoxes or State.replaceLocked,
             onChange = function(_, _, changedValue, selected)
-                -- (turned on: dialogue, game messages and narration captured too, by the settings' rules; their
-                -- checkboxes greyed out meanwhile)
                 Settings.set(changedValue, selected)
                 Reader.targetChanged()
                 sections.pending = true -- the page made again (on the next frame), Dialogue locked or not
@@ -526,7 +520,11 @@ local function buildSettings(page)
         }, "Hides the game's dialogue box: pick options and continue conversations by clicking them in the reader "
             .. "instead. Number keys and the space bar still work.<br>Cannot be changed while a dialogue box is "
             .. "open.")
-        if values.gameFullScreenDialogue then page:AddText(FULL_SCREEN_NOTE) end
+        if values.gameFullScreenDialogue then
+            page:AddText(FULL_SCREEN_NOTE)
+        elseif not values.readDialogueBoxes then
+            page:AddText(NEEDS_BOXES)
+        end
         if Reader.debug then Reader.debug.settings(page) end
     end
     -- Every setting back to how it starts, after asking (as clearing the history does), and the remembered chat

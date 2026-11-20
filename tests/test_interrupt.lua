@@ -29,14 +29,14 @@ local function space() C.onKeyDown(83) end
 
 speak("Xenia", "Take these.")
 continue() msg("Xenia gives you a sword.")        -- continued: joins
-msg("You have opted into PvP.")                   -- no input, unrelated, no delay: own panel, aside
+msg("You have opted into PvP.")                   -- no input, unrelated: still the box on screen, joins
 speak("Xenia", "And one more thing.")             -- no input, but Xenia was speaking: joins her conversation
 space() msg("A strange chill.")                  -- continued with space: joins
 talkTo() speak("Bob", "Hello!")                   -- clicked another NPC, no delay: new panel
 continue() speak("Bob", "Lovely day.")             -- continued: joins
 msg("Bob hands you a flower.")                    -- no input but names the NPC: joins
 print(table.concat(got, " | "))
-local expect = { "NEW Take these.", "Xenia gives you a sword.", "SEP You have opted into PvP.", "And one more thing.",
+local expect = { "NEW Take these.", "Xenia gives you a sword.", "You have opted into PvP.", "And one more thing.",
   "A strange chill.", "NEW Hello!", "Lovely day.", "Bob hands you a flower." }
 for i, e in ipairs(expect) do assert(got[i] == e, i .. ": expected '" .. e .. "' got '" .. tostring(got[i]) .. "'") end
 print("ok")

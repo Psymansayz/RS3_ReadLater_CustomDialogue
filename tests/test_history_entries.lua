@@ -156,6 +156,13 @@ assert(S.values.conversationsKept == 200, "default 200")
 store.settings = { size = 22, nameSize = 15 }
 S.load()
 assert(S.values.nameSize == 15 and S.values.size == 22, "saved sizes kept")
+-- A line named after it was added (a pair box's heads showing after its text): its conversation titled then.
+local unnamed = { role = "npc", speaker = "", text = "Yes!" }
+local paired = H.addLine(unnamed, true)
+assert(paired.title == nil, "no name yet: no title")
+unnamed.speaker = "Snotgut and Scrambles"
+H.touch(unnamed)
+assert(paired.title == "Snotgut and Scrambles", "titled once named: " .. tostring(paired.title))
 -- A saved size the font doesn't come in (Cinzel has 13 and 15, not 14): the nearest one it has, at load.
 store.settings = { nameSize = 14 }
 S.load()

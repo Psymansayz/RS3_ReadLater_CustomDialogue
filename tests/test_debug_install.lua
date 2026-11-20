@@ -33,7 +33,6 @@ assert(type(modules.Capture.debug.log) == "function" and type(modules.Capture.de
 assert(type(modules.OptionButtons.debug.log) == "function" and modules.OptionButtons.debug.showMoved == false, "the option buttons' hooks")
 assert(type(modules.ChatHeads.debug.log) == "function", "the chat heads' log")
 assert(type(modules.Reader.debug.log) == "function" and type(modules.Reader.debug.settings) == "function", "the reader's hooks")
-subscribed["read_later_interface_log"] = nil -- (the TEMPORARY interface log: always on)
 assert(next(subscribed) == nil, "no events subscribed until the probe watches")
 assert(scans == 0, "the interface names not scanned at install")
 assert(printed[1] and printed[1]:find("watching for documents in: BOOK_BIG (960)", 1, true), "the documents watched, logged")
@@ -59,7 +58,6 @@ assert(printed[1] and printed[1]:find("chat head cameras: npc = { yaw = 40", 1, 
 
 -- The probe's Watch: its events subscribed only while it is on.
 Debug.shutdown()
-unsubscribed["read_later_interface_log"] = nil -- (the TEMPORARY interface log)
 assert(next(unsubscribed) == nil, "nothing to unsubscribe when it never watched")
 local Probe = require("src/debug/probe")
 print = function() end

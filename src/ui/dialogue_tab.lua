@@ -151,22 +151,38 @@ local function conversationTitle(conversation)
     return narration and "Narration" or "Game message", false
 end
 
-local SOURCELESS_TITLES = { ["Game message"] = "captureMessages", ["Narration"] = "captureNarration" }
+-- A line naming several speakers at once (line.speakers: a pair box's "Scrambles and Snotgut", maybe with the
+-- player): each name in its own colour (the player's, or that NPC's), the words between in the colour of the text
+-- around them; nil for any other line, or with NPC names all one colour. (The current dialogue window's title too.)
+function DialogueTab.speakersMarkup(line)
+    local values = Settings.values
+    if line.speakers == nil or not values.npcNameColours then return nil end
+    local parts, from = {}, 1
+    for _, named in ipairs(line.speakers) do
+        local at = line.speaker:find(named.name, from, true)
+        if at == nil then return nil end
+        parts[#parts + 1] = TextClean.escape(line.speaker:sub(from, at - 1))
+        local colour = named.player and values.playerColour or State.npcColour(named.name)
+        parts[#parts + 1] = ("<col=%06x>%s</col>"):format(colour >> 8, TextClean.escape(named.name))
+        from = at + #named.name
+    end
+    parts[#parts + 1] = TextClean.escape(line.speaker:sub(from))
+    return table.concat(parts)
+end
+
 local SHOWN_TITLES = { ["Game message"] = "showMessages", ["Narration"] = "showNarration" }
 
--- Whether a conversation with this title is hidden because its kind isn't captured, or isn't shown on the
--- Dialogue tab (Settings showMessages, showNarration; still found by searching).
+-- Whether a conversation with this title is hidden because its kind isn't shown on the Dialogue tab (Settings
+-- showMessages, showNarration; still found by searching).
 local function hiddenKind(title)
-    local setting = SOURCELESS_TITLES[title]
-    if setting == nil then return false end
-    local values = Settings.values
-    return values[setting] == false or values[SHOWN_TITLES[title]] == false
+    local setting = SHOWN_TITLES[title]
+    return setting ~= nil and Settings.values[setting] == false
 end
 
 -- isPlayer: the title is the player's name (a conversation with no NPC in it).
 local function titleColour(title, isPlayer)
     if isPlayer then return Settings.values.playerColour end
-    if title == "Cutscene" or SOURCELESS_TITLES[title] ~= nil then return Settings.values.messageColour end
+    if title == "Cutscene" or SHOWN_TITLES[title] ~= nil then return Settings.values.messageColour end
     return State.npcColour(title) -- an NPC's name
 end
 
@@ -210,23 +226,6 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
     local function shown(line)
         if values.gameColours and line.markup ~= nil then return line.markup end
         return TextClean.escape(line.text)
-    end
-    -- A line naming several speakers at once (line.speakers: a pair box's "Scrambles and Snotgut", maybe with the
-    -- player): each name in its own colour (the player's, or that NPC's), the words between in the text colour;
-    -- nil for any other line, or with NPC names all one colour.
-    local function speakersMarkup(line)
-        if line.speakers == nil or not values.npcNameColours then return nil end
-        local parts, from = {}, 1
-        for _, named in ipairs(line.speakers) do
-            local at = line.speaker:find(named.name, from, true)
-            if at == nil then return nil end
-            parts[#parts + 1] = TextClean.escape(line.speaker:sub(from, at - 1))
-            local colour = named.player and values.playerColour or State.npcColour(named.name)
-            parts[#parts + 1] = ("<col=%06x>%s</col>"):format(colour >> 8, TextClean.escape(named.name))
-            from = at + #named.name
-        end
-        parts[#parts + 1] = TextClean.escape(line.speaker:sub(from))
-        return table.concat(parts)
     end
     -- Returns the text label's top. text is ready to show (escaped, or the game's markup). nameText: the name as
     -- shown, when it's markup of its own (speakersMarkup).
@@ -312,7 +311,7 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
             add(shown(line), style.body, State.dimmed(textColour), gap)
             lastSpeaker = nil
         else
-            local names = speakersMarkup(line)
+            local names = DialogueTab.speakersMarkup(line)
             local nameColour = names and textColour
                 or (line.role == "player" and values.playerColour or State.npcColour(line.speaker))
             speech(line.speaker, shown(line), nameColour, nil, names)
@@ -453,12 +452,6 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
         if background.rgba ~= panelColour then background.rgba = panelColour end -- (only if the hover changed it)
     end)
     background:Subscribe(ui.Hook.ONCLICK, function(_, clickX, clickY)
-        -- TEMPORARY: whether a click on the X ever reaches the background (only clicks in the X's column logged)
-        if Reader.debug and clickX >= width - PANEL_PAD - ICON_SIZE - 2 and clickX <= width - PANEL_PAD + 2 then
-            Reader.debug.log(("BGCLICK|panel background clicked at %s,%s (the X at %s..%s, up to %s)"):format(
-                tostring(clickX), tostring(clickY), width - PANEL_PAD - ICON_SIZE, width - PANEL_PAD,
-                PANEL_PAD + ICON_SIZE))
-        end
         -- A press on the X can reach the background too; that one is the X's (a panel without an X takes it).
         local deleteLeft = width - PANEL_PAD - ICON_SIZE
         local onDelete = clickX >= deleteLeft - 2 and clickX <= deleteLeft + ICON_SIZE + 2

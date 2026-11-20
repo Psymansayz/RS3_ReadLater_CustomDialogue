@@ -33,6 +33,10 @@ end
 -- Not loaded yet: nothing known, tried again on the next tick.
 C.poll()
 assert(not saved, "no input line yet")
+-- Loaded, but not showing the name yet: read again on the next tick.
+inputText = ""
+C.poll()
+assert(not saved, "a blank input line")
 -- The input line with an icon before the name (seen in game): known at once, before anything is sent.
 inputText = "<img=11>Psyman Plays <col=fadc02>the Totally Quackers</col><img=3>:"
 C.poll()
@@ -52,6 +56,20 @@ saved = false
 C.forgetChatIcon()
 C.poll()
 assert(saved, "read again after being forgotten")
+
+-- Once read, the input line isn't read again for this character.
+local reads = 0
+local get = ui.Interfaces.GetComponent
+ui.Interfaces.GetComponent = function(self, i, s) if i == INPUT then reads = reads + 1 end return get(self, i, s) end
+C.poll()
+C.poll()
+assert(reads == 0, "read once only")
+ui.Interfaces.GetComponent = get
+-- Leaving the game forgets it for this session (the saved flag stays: chatIconKnown).
+C.forgetCharacter()
+saved = false
+C.poll()
+assert(saved, "read again after logging back in")
 
 -- Another character, whose input line shows only the image every account has (after the name): not known for them.
 require("src/game/player").forget() -- (as main.lua does when the character changes)

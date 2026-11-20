@@ -376,14 +376,7 @@ local function destroySeparate(key)
     local own = State.separate[key]
     State.separate[key] = nil
     WindowStyle.detach(own.window)
-    -- TEMPORARY: whether Destroy fails or leaves the panel's id taken ("NisPanel id is already in use" after)
-    local ok, err = pcall(own.window.Destroy, own.window) -- (its content's cleanup forgets the tab: forgetTab)
-    if Reader.debug and (not ok or own.window._nisPersistenceID ~= nil) then
-        Reader.debug.log(("NISLOG|separate %s destroyed: %s; its id still taken: %s (destroyed %s, destroying %s)")
-            :format(key, ok and "ok" or ("failed: " .. tostring(err)), tostring(own.window._nisPersistenceID ~= nil),
-                tostring(own.window._destroyed), tostring(own.window._destroying)))
-    end
-    if not ok then error(err, 0) end
+    own.window:Destroy() -- (its content's cleanup forgets the tab: forgetTab)
 end
 
 -- The tabs set to panels of their own, each in the layer WindowStyle.parentLayer gives it now. They're
@@ -586,7 +579,7 @@ end
 -- window to its minimum in between.
 local minimumsOn = {}
 local MINIMUM_KEYS = { family = true, size = true, hideContinueArrow = true, pickOptionsInReader = true,
-    gameFullScreenDialogue = true, separateDialogue = true, activeDialogueWindow = true }
+    gameFullScreenDialogue = true, separateDialogue = true, activeDialogueWindow = true, readDialogueBoxes = true }
 function Reader.settingsChanged(key)
     if key == nil or MINIMUM_KEYS[key] then State.minimumsPending = true end
     -- (a chat head panel closed with its X turns its "always show" off: its checkbox shown as it is now)
@@ -756,14 +749,17 @@ function Reader.dialogueChanged()
     State.renderSoon("dialogue")
 end
 
--- "Replace native dialogue UI" locked while a dialogue box is up (main.lua), its checkbox greyed out to match.
+-- "Replace native dialogue UI", and reading the boxes it relies on, locked while a dialogue box is up (main.lua),
+-- their checkboxes greyed out to match.
 function Reader.setReplaceLocked(locked)
     if locked == State.replaceLocked then return end
     State.replaceLocked = locked
     local controls = State.settingsControls
     if controls ~= nil and controls.replaceNative ~= nil then
-        controls.replaceNative:SetDisabled(locked or Settings.values.gameFullScreenDialogue)
+        local values = Settings.values
+        controls.replaceNative:SetDisabled(locked or values.gameFullScreenDialogue or not values.readDialogueBoxes)
     end
+    if controls ~= nil and controls.readBoxes ~= nil then controls.readBoxes:SetDisabled(locked) end
 end
 
 -- A book page saved: that book shown. key: History.bookKey (a book with no source known: its title).
@@ -901,11 +897,12 @@ local function boxStateChanged()
 end
 
 -- While a cutscene plays every window is hidden, but the one the dialogue is picked in while a dialogue box is up
--- ("replace native dialogue UI"); each shown again as it was once the cutscene ends. key: the window's, as
--- Reader.targetKey gives them ("reader", "separate:<tab>", "active").
+-- ("replace native dialogue UI"), or was a moment ago (so it doesn't blink out between one box and the next); each
+-- shown again as it was once the cutscene ends. key: the window's, as Reader.targetKey gives them ("reader",
+-- "separate:<tab>", "active").
 function Reader.hiddenForCutscene(key)
     if not State.inCutscene then return false end
-    return not (OptionButtons.enabled and key == Reader.targetKey() and Reader.boxOnScreen() ~= nil)
+    return not (OptionButtons.enabled and key == Reader.targetKey() and State.boxGoneFor < WindowStyle.HIDE_DELAY)
 end
 
 -- A cutscene started or ended (main.lua, from Capture.onCutsceneChanged).

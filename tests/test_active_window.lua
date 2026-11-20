@@ -282,7 +282,17 @@ Reader.dialogueChanged()
 tick(0.3)
 assert(w.titleText.rgba == State.npcColour("Hans") and w.titleText.rgba ~= Settings.values.accentColour,
     ("Hans's own colour in the title: %08X"):format(w.titleText.rgba))
+-- A pair box's line: each name in its own colour, as in the reader, the words between in the title's colour.
+History.addLine({ role = "npc", speaker = "Snotgut and Hans", text = "Both of us.",
+    speakers = { { name = "Snotgut" }, { name = "Hans" } } }, false)
+Reader.dialogueChanged()
+tick(0.3)
+assert(w.title == ("<col=%06x>Snotgut</col> and <col=%06x>Hans</col>"):format(State.npcColour("Snotgut") >> 8,
+    State.npcColour("Hans") >> 8) and w.titleText.rgba == 0xF4E4B8FF, "each name coloured: " .. tostring(w.title))
 Settings.set("npcNameColours", false)
+Reader.dialogueChanged()
+tick(0.3)
+assert(w.title == "Snotgut and Hans" and w.titleText.rgba == Settings.values.accentColour, "one colour with it off")
 
 -- The title is in the names' font: by default Cinzel (the game's dialogue box's), at the nearest size it has.
 assert(Settings.values.nameFamily == 7 and w.titleText.font == Settings.nameFont().id and Settings.nameFont().size == 15,

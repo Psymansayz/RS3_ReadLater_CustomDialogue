@@ -20,7 +20,7 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local lines, made = {}, 0
 C.onLine = function(line) lines[#lines + 1] = line end
-C.onChoiceMade = function() made = made + 1 end
+C.onLineChanged = function() made = made + 1 end
 local function choice(opts)
   local t = { [3] = label("Select an Option", 0, 3) }
   for i, o in ipairs(opts) do t[4 + i * 2] = label(o, 20 * i, 4 + i * 2); t[5 + i * 2] = label(i .. ".", 20 * i, 5 + i * 2) end

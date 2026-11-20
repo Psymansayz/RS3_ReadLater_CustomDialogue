@@ -21,14 +21,6 @@ function Flow.arrowWidth(height)
     return math.max(8, math.floor(height * Flow.ARROW.ratio))
 end
 
--- TEMPORARY: logged once each, to see whether the fallbacks below are ever needed.
-local reportedOnce = {}
-local function reportOnce(tag, message)
-    if reportedOnce[tag] or not (State.Reader and State.Reader.debug) then return end
-    reportedOnce[tag] = true
-    State.Reader.debug.log(tag .. "|" .. message)
-end
-
 -- A flow on a page, from y = top. flow.background: the colour behind its text (0xRRGGBBAA), or nil for
 -- the window's own, which is dark.
 -- fitScrollbar: the right margin matches the left one, with room for the scrollbar only while it shows
@@ -258,7 +250,6 @@ end
 function Flow:Width()
     local width = self.page.root.width
     if width <= 0 then -- (not laid out yet)
-        reportOnce("WIDTH0", "a page was laid out before it had a width")
         width = 400
     end
     local reserve = SCROLLBAR_RESERVE
@@ -279,7 +270,6 @@ function Flow.Measure(text, font, width, maxLines)
             end
             return h + 2
         end
-        reportOnce("MEASURELOG", "a font's height measure failed: " .. tostring(h))
     end
     return (font.size + 8) * (maxLines or 1)
 end
@@ -290,7 +280,6 @@ function Flow.TextWidth(text, font)
     if config ~= nil then
         local ok, width = pcall(config.GetStringWidth, config, text, false)
         if ok then return width end
-        reportOnce("MEASURELOG", "a font's width measure failed: " .. tostring(width))
     end
     return #text * math.ceil(font.size * 0.55)
 end

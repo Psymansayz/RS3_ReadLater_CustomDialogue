@@ -583,13 +583,15 @@ local boxWas = Reader.boxOnScreen
 Reader.boxOnScreen = function() return nil end
 tabsMade[#tabsMade].onChange(nil, 1) -- (on the Dialogue tab, where the dialogue is picked)
 Reader.cutsceneChanged(true)
-Reader.tick(0.02)
+for _ = 1, 10 do Reader.tick(0.02) end
 assert(reader.root.hidden == true, "hidden for the cutscene")
 Reader.boxOnScreen = function() return 1184 end
 Reader.tick(0.02)
 assert(reader.root.hidden == false, "a dialogue box up during it: back, as the dialogue is picked in it")
 Reader.boxOnScreen = function() return nil end
 Reader.tick(0.02)
+assert(reader.root.hidden == false, "between one box and the next: kept up a moment (no blink)")
+for _ = 1, 10 do Reader.tick(0.02) end
 assert(reader.root.hidden == true, "the box gone: hidden again")
 Reader.cutsceneChanged(false)
 Reader.tick(0.02)

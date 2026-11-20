@@ -26,7 +26,7 @@ id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BU
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000, CUTSCENE_VAR = 1113 }
 require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
-C.enabled = { dialogue = true, choices = true, narration = false, messages = false }
+C.enabled = { boxes = true }
 local lines = {}
 C.onLine = function(line, startNew, separate) lines[#lines + 1] = { line = line, new = startNew, separate = separate } end
 local OptionButtons = require("src/game/option_buttons")
@@ -98,6 +98,20 @@ assert(not C.inCutscene and changes[6] == false, "shown again: over")
 -- (KEEP_UI, not seen set yet: the interface asked to stay, so not one to hide for)
 cutscene(256 | 64 | 4 | 1)
 assert(not C.inCutscene, "the interface kept: not hidden for")
+
+-- The message box: narration during a cutscene (a story told in it), a game message otherwise.
+interfaces = {}
+C.poll()
+cutscene(423)
+interfaces[1186] = { [3] = label("The god of chaos returned to Gielinor.", 0, 3) }
+C.poll()
+assert(lines[#lines].line.text == "The god of chaos returned to Gielinor." and lines[#lines].line.source == "dialogue",
+  "in a cutscene: narration")
+cutscene(256)
+interfaces[1186] = { [3] = label("You find a chicken!", 0, 3) }
+C.poll()
+assert(lines[#lines].line.text == "You find a chicken!" and lines[#lines].line.source == "message",
+  "outside one: a game message")
 cutscene(256)
 -- A cutscene told in still pictures (IMAGE_SEQUENCE) doesn't set CUTSCENE_VAR: one plays while it's open.
 interfaces[94] = {}

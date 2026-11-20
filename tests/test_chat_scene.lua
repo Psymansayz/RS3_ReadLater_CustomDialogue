@@ -49,4 +49,21 @@ C.onMiniMenuEntrySelected({ actionEntryType = 0, actionType = 23, fullText = "Wa
 msg(0, "Bob: Still here!")
 assert(#dialogue == before and chat[#chat].line.text == "Still here!" and chat[#chat].group == scene,
   "the scene carries on")
+interfaces = {}; C.poll()
+-- The scene ends 50 server ticks after its last NPC line, however often the player's lines come.
+for _ = 1, 4 do
+  for _ = 1, 15 do C.poll() end
+  msg(2, "Still talking.", me)
+end
+assert(C.chatConversation() == nil, "the player's lines don't keep the scene going")
+local taken = #chat
+msg(2, "After the scene.", me)
+assert(#chat == taken, "the scene over: not taken")
+-- Leaving the game forgets the scene, and the conversation it was in.
+msg(0, "Bob: Back again!")
+assert(C.chatConversation() == scene and C.lastChatConversation() == scene, "a new scene")
+C.forgetCharacter()
+assert(C.chatConversation() == nil and C.lastChatConversation() == nil, "forgotten on leaving the game")
+msg(2, "Another character's chat.", me)
+assert(#chat == taken + 1, "the next character's chat not taken into it")
 print("ok")

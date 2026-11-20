@@ -121,7 +121,9 @@ for i = 1, 3 do
   statics[b] = comp({ staticID = b, type = 20, x = 0, y = (i - 1) * 20, width = 300, height = 18 }, container)
 end
 assert(oldButton.xyGlobal.y == 424, "the old handle still reads where it was put")
+assert(B.rebuilt(line), "told as rebuilt (capture reads its labels as a new box's)")
 assert(place(rects, moved), "laid out again")
+assert(not B.rebuilt(line), "laid out: no longer")
 assert(statics[13].xyGlobal.y == 424 and statics[13].width == 230 and B.indexOf(statics[13]) == 2,
   "the new button on its line")
 

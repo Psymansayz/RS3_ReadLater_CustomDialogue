@@ -309,13 +309,10 @@ before = #checkboxes + 1
 header("Plugin behaviour").options.onToggle(header("Plugin behaviour"), true)
 header("Transcribed text").options.onToggle(header("Transcribed text"), true)
 Reader.tick(0.1)
-assert(has("pickOptionsInReader", before) and has("captureDialogue", before) and has("newestOnTop", before), "those two")
+assert(has("pickOptionsInReader", before) and has("readDialogueBoxes", before) and has("newestOnTop", before), "those two")
 assert(not has("activeDialogueWindow", before), "the current dialogue window isn't in Plugin behaviour")
 -- Each kind of transcribed text a checkbox of its own, with what it captures in its "i".
-local kinds = { captureDialogue = "Dialogue capture cannot be disabled when Replace native dialogue UI is enabled", -- (replace on: default)
-    captureBooks = "Books, scrolls",
-    captureMessages = "Game message capture cannot be disabled when Replace native dialogue UI is enabled",
-    captureNarration = "Narration capture cannot be disabled when Replace native dialogue UI is enabled",
+local kinds = { readDialogueBoxes = "game messages and narration", captureBooks = "Books, scrolls",
     captureChatbox = "in the chatbox" }
 local seenKinds = 0
 for i = #checkboxes, before, -1 do
@@ -326,22 +323,23 @@ for i = #checkboxes, before, -1 do
         seenKinds = seenKinds + 1
     end
 end
-assert(seenKinds == 5, "five kinds, each its own checkbox: " .. seenKinds)
--- In order: the three shown in the game's dialogue box together, then books and the chatbox.
+assert(seenKinds == 3, "three kinds, each its own checkbox: " .. seenKinds)
 local order = {}
 for i = before, #checkboxes do
     local value = checkboxes[i].items[1] and checkboxes[i].items[1].value
     if kinds[value] ~= nil then order[#order + 1] = value end
 end
-assert(table.concat(order, ",") == "captureDialogue,captureMessages,captureNarration,captureBooks,captureChatbox",
+assert(table.concat(order, ",") == "readDialogueBoxes,captureBooks,captureChatbox",
     "in order: " .. table.concat(order, ","))
+for _, gone in ipairs({ "captureDialogue", "captureMessages", "captureNarration" }) do
+    assert(not has(gone, before), "no longer a setting: " .. gone)
+end
 -- "Newest at the top" under the History subheading, first there.
 local underHistory = nil
 for i = #pageItems, 2, -1 do
     if pageItems[i].value == "newestOnTop" then underHistory = pageItems[i - 1].title break end
 end
 assert(underHistory == "History", "newest at the top under History: " .. tostring(underHistory))
-assert(not has("captureChoices", before), "no option lists setting: part of Dialogue")
 for value, words in pairs(kinds) do
     local found = false
     for _, icon in ipairs(infoIcons or {}) do
@@ -356,36 +354,31 @@ for i = #checkboxes, before, -1 do
         break
     end
 end
-assert(Settings.values.captureBooks == false and Settings.values.captureMessages == true, "only that one changed")
+assert(Settings.values.captureBooks == false and Settings.values.readDialogueBoxes == true, "only that one changed")
 Settings.set("captureBooks", true)
--- "Replace native dialogue UI" on (the default): Dialogue greyed out and ticked (PrettyUI ignores clicks on it).
 local function latest(value)
     for i = #checkboxes, 1, -1 do
         if checkboxes[i].items[1] and checkboxes[i].items[1].value == value then return checkboxes[i] end
     end
 end
-local dialogueBox = latest("captureDialogue")
-assert(dialogueBox.disabled == true and dialogueBox.items[1].selected == true, "greyed out, ticked")
--- Game messages and narration likewise (shown in the game's dialogue box too).
-for _, value in ipairs({ "captureMessages", "captureNarration" }) do
-    local box = latest(value)
-    assert(box.disabled == true and box.items[1].selected == true, value .. ": greyed out, ticked")
-end
--- Replace turned off: Dialogue free again (the page made again), its own info back.
+-- Dialogue boxes not read: replace unticked and greyed out (the setting kept), ticked and free again with them.
+local boxesBox = latest("readDialogueBoxes")
+assert(boxesBox.disabled == false and boxesBox.items[1].selected == true, "free, ticked")
+boxesBox.options.onChange(boxesBox, nil, "readDialogueBoxes", false)
+Reader.tick(0.1)
 local replaceBox = latest("pickOptionsInReader")
-replaceBox.options.onChange(replaceBox, nil, "pickOptionsInReader", false)
+assert(replaceBox.disabled == true and replaceBox.items[1].selected == false, "replace off with the boxes not read")
+assert(Settings.values.pickOptionsInReader == true, "its setting kept")
+boxesBox = latest("readDialogueBoxes")
+boxesBox.options.onChange(boxesBox, nil, "readDialogueBoxes", true)
 Reader.tick(0.1)
-dialogueBox = latest("captureDialogue")
-assert(dialogueBox.disabled == false, "free with replace off")
-dialogueBox.options.onChange(dialogueBox, nil, "captureDialogue", false)
-assert(Settings.values.captureDialogue == false, "turned off")
--- Replace turned on again: dialogue captured again, and locked.
 replaceBox = latest("pickOptionsInReader")
-replaceBox.options.onChange(replaceBox, nil, "pickOptionsInReader", true)
-assert(Settings.values.captureDialogue == true, "turned on with it")
-Reader.tick(0.1)
-dialogueBox = latest("captureDialogue")
-assert(dialogueBox.disabled == true and dialogueBox.items[1].selected == true, "locked again")
+assert(replaceBox.disabled == false and replaceBox.items[1].selected == true, "back as it was")
+-- A dialogue box up: reading the boxes greyed out too, where it is.
+Reader.setReplaceLocked(true)
+assert(latest("readDialogueBoxes").disabled == true, "boxes greyed out during a dialogue")
+Reader.setReplaceLocked(false)
+assert(latest("readDialogueBoxes").disabled == false, "free after")
 -- A dialogue box up: replace greyed out where it is (no rebuild), and made that way while it lasts; free after.
 replaceBox = latest("pickOptionsInReader")
 assert(replaceBox.disabled == false, "free with no box up")

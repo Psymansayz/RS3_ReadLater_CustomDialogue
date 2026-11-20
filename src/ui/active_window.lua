@@ -89,8 +89,8 @@ end
 -- The window's title: who is speaking in the box on screen, coloured as their name is in the
 -- reader (an NPC's own colour with "give each NPC's name its own colour" on). An options box is the
 -- player's, or its generic prompt ("What would you like to say?", DialogueTab.promptHeading); a box
--- with nobody speaking, narration or a game message. Returns the title and its colour (nil: PrettyUI's
--- own title colour).
+-- with nobody speaking, narration or a game message. Returns the title, its colour (nil: PrettyUI's
+-- own title colour), and for a line naming several speakers, the title with each name in its own colour.
 local function boxTitle(conversation, line)
     local values = Settings.values
     local heading = DialogueTab.promptHeading(line)
@@ -99,7 +99,7 @@ local function boxTitle(conversation, line)
     local name = line.speaker
     if (name == nil or name == "") and isPlayer then name = DialogueTab.playerNameIn(conversation) end
     if name ~= nil and name ~= "" then
-        return name, isPlayer and values.playerColour or State.npcColour(name)
+        return name, isPlayer and values.playerColour or State.npcColour(name), DialogueTab.speakersMarkup(line)
     end
     if line.role == "narration" and line.source == "dialogue" then return "Narration", values.messageColour end
     if line.source == "subtitle" then return "Cutscene", values.messageColour end
@@ -241,7 +241,9 @@ local function placeHeader(window, height)
     keepDragArea(window)
 end
 
-local function setActiveTitle(title, colour)
+-- markup: the title with names coloured, shown when the title isn't cut short.
+local function setActiveTitle(title, colour, markup)
+    local whole = title
     local font = Settings.nameFont()
     if font.id ~= State.active.titleFont then
         State.active.titleFont = font.id
@@ -293,9 +295,12 @@ local function setActiveTitle(title, colour)
         placeHeader(State.active.window, height)
     end
     colour = colour or ACTIVE_TITLE_COLOUR
-    if title ~= State.active.title then
-        State.active.title = title
-        State.active.window:SetTitle(title)
+    -- (the names' colours only on the whole title: one cut short is shown plain)
+    local shown = markup ~= nil and title == whole and markup or title
+    if shown == markup then colour = ACTIVE_TITLE_COLOUR end -- (the words between the names)
+    if shown ~= State.active.title then
+        State.active.title = shown
+        State.active.window:SetTitle(shown)
     end
     if colour ~= State.active.titleColour then
         State.active.titleColour = colour

@@ -24,7 +24,7 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local lines, made = {}, 0
 C.onLine = function(line) lines[#lines + 1] = line end
-C.onChoiceMade = function() made = made + 1 end
+C.onLineChanged = function() made = made + 1 end
 local function choice(opts)
   local t = { [3] = label("Select an Option", 0, 3) }
   for i, o in ipairs(opts) do t[4 + i * 2] = label(o, 20 * i, 4 + i * 2); t[5 + i * 2] = label(i .. ".", 20 * i, 5 + i * 2) end
@@ -32,9 +32,19 @@ local function choice(opts)
 end
 local function close() interfaces[1188] = nil; C.poll() end
 
--- 1. number key
-choice({ "Bank", "PIN", "Collect" }); C.onKeyDown(17); close()
+-- 1. number key: the pick once the box goes (the game answering it), not at the key
+choice({ "Bank", "PIN", "Collect" }); C.onKeyDown(17)
+assert(lines[1].chosen == nil, "not picked yet: the game may not have taken the key")
+close()
 assert(lines[1].chosen == 2 and lines[1].speaker == "Mage Lady", "key")
+-- A number typed into the chatbox (the game ignoring it): the options stay, and nothing is picked.
+choice({ "Fish", "Chips" }); C.onKeyDown(16)
+for _ = 1, 5 do C.poll() end
+assert(lines[2].chosen == nil, "the box still up: not picked")
+-- ... the box left long after: not that key's doing.
+close()
+assert(lines[2].chosen == nil, "gone long after the key: not picked")
+table.remove(lines, 2)
 -- 2. click on the option's label
 choice({ "Yes", "No" }); C.onMiniMenuEntrySelected({ actionEntryType = 1, componentData = { component = interfaces[1188][8] } }); close()
 assert(lines[2].chosen == 2, "click label")

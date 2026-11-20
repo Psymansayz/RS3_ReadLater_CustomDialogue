@@ -64,13 +64,13 @@ local function characterKnown()
     return character ~= nil or useCurrentCharacter()
 end
 
-Capture.onLine = function(line, startNew, separate)
+Capture.onLine = function(line, startNew)
     if not characterKnown() then return end
     if Debug then
         debugLog("captured " .. line.role .. (startNew and " (new conversation)" or "") .. ": "
             .. (line.speaker ~= "" and line.speaker .. ": " or "") .. line.text)
     end
-    History.addLine(line, startNew, separate)
+    History.addLine(line, startNew)
     Reader.dialogueChanged()
 end
 
@@ -119,7 +119,7 @@ local function checkFullScreenSetting()
     debugLog("the game's full-screen dialogue boxes are " .. (fullScreen and "on" or "off"))
 end
 
-Capture.onChoiceMade = function(line)
+Capture.onLineChanged = function(line)
     History.touch(line)
     Reader.dialogueChanged()
 end
@@ -168,21 +168,18 @@ Reader.hasChatAccess = function() return chatAccess end
 -- key: the setting changed (Settings.set), or nil when any may have.
 local function syncModules(key)
     local values = Settings.values
-    Capture.enabled.dialogue = values.captureDialogue
-    Capture.enabled.choices = values.captureDialogue -- (option lists are part of the dialogue)
+    Capture.enabled.boxes = values.readDialogueBoxes
     Capture.enabled.books = values.captureBooks
-    Capture.enabled.messages = values.captureMessages
-    Capture.enabled.narration = values.captureNarration
     -- Chatbox dialogue: as chosen, while the chat access permission is granted (the choice itself kept, so
     -- it applies again once it's granted again).
     Capture.enabled.chatbox = values.captureChatbox and chatAccess
     -- (no chat head panels with the game's full-screen dialogue boxes, which show their own heads, big)
-    ChatHeads.enabled = values.chatHeadPanels and not values.gameFullScreenDialogue
+    ChatHeads.enabled = Settings.chatHeadsOn()
     ChatHeads.alwaysVisible.npc = values.chatHeadsAlwaysNpc
     ChatHeads.alwaysVisible.player = values.chatHeadsAlwaysPlayer
     ChatHeads.followScreen = values.chatHeadsFollow
     ChatHeads.settingsChanged() -- (transparency, "always show"; and the heads again if the panels were turned on)
-    OptionButtons.enabled = values.pickOptionsInReader
+    OptionButtons.enabled = Settings.replacing()
     Reader.settingsChanged(key) -- (the windows' smallest sizes depend on some settings)
 end
 Settings.onChanged = syncModules
@@ -215,6 +212,7 @@ Event.GameStateChanged.Subscribe("read_later_state", guarded("game state", funct
         inGame = false
         character = nil -- (the next character's history loaded once its name is known)
         GamePlayer.forget()
+        Capture.forgetCharacter()
         saveAndClose()
     end
 end))
@@ -265,16 +263,10 @@ end)
 local fastPollStep = guarded("draw: fast poll", function()
     if Capture.pollFast(boxOnScreen ~= nil) then updateChatHeads() end
 end)
-local lastBox = nil -- TEMPORARY: for the BOXSEEN log
 local boxStep = guarded("draw: box on screen", function()
+    if not Capture.enabled.boxes then return end
     boxOnScreen = Capture.boxOnScreen()
-    if Debug then -- TEMPORARY: the box checks' open questions
-        Capture.debugBoxChecks()
-        if boxOnScreen ~= lastBox and Capture.inCutscene then
-            debugLog("BOXSEEN|" .. tostring(lastBox) .. " -> " .. tostring(boxOnScreen))
-        end
-        lastBox = boxOnScreen
-    end
+    if Debug then Capture.debugBoxChecks() end -- TEMPORARY: the box checks' open questions
     if OptionButtons.enabled then OptionButtons.seen(boxOnScreen) end
 end)
 -- Switching "replace native dialogue UI" during a dialogue moves the game's box between the reader and the

@@ -164,9 +164,7 @@ local function npcColour(name)
     return nameColour(hash % NAME_HUES, saturation, value)
 end
 
-local function activeWindowOn()
-    return Settings.values.activeDialogueWindow
-end
+local activeWindowOn = Settings.activeWindowOn
 
 -- Whether a separate tab's panel is up with its page made: enabled, and its tab the one picked if it's in
 -- a group (PrettyUI makes the content of the picked one only).
