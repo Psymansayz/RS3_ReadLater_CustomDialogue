@@ -79,6 +79,9 @@ end
 -- Shown under the Dialogue box menu while the game uses full-screen dialogue boxes.
 local FULL_SCREEN_NOTE = "Not available while the game's \"Use full screen dialogue boxes\" setting is enabled"
 local NEEDS_BOXES = "Needs Dialogue boxes (Transcribed text) enabled."
+-- Added to the "i" of a setting greyed out while the game's dialogue box isn't replaced (it has no effect then).
+local NEEDS_REPLACE = "<br>Only available while the game's dialogue box is replaced (Dialogue box, in Plugin "
+    .. "behaviour)."
 
 -- The Settings tab's categories (see buildSettings).
 local sections = { open = {}, pending = false } -- open: key -> true (open); pending: to be made again
@@ -197,9 +200,11 @@ local function buildSettings(page)
         previousOpen = open
         return open
     end
-    -- A checkbox for one boolean setting, with an explanation (or nil); `after` runs after it's saved.
-    local function settingCheckbox(text, key, explanation, after)
-        return checkbox({ { text = text, value = key, selected = Settings.values[key] } }, {
+    -- A checkbox for one boolean setting, with an explanation (or nil); `after` runs after it's saved. disabled: greyed
+    -- out (and shown unticked, as every setting that can't apply now is; the setting itself kept).
+    local function settingCheckbox(text, key, explanation, after, disabled)
+        return checkbox({ { text = text, value = key, selected = Settings.values[key] and not disabled } }, {
+            disabled = disabled,
             onChange = function(_, _, _, on)
                 Settings.set(key, on)
                 if after then after(on) end
@@ -281,13 +286,15 @@ local function buildSettings(page)
             { key = "accentColour", label = accentLabel(values.npcNameColours) },
             { key = "playerColour", label = "Your name" },
             { key = "messageColour", label = "Game message and narration titles" },
-            -- (Only while the game's box is replaced: greyed out otherwise, its "i" saying so.)
+            -- (These only while the game's box is replaced, as they colour what stands in for it: greyed out
+            -- otherwise, their "i" saying so.)
             { key = "optionColour", label = "Options you can pick now", needsReplace = true,
                 info = "The options in the dialogue you can click to pick, in the window where you pick them." },
             { key = "searchColour", label = "Search matches" },
-            -- (also the dialogue in progress picked in the reader, standing in for the game's box)
-            { key = "activeTextColour", label = "Current Dialogue text color" },
-            { key = "activeBackground", label = "Dialogue box background" },
+            { key = "activeTextColour", label = "Current Dialogue text color", needsReplace = true,
+                info = "The dialogue in progress, where it stands in for the game's dialogue box." },
+            { key = "activeBackground", label = "Dialogue box background", needsReplace = true,
+                info = "Behind the dialogue in progress, where it stands in for the game's dialogue box." },
         }
         local replacing = Settings.replacing()
         local accentText = nil -- (the accent colour's label, relabelled as NPC colours are turned on or off)
@@ -308,19 +315,17 @@ local function buildSettings(page)
             local text = page:AddText({ text = entry.label, inline = true, colour = off and 0x8B8882FF or nil })
             if entry.key == "accentColour" then accentText = text end
             if entry.info ~= nil then
-                info(entry.info .. (off and "<br>Only available while the game's dialogue box is replaced "
-                    .. "(Dialogue box, in Plugin behaviour)." or ""))
+                info(entry.info .. ((entry.needsReplace and not replacing) and NEEDS_REPLACE or ""))
             end
             if entry.key == "activeBackground" then
-                checkbox({ { text = "Use the game's dialogue background", value = "gameBackground",
-                    selected = values.gameBackground } }, {
-                    onChange = function(_, _, _, on)
-                        Settings.set("gameBackground", on)
-                        sections.pending = true -- the page made again (on the next frame): the colour greyed or not
+                -- (the page made again on the next frame: the colour greyed out or not)
+                settingCheckbox("Use the game's dialogue background", "gameBackground",
+                    "The game's own dialogue box background picture behind the dialogue, in place of the colour "
+                    .. "above, wherever the game's dialogue box is replaced." .. (replacing and "" or NEEDS_REPLACE),
+                    function()
+                        sections.pending = true
                         State.requestRenderAll()
-                    end,
-                }, "The game's own dialogue box background picture behind the dialogue, in place of the colour "
-                    .. "above, wherever the game's dialogue box is replaced.")
+                    end, not replacing)
             end
         end
 
@@ -380,19 +385,15 @@ local function buildSettings(page)
         settingCheckbox("Chat heads always look towards the centre of the screen", "chatHeadsFollow")
     end
     if section("interfaces", "Interfaces") then
-        -- (greyed out with Native +, which shows the game's own continue button instead of the arrow)
+        -- (greyed out with the game's box not replaced, when there's no arrow, and with Native +, which shows the
+        -- game's own continue button instead; either way the dialogue in progress is drawn again, with or without it)
         local nativeContinue = Settings.nativePlus()
-        checkbox({ { text = "Hide continue arrow", value = "hideContinueArrow",
-            selected = values.hideContinueArrow } }, {
-            disabled = nativeContinue,
-            onChange = function(_, _, _, on)
-                Settings.set("hideContinueArrow", on)
-                -- (the dialogue in progress drawn again, with or without it)
-                if OptionButtons.onContinueChanged then OptionButtons.onContinueChanged() end
-            end,
-        }, "With the game's dialogue box replaced, the arrow beside the dialogue in progress when you can click "
-            .. "it to continue." .. (nativeContinue and "<br>Not used with Native +, which shows the game's own "
-            .. "continue button." or ""))
+        local arrowNote = not Settings.replacing() and NEEDS_REPLACE
+            or nativeContinue and "<br>Not used with Native +, which shows the game's own continue button." or ""
+        settingCheckbox("Hide continue arrow", "hideContinueArrow",
+            "With the game's dialogue box replaced, the arrow beside the dialogue in progress when you can click "
+            .. "it to continue." .. arrowNote, function() OptionButtons.onContinueChanged() end,
+            nativeContinue or not Settings.replacing())
         page:AddTitle("Windows")
         checkbox({
             { text = "Separate dialogue window", value = "separateDialogue",
@@ -528,7 +529,7 @@ local function buildSettings(page)
             width = available > INFO_ROOM and available - INFO_ROOM or nil,
             entries = entries,
             selectedID = current,
-            disabled = values.gameFullScreenDialogue or not values.readDialogueBoxes or State.replaceLocked,
+            disabled = State.dialogueMenuDisabled(),
             onChange = function(_, entryID, _, eventType)
                 local entry = modes[entryID]
                 if not isSelected(eventType) or entry == nil or entry.mode == Settings.values.dialogueMode then
@@ -545,13 +546,9 @@ local function buildSettings(page)
             .. "the same, in a window of its own titled with who is speaking.<br>Native +: that window laid out like "
             .. "the game's box, with the chat heads in it.<br>Number keys and the space bar still "
             .. "work.<br>Cannot be changed while a dialogue box is open.")
-        local windowMode = Settings.activeWindowOn()
-        checkbox({ { text = "Always show dialogue box", value = "activeWindowAlways",
-            selected = windowMode and values.activeWindowAlways } }, {
-            disabled = not windowMode,
-            onChange = setAndRender,
-        }, "Keeps the dialogue box window up with no dialogue going on, so you can move and resize it. Only with "
-            .. "\"Custom dialogue box\" and \"Native +\".")
+        settingCheckbox("Always show dialogue box", "activeWindowAlways",
+            "Keeps the dialogue box window up with no dialogue going on, so you can move and resize it. Only with "
+            .. "\"Custom dialogue box\" and \"Native +\".", State.requestRenderAll, not Settings.activeWindowOn())
         if values.gameFullScreenDialogue then
             page:AddText(FULL_SCREEN_NOTE)
         elseif not values.readDialogueBoxes then

@@ -574,12 +574,12 @@ function Reader.keepMinimum(window, minimumWidth, minimumHeight)
     end
 end
 
--- With the game's box replaced and the current dialogue's own window off, the window the dialogue is
--- picked in (the reader, or the separate dialogue window) kept as big as the game's box laid under it and the
--- dialogue need (Reader.minHeightFor, Reader.dialogueMinWidth); the other windows (and with the setting off) back
--- to their own. Worked out only when what they depend on changes: a setting they depend on (Reader.settingsChanged:
--- key, the one changed, or nil for any) or the windows they're set on (made again); PrettyUI's resizing keeps a
--- window to its minimum in between.
+-- With the game's box replaced in the reader ("In the reader"), the window the dialogue is picked in (the reader, or
+-- the separate dialogue window) kept as big as the game's box laid under it and the dialogue need
+-- (Reader.minHeightFor, Reader.dialogueMinWidth); the other windows (and in the other modes) back to their own.
+-- Worked out only when what they depend on changes: a setting they depend on (Reader.settingsChanged: key, the one
+-- changed, or nil for any) or the windows they're set on (made again); PrettyUI's resizing keeps a window to its
+-- minimum in between.
 local minimumsOn = {}
 local MINIMUM_KEYS = { family = true, size = true, hideContinueArrow = true, dialogueMode = true,
     gameFullScreenDialogue = true, separateDialogue = true, readDialogueBoxes = true }
@@ -676,8 +676,8 @@ end
 -- was open, the current dialogue's window when wanted. With windows on screen, the new ones replace them
 -- without a gap (swap); without, they're made on the next frame. The separate tabs' panels are kept, or
 -- made again only to change layer, as the reader is made (syncSeparate).
--- A setting the window the dialogue is picked in depends on changed (the Dialogue box mode, the
--- current dialogue's own window; the separate dialogue window makes them again anyway): the windows made
+-- A setting the window the dialogue is picked in depends on changed (the Dialogue box mode, or reading the boxes;
+-- the separate dialogue window makes them again anyway): the windows made
 -- again, once, if that window changed, as it goes in the top plugin layer (WindowStyle.onTop) and the others
 -- don't.
 function Reader.targetChanged()
@@ -759,8 +759,7 @@ function Reader.setReplaceLocked(locked)
     State.replaceLocked = locked
     local controls = State.settingsControls
     if controls ~= nil and controls.replaceNative ~= nil then
-        local values = Settings.values
-        controls.replaceNative:SetDisabled(locked or values.gameFullScreenDialogue or not values.readDialogueBoxes)
+        controls.replaceNative:SetDisabled(State.dialogueMenuDisabled())
     end
     if controls ~= nil and controls.readBoxes ~= nil then controls.readBoxes:SetDisabled(locked) end
 end

@@ -208,10 +208,15 @@ local cutsceneVarSet, cutsceneInterfaceOpen = false, false
 -- A cutscene's subtitles are being shown: they go in one conversation (pollSpeech), until the cutscene ends.
 local subtitleScene = false
 
+-- A cutscene starting or ending always starts or ends a conversation: whatever is open (in the dialogue boxes, or a
+-- scene in the chatbox) ends there, and the next line starts a new one. (Below, with the state it ends.)
+local endConversations
+
 local function updateCutscene()
     local playing = cutsceneVarSet or cutsceneInterfaceOpen
     if playing == Capture.inCutscene then return end
     local wasInConversation = Capture.inConversation()
+    endConversations()
     Capture.inCutscene = playing
     subtitleScene = false -- (the next cutscene's subtitles a conversation of their own)
     if Capture.onCutsceneChanged then Capture.onCutsceneChanged(playing) end
@@ -1547,6 +1552,15 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
 
     title = documentTitle(title, lines, #numbers > 0, subject)
     if title == nil then return end
+    -- Two sides with no page numbers (a single sheet written on both halves, with no pages to turn: the clockwork
+    -- book, seen in game) are one page: left side, then right. As two unnumbered pages, the right would replace the
+    -- left (both page 0).
+    if #pageTexts == 2 and #numbers == 0 and not spec.countPages then
+        local both = pageTexts[1]
+        both[#both + 1] = { text = "" } -- (a paragraph break between the sides)
+        for _, entry in ipairs(pageTexts[2]) do both[#both + 1] = entry end
+        pageTexts = { both }
+    end
     for index, texts in ipairs(pageTexts) do
         -- Unnumbered pages are stored as page 0 and replaced by the next unnumbered view.
         local number = numbers[index] and numbers[index].number
@@ -1688,6 +1702,13 @@ end
 -- Leaving the game (the lobby, or another character next): what was kept about this character's conversations and
 -- chat icon forgotten. Their history is saved and the next one's loaded, but these would still point at this
 -- character's conversations, and the lobby stops the server ticks that would have ended them.
+endConversations = function()
+    conversationOpen, conversationNPC, conversationSpeakers = false, nil, {}
+    inputSinceLine, lastChoice = nil, nil
+    ticksSinceDialogue = NEW_CONVERSATION_TICKS
+    chatGroup = nil
+end
+
 function Capture.forgetCharacter()
     conversationOpen, conversationNPC, conversationSpeakers = false, nil, {}
     inputSinceLine, lastChoice, subtitleScene = nil, nil, false

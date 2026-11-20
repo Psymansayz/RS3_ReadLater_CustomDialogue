@@ -336,9 +336,12 @@ local function unhook(button)
             button:Unsubscribe(kind, HOVER_HOOK)
         end
     end)
-    -- (The mouse taken off it; but not let go: an option picked unhooks its button straight away, and the press is
-    -- kept showing until the box changes, as the game's does.)
+    -- The mouse taken off it. An option's button isn't let go: picking it unhooks it straight away, and the press
+    -- is kept showing until the box changes, as the game's does. The continue button is: it's unhooked as the next
+    -- box comes, and Native + keeps showing its own continue button for that one (a press held till then would show
+    -- on it).
     if session.continue then
+        if OptionButtons.onContinuePress then OptionButtons.onContinuePress(false) end
         if OptionButtons.onContinueHover then OptionButtons.onContinueHover(false) end
     elseif OptionButtons.onHover then
         OptionButtons.onHover(index, false)

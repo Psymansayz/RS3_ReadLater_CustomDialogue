@@ -173,7 +173,8 @@ local function syncModules(key)
     -- Chatbox dialogue: as chosen, while the chat access permission is granted (the choice itself kept, so
     -- it applies again once it's granted again).
     Capture.enabled.chatbox = values.captureChatbox and chatAccess
-    -- (no chat head panels with the game's full-screen dialogue boxes, which show their own heads, big)
+    -- (no chat head panels with the game's full-screen dialogue boxes, which show their own heads, big, nor with
+    -- Native +, which shows them in its box, nor with the boxes not read: Settings.chatHeadsOn)
     ChatHeads.enabled = Settings.chatHeadsOn()
     ChatHeads.alwaysVisible.npc = values.chatHeadsAlwaysNpc
     ChatHeads.alwaysVisible.player = values.chatHeadsAlwaysPlayer

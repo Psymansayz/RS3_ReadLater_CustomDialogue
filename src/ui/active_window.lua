@@ -135,19 +135,20 @@ local BACKDROP_UNDER_TITLE = 8 -- how far the coloured background goes up behind
 -- its drag area back to 32 high after some moves and resizes, so that is put right as it lays the window out
 -- (windowChanged, keepDragArea).
 -- The text's page under the title bar (header high), less the room Native +'s head rings take at its sides; laid
--- out again when the title bar, the window's size or the heads change. Its text is wrapped again (on the render that
--- follows) when its width changed.
+-- out on each render (after the title, which sets the header) and as the window is resized. Its text is wrapped again
+-- (on the render that follows) when its place changed. Returns whether it did.
 local function placeContent(window, header)
     local width = window.root.width - WINDOW_BORDER * 2
     local height = window.root.height - header - WINDOW_BORDER
     local left, right = NativePlus.layout(window, WINDOW_BORDER, header, width, height, State.active.continueShown)
     local placed = State.active.content
-    if placed ~= nil and placed.header == header and placed.left == left and placed.right == right then return end
+    if placed ~= nil and placed.header == header and placed.left == left and placed.right == right then return false end
     State.active.content = { header = header, left = left, right = right }
     window._scroll.root:SetPos(WINDOW_BORDER + left, header)
     window._scroll:SetSize(-WINDOW_BORDER * 2 - left - right, -header - WINDOW_BORDER, 1.0, 1.0)
     State.refreshScroll(State.active.flow.page)
     State.pending.active = true
+    return true
 end
 
 local function headerHeight(title, font)
@@ -173,9 +174,11 @@ windowChanged = function(window)
     local width, height = window.root.width, window.root.height
     if width ~= State.active.width or height ~= State.active.height then
         State.active.width, State.active.height = width, height
-        if State.active.header ~= nil then placeContent(window, State.active.header) end -- (the rings scale)
-        State.refreshScroll(State.active.flow.page)
-        State.pending.active = true
+        -- (the rings scale; a page placed again is refreshed and drawn again by placeContent itself)
+        if State.active.header == nil or not placeContent(window, State.active.header) then
+            State.refreshScroll(State.active.flow.page)
+            State.pending.active = true
+        end
     end
 end
 
@@ -220,7 +223,7 @@ local function placeHeader(window, height)
     window.leftBorder:SetSize(WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
     window.rightBorder:SetPos(-WINDOW_BORDER, height, 1.0)
     window.rightBorder:SetSize(WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
-    placeContent(window, height)
+    -- (the text's page under it: placed by the render that set this title, placeContent)
     -- Starting a little up behind the title bar, whose artwork isn't solid all the way down.
     State.active.backing:SetPos(WINDOW_BORDER, height - BACKDROP_UNDER_TITLE)
     State.active.backing:SetSize(-WINDOW_BORDER * 2, -height + BACKDROP_UNDER_TITLE - WINDOW_BORDER, 1.0, 1.0)
@@ -355,7 +358,7 @@ end
 
 -- Every frame: opens, shows and hides the window, keeps its place and size saved, and its text
 -- fitted and following the newest line.
--- Turned off (not "Custom dialogue box"): the window destroyed, not just hidden, so nothing of
+-- Turned off (neither "Custom dialogue box" nor "Native +"): the window destroyed, not just hidden, so nothing of
 -- it (its resize handle's polling) stays behind; made again when it's turned back on.
 local function destroyActive()
     if State.closeLocked == State.active.window then State.closeLocked = nil end

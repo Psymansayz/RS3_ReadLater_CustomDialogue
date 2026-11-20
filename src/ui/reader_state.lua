@@ -370,6 +370,13 @@ State.requestRenderAll = requestRenderAll
 State.searchText = searchText
 State.shifted = shifted
 
+-- Whether the Dialogue box menu is greyed out: while a dialogue box is up (State.replaceLocked), and while the mode
+-- can only be the game's own (its full-screen boxes, or the boxes not read).
+function State.dialogueMenuDisabled()
+    local values = Settings.values
+    return State.replaceLocked or values.gameFullScreenDialogue or not values.readDialogueBoxes
+end
+
 -- The background of what stands in for the game's dialogue box (the custom dialogue box, and the dialogue picked in
 -- the reader): its colour, always fully opaque, and the game's background sprite to draw over it, or nil. With the
 -- game's picture chosen the colour is its overall tone (for the text's shadow); if the game doesn't know the

@@ -94,13 +94,14 @@ local function makeSide(window)
 end
 
 -- A side's ring placed at x, y on the window, size across, with its head's box over it (up from the ring's foot, moved
--- shift of the ring's size to the right); only when that changed. The head is cut off only at the window's top and at
+-- shift of the ring's size to the right); only when that changed (returns whether it was: the caller places the
+-- head's camera then). The head is cut off only at the window's top and at
 -- bottom (the box's foot), not at its box: the box is made taller up to the one and down to the other, the head lifted
 -- to stay where it was. It may reach past the window's sides: its layer cuts it off there, and the box is wider than
 -- the head in it.
 local function placeSide(part, x, y, size, shift, bottom)
     if part.x == x and part.y == y and part.size == size and part.shift == shift and part.bottom == bottom then
-        return
+        return false
     end
     part.x, part.y, part.size, part.shift, part.bottom = x, y, size, shift, bottom
     part.ring:SetPos(x, y)
@@ -109,7 +110,8 @@ local function placeSide(part, x, y, size, shift, bottom)
     local headX = x - math.floor((headSize - size) / 2) + math.floor(size * shift)
     local headTop = y + size - headSize
     local above, below = headTop, math.max(0, bottom - (y + size)) -- (the window's top is at 0)
-    HeadView.place(part.head, headX, 0, headSize, above + headSize + below, (below - above) / 2)
+    HeadView.place(part.head, headX, 0, headSize, above + headSize + below, (below - above) / 2, true)
+    return true
 end
 
 local function setShown(part, shown)
@@ -204,11 +206,13 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
             local isPlayer = head.modelType == ui.ModelType.PLAYER_HEAD
             local scale = isPlayer and PLAYER_SCALE or 1
             local yaw = isPlayer and HeadView.CAMERAS.npc.yaw or nil
-            local rescaled = part.head.scale ~= scale or part.head.yaw ~= yaw
+            -- (the head and its box set first, then its camera placed once if any of it changed)
+            local turned = part.head.scale ~= scale or part.head.yaw ~= yaw
             part.head.scale, part.head.yaw = scale, yaw
-            placeSide(part, side == "npc" and x + inset or x + width - inset - size, top, size,
+            local changed = HeadView.show(part.head, head, side, true)
+            local moved = placeSide(part, side == "npc" and x + inset or x + width - inset - size, top, size,
                 isPlayer and PLAYER_SHIFT or 0, bottom)
-            if not HeadView.show(part.head, head, side) and rescaled then HeadView.placeCamera(part.head) end
+            if turned or changed or moved then HeadView.placeCamera(part.head) end
             setShown(part, true)
             room[side] = inset + size + math.floor(TEXT_GAP * size / RING)
         elseif part ~= nil then
@@ -257,18 +261,21 @@ local function endRoom(number, font)
     return math.max(OPTION.cap, left + width + NUMBER_GAP)
 end
 
--- How wide the buttons for these options' texts are on flow's page (each as wide as the widest needs).
+-- How wide the buttons for these options' texts are on flow's page (each as wide as the widest needs), and the room
+-- kept at each of their ends (the widest number's: the same for every button, so their texts line up).
 function NativePlus.optionWidth(flow, texts, font)
     local widest = 0
     for _, text in ipairs(texts) do widest = math.max(widest, Flow.TextWidth(text, font)) end
-    return math.min(flow:Width(), math.max(OPTION.width, widest + endRoom(#texts .. ".", font) * 2))
+    local ends = endRoom(#texts .. ".", font)
+    return math.min(flow:Width(), math.max(OPTION.width, widest + ends * 2)), ends
 end
 
--- An option on the game's button, width across, centred on flow's page, gap below what's above it (nil: the game's
--- gap); its number ("1.") at the button's left end and its text centred on it (both centred down it), in font and
--- colour. Returns the text's label, the button (banded: lit on hover and pressed, NativePlus.hoverOption, pressOption;
--- button.number its number's label) and the area the game's button is laid under (all of it).
-function NativePlus.addOption(flow, number, text, font, colour, width, gap)
+-- An option on the game's button, width across (ends kept free at each end: NativePlus.optionWidth), centred on
+-- flow's page, gap below what's above it (nil: the game's gap); its number ("1.") at the button's left end and its
+-- text centred on it (both centred down it), in font and colour. Returns the text's label, the button (banded: lit on
+-- hover and pressed, NativePlus.hoverOption, pressOption; button.number its number's label) and the area the game's
+-- button is laid under (all of it).
+function NativePlus.addOption(flow, number, text, font, colour, width, ends, gap)
     gap = gap or OPTION.gap
     local indent = math.floor((flow:Width() - width) / 2)
     local x, y = State.PAD + indent, flow.top + flow.y + gap
@@ -280,9 +287,8 @@ function NativePlus.addOption(flow, number, text, font, colour, width, gap)
         { spriteID = pieces[3], x = -OPTION.cap, xAnchor = 1.0, width = OPTION.cap },
     }, OPTION.height)
     -- The text over it, wrapped between its ends.
-    local room = endRoom(number, font)
-    local label = flow:Add(text, { font = font, colour = colour, gap = gap, indent = indent + room,
-        right = flow:Width() - indent - width + room, align = ui.AlignMode.CENTRE })
+    local label = flow:Add(text, { font = font, colour = colour, gap = gap, indent = indent + ends,
+        right = flow:Width() - indent - width + ends, align = ui.AlignMode.CENTRE })
     local height = math.max(OPTION.height, label.height + OPTION.pad * 2)
     local textTop = y + math.floor((height - label.height) / 2)
     label:SetPos(label.x, textTop)

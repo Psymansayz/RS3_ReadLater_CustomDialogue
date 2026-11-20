@@ -31,7 +31,8 @@ interfaces[960] = book
 function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
 function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
 id = { Interface = setmetatable({}, { __index = function(_, k) return ({ MESSAGESCROLL = 220, BOOK_BIG = 960 })[k] end,
-  __pairs = function() local t = { [220] = "MESSAGESCROLL", [960] = "BOOK_BIG", [1884] = "TOPLEVEL_V2_WINDOW_ABILITY_BOOK_MAGIC_ABILITY", [637] = "PARCHMENT_SCROLL" }
+  __pairs = function() local t = { [220] = "MESSAGESCROLL", [960] = "BOOK_BIG", [1884] = "TOPLEVEL_V2_WINDOW_ABILITY_BOOK_MAGIC_ABILITY", [637] = "PARCHMENT_SCROLL",
+    [503] = "PENG_CLOCKWORK_BOOK_INTERFACE" }
   return next, t, nil end }) }
 
 os = nil -- (the game's Lua has none)
@@ -210,4 +211,27 @@ dossier[2].visibleGlobal = true
 got = {}
 C.poll()
 assert(got[1] and got[1].number == 1, "back to the first: still page 1")
+-- A sheet written on both halves, with no page numbers and no pages to turn (the clockwork book, its layout as seen
+-- in game): one page, its left side then its right; not two page 0s, the right replacing the left.
+interfaces[972] = nil
+C.poll()
+readItem("Clockwork book", 10594)
+interfaces[503] = {
+  [3] = label("Clockwork Toys - A Clockwork Mechanism, Chapter 1.0", 853, 233),
+  [5] = label("Making a clockwork toy is very simple and a good place to start for new crafters.", 878, 380),
+  [6] = label("Multi-rotation head for lifelike simulation", 888, 281),
+  [9] = label("The clockwork mechanism.", 1225, 289),
+  [11] = label("It would be simple to alter the design by adding a piece of silk to the wooden frame.", 1124, 379),
+}
+got = {}
+C.poll()
+assert(#got == 1 and got[1].title == "Clockwork book" and got[1].number == 0, "one page: " .. #got)
+local sheet = {}
+for _, paragraph in ipairs(got[1].paragraphs) do sheet[#sheet + 1] = paragraph.text end
+sheet = table.concat(sheet, " | ")
+local leftAt, rightAt = sheet:find("Making a clockwork toy", 1, true), sheet:find("It would be simple", 1, true)
+assert(leftAt and rightAt and leftAt < rightAt and sheet:find("The clockwork mechanism.", 1, true),
+  "both sides, the left first: " .. sheet)
+interfaces[503] = nil
+C.poll()
 print("ok")

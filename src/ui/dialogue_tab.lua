@@ -270,7 +270,8 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
             -- Native +: picked, with nothing after it yet (it shows only the newest line): the options kept on their
             -- buttons, the picked one pressed, as the game's box shows them until the next box comes or it closes
             -- (the conversation over), never the picked line.
-            local held = chosen and style.nativeOptions and flow == select(2, State.liveTarget())
+            local liveHere = flow == select(2, State.liveTarget())
+            local held = chosen and style.nativeOptions and liveHere
             if held then chosen = nil end
             -- A generic prompt ("Choose an option:") only matters until an option is picked, and while
             -- the options are listed it's their heading instead (promptHeading).
@@ -299,24 +300,23 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
                 -- buttons can be moved over them; elsewhere (the reader, with the current dialogue's own
                 -- window on) dimmed like any other options.
                 local open = OptionButtons.isOpen(line)
-                local picked = (open or held) and flow == select(2, State.liveTarget())
+                local picked = held or (open and liveHere)
                 local labels, textWidths = picked and {} or nil, picked and {} or nil
                 -- Native +: on the game's option buttons (native_plus.lua), each clicked anywhere on it.
                 local native = picked and style.nativeOptions
-                local texts = {}
-                for n, option in ipairs(line.options) do texts[n] = n .. ". " .. TextClean.escape(option) end
                 -- (Native +: the number on its own, at the button's left end)
-                local nativeTexts = {}
-                if native then
-                    for n, option in ipairs(line.options) do nativeTexts[n] = TextClean.escape(option) end
+                local texts = {}
+                for n, option in ipairs(line.options) do
+                    texts[n] = native and TextClean.escape(option) or n .. ". " .. TextClean.escape(option)
                 end
-                local buttonWidth = native and NativePlus.optionWidth(flow, nativeTexts, style.body) or nil
+                local buttonWidth, buttonEnds = nil, nil
+                if native then buttonWidth, buttonEnds = NativePlus.optionWidth(flow, texts, style.body) end
                 local buttons, areas = native and {} or nil, native and {} or nil
                 for n, text in ipairs(texts) do
                     local colour = picked and values.optionColour or State.dimmed(textColour)
                     if native then
-                        local label, button, area = NativePlus.addOption(flow, n .. ".", nativeTexts[n], style.body,
-                            colour, buttonWidth, n == 1 and firstGap or nil)
+                        local label, button, area = NativePlus.addOption(flow, n .. ".", text, style.body, colour,
+                            buttonWidth, buttonEnds, n == 1 and firstGap or nil)
                         labels[n], buttons[n], areas[n], textWidths[n] = label, button, area, area.width
                     else
                         local label = add(text, style.body, colour, n == 1 and firstGap or 0, nil, false)

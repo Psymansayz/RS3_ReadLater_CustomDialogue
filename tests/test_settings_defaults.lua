@@ -67,10 +67,13 @@ Settings.set("gameFullScreenDialogue", true)
 assert(not Settings.replacing() and not Settings.chatHeadsOn() and not Settings.activeWindowOn(), "full-screen boxes")
 Settings.set("gameFullScreenDialogue", false)
 assert(Settings.activeWindowOn() and Settings.values.dialogueMode == "window", "full-screen off again: as it was")
--- Each mode: replacing in all but the game's own; the current dialogue window only in its own.
-for _, case in ipairs({ { "native", false, false }, { "reader", true, false }, { "window", true, true } }) do
+-- Each mode: replacing in all but the game's own; the current dialogue window in its own and in Native +; the chat
+-- head panels in all but Native + (which shows the heads in its box).
+for _, case in ipairs({ { "native", false, false, true }, { "reader", true, false, true },
+    { "window", true, true, true }, { "nativePlus", true, true, false } }) do
   Settings.set("dialogueMode", case[1])
-  assert(Settings.replacing() == case[2] and Settings.activeWindowOn() == case[3], case[1])
+  assert(Settings.replacing() == case[2] and Settings.activeWindowOn() == case[3]
+    and Settings.chatHeadsOn() == case[4] and Settings.nativePlus() == (case[1] == "nativePlus"), case[1])
 end
 Settings.set("dialogueMode", "window")
 -- Restored to the defaults: every setting (window places too), saved at once; whether the reader is

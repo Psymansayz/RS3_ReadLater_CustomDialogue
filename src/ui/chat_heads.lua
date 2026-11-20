@@ -40,7 +40,7 @@ local LABEL_COLOUR = 0xFFFFFFFF
 
 local PrettyUI = nil
 -- kind -> { window, label, parent, slots = { slot... }, shown, visible, dismissed, talking, transparency, keepFrame,
--- invisible, layoutCount, layoutWidth, layoutHeight }. A slot is one head (orbitSlot). window is the PrettyUI
+-- invisible, layoutCount, layoutWidth, layoutHeight }. A slot is one head (HeadView.newSlot). window is the PrettyUI
 -- panel; label, its text while it holds no heads.
 local panels = {}
 

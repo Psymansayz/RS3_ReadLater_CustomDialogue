@@ -193,7 +193,7 @@ function Settings.chatHeadsOn()
     local values = Settings.values
     -- (not with Native +, which shows the heads in the box)
     return values.readDialogueBoxes and values.chatHeadPanels and not values.gameFullScreenDialogue
-        and values.dialogueMode ~= "nativePlus"
+        and not Settings.nativePlus()
 end
 
 -- Called after any setting changes (Settings.set, restoring the defaults), for whatever copies settings into

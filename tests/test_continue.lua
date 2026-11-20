@@ -29,7 +29,8 @@ end
 
 local screen = comp({ interfaceID = 1477, x = 0, y = 0, width = 1600, height = 900 }, nil)
 local chatArea = comp({ interfaceID = 137, staticID = 3, x = 100, y = 700, width = 500, height = 200 }, screen)
-ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave", ONSCROLLWHEEL = "wheel" }
+ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave", ONSCROLLWHEEL = "wheel", ONCLICK = "click",
+  ONRELEASE = "release" }
 id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
 local screen = comp({ interfaceID = 1477, x = 0, y = 0, width = 1600, height = 900 }, nil)
 local chatArea = comp({ interfaceID = 137, staticID = 3, x = 100, y = 700, width = 500, height = 200 }, screen)
@@ -80,9 +81,17 @@ assert(chatArea.xyGlobal.x == 1200 and chatArea.alpha == 0, "box under the reade
 -- Scrolled: the panel's part in view changes; the button follows.
 assert(B.placeContinue({ x = 1210, y = 300, width = 260, height = 120 }, window))
 assert(statics[15].xyGlobal.y == 300 and statics[15].height == 120, "follows the panel")
+-- Pressed and held until the next line comes: its button is unhooked then, and told let go (Native + would otherwise
+-- show its continue button pressed on the next box).
+local continuePressed = nil
+B.onContinuePress = function(down) continuePressed = down end
+statics[15].hooks["clickread_later_option_hover"]()
+assert(continuePressed == true, "pressed")
 -- The next line: the button looked for again, placed again.
 B.showing(1184, true, "Bob\nGoodbye.")
 assert(B.placeContinue(panel, window) and statics[15].height == 300)
+assert(continuePressed == false, "the next line: told let go")
+B.onContinuePress = nil
 -- No panel in view: back in the box (the box itself stays under the reader).
 B.placeContinue(nil)
 assert(statics[15].position.x == 150 and statics[15].width == 200 and statics[15].hooks["wheelread_later_option_wheel"] == nil, "back")

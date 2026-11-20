@@ -650,6 +650,18 @@ assert(page.x > ringRight and room.left == page.x - 8 and room.right == 0,
     ("the text right of it: page at %d, ring to %d"):format(page.x, ringRight))
 local inside = w.root.width - 16
 assert(back.width <= inside * 0.25 + 1, "at most a quarter of the width")
+-- A new head and a new ring size in the same layout: the head's camera placed once, not once for each.
+local cameraPlacements = 0
+local updateCamera = methods.UpdateCamera
+methods.UpdateCamera = function() cameraPlacements = cameraPlacements + 1 end
+Reader.headsChanged({ npc = { { modelType = 1, id = 78, anim = 9742, ortho = false, view = 1800 } } })
+w:SetSize(w.root.width + 40, w.root.height)
+tick(0.3)
+assert(cameraPlacements == 1, "the camera placed once: " .. cameraPlacements)
+methods.UpdateCamera = updateCamera
+Reader.headsChanged({ npc = { npcHead } })
+w:SetSize(w.root.width - 40, w.root.height)
+tick(0.3)
 -- A wide box: the ring as tall as the box allows, reaching up over the title bar from the foot (as the game's
 -- does); the title stays where it is.
 local narrowWidth = w.root.width

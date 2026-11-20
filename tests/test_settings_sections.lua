@@ -532,17 +532,29 @@ Reader.tick(0.1)
 assert(has("chatHeadsAlwaysNpc", before) and has("chatHeadsFollow", before), "back on: the rest back")
 -- Native +: it shows the heads in its box, so the chat head panels are greyed out and unticked (the setting kept, the
 -- rest hidden), their "i" saying why; and "Hide continue arrow" greyed out (it shows the game's own continue button).
-Settings.values.dialogueMode = "nativePlus"
+-- (picked from the menu, as the player does; the arrow hidden beforehand, to see it shown unticked meanwhile)
+Settings.values.hideContinueArrow = true
+local menu = ReaderStateEarly.settingsControls.replaceNative
+local nativeIndex
+for index, entry in ipairs(Settings.DIALOGUE_MODES) do if entry.mode == "nativePlus" then nativeIndex = index end end
+menu.options.onChange(menu, nativeIndex, nil, ui.SelectionChangeEvent.SELECTED)
+assert(Settings.values.dialogueMode == "nativePlus" and not Settings.chatHeadsOn(), "picked: chat head panels off")
 header("Interfaces").options.onToggle(header("Interfaces"), true)
 before = #checkboxes + 1
 Reader.tick(0.1)
+-- The same mode picked again: nothing changes (the page isn't made again).
+local pending = require("src/ui/settings_page").sections
+ReaderStateEarly.settingsControls.replaceNative.options.onChange(ReaderStateEarly.settingsControls.replaceNative,
+    nativeIndex, nil, ui.SelectionChangeEvent.SELECTED)
+assert(pending.pending == false and Settings.values.dialogueMode == "nativePlus", "picked again: nothing")
 local nativeHeads = latest("chatHeadPanels")
 assert(nativeHeads.disabled == true and nativeHeads.items[1].selected == false and Settings.values.chatHeadPanels,
     "chat head panels greyed out, unticked, the setting kept")
 assert(not has("chatHeadsAlwaysNpc", before), "the rest hidden")
 assert(lastInfo("Native + dialogue box, which shows the chat heads") ~= nil, "its i says why")
 local hideArrow = latest("hideContinueArrow")
-assert(hideArrow.disabled == true, "hide continue arrow greyed out")
+assert(hideArrow.disabled == true and hideArrow.items[1].selected == false and Settings.values.hideContinueArrow,
+    "hide continue arrow greyed out, shown unticked (the setting kept)")
 assert(lastInfo("Not used with Native +") ~= nil, "its i says why")
 -- Back to the custom dialogue box: both free again.
 Settings.values.dialogueMode = "window"
@@ -550,7 +562,20 @@ require("src/ui/settings_page").sections.pending = true
 Reader.tick(0.1)
 assert(latest("chatHeadPanels").disabled == false and latest("chatHeadPanels").items[1].selected == true,
     "chat head panels free again")
-assert(latest("hideContinueArrow").disabled ~= true, "hide continue arrow free again")
+assert(latest("hideContinueArrow").disabled ~= true and latest("hideContinueArrow").items[1].selected == true,
+    "hide continue arrow free again, ticked as it was")
+-- The game's own box: no arrow at all, so "Hide continue arrow" greyed out too, its "i" saying why.
+Settings.values.dialogueMode = "native"
+require("src/ui/settings_page").sections.pending = true
+Reader.tick(0.1)
+assert(latest("hideContinueArrow").disabled == true and latest("hideContinueArrow").items[1].selected == false,
+    "the game's own box: hide continue arrow greyed out, shown unticked")
+assert(lastInfo("the arrow beside the dialogue in progress"):find("Only available while the game's dialogue box", 1, true),
+    "its i says it needs the game's box replaced")
+Settings.values.dialogueMode = "window"
+require("src/ui/settings_page").sections.pending = true
+Reader.tick(0.1)
+Settings.values.hideContinueArrow = false
 header("Interfaces").options.onToggle(header("Interfaces"), false)
 Reader.tick(0.1)
 -- Labels wrapped to the page's width (PrettyUI's checkbox rows are one line): each row as tall as its
@@ -653,15 +678,30 @@ for _, icon in ipairs(infoIcons) do
     if tip and tip.text:find("Only available while the game's dialogue box is replaced", 1, true) then said = true end
 end
 assert(said, "its i says it needs the game's box replaced")
-Settings.values.dialogueMode = "window"
--- "Use the game's dialogue background": right after the background colour, greying it out when ticked.
-local function backgroundPicker()
+-- With the game's box not replaced, everything that only colours what stands in for it is greyed out too (it has no
+-- effect): the current dialogue's text and background colours, and the game's background picture (shown unticked).
+local function pickerFor(title)
     local found
     for _, c in ipairs(colourPickers or {}) do
-        if c.options.windowTitle == "Dialogue box background" then found = c end
+        if c.options.windowTitle == title then found = c end
     end
     return found
 end
+local function backgroundPicker() return pickerFor("Dialogue box background") end
+Settings.values.gameBackground = true
+require("src/ui/settings_page").sections.pending = true
+Reader.tick(0.1)
+assert(pickerFor("Current Dialogue text color").options.disabled == true and backgroundPicker().options.disabled == true,
+    "the current dialogue's colours greyed out")
+assert(latest("gameBackground").disabled == true and latest("gameBackground").items[1].selected == false
+    and Settings.values.gameBackground == true, "the game's picture greyed out, shown unticked, the setting kept")
+Settings.values.gameBackground = false
+Settings.values.dialogueMode = "window"
+require("src/ui/settings_page").sections.pending = true
+Reader.tick(0.1)
+assert(pickerFor("Current Dialogue text color").options.disabled ~= true and latest("gameBackground").disabled ~= true,
+    "the box replaced: free again")
+-- "Use the game's dialogue background": right after the background colour, greying it out when ticked.
 local useGame = latest("gameBackground")
 assert(useGame ~= nil and useGame.items[1].selected == false, "the checkbox, off")
 assert(backgroundPicker().options.disabled ~= true, "the colour can be picked")

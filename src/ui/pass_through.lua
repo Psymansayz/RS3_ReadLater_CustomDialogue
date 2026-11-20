@@ -11,8 +11,8 @@ local Reader = State.Reader
 local PassThrough = {}
 
 -- Kept on the flow of the window where the dialogue is picked (liveTarget), rebuilt with it:
---   flow.liveOptions: the option lines of the options box open in game, while "replace native
---     dialogue UI" is on: { line, labels = { option index -> label } }; Native +'s also have buttons (option
+--   flow.liveOptions: the option lines of the options box open in game, while the game's dialogue box is
+--     replaced: { line, labels = { option index -> label } }; Native +'s also have buttons (option
 --     index -> its button's pieces, lit on hover) and areas (option index -> what the game's button goes under);
 --   flow.livePanel: the panel of the conversation in progress, { background, arrow }; a
 --     continue box's button is laid under all of it, and its continue arrow (out past the panel in the

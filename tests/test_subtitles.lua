@@ -156,6 +156,22 @@ local function right(speaker, text)
   C.poll()
   return lines[#lines].line
 end
+-- A cutscene starting or ending always starts or ends a conversation: a box straight after it starts a new one,
+-- even with the conversation before still open.
+local before = right("Zamorak", "Not yet.")
+assert(C.inConversation(), "a conversation going")
+cutscene(423)
+assert(not C.inConversation(), "the cutscene started: that conversation over")
+local first = right("Zamorak", "Now it begins.")
+assert(lines[#lines].new == true and first ~= before, "the cutscene's first line: a new conversation")
+right("Zamorak", "Watch.")
+assert(lines[#lines].new == false, "the next joins it")
+cutscene(256)
+assert(not C.inConversation(), "the cutscene ended: its conversation over")
+right("Zamorak", "Back to it.")
+assert(lines[#lines].new == true, "after it: a new conversation")
+interfaces[1191] = nil
+for _ = 1, 10 do C.poll(true) end
 local line = right("Saradomin", "You are defeated, Zamorak.")
 assert(line.role == "npc" and line.speaker == "Saradomin", "another name on the player's side: an NPC: " .. line.role)
 line = right("Mage Lady", "Give up the Stone!")
