@@ -295,18 +295,34 @@ end
 local function hook(index, button)
     if session.hooked[button] then return end
     session.hooked[button] = index
-    if not session.continue then
-        pcall(function()
-            button:Subscribe(ui.Hook.ONMOUSEOVER, HOVER_HOOK, function()
-                if OptionButtons.onHover then OptionButtons.onHover(index, true) end
-                return true
-            end)
-            button:Subscribe(ui.Hook.ONMOUSELEAVE, HOVER_HOOK, function()
-                if OptionButtons.onHover then OptionButtons.onHover(index, false) end
-                return true
-            end)
-        end)
+    -- The mouse over it and pressing it told (Native + lights its own button up to match): an option's by its index
+    -- (OptionButtons.onHover, onPress), the continue button's as its own (onContinueHover, onContinuePress).
+    local continue = session.continue
+    local function hover(over)
+        if continue then
+            if OptionButtons.onContinueHover then OptionButtons.onContinueHover(over) end
+        elseif OptionButtons.onHover then
+            OptionButtons.onHover(index, over)
+        end
+        return true
     end
+    local function press(pressed)
+        if continue then
+            if OptionButtons.onContinuePress then OptionButtons.onContinuePress(pressed) end
+        elseif OptionButtons.onPress then
+            OptionButtons.onPress(index, pressed)
+        end
+        return true
+    end
+    pcall(function()
+        button:Subscribe(ui.Hook.ONMOUSEOVER, HOVER_HOOK, function() return hover(true) end)
+        button:Subscribe(ui.Hook.ONMOUSELEAVE, HOVER_HOOK, function()
+            press(false)
+            return hover(false)
+        end)
+        button:Subscribe(ui.Hook.ONCLICK, HOVER_HOOK, function() return press(true) end)
+        button:Subscribe(ui.Hook.ONRELEASE, HOVER_HOOK, function() return press(false) end)
+    end)
     pcall(function() button:Subscribe(ui.Hook.ONSCROLLWHEEL, WHEEL_HOOK, onWheel) end)
 end
 
@@ -315,12 +331,18 @@ local function unhook(button)
     if index == nil then return end
     session.hooked[button] = nil
     pcall(function() button:Unsubscribe(ui.Hook.ONSCROLLWHEEL, WHEEL_HOOK) end)
-    if session.continue then return end
     pcall(function()
-        button:Unsubscribe(ui.Hook.ONMOUSEOVER, HOVER_HOOK)
-        button:Unsubscribe(ui.Hook.ONMOUSELEAVE, HOVER_HOOK)
+        for _, kind in ipairs({ ui.Hook.ONMOUSEOVER, ui.Hook.ONMOUSELEAVE, ui.Hook.ONCLICK, ui.Hook.ONRELEASE }) do
+            button:Unsubscribe(kind, HOVER_HOOK)
+        end
     end)
-    if OptionButtons.onHover then OptionButtons.onHover(index, false) end
+    -- (The mouse taken off it; but not let go: an option picked unhooks its button straight away, and the press is
+    -- kept showing until the box changes, as the game's does.)
+    if session.continue then
+        if OptionButtons.onContinueHover then OptionButtons.onContinueHover(false) end
+    elseif OptionButtons.onHover then
+        OptionButtons.onHover(index, false)
+    end
 end
 
 -- Everything back (the chat area itself is the cover's: put back after, by uncover).
@@ -458,6 +480,11 @@ end
 -- Whether the box on screen is one to continue (not options, not none). OptionButtons.onContinueChanged,
 -- if set, is called when that changes.
 OptionButtons.onContinueChanged = nil
+-- function(over): the mouse moved onto (true) or off the game's continue button laid out under the reader.
+OptionButtons.onContinueHover = nil
+-- function(index, pressed) and function(pressed): an option's button, or the continue button, pressed (true) or let go.
+OptionButtons.onPress = nil
+OptionButtons.onContinuePress = nil
 function OptionButtons.continueShowing()
     return showingContinue
 end

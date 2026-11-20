@@ -9,6 +9,9 @@ local State = require("src/ui/reader_state")
 local Flow = require("src/ui/flow")
 local DialogueTab = require("src/ui/dialogue_tab")
 local PassThrough = require("src/ui/pass_through")
+local NativePlus = require("src/ui/native_plus")
+local BandedSprite = require("src/ui/banded_sprite")
+local OptionButtons = require("src/game/option_buttons")
 local Reader = State.Reader
 local PAD = State.PAD
 local TITLE_BAR = State.TITLE_BAR
@@ -131,6 +134,22 @@ local BACKDROP_UNDER_TITLE = 8 -- how far the coloured background goes up behind
 -- Workaround: PrettyUI lays its title bar out 32 high once, so its parts are placed again here. It sets
 -- its drag area back to 32 high after some moves and resizes, so that is put right as it lays the window out
 -- (windowChanged, keepDragArea).
+-- The text's page under the title bar (header high), less the room Native +'s head rings take at its sides; laid
+-- out again when the title bar, the window's size or the heads change. Its text is wrapped again (on the render that
+-- follows) when its width changed.
+local function placeContent(window, header)
+    local width = window.root.width - WINDOW_BORDER * 2
+    local height = window.root.height - header - WINDOW_BORDER
+    local left, right = NativePlus.layout(window, WINDOW_BORDER, header, width, height, State.active.continueShown)
+    local placed = State.active.content
+    if placed ~= nil and placed.header == header and placed.left == left and placed.right == right then return end
+    State.active.content = { header = header, left = left, right = right }
+    window._scroll.root:SetPos(WINDOW_BORDER + left, header)
+    window._scroll:SetSize(-WINDOW_BORDER * 2 - left - right, -header - WINDOW_BORDER, 1.0, 1.0)
+    State.refreshScroll(State.active.flow.page)
+    State.pending.active = true
+end
+
 local function headerHeight(title, font)
     local width = math.max(20, State.active.window.root.width - TITLE_TEXT_NARROWER)
     return math.max(TITLE_BAR, Flow.Measure(title, font, width) + TITLE_PAD * 2)
@@ -154,25 +173,20 @@ windowChanged = function(window)
     local width, height = window.root.width, window.root.height
     if width ~= State.active.width or height ~= State.active.height then
         State.active.width, State.active.height = width, height
+        if State.active.header ~= nil then placeContent(window, State.active.header) end -- (the rings scale)
         State.refreshScroll(State.active.flow.page)
         State.pending.active = true
     end
 end
 
--- Workaround: PrettyUI's title bar is one 32-high strip, so stretched taller its edges would stretch
--- too; it is drawn in three bands instead, each keeping its edges as thick as PrettyUI's: the artwork's
--- top half (its top edge) at the top, its bottom half (its bottom edge) at the bottom, and between them
--- a few of its middle rows stretched to fill. Each band is a layer showing part of full-size copies of
--- the bar's pieces (a layer clips what's inside it), as PrettyUI lays them out for a window without a close
--- button (its sprites, flips and tiling copied); PrettyUI's own pieces are hidden.
-local TITLE_EDGE = TITLE_BAR / 2
-local MIDDLE_ROWS = 2 -- how many of the artwork's middle rows the middle band stretches
-local BANDS = { "top", "middle", "bottom" }
-
+-- Workaround: PrettyUI's title bar is one 32-high strip, so stretched taller its edges would stretch too; it is drawn
+-- banded instead (src/ui/banded_sprite.lua, its edges kept as thick as PrettyUI's), from copies of the bar's pieces as
+-- PrettyUI lays them out for a window without a close button (their sprites, flips and tiling); PrettyUI's own pieces
+-- are hidden.
 local TITLE_RIGHT, TITLE_CLOSED_INNER = WindowStyle.TITLE_RIGHT, WindowStyle.TITLE_CLOSED_INNER
 local function makeTitleBands(window)
-    -- (the pieces worked out once, for every band and every layout)
-    local bands = { pieces = {
+    local pieces = {}
+    local layout = {
         { sprite = window.titleLeft, x = 0, width = TITLE_LEFT },
         { sprite = window.titleCentreLeft, x = TITLE_LEFT, width = TITLE_INNER },
         { sprite = window.titleCentre, x = TITLE_LEFT + TITLE_INNER,
@@ -180,22 +194,13 @@ local function makeTitleBands(window)
         { sprite = window.titleCentreRight, x = -(TITLE_LEFT + TITLE_CLOSED_INNER), xAnchor = 1.0,
             width = TITLE_CLOSED_INNER },
         { sprite = window.titleRight, x = -TITLE_LEFT, xAnchor = 1.0, width = TITLE_LEFT },
-    } }
-    for _, name in ipairs(BANDS) do
-        local layer = State.PrettyUI.NewComponent(ui.Layer, window.root)
-        layer.clickthrough = true
-        local band = { layer = layer, sprites = {} }
-        for index, piece in ipairs(bands.pieces) do
-            local sprite = State.PrettyUI.NewComponent(ui.Sprite, layer)
-            sprite.spriteID = piece.sprite.spriteID
-            sprite.isFlippedHorizontally = piece.sprite.isFlippedHorizontally == true
-            -- The middle band's copies of the tiled pieces are stretched (tiling would repeat their rows).
-            sprite.isTiling = piece.sprite.isTiling == true and name ~= "middle"
-            sprite.clickthrough = true
-            band.sprites[index] = sprite
-        end
-        bands[name] = band
+    }
+    for index, piece in ipairs(layout) do
+        pieces[index] = { spriteID = piece.sprite.spriteID, flipped = piece.sprite.isFlippedHorizontally == true,
+            tiling = piece.sprite.isTiling == true, x = piece.x, xAnchor = piece.xAnchor, width = piece.width,
+            widthAnchor = piece.widthAnchor }
     end
+    local bands = BandedSprite.new(State.PrettyUI, window.root, pieces, TITLE_BAR)
     for _, part in ipairs({ "titleLeft", "titleCentreLeft", "titleCentre", "titleCentreRight", "titleRight" }) do
         window[part].hidden = true
     end
@@ -203,31 +208,9 @@ local function makeTitleBands(window)
     return bands
 end
 
-local function placeTitleBands(bands, window, height)
-    local middle = math.max(0, height - TITLE_EDGE * 2)
-    local middleSprite = math.max(TITLE_BAR, math.floor(middle * TITLE_BAR / MIDDLE_ROWS))
-    local layout = {
-        top = { y = 0, height = TITLE_EDGE, spriteY = 0, spriteHeight = TITLE_BAR },
-        middle = { y = TITLE_EDGE, height = middle, spriteY = -math.floor((middleSprite - middle) / 2),
-            spriteHeight = middleSprite },
-        bottom = { y = height - TITLE_EDGE, height = TITLE_EDGE, spriteY = -TITLE_EDGE, spriteHeight = TITLE_BAR },
-    }
-    for _, name in ipairs(BANDS) do
-        local band, at = bands[name], layout[name]
-        band.layer.hidden = at.height <= 0
-        band.layer:SetPos(0, at.y)
-        band.layer:SetSize(0, math.max(1, at.height), 1.0)
-        for index, piece in ipairs(bands.pieces) do
-            local sprite = band.sprites[index]
-            sprite:SetPos(piece.x, at.spriteY, piece.xAnchor or 0)
-            sprite:SetSize(piece.width, at.spriteHeight, piece.widthAnchor or 0)
-        end
-    end
-end
-
 local function placeHeader(window, height)
     if State.active.bands == nil then State.active.bands = makeTitleBands(window) end -- made with the first title
-    placeTitleBands(State.active.bands, window, height)
+    BandedSprite.place(State.active.bands, height)
     window.titleText:SetSize(-TITLE_TEXT_NARROWER, height - TITLE_TEXT_Y * 2, 1.0)
     window.titleText:SetPos(TITLE_TEXT_X, TITLE_TEXT_Y)
     window.titleText.maxLines = 0 -- a long name goes onto more lines
@@ -237,8 +220,7 @@ local function placeHeader(window, height)
     window.leftBorder:SetSize(WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
     window.rightBorder:SetPos(-WINDOW_BORDER, height, 1.0)
     window.rightBorder:SetSize(WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
-    window._scroll.root:SetPos(WINDOW_BORDER, height)
-    window._scroll:SetSize(-WINDOW_BORDER * 2, -height - WINDOW_BORDER, 1.0, 1.0)
+    placeContent(window, height)
     -- Starting a little up behind the title bar, whose artwork isn't solid all the way down.
     State.active.backing:SetPos(WINDOW_BORDER, height - BACKDROP_UNDER_TITLE)
     State.active.backing:SetSize(-WINDOW_BORDER * 2, -height + BACKDROP_UNDER_TITLE - WINDOW_BORDER, 1.0, 1.0)
@@ -335,8 +317,11 @@ local function renderActive()
     -- (the conversation in progress, if it's from the game's dialogue boxes: a chatbox scene isn't)
     local conversation = Reader.conversationInProgress() and History.currentConversation() or nil
     local newest = conversation and conversation.lines[#conversation.lines] or nil
-    -- The title first: its height sets the room left for the text.
+    -- The title first: its height sets the room left for the text; then Native +'s head rings, the room they take.
     if newest ~= nil then setActiveTitle(boxTitle(conversation, newest)) else setActiveTitle(ACTIVE_TITLE) end
+    -- (Native +: the game's continue button while a box to continue is up)
+    State.active.continueShown = newest ~= nil and OptionButtons.enabled and OptionButtons.continueShowing()
+    placeContent(State.active.window, State.active.header)
     local atTop, atBottom = Flow.scrollState(flow.page)
     -- (before the components it changed are destroyed; one in another window is left alone)
     if State.passThrough ~= nil and State.passThrough.flow == flow then PassThrough.stopPassThrough() end
@@ -346,7 +331,19 @@ local function renderActive()
         -- One dialogue box's worth: just the newest line (an options box: its prompt and options), not
         -- searched.
         style.query, style.lineHeight = "", Flow.Measure("A", style.body, flow:Width())
-        DialogueTab.addPanel(flow, { lines = { newest } }, true, style, true, true, true)
+        style.centred = Settings.nativePlus() -- (the text centred, as the game's box has it)
+        style.nativeOptions = style.centred -- (options on the game's buttons)
+        -- (Native +: not filling the box, so the text can be centred down it, as the game's box has it)
+        local nativePlus = Settings.nativePlus()
+        DialogueTab.addPanel(flow, { lines = { newest } }, true, style, true, not nativePlus, true)
+        if nativePlus then
+            local spare = State.viewArea(flow.page).height - (flow.top + flow.y + PAD)
+            local down = math.floor(spare / 2)
+            if down > 0 then
+                flow:Move(flow.components, down)
+                flow.y = flow.y + down
+            end
+        end
     else
         flow:Add("No dialogue right now.",
             { font = style.body, colour = State.dimmed(Settings.values.activeTextColour) })

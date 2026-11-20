@@ -78,6 +78,17 @@ function Flow:Rect(x, y, colour, outline)
     return rect
 end
 
+-- A layer on the page at x, y, width x height (clicks let through), for components of a caller's own.
+function Flow:Layer(x, y, width, height)
+    local layer = State.PrettyUI.NewComponent(ui.Layer, self.page.content)
+    layer:SetPos(x, y)
+    layer:SetSize(width, height)
+    layer.clickthrough = true
+    State.bindWheel(layer, self.page)
+    self.components[#self.components + 1] = layer
+    return layer
+end
+
 function Flow:Sprite(spriteID, x, y, size)
     local sprite = State.PrettyUI.NewComponent(ui.Sprite, self.page.content)
     sprite.spriteID = spriteID

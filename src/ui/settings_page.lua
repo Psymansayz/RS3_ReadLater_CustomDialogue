@@ -331,19 +331,22 @@ local function buildSettings(page)
             end)
     end
     local headsOpen = section("heads", "Chat heads")
-    -- Not with the game's full-screen dialogue boxes, which show their own chat heads, nor with the boxes not read:
-    -- greyed out and unticked meanwhile (the setting itself kept), the rest hidden.
+    -- Not with the game's full-screen dialogue boxes, which show their own chat heads, nor with Native +, which shows
+    -- them in its box, nor with the boxes not read: greyed out and unticked meanwhile (the setting itself kept), the
+    -- rest hidden.
     local fullScreen = values.gameFullScreenDialogue
     local headsOn = Settings.chatHeadsOn()
+    local nativePlus = Settings.nativePlus()
     if headsOpen then
         checkbox({ { text = "Show chat heads during dialogue", value = "chatHeadPanels", selected = headsOn } }, {
-            disabled = fullScreen or not values.readDialogueBoxes,
+            disabled = fullScreen or nativePlus or not values.readDialogueBoxes,
             onChange = function(_, _, _, on)
                 Settings.set("chatHeadPanels", on)
                 sections.pending = true -- the page made again: the rest shown only with this on
             end,
         }, fullScreen and "Not available while the game uses its full screen dialogue boxes, which show their "
-            .. "own chat heads." or not values.readDialogueBoxes and NEEDS_BOXES or nil)
+            .. "own chat heads." or nativePlus and "Not available with the Native + dialogue box, which shows the "
+            .. "chat heads in the box." or not values.readDialogueBoxes and NEEDS_BOXES or nil)
     end
     -- The rest of the chat head settings only matter with the heads shown.
     if headsOpen and headsOn then
@@ -377,10 +380,19 @@ local function buildSettings(page)
         settingCheckbox("Chat heads always look towards the centre of the screen", "chatHeadsFollow")
     end
     if section("interfaces", "Interfaces") then
-        settingCheckbox("Hide continue arrow", "hideContinueArrow",
-            "With the game's dialogue box replaced, the arrow beside the dialogue in progress when you can click "
-            .. "it to continue.",
-            OptionButtons.onContinueChanged) -- (the dialogue in progress drawn again, with or without it)
+        -- (greyed out with Native +, which shows the game's own continue button instead of the arrow)
+        local nativeContinue = Settings.nativePlus()
+        checkbox({ { text = "Hide continue arrow", value = "hideContinueArrow",
+            selected = values.hideContinueArrow } }, {
+            disabled = nativeContinue,
+            onChange = function(_, _, _, on)
+                Settings.set("hideContinueArrow", on)
+                -- (the dialogue in progress drawn again, with or without it)
+                if OptionButtons.onContinueChanged then OptionButtons.onContinueChanged() end
+            end,
+        }, "With the game's dialogue box replaced, the arrow beside the dialogue in progress when you can click "
+            .. "it to continue." .. (nativeContinue and "<br>Not used with Native +, which shows the game's own "
+            .. "continue button." or ""))
         page:AddTitle("Windows")
         checkbox({
             { text = "Separate dialogue window", value = "separateDialogue",
@@ -530,7 +542,8 @@ local function buildSettings(page)
         })
         info("Game's own: the game's dialogue box, left as it is.<br>In the reader: the game's box is hidden, and "
             .. "you pick options and continue conversations by clicking them in the reader.<br>Custom dialogue box: "
-            .. "the same, in a window of its own titled with who is speaking.<br>Number keys and the space bar still "
+            .. "the same, in a window of its own titled with who is speaking.<br>Native +: that window laid out like "
+            .. "the game's box, with the chat heads in it.<br>Number keys and the space bar still "
             .. "work.<br>Cannot be changed while a dialogue box is open.")
         local windowMode = Settings.activeWindowOn()
         checkbox({ { text = "Always show dialogue box", value = "activeWindowAlways",
@@ -538,7 +551,7 @@ local function buildSettings(page)
             disabled = not windowMode,
             onChange = setAndRender,
         }, "Keeps the dialogue box window up with no dialogue going on, so you can move and resize it. Only with "
-            .. "\"Custom dialogue box\".")
+            .. "\"Custom dialogue box\" and \"Native +\".")
         if values.gameFullScreenDialogue then
             page:AddText(FULL_SCREEN_NOTE)
         elseif not values.readDialogueBoxes then

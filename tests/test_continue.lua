@@ -66,7 +66,15 @@ assert(statics[15].hooks["wheelread_later_option_wheel"]("event") == false and w
 B.onWheel = nil
 assert(statics[15].hooks["wheelread_later_option_wheel"]("event") == true, "no reader handler: left to the game")
 B.onWheel = wheel
-assert(statics[15].hooks["overread_later_option_hover"] == nil, "no option hover")
+-- The mouse over it: told as the continue button's hover (lit in Native +), never as an option's.
+local optionHovered, continueOver = false, nil
+B.onHover = function() optionHovered = true end
+B.onContinueHover = function(over) continueOver = over end
+statics[15].hooks["overread_later_option_hover"]()
+assert(continueOver == true and not optionHovered, "its hover told as the continue button's")
+statics[15].hooks["leaveread_later_option_hover"]()
+assert(continueOver == false, "and the mouse leaving it")
+B.onHover, B.onContinueHover = nil, nil
 assert(B.indexOf(statics[15]) == nil, "never taken for an option")
 assert(chatArea.xyGlobal.x == 1200 and chatArea.alpha == 0, "box under the reader")
 -- Scrolled: the panel's part in view changes; the button follows.

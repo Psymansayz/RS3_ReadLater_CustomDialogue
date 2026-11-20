@@ -39,6 +39,7 @@ State.bookCombo = nil        -- the Books tab's dropdown
 State.selectedBook = nil     -- key of the book shown on the Books tab (History.bookKey, or Reader.BLANK_BOOK)
 State.suppressBookCombo = false -- the dropdown being filled: its change events ignored
 State.settingsControls = nil -- the Settings page's controls changed from elsewhere
+State.nativeHeads = nil -- the dialogue box's chat heads (Capture.heads), for Native +
 State.replaceLocked = false  -- a dialogue box is up, so the Dialogue box mode can't be changed
 
 -- Tabs (and the current dialogue's window) waiting to be drawn again, and how long since the last time.

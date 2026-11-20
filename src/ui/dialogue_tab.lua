@@ -9,6 +9,7 @@ local TextClean = require("src/data/text_clean")
 local State = require("src/ui/reader_state")
 local Flow = require("src/ui/flow")
 local PassThrough = require("src/ui/pass_through")
+local NativePlus = require("src/ui/native_plus")
 local Reader = State.Reader
 local ICON_SIZE = State.ICON_SIZE
 local OPTION_HIT_PAD = State.OPTION_HIT_PAD
@@ -204,10 +205,13 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
     local added = 0
     -- Names centred ("centre names", set apart for the reader and the current dialogue's window).
     local centreNames = values.centreNamesReader
-    -- centred: across the panel, so the space kept free on the right is kept on the left too.
+    -- centred: across the panel, so the space kept free on the right is kept on the left too; nil: as the render has
+    -- it (style.centred: Native +, centred as the game's box is), false: never (the options, whose clickable width
+    -- is worked out from their left).
     -- Searching: the matches highlighted (in names too), on the Dialogue page.
     local query = style.query
     local function add(text, font, colour, lineGap, right, centred)
+        if centred == nil then centred = style.centred == true end
         text = State.highlight(text, query)
         added = added + 1
         local keepRight = math.max(added == 1 and firstRight or PANEL_PAD, right or 0, flow.rightReserve or 0)
@@ -263,6 +267,11 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
             -- A question other than "Select an Option" is kept. The option picked is shown with its
             -- number as the player's line; the others are listed by the info icon after it.
             local chosen = line.chosen and line.options[line.chosen]
+            -- Native +: picked, with nothing after it yet (it shows only the newest line): the options kept on their
+            -- buttons, the picked one pressed, as the game's box shows them until the next box comes or it closes
+            -- (the conversation over), never the picked line.
+            local held = chosen and style.nativeOptions and flow == select(2, State.liveTarget())
+            if held then chosen = nil end
             -- A generic prompt ("Choose an option:") only matters until an option is picked, and while
             -- the options are listed it's their heading instead (promptHeading).
             if line.text ~= "" and not GENERIC_PROMPTS[line.text] then
@@ -290,21 +299,40 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
                 -- buttons can be moved over them; elsewhere (the reader, with the current dialogue's own
                 -- window on) dimmed like any other options.
                 local open = OptionButtons.isOpen(line)
-                local picked = open and flow == select(2, State.liveTarget())
+                local picked = (open or held) and flow == select(2, State.liveTarget())
                 local labels, textWidths = picked and {} or nil, picked and {} or nil
-                for n, option in ipairs(line.options) do
-                    local text = n .. ". " .. TextClean.escape(option)
+                -- Native +: on the game's option buttons (native_plus.lua), each clicked anywhere on it.
+                local native = picked and style.nativeOptions
+                local texts = {}
+                for n, option in ipairs(line.options) do texts[n] = n .. ". " .. TextClean.escape(option) end
+                -- (Native +: the number on its own, at the button's left end)
+                local nativeTexts = {}
+                if native then
+                    for n, option in ipairs(line.options) do nativeTexts[n] = TextClean.escape(option) end
+                end
+                local buttonWidth = native and NativePlus.optionWidth(flow, nativeTexts, style.body) or nil
+                local buttons, areas = native and {} or nil, native and {} or nil
+                for n, text in ipairs(texts) do
                     local colour = picked and values.optionColour or State.dimmed(textColour)
-                    local label = add(text, style.body, colour, n == 1 and firstGap or 0)
-                    if labels then
-                        labels[n] = label
-                        -- As wide as its longest line, wrapped as the label wraps it.
-                        textWidths[n] = Flow.WrappedWidth(text, style.body, label.width) + OPTION_HIT_PAD
+                    if native then
+                        local label, button, area = NativePlus.addOption(flow, n .. ".", nativeTexts[n], style.body,
+                            colour, buttonWidth, n == 1 and firstGap or nil)
+                        labels[n], buttons[n], areas[n], textWidths[n] = label, button, area, area.width
+                    else
+                        local label = add(text, style.body, colour, n == 1 and firstGap or 0, nil, false)
+                        if labels then
+                            labels[n] = label
+                            -- As wide as its longest line, wrapped as the label wraps it.
+                            textWidths[n] = Flow.WrappedWidth(text, style.body, label.width) + OPTION_HIT_PAD
+                        end
                     end
                 end
                 if labels then
                     flow.liveOptions = { line = line, labels = labels, textWidths = textWidths,
-                        body = style.body, bold = style.bold }
+                        body = style.body, bold = style.bold, buttons = buttons, areas = areas }
+                end
+                if held and buttons ~= nil and buttons[line.chosen] ~= nil then
+                    NativePlus.pressOption(buttons[line.chosen], true)
                 end
                 lastSpeaker = nil
             end
@@ -376,8 +404,9 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     -- kept for a scrollbar, for the current dialogue's window, unless a scrollbar shows there; the panel's
     -- in the reader). The lines keep clear of it at its widest. (The panel has no icons while it's
     -- continued here: no X while it's going on, no expand arrow while it can't be collapsed.)
+    -- (none in Native +, which shows the game's own continue button: native_plus.lua)
     local continueArrow = isOpen and inProgress and OptionButtons.enabled and not values.hideContinueArrow
-        and OptionButtons.continueShowing()
+        and not (bare and Settings.nativePlus()) and OptionButtons.continueShowing()
         and flow == select(2, State.liveTarget()) and (bare or conversation == History.currentConversation())
     local chevron = nil -- (drawn below, once the panel's height is known)
     local ARROW_RATIO, ARROW_GAP = Flow.ARROW.ratio, Flow.ARROW.gap

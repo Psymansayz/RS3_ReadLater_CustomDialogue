@@ -3,14 +3,11 @@
 -- talking. Each copies the dialogue box's own chat heads (Capture.heads): the same
 -- heads (a box can show several, side by side), their animations as they change, and the box's
 -- camera distance.
---
--- Workaround: a model's rotation can't be read or set by plugins, so each head is drawn in a model
--- group whose camera goes round the head to see it from the game's angle (CAMERAS, matched by eye).
--- Workaround: copying the game's engine objects onto these models crashed the game, so nothing from the
--- game is kept or passed across: capture reads the heads into plain numbers, and on the next frame the panels
--- are built and updated from those.
+-- The heads are drawn by src/ui/head_view.lua. Capture reads the heads into plain numbers, and on the next frame the
+-- panels are built and updated from those.
 
 local Settings = require("src/data/settings")
+local HeadView = require("src/ui/head_view")
 local WindowStyle = require("src/ui/window_style")
 
 local ChatHeads = {}
@@ -171,71 +168,10 @@ local function contentSize(panel)
     return window.contentWidth, window.height - PANEL_BORDER * 2
 end
 
--- The camera round a head. The game's dialogue box shows heads turned towards the text: the NPC's
--- to the right, the player's to the left. SIDE is the way each panel's heads turn (a second NPC in
--- the player's panel, from a box of two NPCs, turns the same way as the player). The rest is by the
--- kind of head, matched to the game's heads by eye:
---   yaw: how far the camera goes round (degrees); pitch: how far it looks down (degrees);
---   size: how big (the camera moves closer);
---   shift, height: the camera and its aim moved sideways and up together, to centre the head.
-local SIDE = { npc = -1, player = 1 }
-local CAMERAS = {
-    npc = { yaw = 30, pitch = 10, size = 0.5, shift = -200, height = 100 },
-    player = { yaw = 23, pitch = 5, size = 0.65, shift = 250, height = 200 },
-}
-local FOV = 30
-local PLAYER_TILT = 1.3 -- the player's head looks up and down this much more following the screen
-
--- Places a slot's camera: slot.side (the panel), slot.modelType, slot.view (the game's view distance
--- for this head) and slot.fit (how much further back for the head to fit its box: the field of
--- view spans the box's height, so a box narrower than it is tall is fitted to its width instead).
--- slot.turn, if set, is how far the head turns instead of its panel's way, as a multiple of its yaw:
--- -1 right (as the NPC's), 0 facing the screen, 1 left (as the player's). slot.tilt, likewise, how
--- far it looks down (up if less than 0) beyond its pitch.
-local function placeCamera(slot)
-    local camera = slot.modelType == PLAYER_HEAD and CAMERAS.player or CAMERAS.npc
-    local side = SIDE[slot.side]
-    local turn = slot.turn or side
-    local tilt = (slot.tilt or 0) * (slot.modelType == PLAYER_HEAD and PLAYER_TILT or 1)
-    local yaw, pitch = math.rad(camera.yaw * turn), math.rad(camera.pitch + camera.yaw * tilt)
-    local distance = slot.view / camera.size * slot.fit
-    slot.distance = distance
-    -- Sideways, across the camera's view: (cos yaw, 0, sin yaw). The shift centres the head turned
-    -- its panel's way, so it goes with the turn: none facing the screen, the other way turned back.
-    local shift = camera.shift * turn / side
-    local x, z = shift * math.cos(yaw), shift * math.sin(yaw)
-    local view = slot.camera
-    view:SetLookAt(Vector3.new(x, camera.height, z), 0)
-    -- As if the head had nodded by pitch (round its own ear-to-ear axis) and then turned by yaw, as
-    -- the game's heads are: the camera goes round by the reverse, the yaw first, then the pitch round
-    -- the head's ear-to-ear axis (x). Rising straight up instead (a tilt round the screen's axis)
-    -- would look different on a turned head.
-    view:SetPosition(Vector3.new(x + distance * math.sin(yaw),
-        camera.height + distance * math.cos(yaw) * math.sin(pitch),
-        z - distance * math.cos(yaw) * math.cos(pitch)), 0)
-    slot.group:UpdateCamera(slot.cameraID, view) -- the group keeps its own copy
-end
-
--- A model in a model group of its own, with a camera round it: { group, camera, cameraID, model }.
--- Workaround: the camera type is documented as ui.ModelCamera, but this client calls it ui.ModelCameraInfo.
-local function orbitSlot(parent)
-    local group = PrettyUI.NewComponent(ui.ModelGroup, parent)
-    group.clickthrough = true
-    local camera = ui.ModelCameraInfo.new()
-    camera.clearColour = Vector4.new(0.0, 0.0, 0.0, 0.0)
-    camera.useLookAt = true
-    camera:SetFOV(FOV, 0) -- (the same for every head: set once, kept by the camera)
-    local cameraID = group:AddCamera(camera)
-    group:SwitchCamera(cameraID, ui.ModelCameraTransition.NONE, -1, 0.0)
-    local model = PrettyUI.NewComponent(ui.Model, group)
-    model.clickthrough = true
-    return { group = group, camera = camera, cameraID = cameraID, model = model }
-end
-
 -- Makes the panel hold `count` heads, side by side across its content.
 local function layoutModels(panel, count)
     local slots = panel.slots
-    while #slots < count do slots[#slots + 1] = orbitSlot(panel.window.content) end
+    while #slots < count do slots[#slots + 1] = HeadView.newSlot(PrettyUI, panel.window.content) end
     while #slots > count do
         slots[#slots].group:Destroy() -- (the group's Destroy takes its model)
         slots[#slots] = nil
@@ -246,12 +182,7 @@ local function layoutModels(panel, count)
     panel.layoutCount, panel.layoutWidth, panel.layoutHeight = count, width, height
     local share = width / count
     for index, slot in ipairs(slots) do
-        slot.group:SetPos(math.floor((index - 1) * share), 0)
-        slot.group:SetSize(math.floor(share), height)
-        slot.model:SetPos(0, 0)
-        slot.model:SetSize(math.floor(share), height)
-        slot.fit = height / math.max(1, math.min(share, height))
-        if slot.side ~= nil then placeCamera(slot) end -- (a new one's camera is placed by mirror)
+        HeadView.place(slot, math.floor((index - 1) * share), 0, math.floor(share), height)
     end
 end
 
@@ -263,30 +194,11 @@ local function mirror(panel, heads)
     layoutModels(panel, #heads)
     for index, values in ipairs(heads) do
         local slot = panel.slots[index]
-        local model = slot.model
-        local newType = values.modelType ~= slot.modelType
-        if newType or values.id ~= slot.id then
-            -- No secondary id: it only means something for PLAYER_HEAD_NOWORN.
-            model:SetModel(values.modelType, values.id)
-            slot.modelType, slot.id, slot.animationID = values.modelType, values.id, nil
-        end
-        if values.anim ~= slot.animationID then
-            model.animID = values.anim
-            slot.animationID = values.anim
-        end
-        if values.ortho ~= slot.ortho then
-            model.orthographic = values.ortho
-            slot.ortho = values.ortho
-        end
         -- Its camera, for this kind of head in this panel.
-        if newType or slot.side ~= kind or slot.view ~= values.view then
-            slot.side, slot.view = kind, values.view
-            placeCamera(slot)
-            if ChatHeads.debug then
-                log(("camera for %s %s: the game's view distance %s, ours %d"):format(
-                    values.modelType == PLAYER_HEAD and "player" or "NPC",
-                    tostring(values.id), tostring(values.view), math.floor(slot.distance)))
-            end
+        if HeadView.show(slot, values, kind) and ChatHeads.debug then
+            log(("camera for %s %s: the game's view distance %s, ours %d"):format(
+                values.modelType == PLAYER_HEAD and "player" or "NPC",
+                tostring(values.id), tostring(values.view), math.floor(slot.distance)))
         end
     end
     followScreen(panel)
@@ -321,7 +233,7 @@ followScreen = function(panel)
     for _, slot in ipairs(panel.slots) do
         if slot.turn ~= turn or slot.tilt ~= tilt then
             slot.turn, slot.tilt = turn, tilt
-            placeCamera(slot)
+            HeadView.placeCamera(slot)
         end
     end
 end
@@ -484,12 +396,12 @@ end
 -- Debug support (used only by src/debug/reader_debug.lua's camera sliders)
 
 -- The camera settings, tuned by eye against the game's own heads.
-ChatHeads.cameras = CAMERAS
+ChatHeads.cameras = HeadView.CAMERAS
 
 -- The cameras were changed: placed again on screen at once.
 function ChatHeads.refreshCameras()
     for _, panel in pairs(panels) do
-        for _, slot in ipairs(panel.slots) do placeCamera(slot) end
+        for _, slot in ipairs(panel.slots) do HeadView.placeCamera(slot) end
     end
 end
 

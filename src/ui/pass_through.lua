@@ -2,6 +2,7 @@
 -- continue buttons laid under the lines that show them, and clicks let through to those buttons.
 
 local OptionButtons = require("src/game/option_buttons")
+local NativePlus = require("src/ui/native_plus")
 local Rects = require("src/game/rects")
 local Settings = require("src/data/settings")
 local State = require("src/ui/reader_state")
@@ -11,7 +12,8 @@ local PassThrough = {}
 
 -- Kept on the flow of the window where the dialogue is picked (liveTarget), rebuilt with it:
 --   flow.liveOptions: the option lines of the options box open in game, while "replace native
---     dialogue UI" is on: { line, labels = { option index -> label } };
+--     dialogue UI" is on: { line, labels = { option index -> label } }; Native +'s also have buttons (option
+--     index -> its button's pieces, lit on hover) and areas (option index -> what the game's button goes under);
 --   flow.livePanel: the panel of the conversation in progress, { background, arrow }; a
 --     continue box's button is laid under all of it, and its continue arrow (out past the panel in the
 --     current dialogue's window).
@@ -24,6 +26,7 @@ OptionButtons.onHover = function(index, over)
     local liveOptions = flow and flow.liveOptions
     local label = liveOptions and liveOptions.labels[index]
     if label == nil then return end
+    if liveOptions.buttons ~= nil then NativePlus.hoverOption(liveOptions.buttons[index], over) end
     if liveOptions.bold.id ~= liveOptions.body.id then
         label.font = (over and liveOptions.bold or liveOptions.body).id
     else
@@ -31,6 +34,17 @@ OptionButtons.onHover = function(index, over)
         label.rgba = over and State.shifted(colour) or colour
     end
 end
+
+-- Native +'s option buttons show pressed with the game's laid under them.
+OptionButtons.onPress = function(index, pressed)
+    local flow = select(2, State.liveTarget())
+    local buttons = flow and flow.liveOptions and flow.liveOptions.buttons
+    if buttons ~= nil and buttons[index] ~= nil then NativePlus.pressOption(buttons[index], pressed) end
+end
+
+-- Native +'s continue button lights up and shows pressed with the game's laid under it.
+OptionButtons.onContinueHover = function(over) NativePlus.hoverContinue(over) end
+OptionButtons.onContinuePress = function(pressed) NativePlus.pressContinue(pressed) end
 
 -- How far a scrolled page's content is drawn above where its components report themselves.
 -- Workaround: the scroll layer offsets drawing, and xyGlobal may not include that offset (option lines
@@ -177,8 +191,10 @@ local function placeOptionButtons(target, flow, bounds)
     local shift = scrollShift(page)
     local rects, anyLabel = {}, nil
     for index, label in pairs(liveOptions.labels) do
-        local position = label.xyGlobal
-        local x, y, width, height = position.x, position.y - shift, label.width, label.height
+        -- (Native +: under the whole of the option's button)
+        local hit = liveOptions.areas and liveOptions.areas[index] or label
+        local position = hit.xyGlobal
+        local x, y, width, height = position.x, position.y - shift, hit.width, hit.height
         -- Only the part of the line in view can be clicked (the rest is scrolled off).
         local top, bottom = math.max(y, viewTop), math.min(y + height, viewBottom)
         if label.visibleGlobal == true and bottom - top >= MIN_OPTION_HEIGHT then
@@ -227,7 +243,10 @@ local function placeContinueButton(target, flow, bounds)
         return false
     end
     local rect
-    if target == State.active.window then
+    local nativeContinue = target == State.active.window and NativePlus.continueRect() or nil
+    if nativeContinue ~= nil then
+        rect = nativeContinue -- (Native +: under the game's continue button it shows, at its own size)
+    elseif target == State.active.window then
         rect = { x = math.floor(bounds.x), y = math.floor(bounds.y), width = math.floor(bounds.width),
             height = math.floor(bounds.height) }
     else

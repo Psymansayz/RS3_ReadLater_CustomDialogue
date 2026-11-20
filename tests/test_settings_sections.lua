@@ -530,6 +530,29 @@ headsBox.options.onChange(headsBox, nil, "chatHeadPanels", true)
 before = #checkboxes + 1
 Reader.tick(0.1)
 assert(has("chatHeadsAlwaysNpc", before) and has("chatHeadsFollow", before), "back on: the rest back")
+-- Native +: it shows the heads in its box, so the chat head panels are greyed out and unticked (the setting kept, the
+-- rest hidden), their "i" saying why; and "Hide continue arrow" greyed out (it shows the game's own continue button).
+Settings.values.dialogueMode = "nativePlus"
+header("Interfaces").options.onToggle(header("Interfaces"), true)
+before = #checkboxes + 1
+Reader.tick(0.1)
+local nativeHeads = latest("chatHeadPanels")
+assert(nativeHeads.disabled == true and nativeHeads.items[1].selected == false and Settings.values.chatHeadPanels,
+    "chat head panels greyed out, unticked, the setting kept")
+assert(not has("chatHeadsAlwaysNpc", before), "the rest hidden")
+assert(lastInfo("Native + dialogue box, which shows the chat heads") ~= nil, "its i says why")
+local hideArrow = latest("hideContinueArrow")
+assert(hideArrow.disabled == true, "hide continue arrow greyed out")
+assert(lastInfo("Not used with Native +") ~= nil, "its i says why")
+-- Back to the custom dialogue box: both free again.
+Settings.values.dialogueMode = "window"
+require("src/ui/settings_page").sections.pending = true
+Reader.tick(0.1)
+assert(latest("chatHeadPanels").disabled == false and latest("chatHeadPanels").items[1].selected == true,
+    "chat head panels free again")
+assert(latest("hideContinueArrow").disabled ~= true, "hide continue arrow free again")
+header("Interfaces").options.onToggle(header("Interfaces"), false)
+Reader.tick(0.1)
 -- Labels wrapped to the page's width (PrettyUI's checkbox rows are one line): each row as tall as its
 -- label needs, the checkbox as tall as its rows. A font that wraps at 7 a character, 18 a line.
 CompMT.__index.SetHeight = function(self, h) self.height = h end

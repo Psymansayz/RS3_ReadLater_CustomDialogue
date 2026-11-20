@@ -765,6 +765,12 @@ function Reader.setReplaceLocked(locked)
     if controls ~= nil and controls.readBoxes ~= nil then controls.readBoxes:SetDisabled(locked) end
 end
 
+-- The dialogue box's chat heads changed (Capture.heads): Native + shows them in its box.
+function Reader.headsChanged(heads)
+    State.nativeHeads = heads
+    if Settings.nativePlus() then State.pending.active = true end
+end
+
 -- A book page saved: that book shown. key: History.bookKey (a book with no source known: its title).
 function Reader.bookChanged(key)
     State.selectedBook = key
@@ -840,7 +846,10 @@ local function boxBounds(target, shown)
     if not shown or target.root.hidden then return nil end
     local inside, top = target._scroll.root, target.root.xyGlobal.y + BOX_TOP_INSET
     local bottom = inside.xyGlobal.y + inside.height
-    return { x = inside.xyGlobal.x, y = top, width = inside.width, height = bottom - top }
+    -- (Native +'s text page leaves room for its head rings: the box goes under them too)
+    local room = target == State.active.window and State.active.content or nil
+    local left, right = room and room.left or 0, room and room.right or 0
+    return { x = inside.xyGlobal.x - left, y = top, width = inside.width + left + right, height = bottom - top }
 end
 
 -- The game's dialogue box under the window (if the setting is on), then the option buttons in it.

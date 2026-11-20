@@ -42,7 +42,7 @@ for i, text in ipairs(options) do
   statics[labelIDs[i]] = comp({ staticID = labelIDs[i], type = LABEL, content = text, x = 10, y = y + 2, width = 280, height = 14 }, container)
 end
 id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
-ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave" }
+ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave", ONCLICK = "click", ONRELEASE = "release" }
 function ui.Interfaces:GetInterface() return {} end -- (every box still loaded when put back)
 function ui.Interfaces:GetComponent(i, s)
   if i == "game area" then return screen end
@@ -162,7 +162,15 @@ local line2 = { options = options }
 B.begin(1188, line2)
 B.showing(1188, false, "options")
 assert(place(rects, window))
+-- Pressing a laid-out button tells the reader (Native + shows it pressed); the pick that follows unhooks it, but
+-- doesn't tell it let go: the press keeps showing until the box changes, as the game's does.
+local pressed = {}
+B.onPress = function(i, down) pressed[i] = down end
+statics[13].hooks["clickread_later_option_hover"]()
+assert(pressed[2] == true, "option 2 pressed")
 B.picked(line2)
+assert(pressed[2] == true, "still shown pressed after the pick")
+B.onPress = nil
 assert(chatArea.xyGlobal.x == 1200 and chatArea.alpha == 0, "the chat area stays under the reader")
 assert(container.position.x == 10 and statics[13].position.y == 20 and statics[13].width == 300, "inside back")
 assert(not B.isLive(line2), "no longer live: nothing will move it again")

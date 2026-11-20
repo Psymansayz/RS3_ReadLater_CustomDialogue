@@ -18,6 +18,7 @@ Settings.DIALOGUE_MODES = {
     { mode = "native", label = "Game's own" },      -- the game's box, left as it is
     { mode = "reader", label = "In the reader" },   -- picked and continued in the reader
     { mode = "window", label = "Custom dialogue box" }, -- ... in a window of its own (the current dialogue window)
+    { mode = "nativePlus", label = "Native +" },    -- ... that window laid out as the game's box is (native_plus.lua)
 }
 -- The overall colour of the game's dialogue box background (its sprite, RS3_UI_DIALOGUE_BACKGROUND): the
 -- background colour's default, and what text on that sprite is shadowed against.
@@ -179,12 +180,20 @@ function Settings.replacing()
 end
 
 function Settings.activeWindowOn()
-    return Settings.dialogueMode() == "window"
+    local mode = Settings.dialogueMode()
+    return mode == "window" or mode == "nativePlus"
+end
+
+-- The current dialogue window laid out as the game's box is, its chat heads inside it.
+function Settings.nativePlus()
+    return Settings.dialogueMode() == "nativePlus"
 end
 
 function Settings.chatHeadsOn()
     local values = Settings.values
+    -- (not with Native +, which shows the heads in the box)
     return values.readDialogueBoxes and values.chatHeadPanels and not values.gameFullScreenDialogue
+        and values.dialogueMode ~= "nativePlus"
 end
 
 -- Called after any setting changes (Settings.set, restoring the defaults), for whatever copies settings into

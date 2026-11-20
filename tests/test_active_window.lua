@@ -10,6 +10,9 @@ local methods = {
     Subscribe = function() end, Destroy = function(s) s.destroyed = true end, SetHeight = function(s, h) s.height = h end, MoveToFront = function() end,
     MoveToBack = function(s) s.movedToBack = true end,
     IterateDynamicComponents = function() end,
+    -- (models and their groups, for Native +'s heads)
+    AddCamera = function() return 1 end, SwitchCamera = function() end, UpdateCamera = function() end,
+    SetModel = function(s, modelType, modelID) s.modelType, s.modelID = modelType, modelID end,
 }
 -- xyGlobal: its place on screen, through its parents (a window's text area sits in its scroll area).
 CompMT.__index = function(s, key)
@@ -27,7 +30,14 @@ local function comp(parent)
 end
 local names = setmetatable({}, { __index = function(_, k) return k end })
 ui = { AlignMode = names, Hook = names, SelectionChangeEvent = names,
-    Text = { new = comp }, Rectangle = { new = comp }, Sprite = { new = comp }, Layer = { new = comp } }
+    Text = { new = comp }, Rectangle = { new = comp }, Sprite = { new = comp }, Layer = { new = comp },
+    ModelGroup = { new = comp }, Model = { new = comp }, ModelType = { NPC_HEAD = 1, PLAYER_HEAD = 2 },
+    ModelCameraTransition = names,
+    ModelCameraInfo = { new = function()
+        return { SetFOV = function() end, SetLookAt = function() end, SetPosition = function() end }
+    end } }
+Vector3 = { new = function(x, y, z) return { x = x, y = y, z = z } end }
+Vector4 = Vector4 or { new = function(x, y, z, w) return { x = x, y = y, z = z, w = w } end }
 -- Fonts: an id per name; a font's line is its size + 4 high.
 local fontSize, nextFont = {}, 1000
 id = { Font = {}, Sprite = {} }
@@ -538,6 +548,268 @@ assert(type(continueRect) == "table" and type(covered) == "table" and continueRe
     and continueRect.y == math.floor(covered.y) and continueRect.width == math.floor(covered.width)
     and continueRect.height == math.floor(covered.height), "the continue button under the whole window")
 CONTINUE_SHOWING = false
+-- Native +: the same window, the speakers' heads in it in head rings (the NPC's on the left, the player's on the
+-- right), the text between them; each ring as tall as the box under its title bar, at most a quarter of its width.
+-- The ring is the plugin's own two images (Plugin.resources), loaded on first use.
+local function image(name)
+    local resource = { name = name }
+    function resource:Load() self.loaded = true end
+    return resource
+end
+Plugin = Plugin or {}
+Plugin.resources = { head_ring = image("ring") }
+id.Sprite.RS3_BTN_GAME_DIALOGUE_CONTINUE_0 = 18635
+id.Sprite.RS3_BTN_GAME_DIALOGUE_CONTINUE_1 = 18636
+id.Sprite.RS3_BTN_GAME_DIALOGUE_CONTINUE_2 = 18637
+local function rings()
+    local found = {}
+    for _, c in ipairs(w.root.children) do
+        local back = c.children and c.children[1]
+        if back ~= nil and back.sprite == Plugin.resources.head_ring and not c.hidden then
+            found[#found + 1] = c
+        end
+    end
+    return found
+end
+Settings.set("dialogueMode", "nativePlus")
+State.requestRenderAll()
+tick(0.3)
+local page = w._scroll.root
+assert(#rings() == 0 and page.x == 8, "no heads yet: no rings, the text the whole width")
+local npcHead = { modelType = 1, id = 77, anim = 9742, ortho = false, view = 2150 }
+local playerHead = { modelType = 2, id = -1, anim = 37902, ortho = true, view = 2150 }
+Reader.headsChanged({ npc = { npcHead } })
+tick(0.3)
+local shown = rings()
+assert(#shown == 1, "the NPC's ring: " .. #shown)
+local npcRing = shown[1]
+-- (in drawing order: the ring, then the head over it)
+local back, slot = npcRing.children[1], npcRing.children[2]
+assert(#npcRing.children == 2 and Plugin.resources.head_ring.loaded, "the ring's own image, loaded; the head over it")
+assert(back.height == back.width, "square")
+-- The head bigger than its ring: it fills a box rising from the ring's foot, a quarter as big again, centred across
+-- it; but it's cut off only at the window's top and the box's foot (here the ring, held to a quarter of the width, is
+-- smaller than the box): its box goes from the one to the other, the head lifted to stay where it was.
+local headSize = math.floor(back.height * 1.25)
+local areaBottom = State.active.header + w.root.height - State.active.header - 8
+local headTop = back.y + back.height - headSize
+-- (kept to even sizes: at odd ones a dotted line showed along its top and right edges)
+assert(slot.y == 0 and slot.width == headSize - headSize % 2 and slot.width % 2 == 0 and slot.height % 2 == 0
+    and areaBottom - (slot.y + slot.height) <= 1 and slot.x + slot.width / 2 >= back.x + back.width / 2 - 2,
+    ("the head's box from the window's top to the box's foot: at %d,%d %dx%d"):format(slot.x, slot.y, slot.width,
+        slot.height))
+local npcSlot = State.active.native.sides.npc.head
+assert(npcSlot.lift == ((areaBottom - (back.y + back.height)) - headTop) / 2, "the head lifted to stay where it was")
+-- As big as the box allows (from just under its top to its foot), at most a quarter of its width; here the width
+-- limits it, so it fits under the title bar, centred there, and the title stays where it is.
+local header = State.active.header
+local under = w.root.height - header - 8
+local size = math.floor(math.min(header + under - 12, (w.root.width - 16) * 0.25))
+assert(size <= under and back.height == size and back.y == header + math.floor((under - size) / 2),
+    ("centred under the title bar: at %d, %d high (%d under it)"):format(back.y, back.height, under))
+assert(w.titleText.x == 12, "the title where it is")
+local model = slot.children[1]
+assert(model.modelType == 1 and model.modelID == 77 and model.animID == 9742, "the NPC's head in it, animated")
+-- The text centred, as the game's box has it.
+local centredText = false
+for _, c in ipairs(w.content.children) do
+    if not c.destroyed and type(c.content) == "string" and c.content ~= "" then
+        assert(c.alignHorizontal == "CENTRE", "centred: " .. c.content)
+        centredText = true
+    end
+end
+assert(centredText, "some text shown")
+-- ... and down the box (in a box tall enough for it): the space above the text as the space below it.
+local function textSpan()
+    local top, bottom
+    for _, c in ipairs(w.content.children) do
+        if not c.destroyed and type(c.content) == "string" and c.content ~= "" then
+            top = math.min(top or c.y, c.y)
+            bottom = math.max(bottom or 0, c.y + c.height)
+        end
+    end
+    return top, bottom
+end
+local shortHeight = w.root.height
+w:SetSize(w.root.width, 700)
+w._scroll.root.height = 700 - State.active.header - 8 -- (the test components don't size it from the window)
+State.requestRenderAll()
+tick(0.3)
+local textTop, textBottom = textSpan()
+local view = State.viewArea(State.active.flow.page).height
+assert(textTop > 40 and math.abs(textTop - (view - textBottom)) <= 13,
+    ("centred down the box: %d above, %d below"):format(textTop, view - textBottom))
+w:SetSize(w.root.width, shortHeight)
+w._scroll.root.height = shortHeight - State.active.header - 8
+State.requestRenderAll()
+tick(0.3)
+local ringRight = back.x + back.width
+-- (the page's width is set from its parent's, which the test components don't work out: the room the rings take)
+local room = State.active.content
+assert(page.x > ringRight and room.left == page.x - 8 and room.right == 0,
+    ("the text right of it: page at %d, ring to %d"):format(page.x, ringRight))
+local inside = w.root.width - 16
+assert(back.width <= inside * 0.25 + 1, "at most a quarter of the width")
+-- A wide box: the ring as tall as the box allows, reaching up over the title bar from the foot (as the game's
+-- does); the title stays where it is.
+local narrowWidth = w.root.width
+w:SetSize(1200, w.root.height)
+tick(0.3)
+header, under = State.active.header, w.root.height - State.active.header - 8
+size = header + under - 12
+assert(back.height == size and back.y == 12 and back.y < header,
+    ("up over the title bar, the game's room above it: at %d, %d high"):format(back.y, back.height))
+assert(w.titleText.x == 12, "the title left where it is (the ring drawn over the title bar)")
+w:SetSize(narrowWidth, w.root.height)
+tick(0.3)
+assert(w.titleText.x == 12, "narrow again: the title where it is")
+-- The player too (a box of two): their ring on the right; the text between.
+Reader.headsChanged({ npc = { npcHead }, player = { playerHead } })
+tick(0.3)
+shown = rings()
+assert(#shown == 2, "both rings")
+local playerRing = shown[1] == npcRing and shown[2] or shown[1]
+local pBack = playerRing.children[1]
+assert(pBack.x + pBack.width < w.root.width - 8 and pBack.x > back.x, "on the right, inside the border")
+room = State.active.content
+assert(w.root.width - 8 - room.right < pBack.x + 4, "the text left of the player's ring")
+assert(playerRing.children[2].children[1].modelType == 2, "the player's head")
+-- The player's head drawn smaller than the panels' camera frames it, and further right in its ring (the NPC's not).
+local playerSlot = playerRing.children[2]
+local sides = State.active.native.sides
+assert(math.abs(sides.player.head.scale - 1 / 1.35) < 1e-9 and sides.npc.head.scale == 1, "the player's head smaller")
+-- ... and turned as far as the NPC's (mirrored): the NPC camera's yaw, not the player camera's.
+local HeadView = require("src/ui/head_view")
+assert(sides.player.head.yaw == HeadView.CAMERAS.npc.yaw and sides.npc.head.yaw == nil, "turned as the NPC's")
+local pRingCentre, pSlotCentre = pBack.x + pBack.width / 2, playerSlot.x + playerSlot.width / 2
+-- (by 12% of the ring, even against the window's edge: the head's layer cuts it off there)
+assert(math.abs(pSlotCentre - (pRingCentre + math.floor(pBack.width * 0.12))) <= 1,
+    ("further right: head box centre %.1f, ring centre %.1f"):format(pSlotCentre, pRingCentre))
+-- A box to continue: the game's continue button at its own size, centred at the box's foot, with the game's button
+-- laid under just it (no continue arrow).
+CONTINUE_SHOWING = true
+Reader.dialogueChanged()
+tick(0.3)
+local continueSprite
+for _, c in ipairs(w.root.children) do
+    local sprite = c.children and c.children[1]
+    if sprite ~= nil and sprite.spriteID == 18635 and not c.hidden then continueSprite = sprite end
+end
+assert(continueSprite ~= nil and continueSprite.width == 80 and continueSprite.height == 19, "the game's continue button")
+assert(continueSprite.y == w.root.height - 8 - 2 - 19, "at the foot: " .. continueSprite.y)
+assert(continueSprite.x == 8 + math.floor((w.root.width - 16 - 80) / 2), "centred: " .. continueSprite.x)
+assert(type(continueRect) == "table" and continueRect.width == 80 and continueRect.height == 19
+    and continueRect.x == continueSprite.xyGlobal.x and continueRect.y == continueSprite.xyGlobal.y,
+    "the game's continue button laid under it only")
+for _, c in ipairs(w.content.children) do assert(not (c.isCanvas and not c.destroyed), "no continue arrow") end
+-- The mouse over the game's continue button laid under it: lit as the game's is, and back off.
+local OptionButtons = require("src/game/option_buttons")
+assert(OptionButtons.onContinueHover ~= nil, "told of the mouse over the game's continue button")
+OptionButtons.onContinueHover(true)
+assert(continueSprite.spriteID == 18636, "lit with the mouse over it")
+OptionButtons.onContinuePress(true)
+assert(continueSprite.spriteID == 18637, "pressed")
+OptionButtons.onContinuePress(false)
+assert(continueSprite.spriteID == 18636, "let go: lit (the mouse still on it)")
+OptionButtons.onContinueHover(false)
+assert(continueSprite.spriteID == 18635, "back off")
+CONTINUE_SHOWING = false
+Reader.dialogueChanged()
+tick(0.3)
+assert(continueSprite.parent.hidden == true, "hidden with no box to continue")
+-- A message box (no heads): the rings hidden, the text the whole width again.
+Reader.headsChanged({})
+tick(0.3)
+assert(#rings() == 0 and page.x == 8 and State.active.content.right == 0, "no rings, the whole width")
+-- An options box: each option on the game's option button (its three pieces, end pieces the game's 35 across), all
+-- as wide (the game's 253 at least), centred, the text centred on it; the game's button laid under the whole of it;
+-- lit with the mouse over it. A button taller than the game's 20 (text on more lines) is drawn banded: its top and
+-- bottom edges at the artwork's size, only its middle rows stretched.
+for index = 0, 8 do id.Sprite["AIF_NPC_CHAT_SELECTBTN_1_" .. index] = 9059 + index end
+History.addLine({ role = "choice", speaker = "", text = "Select an Option", options = { "Yes.",
+    string.rep("No, thank you, I would rather not do that today. ", 6) } }, false)
+Reader.dialogueChanged()
+tick(0.3)
+local live = State.active.flow.liveOptions
+assert(live ~= nil and live.buttons ~= nil and #live.buttons == 2 and #live.areas == 2, "on the game's buttons")
+local first, second = live.buttons[1], live.buttons[2]
+local firstRow, secondRow = live.areas[1], live.areas[2]
+local pieces = first.top.sprites
+assert(pieces[1].spriteID == 9059 and pieces[2].spriteID == 9060 and pieces[3].spriteID == 9061, "the game's pieces")
+assert(first.pieces[1].width == 35 and first.pieces[3].width == 35, "end pieces the game's width")
+assert(firstRow.width == secondRow.width and firstRow.width >= 253, "as wide as each other, 253 at least")
+assert(secondRow.y >= firstRow.y + firstRow.height + 7, "the game's gap between them")
+local optionPage = State.active.flow:Width()
+assert(math.abs((firstRow.x - 12) - (optionPage - firstRow.width) / 2) <= 1, "centred across the box")
+assert(live.labels[1].alignHorizontal == "CENTRE" and live.labels[1].y >= firstRow.y
+    and live.labels[1].y + live.labels[1].height <= firstRow.y + firstRow.height, "the text centred on its button")
+-- Two or more lines: taller, its edges kept, the middle stretched.
+assert(secondRow.height > 20 and second.middle.layer.hidden == false and second.top.layer.height == 10
+    and second.bottom.layer.height == 10 and second.bottom.layer.y == secondRow.height - 10
+    and second.middle.layer.height == secondRow.height - 20,
+    ("a taller button banded: %d high, middle %d"):format(secondRow.height, second.middle.layer.height))
+assert(live.labels[2].height + 6 <= secondRow.height, "its lines fit")
+-- Each number at its button's left end (centred 25 in, as the game's), centred down the button (whatever lines its
+-- text takes); the text without it.
+assert(first.number.content == "1." and second.number.content == "2." and live.labels[1].content == "Yes.",
+    "the number on its own")
+for _, pair in ipairs({ { first, firstRow }, { second, secondRow } }) do
+    local number, row = pair[1].number, pair[2]
+    -- (centred 25 in, or starting 16 in if it's wider: a bigger font's number clear of the end piece's edge)
+    local wanted = math.max(row.x + 16, row.x + 25 - math.floor(number.width / 2))
+    assert(number.x == wanted and number.x >= row.x + 16, ("the number placed: at %d, wanted %d"):format(number.x, wanted))
+    assert(math.abs(number.y + number.height / 2 - (row.y + row.height / 2)) <= 1,
+        ("centred down the button: %d in a %d-high button at %d"):format(number.y, row.height, row.y))
+end
+assert(live.labels[2].x >= second.number.x + second.number.width, "the text clear of the number")
+-- Pressed (the game's button laid under it says so): the game's pressed pieces; let go: lit again (the mouse still on it).
+OptionButtons.onHover(1, true)
+OptionButtons.onPress(1, true)
+assert(first.top.sprites[1].spriteID == 9065 and first.middle.sprites[2].spriteID == 9066
+    and first.bottom.sprites[3].spriteID == 9067, "pressed")
+OptionButtons.onPress(1, false)
+assert(first.top.sprites[1].spriteID == 9062, "let go: lit")
+OptionButtons.onHover(1, false)
+assert(first.top.sprites[1].spriteID == 9059, "the mouse off it")
+OptionButtons.onHover(2, true)
+for _, band in ipairs({ second.top, second.middle, second.bottom }) do
+    assert(band.sprites[1].spriteID == 9062 and band.sprites[2].spriteID == 9063 and band.sprites[3].spriteID == 9064,
+        "lit, every band")
+end
+assert(first.top.sprites[1].spriteID == 9059, "the other not")
+OptionButtons.onHover(2, false)
+assert(second.middle.sprites[1].spriteID == 9059, "back off")
+-- An option picked while the game's options box is still open (until the next box comes): the options kept on their
+-- buttons, the picked one pressed, as the game's box shows them (not replaced by the picked line at once).
+local optionsLine = History.currentConversation().lines[#History.currentConversation().lines]
+optionsLine.chosen = 2
+Reader.dialogueChanged()
+tick(0.3)
+live = State.active.flow.liveOptions
+assert(live ~= nil and live.buttons ~= nil and #live.buttons == 2, "still on their buttons")
+assert(live.buttons[2].top.sprites[1].spriteID == 9065 and live.buttons[1].top.sprites[1].spriteID == 9059,
+    "the picked one pressed")
+-- ... and still once the game's box has closed with nothing after it (the conversation over): never the picked line.
+local optionButtons = package.loaded["src/game/option_buttons"]
+local isOpen = optionButtons.isOpen
+optionButtons.isOpen = function() return false end
+Reader.dialogueChanged()
+tick(0.3)
+live = State.active.flow.liveOptions
+assert(live ~= nil and live.buttons ~= nil and live.buttons[2].top.sprites[1].spriteID == 9065,
+    "the box closed: the options still shown, the picked one pressed")
+optionButtons.isOpen = isOpen
+-- Back to the custom dialogue box: no rings, whatever the heads.
+Reader.headsChanged({ npc = { npcHead } })
+Settings.set("dialogueMode", "window")
+State.requestRenderAll()
+tick(0.3)
+assert(#rings() == 0 and page.x == 8, "the custom dialogue box has no rings")
+for _, c in ipairs(w.content.children) do
+    if not c.destroyed and type(c.content) == "string" and c.content ~= "" then
+        assert(c.alignHorizontal ~= "CENTRE", "the custom dialogue box's text left-aligned: " .. c.content)
+    end
+end
 Settings.set("activeWindowAlways", false)
 Reader.destroy()
 assert(w.destroyed, "destroyed at logout")

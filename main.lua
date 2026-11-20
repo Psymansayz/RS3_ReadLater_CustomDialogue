@@ -239,7 +239,10 @@ end)
 
 -- The chat head panels told about the heads only when they or whether dialogue shows changed.
 local function updateChatHeads()
-    if Capture.takeHeadsChange() then ChatHeads.update(Capture.heads, Capture.dialogueShowing) end
+    if Capture.takeHeadsChange() then
+        ChatHeads.update(Capture.heads, Capture.dialogueShowing)
+        Reader.headsChanged(Capture.heads)
+    end
 end
 local chatHeadsStep = guarded("chat heads", updateChatHeads)
 
