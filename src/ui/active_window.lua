@@ -1,4 +1,4 @@
--- "Show the current dialogue in its own window": a window holding only the dialogue box on screen,
+-- "Custom dialogue box" (Dialogue box): a window holding only the dialogue box on screen,
 -- titled with its speaker, which takes the reader's place over the game's dialogue box. Shown while one of the
 -- game's dialogue boxes is on screen (and WindowStyle.HIDE_DELAY after), or always with "always show" on.
 
@@ -19,12 +19,9 @@ local ACTIVE_TITLE = "Dialogue" -- with nobody named speaking
 
 local windowChanged -- (below: it lays out with the title bar)
 
--- The backdrop's colour, always fully opaque (whatever the interface transparency setting or the colour
--- picked). Workaround: the game keeps making its dialogue box again, so the box laid under this window
+-- The backdrop is always fully opaque (State.boxBackground), whatever the interface transparency setting or the
+-- colour picked. Workaround: the game keeps making its dialogue box again, so the box laid under this window
 -- can't be made invisible: this window has to hide it.
-local function backdropColour()
-    return (Settings.values.activeBackground & 0xFFFFFF00) | 0xFF
-end
 
 local function createActive()
     local parent = WindowStyle.parentLayer("active")
@@ -52,15 +49,30 @@ local function createActive()
     if State.swapping then window:Hide() end -- (replacing an old one: shown once drawn, tickSwap)
     -- Its background in a colour of its own (the game's dialogue box's).
     -- Workaround: PrettyUI's background is a dark texture a tint can't lighten; so it's hidden and a plain
-    -- rectangle drawn behind everything instead, always fully opaque (backdropColour; kept by renderActive).
-    local backdrop = State.PrettyUI.NewComponent(ui.Rectangle, window.root)
+    -- rectangle drawn behind everything instead, always fully opaque, with the game's background picture over it
+    -- when that's chosen (State.boxBackground; both kept by renderActive). The picture is see-through in places
+    -- (the game's box under this window showed through it), so the rectangle stays behind it.
+    -- Workaround: moving the two behind the window's contents one after the other left the rectangle over the
+    -- picture (seen in game); so they're made in a layer of their own, the picture after the rectangle (drawn in
+    -- the order made), and only that layer is moved behind (placed with the title bar: placeHeader).
+    local backing = State.PrettyUI.NewComponent(ui.Layer, window.root)
+    backing.clickthrough = true
+    backing:SetPos(8, 24)
+    backing:SetSize(-16, -32, 1.0, 1.0)
+    backing:MoveToBack()
+    local backdrop = State.PrettyUI.NewComponent(ui.Rectangle, backing)
     backdrop.fill = true
-    backdrop.rgba = backdropColour()
+    backdrop.rgba = (State.boxBackground())
     backdrop.clickthrough = true
-    backdrop:SetPos(8, 24) -- (placed again with the title bar: placeHeader)
-    backdrop:SetSize(-16, -32, 1.0, 1.0)
-    backdrop:MoveToBack()
-    State.active.backdrop = backdrop
+    local picture = State.PrettyUI.NewComponent(ui.Sprite, backing)
+    picture.isTiling = false -- (stretched to the window, as the game's box stretches it)
+    picture.clickthrough = true
+    picture.hidden = true
+    for _, part in ipairs({ backdrop, picture }) do
+        part:SetPos(0, 0)
+        part:SetSize(0, 0, 1.0, 1.0)
+    end
+    State.active.backing, State.active.backdrop, State.active.picture = backing, backdrop, picture
     window.background.hidden = true
     State.active.flow = Flow.new(State.pageOver(window), PAD)
     WindowStyle.attach(window)
@@ -228,8 +240,8 @@ local function placeHeader(window, height)
     window._scroll.root:SetPos(WINDOW_BORDER, height)
     window._scroll:SetSize(-WINDOW_BORDER * 2, -height - WINDOW_BORDER, 1.0, 1.0)
     -- Starting a little up behind the title bar, whose artwork isn't solid all the way down.
-    State.active.backdrop:SetPos(WINDOW_BORDER, height - BACKDROP_UNDER_TITLE)
-    State.active.backdrop:SetSize(-WINDOW_BORDER * 2, -height + BACKDROP_UNDER_TITLE - WINDOW_BORDER, 1.0, 1.0)
+    State.active.backing:SetPos(WINDOW_BORDER, height - BACKDROP_UNDER_TITLE)
+    State.active.backing:SetSize(-WINDOW_BORDER * 2, -height + BACKDROP_UNDER_TITLE - WINDOW_BORDER, 1.0, 1.0)
     -- Never shorter than its title bar and bottom border (whatever the title bar's height now); with the
     -- game's dialogue box laid under it, never shorter than that needs (Reader.minHeightFor), and no
     -- more (a long title is cut short to fit instead: setActiveTitle).
@@ -311,10 +323,13 @@ end
 
 local function renderActive()
     local flow = State.active.flow
-    -- The backdrop's colour is kept here, as picking a colour asks for a render; the text is told it too,
-    -- for its shadow.
-    local colour = backdropColour()
+    -- The backdrop is kept here, as picking a colour (or the game's picture) asks for a render; the text is told
+    -- its colour too, for its shadow.
+    local colour, sprite = State.boxBackground()
     if State.active.backdrop.rgba ~= colour then State.active.backdrop.rgba = colour end
+    local picture = State.active.picture
+    if sprite ~= nil and picture.spriteID ~= sprite then picture.spriteID = sprite end
+    if picture.hidden ~= (sprite == nil) then picture.hidden = sprite == nil end
     flow.background = colour
     flow.liveOptions, flow.livePanel = nil, nil
     -- (the conversation in progress, if it's from the game's dialogue boxes: a chatbox scene isn't)
@@ -343,7 +358,7 @@ end
 
 -- Every frame: opens, shows and hides the window, keeps its place and size saved, and its text
 -- fitted and following the newest line.
--- Turned off ("show the current dialogue in its own window"): the window destroyed, not just hidden, so nothing of
+-- Turned off (not "Custom dialogue box"): the window destroyed, not just hidden, so nothing of
 -- it (its resize handle's polling) stays behind; made again when it's turned back on.
 local function destroyActive()
     if State.closeLocked == State.active.window then State.closeLocked = nil end

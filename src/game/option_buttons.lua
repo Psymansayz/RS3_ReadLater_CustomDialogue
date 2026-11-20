@@ -1,4 +1,4 @@
--- "Replace native dialogue UI": the game's own dialogue buttons moved under the reader's lines, so a
+-- Replacing the game's box: the game's own dialogue buttons moved under the reader's lines, so a
 -- click on an option or continue line is a click on the game's button. The plugin sends nothing to the
 -- game itself.
 --

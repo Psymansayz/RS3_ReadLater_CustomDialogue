@@ -148,6 +148,7 @@ local function page()
     p.AddComboBox = function(_, o)
         local c = control()
         c.options = o
+        c.SetDisabled = function(self, d) self.disabledNow = d end
         c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
         c.GetSelectedID = function(self) return self.selected end
         c.GetSelectedLabel = function(self) for _, e in ipairs(self.entries or {}) do if e.id == self.selected then return e.label end end end

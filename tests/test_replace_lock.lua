@@ -148,6 +148,7 @@ local function page()
     p.AddComboBox = function(_, o)
         local c = control()
         c.options = o
+        c.SetDisabled = function(self, d) self.disabledNow = d end
         c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
         c.GetSelectedID = function(self) return self.selected end
         c.GetSelectedLabel = function(self) for _, e in ipairs(self.entries or {}) do if e.id == self.selected then return e.label end end end
@@ -186,9 +187,9 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
     SpriteButton = { new = function(parent, name) return { root = comp(parent), Destroy = function() end, name = name } end },
     Tabs = { new = function() return { GetPage = function(_, i) return pages[i] end, Destroy = function(self) self.destroyed = true end } end } }
 local Settings = require("src/data/settings")
--- Saved with full-screen boxes and replace on: loaded with replace off.
+-- Saved with full-screen boxes and the reader chosen: loaded showing the game's own.
 local getStored = PersistentDB.GetStructuredData
-PersistentDB.GetStructuredData = function() return { gameFullScreenDialogue = true, pickOptionsInReader = true } end
+PersistentDB.GetStructuredData = function() return { gameFullScreenDialogue = true, dialogueMode = "reader" } end
 Settings.load()
 PersistentDB.GetStructuredData = getStored
 local History = require("src/data/history")
@@ -203,13 +204,12 @@ Reader.show()
 for _ = 1, 3 do Reader.tick(0.5) end
 
 
--- "Replace native dialogue UI": locked and unticked while the game shows full-screen boxes, with its note.
-local replace
-for _, c in ipairs(checkboxes) do
-  if c.items[1] and c.items[1].value == "pickOptionsInReader" then replace = c end
-end
-assert(replace ~= nil, "the checkbox")
-assert(replace.disabled == true and replace.items[1].selected == false, "locked and unticked")
+-- The Dialogue box menu: locked on the game's own while the game shows full-screen boxes, with its note.
+local State = require("src/ui/reader_state")
+local function modeAt(menu) return Settings.DIALOGUE_MODES[menu.options.selectedID].mode end
+local replace = State.settingsControls.replaceNative
+assert(replace ~= nil, "the menu")
+assert(replace.options.disabled == true and modeAt(replace) == "native", "locked on the game's own")
 local note
 for _, t in ipairs(texts) do if t.content and t.content:find("full screen dialogue boxes", 1, true) then note = t end end
 assert(note ~= nil, "the note says why")
@@ -220,30 +220,25 @@ local function noteSince(from)
     if texts[i].content and texts[i].content:find("full screen dialogue boxes", 1, true) then return texts[i] end
   end
 end
-local function latestReplace()
-  for i = #checkboxes, 1, -1 do
-    if checkboxes[i].items[1] and checkboxes[i].items[1].value == "pickOptionsInReader" then return checkboxes[i] end
-  end
-end
+local function latestReplace() return State.settingsControls.replaceNative end
 local function styleChanged(fullScreen)
   Settings.values.gameFullScreenDialogue = fullScreen
-  if fullScreen then Settings.values.pickOptionsInReader = false end
   local since = #texts + 1
   Reader.rebuild()
   for _ = 1, 3 do Reader.tick(0.5) end
   assert(#texts >= since, "the page made again")
   return since
 end
-Settings.values.pickOptionsInReader = false
 local since = styleChanged(false)
 replace = latestReplace()
-assert(replace.disabled == false and replace.items[1].selected == false, "unlocked, left off")
+assert(replace.options.disabled == false and modeAt(replace) == "reader", "unlocked, back to the reader")
 assert(noteSince(since) == nil, "the note gone")
-replace.options.onChange(replace, nil, "pickOptionsInReader", true)
-assert(Settings.values.pickOptionsInReader == true, "can be turned on again")
--- Full-screen boxes again: locked and unticked again, the note back.
+replace.options.onChange(replace, 3, nil, ui.SelectionChangeEvent.SELECTED)
+assert(Settings.values.dialogueMode == "window", "another can be picked")
+-- Full-screen boxes again: locked on the game's own again (the choice kept), the note back.
 since = styleChanged(true)
 replace = latestReplace()
-assert(replace.disabled == true and replace.items[1].selected == false, "locked again")
+assert(replace.options.disabled == true and modeAt(replace) == "native", "locked again")
+assert(Settings.values.dialogueMode == "window", "the choice kept")
 assert(noteSince(since) ~= nil, "the note back")
 print("ok")

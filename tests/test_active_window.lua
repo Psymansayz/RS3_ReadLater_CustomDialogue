@@ -169,7 +169,7 @@ end
 tick(0.2)
 assert(#windows == 0 and covered == nil, "off: nothing")
 
-Settings.set("activeDialogueWindow", true)
+Settings.set("dialogueMode", "window")
 tick(0.2)
 assert(#windows == 0, "on, but no box up: not shown")
 
@@ -251,8 +251,13 @@ assert(w.title == "Hans", "the NPC's box: titled with them: " .. tostring(w.titl
 -- The window's background in the game's dialogue box colour: PrettyUI's texture hidden, a plain
 -- rectangle behind everything instead, under the title bar; the text in a colour of its own (black, as
 -- the game's box has it), not the reader's.
-local backdrop
-for _, c in ipairs(w.root.children) do if c.fill == true and c.movedToBack then backdrop = c end end
+-- (the backdrop and the picture in a layer of their own, moved behind everything; the picture made after the
+-- backdrop, so drawn over it)
+local backing, backdrop, picture
+for _, c in ipairs(w.root.children) do if c.movedToBack then backing = c end end
+assert(backing ~= nil and #backing.children == 2, "a backing layer with the backdrop and the picture")
+backdrop, picture = backing.children[1], backing.children[2]
+assert(backdrop.fill == true and picture.fill ~= true, "the backdrop first, the picture over it")
 assert(backdrop ~= nil and w.background.hidden == true, "a backdrop instead of PrettyUI's background")
 assert(backdrop.rgba == 0xCCBA9AFF, ("background colour: %08X"):format(tonumber(backdrop.rgba) or 0))
 for _, c in ipairs(w.content.children) do
@@ -273,6 +278,25 @@ Settings.set("activeBackground", 0x20304080)
 State.requestRenderAll()
 tick(0.3)
 assert(backdrop.rgba == 0x203040FF, ("colour changed, opaque: %08X"):format(backdrop.rgba))
+-- The game's background picture instead: its sprite stretched over the backdrop (in front of it, behind the
+-- text), the backdrop in the picture's tone (for the text's shadow), whatever colour was picked.
+assert(picture.hidden == true, "a picture, hidden while the colour is used")
+id.Sprite.RS3_UI_DIALOGUE_BACKGROUND = 6963
+Settings.set("gameBackground", true)
+State.requestRenderAll()
+tick(0.3)
+assert(picture.hidden == false and picture.spriteID == 6963 and picture.isTiling == false, "the game's picture shown")
+-- Nothing over it: the dialogue's panel in this window has no fill of its own (see-through, still taking clicks).
+local panelFill
+for _, c in ipairs(w.content.children) do if not c.destroyed and c.fill == true then panelFill = c end end
+assert(panelFill ~= nil and panelFill.rgba & 0xFF == 0 and panelFill.clickthrough == false,
+    ("the panel see-through, clickable: %08X"):format(panelFill and panelFill.rgba or 0))
+assert(backdrop.hidden ~= true and backdrop.rgba == Settings.GAME_BACKGROUND_TONE,
+    ("the backdrop kept behind it (the picture is see-through in places), in its tone: %08X"):format(backdrop.rgba))
+Settings.set("gameBackground", false)
+State.requestRenderAll()
+tick(0.3)
+assert(picture.hidden == true and backdrop.rgba == 0x203040FF, "the colour again")
 Settings.set("activeBackground", 0xCCBA9AFF)
 State.requestRenderAll()
 tick(0.3)
@@ -416,7 +440,7 @@ tick(0.3)
 assert(not texts(w):find("Move along.", 1, true), "no chatbox dialogue: " .. texts(w))
 
 -- Off again: destroyed (not just hidden), and the box (if any) goes back to the reader.
-Settings.set("activeDialogueWindow", false)
+Settings.set("dialogueMode", "reader")
 box = 1184
 tick(0.2)
 assert(w.destroyed == true, "off: destroyed")
@@ -432,7 +456,7 @@ local theirs = { title = "Hans", lines = { { role = "npc", speaker = "Hans", tex
 assert(titleColour(theirs) == v.accentColour, "an NPC's title")
 assert(titleColour({ lines = { { role = "narration", text = "x" } } }) == v.messageColour, "game message")
 -- Made again (a full-screen dialogue up: in the layer behind it): a new window in the layer given now.
-Settings.set("activeDialogueWindow", true)
+Settings.set("dialogueMode", "window")
 Settings.set("activeWindowAlways", true)
 tick(0.2)
 local before = #windows

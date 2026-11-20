@@ -158,6 +158,7 @@ local function page()
     p.AddComboBox = function(_, o)
         local c = control()
         c.options = o
+        c.SetDisabled = function(self, d) self.disabledNow = d end
         c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
         c.GetSelectedID = function(self) return self.selected end
         c.GetSelectedLabel = function(self) for _, e in ipairs(self.entries or {}) do if e.id == self.selected then return e.label end end end
@@ -211,7 +212,7 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
     end } }
 local Settings = require("src/data/settings")
 Settings.load()
-Settings.values.activeDialogueWindow = false -- (written when this defaulted to off)
+Settings.values.dialogueMode = "reader" -- (written when this defaulted to off)
 local History = require("src/data/history")
 History.load("x")
 History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
@@ -250,7 +251,7 @@ for _, c in ipairs(labels()) do assert(c.isShadowed == false, "no shadow on the 
 -- dialogue in progress, in the current dialogue's text colour (light here, to need a shadow).
 Settings.values.activeTextColour = 0xF0F0F0FF
 OptionButtons.enabled = true
-Settings.values.activeDialogueWindow = false
+Settings.values.dialogueMode = "reader"
 inProgress = true
 Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end

@@ -158,6 +158,7 @@ local function page()
     p.AddComboBox = function(_, o)
         local c = control()
         c.options = o
+        c.SetDisabled = function(self, d) self.disabledNow = d end
         c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
         c.GetSelectedID = function(self) return self.selected end
         c.GetSelectedLabel = function(self) for _, e in ipairs(self.entries or {}) do if e.id == self.selected then return e.label end end end
@@ -211,7 +212,7 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
     end } }
 local Settings = require("src/data/settings")
 Settings.load()
-Settings.values.activeDialogueWindow = false -- (written when this defaulted to off)
+Settings.values.dialogueMode = "reader" -- (written when this defaulted to off)
 local History = require("src/data/history")
 History.load("x")
 History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
@@ -360,11 +361,11 @@ refresh()
 text = shownText(dialoguePage.content)
 assert(text:find("Axes", 1, true) and not text:find("friend", 1, true), "the current one kept: " .. text)
 -- ...but not with the current dialogue's own window on (picked there).
-Settings.values.activeDialogueWindow = true
+Settings.values.dialogueMode = "window"
 Reader.dialogueChanged()
 refresh()
 assert(not shownText(dialoguePage.content):find("Axes", 1, true), "filtered with its own window on")
-Settings.values.activeDialogueWindow = false
+Settings.values.dialogueMode = "reader"
 OptionButtons.enabled = false
 inProgress = false
 -- Emptied: everything again, straight away; the box closes a moment after it's clicked away from.
@@ -504,11 +505,12 @@ assert(bar.x == right - 178 and bar.y == 18, "beside the first conversation: " .
 assert(dialogueFlow.top == 12, "no row kept for it: " .. dialogueFlow.top)
 local firstPanel = dialogueFlow.components[1]
 assert(firstPanel.width == right - 24 - 6 - 12, "the first conversation narrowed: " .. firstPanel.width)
--- With no scrollbar, the right margin is the left one's; with one, the scrollbar's room is kept too.
+-- With no scrollbar, the right margin is the left one's; with one, the scrollbar takes the margin's place, the
+-- panels kept clear of it by a small gap (18 for the bar and PrettyUI's gap, 4 more): 22 from the edge, not 30.
 local pageWidth = dialogueFlow.page.root.width
 assert(not dialogueFlow.scrollbar and right == pageWidth - 12, "margins alike: " .. right .. " of " .. pageWidth)
 dialogueFlow.scrollbar = true
-assert(12 + dialogueFlow:Width() == pageWidth - 12 - 18, "room for the scrollbar")
+assert(12 + dialogueFlow:Width() == pageWidth - 18 - 4, "the scrollbar in the margin's place")
 dialogueFlow.scrollbar = false
 buttons[#buttons].action()
 fields[#fields]:type("axes")

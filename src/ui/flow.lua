@@ -247,14 +247,17 @@ end
 
 -- The width text can take on the page (its scrollbar's room and margins left out), less narrow: how far
 -- the panel being drawn is kept in from the right.
+-- With fitScrollbar, a scrollbar showing takes the place of the right margin (it's wider than the margin, so the
+-- panels come in only by the difference and a small gap), so the room on the right widens as little as it can.
+local SCROLLBAR_GAP = 4 -- between the panels and a scrollbar beside them (PrettyUI keeps 2 more)
 function Flow:Width()
     local width = self.page.root.width
     if width <= 0 then -- (not laid out yet)
         width = 400
     end
-    local reserve = SCROLLBAR_RESERVE
-    if self.fitScrollbar then reserve = self.scrollbar and SCROLLBAR_WIDTH or 0 end
-    return math.max(60, width - reserve - PAD * 2 - self.narrow)
+    local right = SCROLLBAR_RESERVE + PAD
+    if self.fitScrollbar then right = self.scrollbar and SCROLLBAR_WIDTH + SCROLLBAR_GAP or PAD end
+    return math.max(60, width - PAD - right - self.narrow)
 end
 
 -- Height of text wrapped to width in font, at most maxLines lines if given. The game's font measuring is

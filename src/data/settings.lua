@@ -12,6 +12,20 @@ Settings.KEEP_MAX = 200
 local KEY = "settings"
 local SAVE_DELAY = 3.0 -- seconds after the last change
 
+-- What stands in for the game's dialogue box ("Dialogue box" on the Settings page), in the menu's order. The menu
+-- picks by position (its entry ids are numbers); the setting keeps the mode's name.
+Settings.DIALOGUE_MODES = {
+    { mode = "native", label = "Game's own" },      -- the game's box, left as it is
+    { mode = "reader", label = "In the reader" },   -- picked and continued in the reader
+    { mode = "window", label = "Custom dialogue box" }, -- ... in a window of its own (the current dialogue window)
+}
+-- The overall colour of the game's dialogue box background (its sprite, RS3_UI_DIALOGUE_BACKGROUND): the
+-- background colour's default, and what text on that sprite is shadowed against.
+Settings.GAME_BACKGROUND_TONE = 0xCCBA9AFF
+
+local modeKnown = {}
+for _, entry in ipairs(Settings.DIALOGUE_MODES) do modeKnown[entry.mode] = true end
+
 local function range(first, last)
     local sizes = {}
     for size = first, last do sizes[#sizes + 1] = size end
@@ -85,7 +99,8 @@ local DEFAULTS = {
     messageColour = 0xA9B7C6FF, -- "Game message" and "Narration" panel titles
     optionColour = 0x0007FFFF,  -- options that can be picked now
     searchColour = 0xFF3333FF,  -- search matches
-    activeBackground = 0xCCBA9AFF, -- the current dialogue window's background (the game's dialogue box's)
+    activeBackground = Settings.GAME_BACKGROUND_TONE, -- the dialogue box's background colour
+    gameBackground = false,     -- ... the game's own background picture instead (its sprite), where it's shown
     activeTextColour = 0x000000FF, -- the current dialogue's text, there and in the reader (black, as the game's box)
     npcNameColours = true,      -- each NPC's name in a colour of its own
     readDialogueBoxes = true,   -- the game's dialogue boxes read (what replace, the current dialogue window and the
@@ -97,9 +112,8 @@ local DEFAULTS = {
     showChatbox = true,         -- ... chatbox scenes
     conversationsKept = Settings.KEEP_MAX, -- finished conversations kept (0 to KEEP_MAX)
     gameFullScreenDialogue = false, -- the game's "use full screen dialogue boxes" is on, as last seen
-    pickOptionsInReader = true, -- "replace native dialogue UI"
-    activeDialogueWindow = true, -- "show the current dialogue in its own window"
-    activeWindowAlways = false,   -- ... shown even with no dialogue box up
+    dialogueMode = "window",    -- what stands in for the game's dialogue box (Settings.DIALOGUE_MODES)
+    activeWindowAlways = false, -- "Always show dialogue box": the current dialogue window up even with no dialogue
     activeWindow = { x = 300, y = 560, width = 520, height = 200 },
     windowOpen = true,
     window = { width = 440, height = 520 }, -- (no x, y until moved: it starts in the middle of the screen)
@@ -150,15 +164,22 @@ local function save()
 end
 
 -- The features that rely on reading the game's dialogue boxes, as the settings allow: off while the boxes aren't
--- read ("Dialogue boxes"), and replacing and the chat head panels off with the game's full-screen boxes too. The
--- settings themselves are kept, so each comes back as it was once what it relies on does.
-function Settings.replacing()
+-- read ("Dialogue boxes"), and with the game's full-screen boxes too (they can't be laid under ours, and show
+-- their own big heads). The settings themselves are kept, so each comes back as it was once what it relies on does.
+
+-- The dialogue box mode in effect: the one chosen, or "native" while it can't be.
+function Settings.dialogueMode()
     local values = Settings.values
-    return values.readDialogueBoxes and values.pickOptionsInReader and not values.gameFullScreenDialogue
+    if not values.readDialogueBoxes or values.gameFullScreenDialogue then return "native" end
+    return values.dialogueMode
+end
+
+function Settings.replacing()
+    return Settings.dialogueMode() ~= "native"
 end
 
 function Settings.activeWindowOn()
-    return Settings.values.readDialogueBoxes and Settings.values.activeDialogueWindow
+    return Settings.dialogueMode() == "window"
 end
 
 function Settings.chatHeadsOn()
@@ -186,6 +207,7 @@ function Settings.load()
             values[key] = storedColour(stored[key]) or DEFAULTS[key]
         end
     end
+    if not modeKnown[values.dialogueMode] then values.dialogueMode = DEFAULTS.dialogueMode end
     -- A font no longer offered goes back to the default.
     if familyByID[values.family] == nil then values.family = DEFAULTS.family end
     if familyByID[values.nameFamily] == nil then values.nameFamily = DEFAULTS.nameFamily end
@@ -199,13 +221,13 @@ Settings.tick = saver.tick
 Settings.flush = saver.flush
 
 -- Every setting back to its default (windows' places and sizes too), saved at once.
--- keepReplace: "replace native dialogue UI", and reading the boxes it relies on, kept as they are (a dialogue box
--- is up, so they can't change now).
+-- keepReplace: the dialogue box mode, and reading the boxes it relies on, kept as they are (a dialogue box is up,
+-- so they can't change now).
 function Settings.restoreDefaults(keepReplace)
     local kept = {}
     for key in pairs(KEPT_ON_RESTORE) do kept[key] = Settings.values[key] end
     if keepReplace then
-        kept.pickOptionsInReader = Settings.values.pickOptionsInReader
+        kept.dialogueMode = Settings.values.dialogueMode
         kept.readDialogueBoxes = Settings.values.readDialogueBoxes
     end
     Settings.values = copy(DEFAULTS)

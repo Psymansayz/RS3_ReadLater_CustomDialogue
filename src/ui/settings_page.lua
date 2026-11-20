@@ -76,7 +76,7 @@ local function isSelected(eventType)
     return eventType == ui.SelectionChangeEvent.SELECTED
 end
 
--- Shown under "Replace native dialogue UI" while the game uses full-screen dialogue boxes.
+-- Shown under the Dialogue box menu while the game uses full-screen dialogue boxes.
 local FULL_SCREEN_NOTE = "Not available while the game's \"Use full screen dialogue boxes\" setting is enabled"
 local NEEDS_BOXES = "Needs Dialogue boxes (Transcribed text) enabled."
 
@@ -281,18 +281,20 @@ local function buildSettings(page)
             { key = "accentColour", label = accentLabel(values.npcNameColours) },
             { key = "playerColour", label = "Your name" },
             { key = "messageColour", label = "Game message and narration titles" },
-            -- (Only with "replace native dialogue UI": greyed out without it, its "i" saying so.)
+            -- (Only while the game's box is replaced: greyed out otherwise, its "i" saying so.)
             { key = "optionColour", label = "Options you can pick now", needsReplace = true,
                 info = "The options in the dialogue you can click to pick, in the window where you pick them." },
             { key = "searchColour", label = "Search matches" },
             -- (also the dialogue in progress picked in the reader, standing in for the game's box)
             { key = "activeTextColour", label = "Current Dialogue text color" },
-            { key = "activeBackground", label = "Current dialogue window background" },
+            { key = "activeBackground", label = "Dialogue box background" },
         }
         local replacing = Settings.replacing()
         local accentText = nil -- (the accent colour's label, relabelled as NPC colours are turned on or off)
         for _, entry in ipairs(colours) do
-            local off = entry.needsReplace and not replacing
+            -- (the background colour greyed out while the game's picture is used instead)
+            local off = (entry.needsReplace and not replacing)
+                or (entry.key == "activeBackground" and values.gameBackground)
             page:AddColourPicker({
                 value = values[entry.key],
                 windowTitle = entry.label,
@@ -306,8 +308,19 @@ local function buildSettings(page)
             local text = page:AddText({ text = entry.label, inline = true, colour = off and 0x8B8882FF or nil })
             if entry.key == "accentColour" then accentText = text end
             if entry.info ~= nil then
-                info(entry.info .. (off and "<br>Only available with Replace native dialogue UI enabled "
-                    .. "(Plugin behaviour)." or ""))
+                info(entry.info .. (off and "<br>Only available while the game's dialogue box is replaced "
+                    .. "(Dialogue box, in Plugin behaviour)." or ""))
+            end
+            if entry.key == "activeBackground" then
+                checkbox({ { text = "Use the game's dialogue background", value = "gameBackground",
+                    selected = values.gameBackground } }, {
+                    onChange = function(_, _, _, on)
+                        Settings.set("gameBackground", on)
+                        sections.pending = true -- the page made again (on the next frame): the colour greyed or not
+                        State.requestRenderAll()
+                    end,
+                }, "The game's own dialogue box background picture behind the dialogue, in place of the colour "
+                    .. "above, wherever the game's dialogue box is replaced.")
             end
         end
 
@@ -365,8 +378,8 @@ local function buildSettings(page)
     end
     if section("interfaces", "Interfaces") then
         settingCheckbox("Hide continue arrow", "hideContinueArrow",
-            "With Replace native dialogue UI on, the arrow beside the dialogue in progress when you can click it "
-            .. "to continue.",
+            "With the game's dialogue box replaced, the arrow beside the dialogue in progress when you can click "
+            .. "it to continue.",
             OptionButtons.onContinueChanged) -- (the dialogue in progress drawn again, with or without it)
         page:AddTitle("Windows")
         checkbox({
@@ -380,22 +393,6 @@ local function buildSettings(page)
             end,
         }, "Each a window of its own instead of a tab here. Closing one closes it until the reader is opened again "
             .. "(\"Open reader\" in the Plugins window).")
-        checkbox({
-            { text = "Show the current dialogue in its own window", value = "activeDialogueWindow",
-                selected = Settings.activeWindowOn() },
-            { text = "Always show that window", value = "activeWindowAlways",
-                selected = values.activeWindowAlways },
-        }, {
-            disabled = not values.readDialogueBoxes,
-            onChange = function(_, _, changedValue, selected)
-                Settings.set(changedValue, selected)
-                Reader.targetChanged()
-                State.requestRenderAll()
-            end,
-        }, "Shows the dialogue box's current line in a window of its own, titled with who is speaking, while a "
-            .. "dialogue is going on. With Replace native dialogue UI on, pick options and continue in that window "
-            .. "instead. \"Always show that window\" keeps it up with no dialogue, so you can move and resize it."
-            .. (values.readDialogueBoxes and "" or "<br>" .. NEEDS_BOXES))
     end
     if section("captured", "Transcribed text") then
         -- Each kind of text, with what it captures in its "i".
@@ -403,9 +400,9 @@ local function buildSettings(page)
             { text = "Dialogue boxes", value = "readDialogueBoxes",
                 info = "What NPCs and your character say in the game's dialogue boxes, the options you're offered "
                     .. "(and which one you picked), game messages and narration, saved as conversations on the "
-                    .. "Dialogue tab (\"Shown on the Dialogue tab\" picks which kinds it shows).<br>Replace native "
-                    .. "dialogue UI, the current dialogue window and chat heads rely on it, so they're off while it "
-                    .. "is.<br>Cannot be changed while a dialogue box is open." },
+                    .. "Dialogue tab (\"Shown on the Dialogue tab\" picks which kinds it shows).<br>Replacing the "
+                    .. "game's dialogue box (Dialogue box, in Plugin behaviour) and chat heads rely on it, so "
+                    .. "they're off while it is.<br>Cannot be changed while a dialogue box is open." },
             { text = "Books", value = "captureBooks",
                 info = "Books, scrolls, letters and notes you open in game: every page you turn to is saved on the "
                     .. "Books tab." },
@@ -503,23 +500,45 @@ local function buildSettings(page)
     end
     if section("behaviour", "Plugin behaviour") then
         page:AddTitle("Dialogue box")
-        -- Not with the game's full-screen dialogue boxes (they can't be laid under the reader): turned off
-        -- and locked while the game shows those (the windows are made again when that changes). Also
-        -- locked while a dialogue box is up (Reader.setReplaceLocked).
-        -- Unticked and greyed out while it can't be on (the setting itself kept, for when it can again).
-        State.settingsControls.replaceNative = checkbox({
-            { text = "Replace native dialogue UI", value = "pickOptionsInReader", selected = Settings.replacing() },
-        }, {
+        -- What stands in for the game's dialogue box. Only the game's own with its full-screen dialogue boxes (they
+        -- can't be laid under ours) or the boxes not read: showing "Game's own" and greyed out meanwhile (the
+        -- choice itself kept, for when it can again). Also locked while a dialogue box is up
+        -- (Reader.setReplaceLocked).
+        local modes = Settings.DIALOGUE_MODES
+        local entries, current = {}, nil
+        for index, entry in ipairs(modes) do
+            entries[index] = { label = entry.label, id = index }
+            if entry.mode == Settings.dialogueMode() then current = index end
+        end
+        -- (narrower than the page, so the "i" after it fits on its row: a menu filling the width pushes it off)
+        local available = room()
+        State.settingsControls.replaceNative = page:AddComboBox({
+            width = available > INFO_ROOM and available - INFO_ROOM or nil,
+            entries = entries,
+            selectedID = current,
             disabled = values.gameFullScreenDialogue or not values.readDialogueBoxes or State.replaceLocked,
-            onChange = function(_, _, changedValue, selected)
-                Settings.set(changedValue, selected)
+            onChange = function(_, entryID, _, eventType)
+                local entry = modes[entryID]
+                if not isSelected(eventType) or entry == nil or entry.mode == Settings.values.dialogueMode then
+                    return
+                end
+                Settings.set("dialogueMode", entry.mode)
                 Reader.targetChanged()
-                sections.pending = true -- the page made again (on the next frame), Dialogue locked or not
+                sections.pending = true -- the page made again (on the next frame): what depends on it
                 State.requestRenderAll()
             end,
-        }, "Hides the game's dialogue box: pick options and continue conversations by clicking them in the reader "
-            .. "instead. Number keys and the space bar still work.<br>Cannot be changed while a dialogue box is "
-            .. "open.")
+        })
+        info("Game's own: the game's dialogue box, left as it is.<br>In the reader: the game's box is hidden, and "
+            .. "you pick options and continue conversations by clicking them in the reader.<br>Custom dialogue box: "
+            .. "the same, in a window of its own titled with who is speaking.<br>Number keys and the space bar still "
+            .. "work.<br>Cannot be changed while a dialogue box is open.")
+        local windowMode = Settings.activeWindowOn()
+        checkbox({ { text = "Always show dialogue box", value = "activeWindowAlways",
+            selected = windowMode and values.activeWindowAlways } }, {
+            disabled = not windowMode,
+            onChange = setAndRender,
+        }, "Keeps the dialogue box window up with no dialogue going on, so you can move and resize it. Only with "
+            .. "\"Custom dialogue box\".")
         if values.gameFullScreenDialogue then
             page:AddText(FULL_SCREEN_NOTE)
         elseif not values.readDialogueBoxes then

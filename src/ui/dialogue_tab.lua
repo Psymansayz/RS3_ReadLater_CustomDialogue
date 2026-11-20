@@ -29,6 +29,7 @@ local PREVIEW_LINES = 2
 local INFO_SIZE = 18
 local REPEAT_SPEAKER_GAP = 0.24 -- lines of space between lines from the same speaker
 local PANEL_COLOUR = 0xFFFFFF0D
+local BARE_PANEL_COLOUR = 0xFFFFFF00 -- (see-through: the custom dialogue box's own background shows)
 local PANEL_HOVER_COLOUR = 0xFFFFFF1F
 local PANEL_BORDER_COLOUR = 0x9A7E4EB0
 
@@ -51,7 +52,7 @@ local function latestActive()
     return chat.id > dialogue.id and chat or dialogue
 end
 
--- "Replace native dialogue UI" on, without the current dialogue's own window (the box is under that
+-- The game's box replaced, without the current dialogue's own window (the box is under that
 -- then): the dialogue in progress from the game's dialogue boxes stands in for the box, as its options
 -- are picked and it's continued here. Such a conversation stays expanded and can't be collapsed (a chatbox
 -- scene can), or its options would vanish from under the game's buttons. (An options box open in game keeps the
@@ -284,7 +285,7 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
                     add(TextClean.escape(name), style.name, values.playerColour, speakerGap, nil, centreNames)
                     firstGap = 0
                 end
-                -- Still open in game with "replace native dialogue UI" on: in the window where they're
+                -- Still open in game with the game's box replaced: in the window where they're
                 -- picked (liveTarget), in the options' colour, and the lines remembered so the game's
                 -- buttons can be moved over them; elsewhere (the reader, with the current dialogue's own
                 -- window on) dimmed like any other options.
@@ -346,21 +347,28 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     local width = flow:Width()
 
     -- Standing in for the game's dialogue box (the dialogue in progress, picked here: standsInForBox): in
-    -- the current dialogue window's background, fully opaque, as that window would show it.
-    local panelColour = PANEL_COLOUR
+    -- the dialogue box's background (fully opaque, or the game's picture), as the custom dialogue box shows it.
+    -- In the custom dialogue box (bare) the window is the box: the panel has no fill of its own over its background
+    -- (only its clicks: the game's continue button is laid under it).
+    local panelColour, panelSprite = bare and BARE_PANEL_COLOUR or PANEL_COLOUR, nil
     local outerBackground = flow.background
     local standIn = bare -- (its text in the current dialogue's colour too)
     if locked and flow == State.dialogueFlow then
         standIn = true
-        panelColour = (values.activeBackground & 0xFFFFFF00) | 0xFF
+        panelColour, panelSprite = State.boxBackground()
         flow.background = panelColour -- (behind this panel's text, for its shadow; put back after)
     end
     local background = flow:Rect(x, y, panelColour, false)
+    local picture = nil -- (stretched over the panel, under its border and text)
+    if panelSprite ~= nil then
+        picture = flow:Sprite(panelSprite, x, y, 0)
+        picture.isTiling = false
+    end
     local border = not bare and flow:Rect(x, y, PANEL_BORDER_COLOUR, true) or nil
 
     flow.y = top + PANEL_PAD
     local iconsWidth = bare and PANEL_PAD or PANEL_PAD + ICON_SIZE * 2 + ICON_GAP * 2
-    -- Continued from here ("replace native dialogue UI": the game's continue button under it): a continue
+    -- Continued from here (the game's box replaced: the game's continue button under it): a continue
     -- arrow (">") while the game shows a box to continue, ARROW_LINES lines of text tall, ARROW_RATIO as
     -- wide, ARROW_SPACE from the panel's bottom (its top with "newest at the top"; centred in the current
     -- dialogue's own window); in a panel shorter than that, as tall as the panel leaves with ARROW_SPACE
@@ -414,6 +422,7 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     if fill then flow.y = math.max(flow.y, viewHeightOf(flow) - flow.top - PAD) end
     local height = flow.y - top
     background:SetSize(width, height)
+    if picture then picture:SetSize(width, height) end
     if border then border:SetSize(width, height) end
     -- The continue arrow (see above).
     if continueArrow then
@@ -637,7 +646,7 @@ local function renderDialogue()
         local index = newestOnTop and (#conversations - step + 1) or step
         local conversation = conversations[index]
         -- Searching: only the conversations with a matching line, kinds not normally shown included. The one
-        -- standing in for the game's box ("replace native dialogue UI") is never filtered away, searching or not
+        -- standing in for the game's box (the game's box replaced) is never filtered away, searching or not
         -- (a game message or narration under "Shown on the Dialogue tab" too): the game's box is under it, so
         -- hidden, the player couldn't see or continue it. Filtered as usual once its dialogue is over.
         local show

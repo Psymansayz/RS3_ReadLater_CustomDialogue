@@ -102,13 +102,13 @@ Capture.onChatLine = function(line, group)
 end
 
 -- The window kept above the game's interfaces (WindowStyle.onTop): the one the dialogue is picked in,
--- with "replace native dialogue UI" on (the game's box laid under it); none with it off. The reader's
+-- while the game's box is replaced (laid under it); none otherwise. The reader's
 -- windows are made again when that changes (Reader.targetChanged, from the settings it depends on).
 WindowStyle.onTop = function(key) return OptionButtons.enabled and key == Reader.targetKey() end
 
 -- The game's dialogue style (full-screen boxes or legacy), as the game reports it (on entering the game, and
--- whenever its variable is transmitted): "replace native dialogue UI" off and locked with full-screen boxes;
--- remembered across logins.
+-- whenever its variable is transmitted): the Dialogue box mode back to the game's own, and locked, with
+-- full-screen boxes; remembered across logins.
 local function checkFullScreenSetting()
     local fullScreen = Capture.readFullScreenSetting()
     if fullScreen == nil or Settings.values.gameFullScreenDialogue == fullScreen then return end
@@ -133,7 +133,7 @@ end
 Settings.load()
 -- With the game's full-screen dialogue boxes, our windows stay in the game area, below the game's own
 -- interfaces: the top plugin layer is only needed to cover the game's legacy dialogue box (for
--- "replace native dialogue UI", not used with full-screen boxes), and there they'd sit over them.
+-- replacing the game's box, not used with full-screen boxes), and there they'd sit over them.
 WindowStyle.behindGame = Settings.values.gameFullScreenDialogue
 Reader.init(PrettyUI)
 -- The settings restored: the reader and the chat head panels made again from them.
@@ -163,7 +163,7 @@ local chatAccess = Plugin.HasPermission(PluginPermissions.chatAccess) == true
 Reader.hasChatAccess = function() return chatAccess end
 
 -- The settings other modules keep a copy of, given to them at load and whenever a setting or the chat access
--- permission changes (Settings.onChanged), not polled. "Replace native dialogue UI" before any window is made
+-- permission changes (Settings.onChanged), not polled. The Dialogue box mode before any window is made
 -- (which one is kept on top depends on it).
 -- key: the setting changed (Settings.set), or nil when any may have.
 local function syncModules(key)
@@ -269,9 +269,9 @@ local boxStep = guarded("draw: box on screen", function()
     if Debug then Capture.debugBoxChecks() end -- TEMPORARY: the box checks' open questions
     if OptionButtons.enabled then OptionButtons.seen(boxOnScreen) end
 end)
--- Switching "replace native dialogue UI" during a dialogue moves the game's box between the reader and the
+-- Switching the Dialogue box mode during a dialogue moves the game's box between the reader and the
 -- chatbox mid-line, so it's locked while a box is up. It's freed only once no box has been up for a moment,
--- so the checkbox doesn't flicker between one box and the next.
+-- so the menu doesn't flicker between one box and the next.
 local replaceLockStep = guarded("draw: replace lock", function()
     Reader.setReplaceLocked(Reader.boxGoneFor() < WindowStyle.HIDE_DELAY) -- (after the reader's tick has counted it)
 end)

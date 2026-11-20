@@ -1,4 +1,4 @@
--- Picking and continuing the dialogue in the reader ("replace native dialogue UI"): the game's option and
+-- Picking and continuing the dialogue in the reader (the game's box replaced): the game's option and
 -- continue buttons laid under the lines that show them, and clicks let through to those buttons.
 
 local OptionButtons = require("src/game/option_buttons")

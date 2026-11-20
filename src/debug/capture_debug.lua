@@ -40,13 +40,40 @@ end
 -- <type> <shown or hidden> x,y wxh '<raw text>'", dynamic children as "<static>.<dynamic>". Once per opening.
 local TEXT_SHOWN = 120
 local layoutPolls = {} -- interfaceID -> server ticks since it opened
+-- TEMPORARY (Native +): each part's sprite, font, colour and head camera, read where the part has them, with the
+-- game's name for the sprite or font if it has one: " sprite 8124=NAME font 494=NAME rgba E3D7CFFF head 2150".
+local function named(constants, value)
+    local ok, name = pcall(function() return constants.FromID(value) end)
+    return value .. "=" .. ((ok and name ~= nil) and tostring(name) or "?")
+end
+local function appearance(component)
+    local parts = {}
+    local function add(read)
+        local ok, text = pcall(read)
+        if ok and text ~= nil then parts[#parts + 1] = text end
+    end
+    add(function()
+        local sprite = component.spriteID
+        if sprite ~= nil and sprite >= 0 then return "sprite " .. named(id.Sprite, sprite) end
+    end)
+    add(function()
+        local font = component.font
+        if font ~= nil and font >= 0 then return "font " .. named(id.Font, font) end
+    end)
+    add(function() return ("rgba %08X"):format(component.rgba) end)
+    add(function()
+        local distance = component.viewDistance
+        if distance ~= nil then return ("head %s ortho %s"):format(distance, tostring(component.orthographic)) end
+    end)
+    return #parts > 0 and (" " .. table.concat(parts, " ")) or ""
+end
 local function describe(component)
     local raw = component.content
     local text = type(raw) == "string" and raw ~= "" and (" '" .. raw:sub(1, TEXT_SHOWN) .. "'") or ""
     local at = component.xyGlobal
     local shown = component.visibleGlobal and "shown" or "hidden"
-    return ("type %s %s %d,%d %dx%d%s"):format(tostring(component.type), shown, at.x, at.y, component.width,
-        component.height, text)
+    return ("type %s %s %d,%d %dx%d%s%s"):format(tostring(component.type), shown, at.x, at.y, component.width,
+        component.height, appearance(component), text)
 end
 function CaptureDebug.documentLayout(spec)
     local polls = (layoutPolls[spec.interfaceID] or 0) + 1

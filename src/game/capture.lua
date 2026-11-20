@@ -1062,7 +1062,7 @@ local function pollChoice(spec)
             options[#options + 1] = label.text
         end
     end
-    -- Workaround: while the reader moves this box's buttons ("replace native dialogue UI"), its labels can
+    -- Workaround: while the reader moves this box's buttons (the game's box replaced), its labels can
     -- move, reorder or hide with them as the reader scrolls: still the same options box, not a new one.
     local moving = openChoice ~= nil and openChoice.interfaceID == spec.interfaceID
         and OptionButtons.isOpen(openChoice.line)
@@ -1158,7 +1158,7 @@ local function pollDialogue(serverTick)
     if shownInterface == nil then shownInterface = subtitles end
     Capture.dialogueShowing = anyOpen
     noteHeadsChange()
-    -- Laid under the reader ("replace native dialogue UI"); a continue box's button under its panel.
+    -- Laid under the reader (the game's box replaced); a continue box's button under its panel.
     OptionButtons.showing(shownInterface, shownContinue, shownInterface and lastSeen[shownInterface], serverTick)
     local wasInConversation = Capture.inConversation()
     if anyOpen then

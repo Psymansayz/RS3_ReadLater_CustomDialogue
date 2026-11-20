@@ -156,6 +156,7 @@ local function page()
     p.AddComboBox = function(_, o)
         local c = control()
         c.options = o
+        c.SetDisabled = function(self, d) self.disabledNow = d end
         c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
         c.GetSelectedID = function(self) return self.selected end
         c.GetSelectedLabel = function(self) for _, e in ipairs(self.entries or {}) do if e.id == self.selected then return e.label end end end
@@ -275,7 +276,7 @@ DialogueTab.renderDialogue, BooksTab.renderBooks = renderDialogue, renderBooks
 -- Issue #3: the reader's last tab (Settings) closed while the Dialogue window stays open hides only the
 -- reader; the dialogue is still picked in the Dialogue window, also after the windows are made again.
 local State = require("src/ui/reader_state")
-Settings.values.activeDialogueWindow = false -- (with it on, the dialogue is picked in that window)
+Settings.values.dialogueMode = "reader" -- (with it on, the dialogue is picked in that window)
 local reader = live("Read Later")
 reader.options.onClose()
 reader.root.hidden = true

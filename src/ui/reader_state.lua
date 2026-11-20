@@ -39,7 +39,7 @@ State.bookCombo = nil        -- the Books tab's dropdown
 State.selectedBook = nil     -- key of the book shown on the Books tab (History.bookKey, or Reader.BLANK_BOOK)
 State.suppressBookCombo = false -- the dropdown being filled: its change events ignored
 State.settingsControls = nil -- the Settings page's controls changed from elsewhere
-State.replaceLocked = false  -- a dialogue box is up, so "replace native dialogue UI" can't be changed
+State.replaceLocked = false  -- a dialogue box is up, so the Dialogue box mode can't be changed
 
 -- Tabs (and the current dialogue's window) waiting to be drawn again, and how long since the last time.
 State.pending = { dialogue = false, books = false, active = false }
@@ -50,7 +50,7 @@ State.sinceRender = State.RENDER_INTERVAL
 State.savedView = nil
 State.pendingView = nil
 
--- "Show the current dialogue in its own window": that window's state. { window, flow, shown, size, title,
+-- "Custom dialogue box" (Dialogue box): that window's state. { window, flow, shown, size, title,
 -- bands, backdrop, ... }
 State.active = {}
 
@@ -368,6 +368,20 @@ State.renderSoon = renderSoon
 State.requestRenderAll = requestRenderAll
 State.searchText = searchText
 State.shifted = shifted
+
+-- The background of what stands in for the game's dialogue box (the custom dialogue box, and the dialogue picked in
+-- the reader): its colour, always fully opaque, and the game's background sprite to draw over it, or nil. With the
+-- game's picture chosen the colour is its overall tone (for the text's shadow); if the game doesn't know the
+-- sprite, the colour chosen shows instead.
+local backgroundSprite = nil -- (looked up on first use: false if the game doesn't know it)
+function State.boxBackground()
+    local values = Settings.values
+    if values.gameBackground then
+        if backgroundSprite == nil then backgroundSprite = spriteID("RS3_UI_DIALOGUE_BACKGROUND") or false end
+        if backgroundSprite then return Settings.GAME_BACKGROUND_TONE, backgroundSprite end
+    end
+    return (values.activeBackground & 0xFFFFFF00) | 0xFF, nil
+end
 State.textStyle = textStyle
 State.viewArea = viewArea
 

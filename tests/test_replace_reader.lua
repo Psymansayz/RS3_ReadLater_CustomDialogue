@@ -162,6 +162,7 @@ local function page()
     p.AddComboBox = function(_, o)
         local c = control()
         c.options = o
+        c.SetDisabled = function(self, d) self.disabledNow = d end
         c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
         c.GetSelectedID = function(self) return self.selected end
         c.GetSelectedLabel = function(self) for _, e in ipairs(self.entries or {}) do if e.id == self.selected then return e.label end end end
@@ -216,7 +217,7 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
     end } }
 local Settings = require("src/data/settings")
 Settings.load()
-Settings.values.activeDialogueWindow = false -- (written when this defaulted to off)
+Settings.values.dialogueMode = "reader" -- (written when this defaulted to off)
 local History = require("src/data/history")
 History.load("x")
 History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
@@ -233,7 +234,7 @@ Reader.lastChatConversation = function() return nil end
 -- picked (the game's box under it), is fully opaque; and a dialogue beginning brings up its tab.
 local OptionButtons = package.loaded["src/game/option_buttons"]
 OptionButtons.enabled = true
-Settings.values.activeDialogueWindow = false
+Settings.values.dialogueMode = "reader"
 local inProgress = false
 Reader.conversationInProgress = function() return inProgress end
 Reader.show()
@@ -276,7 +277,7 @@ inProgress = false
 Reader.tick(0.1)
 -- With the current dialogue's own window: that window has the box, the reader doesn't change.
 OptionButtons.enabled = true
-Settings.values.activeDialogueWindow = true
+Settings.values.dialogueMode = "window"
 Reader.tick(0.1)
 assert(reader.opaqueOn == false, "not the reader with the dialogue's own window")
 inProgress = true
@@ -294,7 +295,7 @@ local function fills()
 end
 local function count(list, colour) local n = 0 for _, c in ipairs(list) do if c == colour then n = n + 1 end end return n end
 local backdrop = (Settings.values.activeBackground & 0xFFFFFF00) | 0xFF
-Settings.values.activeDialogueWindow = false
+Settings.values.dialogueMode = "reader"
 Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 local f = fills()
@@ -312,9 +313,34 @@ inProgress = false
 Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(count(fills(), backdrop) == 0, "as usual once it's over")
+-- The game's background picture chosen: stretched over that panel (its fill in the picture's tone), on no other.
+local function pictures()
+  local found = {}
+  for _, c in ipairs(pages[1].content.children) do
+    if not c.destroyed and spriteNames[c.spriteID] == "RS3_UI_DIALOGUE_BACKGROUND" then found[#found + 1] = c end
+  end
+  return found
+end
+Settings.values.gameBackground = true
+inProgress = true
+Reader.dialogueChanged()
+for _ = 1, 3 do Reader.tick(0.5) end
+local shown = pictures()
+assert(#shown == 1 and shown[1].isTiling == false, "one picture, stretched: " .. #shown)
+local tone = nil
+for _, c in ipairs(pages[1].content.children) do
+  if not c.destroyed and c.fill == true and c.rgba == Settings.GAME_BACKGROUND_TONE then tone = c end
+end
+assert(tone ~= nil and shown[1].width == tone.width and shown[1].height == tone.height and shown[1].y == tone.y,
+  "over the panel, as big")
+Settings.values.gameBackground = false
+inProgress = false
+Reader.dialogueChanged()
+for _ = 1, 3 do Reader.tick(0.5) end
+assert(#pictures() == 0, "gone with the dialogue")
 -- With the dialogue's own window on: as usual (that window stands in for the box).
 inProgress = true
-Settings.values.activeDialogueWindow = true
+Settings.values.dialogueMode = "window"
 Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(count(fills(), backdrop) == 0, "as usual with its own window")
@@ -342,7 +368,7 @@ local function arrows()
     end
     return found
 end
-Settings.values.activeDialogueWindow = false
+Settings.values.dialogueMode = "reader"
 -- (a long conversation: the arrow goes with the line being spoken, not the whole of it)
 for n = 1, 8 do History.addLine({ role = "npc", speaker = "Bob", text = "More about axes, part " .. n .. "." }, false) end
 History.addLine({ role = "npc", speaker = "Bob", text = "And that's all about axes." }, false)
@@ -549,7 +575,7 @@ for _ = 1, 3 do Reader.tick(0.5) end
 assert(#arrows() == 0, "none with replace off")
 -- The current dialogue's own window on: not in the reader (in that window instead).
 OptionButtons.enabled = true
-Settings.values.activeDialogueWindow = true
+Settings.values.dialogueMode = "window"
 OptionButtons.onContinueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(#arrows() == 0, "not in the reader with its own window")
@@ -557,7 +583,7 @@ CONTINUE_SHOWING = false
 -- The game's box laid under the window only while something may have changed (the box changing as it's read, a
 -- server tick's read, the window moved, resized or scrolled, a render...): for 30 frames after, then nothing, even
 -- while the box stays up.
-Settings.values.activeDialogueWindow = false
+Settings.values.dialogueMode = "reader"
 local noBox = Reader.boxOnScreen
 Reader.boxOnScreen = function() return 1184 end -- (a box up: with none, nothing is looked at)
 local flashWas = Reader.tickDialogueFlash

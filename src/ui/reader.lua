@@ -313,9 +313,13 @@ local function readerLaidOut(window)
     local root = window.root
     Settings.trackWindow("window", root)
     local width, height = root.width, root.height
-    if width == State.lastWidth and height == State.lastHeight then return end
+    local lastWidth, lastHeight = State.lastWidth, State.lastHeight
+    if width == lastWidth and height == lastHeight then return end
+    -- The new size noted before the pages are refreshed: refreshing a page's scroll lays the window's overlays out
+    -- again (PrettyUI's SetScrollPosition), which calls this again, and it must find the size already handled.
+    State.lastWidth, State.lastHeight = width, height
     for _, key in ipairs(State.tabKeys) do State.refreshScroll(State.pages[key]) end
-    if width ~= State.lastWidth then
+    if width ~= lastWidth then
         -- (only the reader's own tabs: the separate windows and the current dialogue's keep their widths)
         for _, key in ipairs(State.tabKeys) do
             if key ~= "settings" then State.pending[key] = true end
@@ -323,14 +327,13 @@ local function readerLaidOut(window)
         -- Resized (not just opened): the Settings page made again once it stops changing, its labels
         -- re-wrapped (the font menus' entries fitted to the new width then too, not on every step of the resize).
         -- (in a window of its own the Settings page keeps its width)
-        if State.lastWidth ~= nil and State.separate.settings == nil then SettingsPage.sections.rewrapIn = 0.25 end
+        if lastWidth ~= nil and State.separate.settings == nil then SettingsPage.sections.rewrapIn = 0.25 end
     end
     -- A conversation filling the Dialogue tab (in the reader) follows its height.
-    if height ~= State.lastHeight and State.pages.dialogue ~= nil and State.separate.dialogue == nil
+    if height ~= lastHeight and State.pages.dialogue ~= nil and State.separate.dialogue == nil
         and DialogueTab.singleConversation() then
         State.pending.dialogue = true
     end
-    State.lastWidth, State.lastHeight = width, height
 end
 
 -- A separate tab's NIS panel. PrettyUI keeps its place, size, docking and whether it's enabled (by id);
@@ -433,7 +436,7 @@ local function create()
         -- With more than one tab, only the tab shown is closed (until the reader's next opened: Reader.show):
         -- the reader made again without it, on the next frame. The last one closes the reader, but while a
         -- tab's own window is still open only the reader is hidden: that window (where the dialogue may be
-        -- picked, with "replace native dialogue UI") stays in use.
+        -- picked, with the game's box replaced) stays in use.
         onClose = function()
             if #State.tabKeys > 1 then
                 Reader.closedTabs[State.openTabKey] = true
@@ -522,7 +525,7 @@ function Reader.show()
 end
 
 -- The smallest a window can be made: default, or, for the window the game's dialogue box is laid under
--- ("replace native dialogue UI": the one the dialogue is picked in, by its key), DIALOGUE_BOX_HEIGHT from
+-- (the game's box replaced: the one the dialogue is picked in, by its key), DIALOGUE_BOX_HEIGHT from
 -- its top to its bottom border. Shorter than its own chat area, the game squeezes the box into it, its
 -- options' rows closing up (measured: a 40 header, 18 high buttons, 28 apart with room, closer as it
 -- shrinks); each option is matched to the button under the middle of its label, which holds while the
@@ -571,15 +574,15 @@ function Reader.keepMinimum(window, minimumWidth, minimumHeight)
     end
 end
 
--- With "replace native dialogue UI" on and the current dialogue's own window off, the window the dialogue is
+-- With the game's box replaced and the current dialogue's own window off, the window the dialogue is
 -- picked in (the reader, or the separate dialogue window) kept as big as the game's box laid under it and the
 -- dialogue need (Reader.minHeightFor, Reader.dialogueMinWidth); the other windows (and with the setting off) back
 -- to their own. Worked out only when what they depend on changes: a setting they depend on (Reader.settingsChanged:
 -- key, the one changed, or nil for any) or the windows they're set on (made again); PrettyUI's resizing keeps a
 -- window to its minimum in between.
 local minimumsOn = {}
-local MINIMUM_KEYS = { family = true, size = true, hideContinueArrow = true, pickOptionsInReader = true,
-    gameFullScreenDialogue = true, separateDialogue = true, activeDialogueWindow = true, readDialogueBoxes = true }
+local MINIMUM_KEYS = { family = true, size = true, hideContinueArrow = true, dialogueMode = true,
+    gameFullScreenDialogue = true, separateDialogue = true, readDialogueBoxes = true }
 function Reader.settingsChanged(key)
     if key == nil or MINIMUM_KEYS[key] then State.minimumsPending = true end
     -- (a chat head panel closed with its X turns its "always show" off: its checkbox shown as it is now)
@@ -673,7 +676,7 @@ end
 -- was open, the current dialogue's window when wanted. With windows on screen, the new ones replace them
 -- without a gap (swap); without, they're made on the next frame. The separate tabs' panels are kept, or
 -- made again only to change layer, as the reader is made (syncSeparate).
--- A setting the window the dialogue is picked in depends on changed ("replace native dialogue UI", the
+-- A setting the window the dialogue is picked in depends on changed (the Dialogue box mode, the
 -- current dialogue's own window; the separate dialogue window makes them again anyway): the windows made
 -- again, once, if that window changed, as it goes in the top plugin layer (WindowStyle.onTop) and the others
 -- don't.
@@ -749,7 +752,7 @@ function Reader.dialogueChanged()
     State.renderSoon("dialogue")
 end
 
--- "Replace native dialogue UI", and reading the boxes it relies on, locked while a dialogue box is up (main.lua),
+-- The Dialogue box mode, and reading the boxes it relies on, locked while a dialogue box is up (main.lua),
 -- their checkboxes greyed out to match.
 function Reader.setReplaceLocked(locked)
     if locked == State.replaceLocked then return end
@@ -777,7 +780,7 @@ function Reader.historyReloaded()
     State.requestRenderAll()
 end
 
--- "Replace native dialogue UI" on without the current dialogue's own window: the dialogue is picked in
+-- The game's box replaced without the current dialogue's own window: the dialogue is picked in
 -- the reader (or the Dialogue tab's own window), with the game's dialogue box laid under it. That
 -- window is fully opaque, so the box can't show through; and a dialogue beginning while another tab
 -- is shown brings the Dialogue tab up, where it's picked.
@@ -865,7 +868,7 @@ end
 -- placeBox only runs while something it depends on may have changed: for SETTLE_FRAMES frames after the
 -- window the dialogue is picked in (which one, shown or not, its place and size), its page's scroll, a new
 -- render of that page, the tab shown, the box on screen, the box changing as capture reads it (or a server
--- tick's read: the game may have laid it out again; OptionButtons.boxRevision) or "replace native dialogue UI"
+-- tick's read: the game may have laid it out again; OptionButtons.boxRevision) or the Dialogue box mode
 -- changes. (The game lays a box out again a moment after it opens, and a continue button can take a few frames
 -- to show: the settling frames cover those.) Otherwise nothing of it runs, even while a box is up.
 local SETTLE_FRAMES = 30
@@ -897,7 +900,7 @@ local function boxStateChanged()
 end
 
 -- While a cutscene plays every window is hidden, but the one the dialogue is picked in while a dialogue box is up
--- ("replace native dialogue UI"), or was a moment ago (so it doesn't blink out between one box and the next); each
+-- (the game's box replaced), or was a moment ago (so it doesn't blink out between one box and the next); each
 -- shown again as it was once the cutscene ends. key: the window's, as Reader.targetKey gives them ("reader",
 -- "separate:<tab>", "active").
 -- The reader with its Dialogue tab closed (its X) is hidden too: the dialogue isn't picked in it then (the game's box

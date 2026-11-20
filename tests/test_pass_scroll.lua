@@ -168,6 +168,7 @@ local function page()
     p.AddComboBox = function(_, o)
         local c = control()
         c.options = o
+        c.SetDisabled = function(self, d) self.disabledNow = d end
         c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
         c.GetSelectedID = function(self) return self.selected end
         c.GetSelectedLabel = function(self) for _, e in ipairs(self.entries or {}) do if e.id == self.selected then return e.label end end end
@@ -245,9 +246,9 @@ Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
 -- The window the dialogue is picked in, by the key its layer is chosen by: the current dialogue's own
 -- window, else the separate dialogue window, else the reader.
-Settings.values.activeDialogueWindow, Settings.values.separateDialogue = true, true
+Settings.values.dialogueMode, Settings.values.separateDialogue = "window", true
 assert(Reader.targetKey() == "active", "the current dialogue's window")
-Settings.values.activeDialogueWindow = false
+Settings.values.dialogueMode = "reader"
 assert(Reader.targetKey() == "separate:dialogue", "the separate dialogue window")
 Settings.values.separateDialogue = false
 assert(Reader.targetKey() == "reader", "the reader")
@@ -271,7 +272,7 @@ Reader.lastChatConversation = function() return nil end
 -- after frame (the page's "a scrollbar takes the mouse" mustn't take them back).
 local OptionButtons = package.loaded["src/game/option_buttons"]
 OptionButtons.enabled = true
-Settings.values.activeDialogueWindow = false
+Settings.values.dialogueMode = "reader"
 CONTINUE_PLACED = true
 Reader.conversationInProgress = function() return true end
 Reader.show()
@@ -311,20 +312,20 @@ end
 OptionButtons.isOpen = function() return true end
 Reader.conversationInProgress = function() return true end
 History.addLine({ role = "choice", speaker = "", text = "Choose an option:", options = { "Hi.", "Bye." } }, false)
-Settings.values.activeDialogueWindow = false
+Settings.values.dialogueMode = "reader"
 Reader.dialogueChanged()
 for _ = 1, 5 do Reader.tick(0.2) end
 assert(optionLabel() and optionLabel().rgba == Settings.values.optionColour, "picked in the reader: the options' colour")
-Settings.values.activeDialogueWindow = true
+Settings.values.dialogueMode = "window"
 Reader.dialogueChanged()
 for _ = 1, 5 do Reader.tick(0.2) end
 assert(optionLabel() and optionLabel().rgba ~= Settings.values.optionColour, "picked in its own window: dimmed in the reader")
-Settings.values.activeDialogueWindow = false
+Settings.values.dialogueMode = "reader"
 -- With "replace native dialogue UI" on and the current dialogue's own window off, the reader (where the
 -- dialogue is picked) kept as big as the box and the dialogue need, made so if it was smaller; back to its
 -- own smallest with the setting off.
 OptionButtons.enabled = true
-Settings.values.activeDialogueWindow = false
+Settings.values.dialogueMode = "reader"
 Reader.settingsChanged() -- (as Settings.set tells it, through main.lua)
 reader.root.width, reader.root.height = 60, 90
 Reader.tick(0.05)
@@ -413,7 +414,7 @@ box = nil
 -- The Dialogue tab in a window of its own: its scrollbar's arrow towards the waiting dialogue flashes too,
 -- and a click there scrolls straight to it.
 Settings.values.separateDialogue = true
-Settings.values.activeDialogueWindow = false
+Settings.values.dialogueMode = "reader"
 Reader.rebuild()
 for _ = 1, 5 do Reader.tick(0.2) end
 local dialogueWindow

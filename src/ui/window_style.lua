@@ -44,7 +44,7 @@ WindowStyle.HIDE_DELAY = 0.15
 WindowStyle.behindGame = false
 
 -- function(key) -> true for the window kept above the game's interfaces (main.lua: the one the dialogue
--- is picked in, "replace native dialogue UI", the game's box laid under it), by the key it's made with.
+-- is picked in while the game's box is replaced, the box laid under it), by the key it's made with.
 WindowStyle.onTop = nil
 
 -- The layer a window is made in: the top plugin layer, above the game's own interfaces (the chatbox and

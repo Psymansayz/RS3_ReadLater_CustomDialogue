@@ -158,6 +158,7 @@ local function page()
     p.AddComboBox = function(_, o)
         local c = control()
         c.options = o
+        c.SetDisabled = function(self, d) self.disabledNow = d end
         c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
         c.GetSelectedID = function(self) return self.selected end
         c.GetSelectedLabel = function(self) for _, e in ipairs(self.entries or {}) do if e.id == self.selected then return e.label end end end
@@ -240,4 +241,19 @@ Reader.rebuild()
 Reader.tick(0.5)
 local own = live(function(w) return w.nis and w.options.minHeight == 70 end)
 assert(own ~= nil, "a separate panel: the shared minimum, 70")
+-- PrettyUI lays a window's overlays out again when a page's scroll is refreshed (SetScrollPosition): resizing the
+-- reader refreshes its pages' scrolls, and that layout must not start the resize's handling over again (it once
+-- recursed until the game stopped it, leaving PrettyUI's resize stuck over the screen).
+local State = require("src/ui/reader_state")
+reader = live(function(w) return w.title == "Read Later" end)
+local refresh, calls = State.refreshScroll, 0
+State.refreshScroll = function(page)
+  calls = calls + 1
+  assert(calls < 50, "refreshing the scroll laid the reader out again and again")
+  refresh(page)
+  reader:_SyncOverlays(false)
+end
+reader:SetSize(reader.root.width + 60, reader.root.height + 40)
+assert(calls > 0 and calls <= #State.tabKeys, "each page refreshed once: " .. calls)
+State.refreshScroll = refresh
 print("ok")

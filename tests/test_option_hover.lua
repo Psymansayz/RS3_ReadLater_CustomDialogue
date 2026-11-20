@@ -158,6 +158,7 @@ local function page()
     p.AddComboBox = function(_, o)
         local c = control()
         c.options = o
+        c.SetDisabled = function(self, d) self.disabledNow = d end
         c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
         c.GetSelectedID = function(self) return self.selected end
         c.GetSelectedLabel = function(self) for _, e in ipairs(self.entries or {}) do if e.id == self.selected then return e.label end end end
@@ -227,7 +228,7 @@ Reader.lastChatConversation = function() return nil end
 -- goes bold, or in a font with no bold, changes colour.
 local OptionButtons = package.loaded["src/game/option_buttons"]
 OptionButtons.enabled = true
-Settings.values.activeDialogueWindow = false
+Settings.values.dialogueMode = "reader"
 Settings.values.optionColour = 0xFFFFFFFF -- (written with white options)
 Reader.conversationInProgress = function() return true end
 History.addLine({ role = "choice", speaker = "", text = "Select an Option", options = { "Who are you?", "Bye." } })

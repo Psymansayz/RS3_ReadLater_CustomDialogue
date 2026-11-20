@@ -183,6 +183,7 @@ local function page()
     p.AddComboBox = function(_, o)
         local c = control()
         c.options = o
+        c.SetDisabled = function(self, d) self.disabledNow = d end
         c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
         c.GetSelectedID = function(self) return self.selected end
         c.GetSelectedLabel = function(self) for _, e in ipairs(self.entries or {}) do if e.id == self.selected then return e.label end end end
@@ -239,7 +240,7 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
     end } }
 local Settings = require("src/data/settings")
 Settings.load()
-Settings.values.activeDialogueWindow = false -- (written when this defaulted to off)
+Settings.values.dialogueMode = "reader" -- (written when this defaulted to off)
 local History = require("src/data/history")
 History.load("x")
 History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
@@ -285,8 +286,7 @@ header("Interfaces").options.onToggle(header("Interfaces"), true)
 assert(not has("separateDialogue", before), "not made again inside the click")
 Reader.tick(0.1)
 assert(has("separateDialogue", before), "Interfaces' settings")
-assert(has("activeDialogueWindow", before) and has("activeWindowAlways", before),
-    "the current dialogue window in Interfaces")
+assert(not has("activeWindowAlways", before), "always show the dialogue box isn't in Interfaces")
 assert(not has("chatHeadPanels", before) and not has("captureDialogue", before), "not the other categories'")
 assert(titles(headersBefore) == "Text,Chat heads,Interfaces,Transcribed text,Plugin behaviour", "every header again")
 assert(header("Interfaces").options.expanded == true and header("Text").options.expanded == false, "shown open and closed")
@@ -304,13 +304,15 @@ before = #checkboxes + 1
 header("Interfaces").options.onToggle(header("Interfaces"), false)
 Reader.tick(0.1)
 assert(has("chatHeadPanels", before) and not has("separateDialogue", before), "Interfaces closed")
--- Plugin behaviour: replace native dialogue UI; Transcribed text: what's captured.
+-- Plugin behaviour: the Dialogue box menu, with always show under it; Transcribed text: what's captured.
 before = #checkboxes + 1
 header("Plugin behaviour").options.onToggle(header("Plugin behaviour"), true)
 header("Transcribed text").options.onToggle(header("Transcribed text"), true)
 Reader.tick(0.1)
-assert(has("pickOptionsInReader", before) and has("readDialogueBoxes", before) and has("newestOnTop", before), "those two")
-assert(not has("activeDialogueWindow", before), "the current dialogue window isn't in Plugin behaviour")
+assert(has("activeWindowAlways", before) and has("readDialogueBoxes", before) and has("newestOnTop", before), "those two")
+local ReaderStateEarly = require("src/ui/reader_state")
+local function modeMenu() return ReaderStateEarly.settingsControls.replaceNative end
+assert(modeMenu() ~= nil and #modeMenu().options.entries == #Settings.DIALOGUE_MODES, "the Dialogue box menu")
 -- Each kind of transcribed text a checkbox of its own, with what it captures in its "i".
 local kinds = { readDialogueBoxes = "game messages and narration", captureBooks = "Books, scrolls",
     captureChatbox = "in the chatbox" }
@@ -362,33 +364,47 @@ local function latest(value)
     end
 end
 -- Dialogue boxes not read: replace unticked and greyed out (the setting kept), ticked and free again with them.
+local chosenMode = Settings.values.dialogueMode -- (the reader, set further up)
+Settings.values.dialogueMode = "window"
 local boxesBox = latest("readDialogueBoxes")
 assert(boxesBox.disabled == false and boxesBox.items[1].selected == true, "free, ticked")
 boxesBox.options.onChange(boxesBox, nil, "readDialogueBoxes", false)
 Reader.tick(0.1)
-local replaceBox = latest("pickOptionsInReader")
-assert(replaceBox.disabled == true and replaceBox.items[1].selected == false, "replace off with the boxes not read")
-assert(Settings.values.pickOptionsInReader == true, "its setting kept")
+local function modeAt(menu) return Settings.DIALOGUE_MODES[menu.options.selectedID].mode end
+local replaceBox = modeMenu()
+assert(replaceBox.options.disabled == true and modeAt(replaceBox) == "native", "the game's own with the boxes not read")
+assert(Settings.values.dialogueMode == "window", "its setting kept")
+assert(latest("activeWindowAlways").disabled == true, "always show greyed out with it")
 boxesBox = latest("readDialogueBoxes")
 boxesBox.options.onChange(boxesBox, nil, "readDialogueBoxes", true)
 Reader.tick(0.1)
-replaceBox = latest("pickOptionsInReader")
-assert(replaceBox.disabled == false and replaceBox.items[1].selected == true, "back as it was")
+replaceBox = modeMenu()
+assert(replaceBox.options.disabled == false and modeAt(replaceBox) == "window", "back as it was")
+assert(latest("activeWindowAlways").disabled == false, "always show free again")
+-- Picking a mode: saved by name; the page made again (always show greyed out but in its own window).
+replaceBox.options.onChange(replaceBox, 2, nil, ui.SelectionChangeEvent.SELECTED)
+assert(Settings.values.dialogueMode == "reader", "picked: the reader")
+Reader.tick(0.1)
+assert(latest("activeWindowAlways").disabled == true, "always show only with its own window")
+modeMenu().options.onChange(modeMenu(), 3, nil, ui.SelectionChangeEvent.SELECTED)
+Reader.tick(0.1)
+assert(Settings.values.dialogueMode == "window" and latest("activeWindowAlways").disabled == false, "and back")
+Settings.values.dialogueMode = chosenMode
 -- A dialogue box up: reading the boxes greyed out too, where it is.
 Reader.setReplaceLocked(true)
 assert(latest("readDialogueBoxes").disabled == true, "boxes greyed out during a dialogue")
 Reader.setReplaceLocked(false)
 assert(latest("readDialogueBoxes").disabled == false, "free after")
 -- A dialogue box up: replace greyed out where it is (no rebuild), and made that way while it lasts; free after.
-replaceBox = latest("pickOptionsInReader")
-assert(replaceBox.disabled == false, "free with no box up")
+replaceBox = modeMenu()
+assert(replaceBox.options.disabled == false, "free with no box up")
 Reader.setReplaceLocked(true)
-assert(replaceBox.disabled == true, "greyed out during a dialogue")
+assert(replaceBox.disabledNow == true, "greyed out during a dialogue")
 require("src/ui/settings_page").sections.pending = true
 Reader.tick(0.1)
-assert(latest("pickOptionsInReader").disabled == true, "made again: still greyed out")
+assert(modeMenu().options.disabled == true, "made again: still greyed out")
 Reader.setReplaceLocked(false)
-assert(latest("pickOptionsInReader").disabled == false, "free once the dialogue is over")
+assert(modeMenu().disabledNow == false, "free once the dialogue is over")
 -- Chatbox dialogue without the chat access permission (none here): greyed out and unticked (the setting kept),
 -- its "i" its description, then that the permission is needed and how to grant it.
 local function lastInfo(words)
@@ -598,11 +614,11 @@ local function optionPicker()
     end
     return found
 end
-Settings.values.pickOptionsInReader, Settings.values.gameFullScreenDialogue = true, false
+Settings.values.dialogueMode, Settings.values.gameFullScreenDialogue = "window", false
 header("Text").options.onToggle(header("Text"), true)
 Reader.tick(0.1)
 assert(optionPicker() and optionPicker().options.disabled ~= true, "with replace on: can be picked")
-Settings.values.pickOptionsInReader = false
+Settings.values.dialogueMode = "native"
 header("Text").options.onToggle(header("Text"), false)
 Reader.tick(0.1)
 header("Text").options.onToggle(header("Text"), true)
@@ -611,10 +627,28 @@ assert(optionPicker().options.disabled == true, "with replace off: greyed out")
 local said = false
 for _, icon in ipairs(infoIcons) do
     local tip = icon.options and icon.options.tooltip
-    if tip and tip.text:find("Only available with Replace native dialogue UI enabled", 1, true) then said = true end
+    if tip and tip.text:find("Only available while the game's dialogue box is replaced", 1, true) then said = true end
 end
-assert(said, "its i says it needs replace native dialogue UI")
-Settings.values.pickOptionsInReader = true
+assert(said, "its i says it needs the game's box replaced")
+Settings.values.dialogueMode = "window"
+-- "Use the game's dialogue background": right after the background colour, greying it out when ticked.
+local function backgroundPicker()
+    local found
+    for _, c in ipairs(colourPickers or {}) do
+        if c.options.windowTitle == "Dialogue box background" then found = c end
+    end
+    return found
+end
+local useGame = latest("gameBackground")
+assert(useGame ~= nil and useGame.items[1].selected == false, "the checkbox, off")
+assert(backgroundPicker().options.disabled ~= true, "the colour can be picked")
+useGame.options.onChange(useGame, nil, "gameBackground", true)
+assert(Settings.values.gameBackground == true, "saved")
+Reader.tick(0.1)
+assert(backgroundPicker().options.disabled == true, "the colour greyed out with the game's picture")
+latest("gameBackground").options.onChange(latest("gameBackground"), nil, "gameBackground", false)
+Reader.tick(0.1)
+assert(backgroundPicker().options.disabled ~= true, "free again")
 -- "Old conversations to keep": applied only once the field is done with (Enter or focus lost), not while typing;
 -- past 200 pulled back to 200; Escape puts the saved number back.
 local keepField
