@@ -65,6 +65,7 @@ package.loaded["src/game/option_buttons"] = {
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
+    liveInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
     placeAll = function() placed = placed + 1 return true end,
     placeContinue = function(rect) continueRect = rect return false end,
     cover = function(bounds) covered = bounds end,
@@ -791,6 +792,35 @@ end
 assert(first.top.sprites[1].spriteID == 9059, "the other not")
 OptionButtons.onHover(2, false)
 assert(second.middle.sprites[1].spriteID == 9059, "back off")
+-- Quest Helper's highlight ("Show Quest Helper highlights", on by default): the option it highlights in the game's box
+-- marked on ours (in Native +, over its button), in its colour as it pulses; gone when it goes, or with the setting off.
+local QuestHelperModule = require("src/game/quest_helper")
+local realHighlights = QuestHelperModule.highlights
+local optionButtonsStub = package.loaded["src/game/option_buttons"]
+local quest = { [2] = 0xFFD70080 }
+optionButtonsStub.liveInterface = function() return 1188 end
+QuestHelperModule.highlights = function(interfaceID) return interfaceID == 1188 and quest or nil end
+tick(0.05)
+live = State.active.flow.liveOptions
+local marks = live.questMarks
+assert(marks ~= nil and marks[2] ~= nil and marks[1] == nil and marks[2].hidden == false
+    and marks[2].rgba == 0xFFD70080, "option 2 marked, in Quest Helper's colour")
+local markedRow = live.areas[2]
+assert(marks[2].x == markedRow.x and marks[2].y == markedRow.y and marks[2].width == markedRow.width
+    and marks[2].height == markedRow.height, "over its button")
+quest = { [2] = 0xFFD70030 }
+tick(0.05)
+assert(marks[2].rgba == 0xFFD70030, "its colour followed as it pulses")
+quest = nil
+tick(0.05)
+assert(marks[2].hidden == true, "gone when Quest Helper's highlight goes")
+quest = { [2] = 0xFFD70080 }
+Settings.values.showQuestHelper = false
+tick(0.05)
+assert(marks[2].hidden == true, "not with the setting off")
+Settings.values.showQuestHelper = true
+QuestHelperModule.highlights = realHighlights
+optionButtonsStub.liveInterface = function() return nil end
 -- An option picked while the game's options box is still open (until the next box comes): the options kept on their
 -- buttons, the picked one pressed, as the game's box shows them (not replaced by the picked line at once).
 local optionsLine = History.currentConversation().lines[#History.currentConversation().lines]

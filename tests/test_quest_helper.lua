@@ -1,0 +1,53 @@
+-- Quest Helper's highlights read from the game's options box (src/game/quest_helper.lua): a filled rectangle in its
+-- own dynamic category (224), in an option text's parent at that text's place, as its source draws them.
+local interfaces = {}
+local function component(fields)
+    fields.children = fields.children or {}
+    fields.IterateDynamicComponents = function(self, fn)
+        for _, child in ipairs(self.children) do if fn(child) then break end end
+    end
+    return fields
+end
+ui = { Interfaces = {} }
+function ui.Interfaces:GetComponent(interfaceID, staticID)
+    return interfaces[interfaceID] and interfaces[interfaceID][staticID] or nil
+end
+id = { Interface = { CHOICE_V2 = 1188 }, Component = {} }
+for index = 1, 5 do id.Component["CHOICE_V2__OPTION_TEXT_" .. index] = (1188 << 16) | (1 + index * 5) end
+local QuestHelper = require("src/game/quest_helper")
+
+-- Three options in one container (each text's parent), 27 apart.
+local container = component({})
+local box = {}
+for index = 1, 3 do
+    box[1 + index * 5] = component({ parent = container, x = 10, y = (index - 1) * 27, visibleGlobal = true })
+end
+interfaces[1188] = box
+assert(QuestHelper.highlights(1188) == nil, "nothing highlighted")
+-- Quest Helper highlights option 2: its rectangle at option 2's text.
+local mark = component({ categoryID = 224, x = 10, y = 27, rgba = 0xFFD70080, hidden = false })
+container.children[1] = mark
+local found = QuestHelper.highlights(1188)
+assert(found ~= nil and found[2] == 0xFFD70080 and found[1] == nil and found[3] == nil, "option 2, in its colour")
+-- Its pulse: the colour read as it is now.
+mark.rgba = 0xFFD70040
+assert(QuestHelper.highlights(1188)[2] == 0xFFD70040, "its colour as it pulses")
+-- Not Quest Helper's: another category, or somewhere no option text is.
+mark.categoryID = 7
+assert(QuestHelper.highlights(1188) == nil, "another category: not its highlight")
+mark.categoryID, mark.y = 224, 13
+assert(QuestHelper.highlights(1188) == nil, "not at an option's text: not a highlight")
+-- Hidden, or its option's text hidden: not shown.
+mark.y, mark.hidden = 27, true
+assert(QuestHelper.highlights(1188) == nil, "hidden")
+mark.hidden = false
+box[11].visibleGlobal = false
+assert(QuestHelper.highlights(1188) == nil, "its option hidden")
+box[11].visibleGlobal = true
+-- Another options box, or none: nothing (Quest Helper only highlights CHOICE_V2).
+assert(QuestHelper.highlights(580) == nil and QuestHelper.highlights(nil) == nil, "another box, or none")
+-- A component that can't be read (the game's, mid-change): counted as not highlighted, the others still read.
+box[6].IterateDynamicComponents = nil
+box[6].parent = { IterateDynamicComponents = function() error("gone") end }
+assert(QuestHelper.highlights(1188)[2] == 0xFFD70040, "one unreadable: the rest still read")
+print("ok")

@@ -632,6 +632,11 @@ function OptionButtons.isLive(line)
     return OptionButtons.isOpen(line) and not session.picked
 end
 
+-- The game's options box line's options are picked from (live: open, not yet picked), or nil.
+function OptionButtons.liveInterface(line)
+    return OptionButtons.isLive(line) and session.interfaceID or nil
+end
+
 -- Debug builds: the first placement of an options box, and whether some lines can't be clicked.
 local function reportFirstPlacement(rects, bounds, holder)
     local block = Rects.bounds(rects)

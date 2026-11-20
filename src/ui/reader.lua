@@ -993,6 +993,7 @@ function Reader.tick(dt, inGame)
     -- The continue arrows cut to the part of their page in view (as it scrolls).
     if State.dialogueFlow ~= nil then State.dialogueFlow:ClipChevron() end
     if State.active.flow ~= nil then State.active.flow:ClipChevron() end
+    if OptionButtons.enabled then PassThrough.tickQuestHighlights() end -- (only while live options are shown)
     if swap ~= nil then tickSwap() end
     if swap == nil then
         -- (nothing to lay under the window with no box up or the setting off; what's still covered put back once)

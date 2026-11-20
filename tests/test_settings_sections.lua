@@ -47,6 +47,7 @@ package.loaded["src/game/option_buttons"] = {
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
+    liveInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
     placeAll = function() placed = placed + 1 return true end,
     placeContinue = function() return false end,
     cover = function(bounds) covered = bounds end,
@@ -572,9 +573,19 @@ assert(latest("hideContinueArrow").disabled == true and latest("hideContinueArro
     "the game's own box: hide continue arrow greyed out, shown unticked")
 assert(lastInfo("the arrow beside the dialogue in progress"):find("Only available while the game's dialogue box", 1, true),
     "its i says it needs the game's box replaced")
+-- ... and "Show Quest Helper highlights" (Quest Helper draws them on the game's own box itself), its "i" saying so,
+-- and that Quest Helper is needed.
+local questBox = latest("showQuestHelper")
+assert(questBox ~= nil and questBox.disabled == true and questBox.items[1].selected == false
+    and Settings.values.showQuestHelper == true, "Quest Helper highlights greyed out, shown unticked, kept")
+local questInfo = lastInfo("Quest Helper highlights for your quest")
+assert(questInfo:find("Requires the Quest Helper plugin", 1, true)
+    and questInfo:find("Only available while the game's dialogue box", 1, true), "its i says what it needs")
 Settings.values.dialogueMode = "window"
 require("src/ui/settings_page").sections.pending = true
 Reader.tick(0.1)
+assert(latest("showQuestHelper").disabled ~= true and latest("showQuestHelper").items[1].selected == true,
+    "Quest Helper highlights free again with the box replaced")
 Settings.values.hideContinueArrow = false
 header("Interfaces").options.onToggle(header("Interfaces"), false)
 Reader.tick(0.1)

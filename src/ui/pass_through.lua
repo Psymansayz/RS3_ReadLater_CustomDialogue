@@ -2,6 +2,7 @@
 -- continue buttons laid under the lines that show them, and clicks let through to those buttons.
 
 local OptionButtons = require("src/game/option_buttons")
+local QuestHelper = require("src/game/quest_helper")
 local NativePlus = require("src/ui/native_plus")
 local Rects = require("src/game/rects")
 local Settings = require("src/data/settings")
@@ -262,6 +263,37 @@ local function placeContinueButton(target, flow, bounds)
         return true
     end
     return false
+end
+
+-- Quest Helper's highlights (src/game/quest_helper.lua) on the options picked here, as it draws them on the game's
+-- box: a rectangle over each highlighted option's line (Native +: its button), in its colour as it pulses. Every frame
+-- while the options are up and live (a few of the game's components read); made once per option, then only shown,
+-- hidden and recoloured (the flow's next render takes them with the rest).
+function PassThrough.tickQuestHighlights()
+    local flow = select(2, State.liveTarget())
+    local live = flow and flow.liveOptions
+    if live == nil then return end
+    local wanted = Settings.values.showQuestHelper and QuestHelper.highlights(OptionButtons.liveInterface(live.line))
+        or nil
+    local marks = live.questMarks
+    if wanted == nil and marks == nil then return end
+    marks = marks or {}
+    live.questMarks = marks
+    for index, label in pairs(live.labels) do
+        local colour = wanted and wanted[index]
+        local mark = marks[index]
+        if colour ~= nil and mark == nil then
+            local over = live.areas and live.areas[index] or label
+            local width = live.areas and over.width or live.textWidths[index]
+            mark = flow:Rect(over.x, over.y, colour, false)
+            mark:SetSize(width, over.height)
+            marks[index] = mark
+        end
+        if mark ~= nil then
+            if mark.hidden ~= (colour == nil) then mark.hidden = colour == nil end
+            if colour ~= nil and mark.rgba ~= colour then mark.rgba = colour end
+        end
+    end
 end
 
 PassThrough.placeContinueButton = placeContinueButton

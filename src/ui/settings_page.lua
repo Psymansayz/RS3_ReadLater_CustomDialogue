@@ -549,6 +549,12 @@ local function buildSettings(page)
         settingCheckbox("Always show dialogue box", "activeWindowAlways",
             "Keeps the dialogue box window up with no dialogue going on, so you can move and resize it. Only with "
             .. "\"Custom dialogue box\" and \"Native +\".", State.requestRenderAll, not Settings.activeWindowOn())
+        -- (greyed out with the game's own box, where Quest Helper draws its highlights itself)
+        local replacing = Settings.replacing()
+        settingCheckbox("Show Quest Helper highlights", "showQuestHelper",
+            "The option Quest Helper highlights for your quest, highlighted on the options you pick from in place "
+            .. "of the game's box, in Quest Helper's colour.<br>Requires the Quest Helper plugin, with its dialogue "
+            .. "highlighting on." .. (replacing and "" or NEEDS_REPLACE), nil, not replacing)
         if values.gameFullScreenDialogue then
             page:AddText(FULL_SCREEN_NOTE)
         elseif not values.readDialogueBoxes then

@@ -115,6 +115,7 @@ local DEFAULTS = {
     gameFullScreenDialogue = false, -- the game's "use full screen dialogue boxes" is on, as last seen
     dialogueMode = "window",    -- what stands in for the game's dialogue box (Settings.DIALOGUE_MODES)
     activeWindowAlways = false, -- "Always show dialogue box": the current dialogue window up even with no dialogue
+    showQuestHelper = true,     -- Quest Helper's highlighted options shown on ours (src/game/quest_helper.lua)
     activeWindow = { x = 300, y = 560, width = 520, height = 200 },
     windowOpen = true,
     window = { width = 440, height = 520 }, -- (no x, y until moved: it starts in the middle of the screen)
