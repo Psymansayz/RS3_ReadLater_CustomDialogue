@@ -10,10 +10,13 @@ if DEBUG then require("src/game/game_ids").unknown = {} end
 local Settings = require("src/data/settings")
 local History = require("src/data/history")
 local Capture = require("src/game/capture")
+local Chatbox = require("src/game/chatbox")
+local Documents = require("src/game/documents")
 local Reader = require("src/ui/reader")
 local OptionButtons = require("src/game/option_buttons")
 local ChatHeads = require("src/ui/chat_heads")
 local WindowStyle = require("src/ui/window_style")
+local Later = require("src/later")
 local GamePlayer = require("src/game/player")
 
 local Debug = DEBUG and require("src/debug/debug") or nil
@@ -75,11 +78,14 @@ Capture.onLine = function(line, startNew)
 end
 
 Reader.conversationInProgress = Capture.inConversation
-Reader.chatConversation = Capture.chatConversation
-Reader.lastChatConversation = Capture.lastChatConversation
-Capture.onConversationChanged = function() Reader.dialogueChanged() end -- shows or hides its X
--- A cutscene started or ended: the windows hidden but the one needed, or shown again.
+Reader.chatConversation = Chatbox.conversation
+Reader.lastChatConversation = Chatbox.lastConversation
+Capture.onConversationChanged = function() Reader.conversationChanged() end -- shows or hides its X
+Chatbox.onSceneChanged = function() Reader.conversationChanged() end
+-- A cutscene started or ended: the chatbox scene in progress over (as the boxes' conversation is), and the windows
+-- hidden but the one needed, or shown again.
 Capture.onCutsceneChanged = function(playing)
+    Chatbox.endScene()
     Reader.cutsceneChanged(playing)
     ChatHeads.cutsceneChanged(playing)
 end
@@ -90,10 +96,10 @@ end
 local boxOnScreen = nil
 Reader.boxOnScreen = function() return boxOnScreen end
 
-Capture.chatIconKnown = function() return characterKnown() and History.chatIcon end
-Capture.onChatIconSeen = function() if characterKnown() then History.setChatIcon() end end
+Chatbox.chatIconKnown = function() return characterKnown() and History.chatIcon end
+Chatbox.onChatIconSeen = function() if characterKnown() then History.setChatIcon() end end
 
-Capture.onChatLine = function(line, group)
+Chatbox.onChatLine = function(line, group)
     if Debug then debugLog("chatbox dialogue: " .. (line.speaker ~= "" and line.speaker .. ": " or "") .. line.text) end
     if not characterKnown() then return nil end
     local conversation = group and History.appendTo(group, line) or History.addLine(line, false, true)
@@ -124,7 +130,7 @@ Capture.onLineChanged = function(line)
     Reader.dialogueChanged()
 end
 
-Capture.onBookPage = function(title, number, paragraphs, more, source)
+Documents.onBookPage = function(title, number, paragraphs, more, source)
     if not characterKnown() then return end
     local changed, key = History.setBookPage(title, number, paragraphs, more, source)
     if changed then Reader.bookChanged(key) end
@@ -144,7 +150,7 @@ end
 -- ... and the character's remembered chat icon forgotten (saved and in this session), to be found again.
 Reader.onDefaultsRestored = function()
     if characterKnown() then History.clearChatIcon() end
-    Capture.forgetChatIcon()
+    Chatbox.forgetChatIcon()
 end
 ChatHeads.init(PrettyUI)
 -- A chat head panel closed with its X: no longer always shown (that panel's setting off).
@@ -154,8 +160,8 @@ ChatHeads.onClosed = function(kind)
 end
 
 if Debug then
-    Debug.install({ Capture = Capture, OptionButtons = OptionButtons, ChatHeads = ChatHeads, Reader = Reader,
-        PrettyUI = PrettyUI })
+    Debug.install({ Capture = Capture, Chatbox = Chatbox, Documents = Documents, OptionButtons = OptionButtons,
+        ChatHeads = ChatHeads, Reader = Reader, PrettyUI = PrettyUI })
 end
 
 -- The optional chat access permission, as last reported (Event.OptionalPermissionChanged keeps it current).
@@ -169,10 +175,10 @@ Reader.hasChatAccess = function() return chatAccess end
 local function syncModules(key)
     local values = Settings.values
     Capture.enabled.boxes = values.readDialogueBoxes
-    Capture.enabled.books = values.captureBooks
+    Documents.enabled = values.captureBooks
     -- Chatbox dialogue: as chosen, while the chat access permission is granted (the choice itself kept, so
     -- it applies again once it's granted again).
-    Capture.enabled.chatbox = values.captureChatbox and chatAccess
+    Chatbox.enabled = values.captureChatbox and chatAccess
     -- (no chat head panels with the game's full-screen dialogue boxes, which show their own heads, big, nor with
     -- Native +, which shows them in its box, nor with the boxes not read: Settings.chatHeadsOn)
     ChatHeads.enabled = Settings.chatHeadsOn()
@@ -214,6 +220,7 @@ Event.GameStateChanged.Subscribe("read_later_state", guarded("game state", funct
         character = nil -- (the next character's history loaded once its name is known)
         GamePlayer.forget()
         Capture.forgetCharacter()
+        Chatbox.forget()
         saveAndClose()
     end
 end))
@@ -222,12 +229,14 @@ end))
 -- allow. Dialogue and books only exist in game, so capture needs no login check. Each step is guarded on
 -- its own, so one module's error doesn't stop the others.
 local captureStep = guarded("capture", Capture.poll)
+local chatboxStep = guarded("chatbox", Chatbox.tick)
+local documentsStep = guarded("documents", Documents.poll)
 
 -- A conversation is kept while it can still go on (a few seconds, or until the player does something else): not
 -- pruned, nor deleted by Settings > History's "Clear dialogue".
 local function stillGoing(conversation)
     return (conversation == History.currentConversation() and Capture.conversationGoing())
-        or conversation == Capture.chatConversation()
+        or conversation == Chatbox.conversation()
 end
 Reader.stillGoing = stillGoing
 -- Old conversations past the number kept are deleted (Settings > History); at the most, the history
@@ -253,6 +262,8 @@ Event.ServerLogic.Subscribe("read_later_capture", function()
     if not inGame then return end -- (no dialogue, books or chat heads in the lobby)
     if character == nil then characterStep() end
     captureStep()
+    chatboxStep()
+    documentsStep()
     pruneStep()
     chatHeadsStep()
 end)
@@ -262,15 +273,16 @@ end)
 --     its text is read (OptionButtons.seen);
 --   * the reader and the chat head panels follow the mouse (drags, resizes, hovers) and the game's box
 --     under them is kept in place (Reader.tick, ChatHeads.tick);
---   * the delayed saves of the history and the settings (History.tick, Settings.tick).
+--   * work put off a moment (Later): the delayed saves, windows made again outside a click; nothing while none waits.
 -- Each step is guarded on its own, as on the server tick.
+local laterStep = guarded("draw: later", Later.tick)
 local fastPollStep = guarded("draw: fast poll", function()
     if Capture.pollFast(boxOnScreen ~= nil) then updateChatHeads() end
 end)
 local boxStep = guarded("draw: box on screen", function()
     if not Capture.enabled.boxes then return end
     boxOnScreen = Capture.boxOnScreen()
-    if Debug then Capture.debugBoxChecks() end -- TEMPORARY: the box checks' open questions
+    if Debug then Capture.debugBoxLayouts() end
     if OptionButtons.enabled then OptionButtons.seen(boxOnScreen) end
 end)
 -- Switching the Dialogue box mode during a dialogue moves the game's box between the reader and the
@@ -281,11 +293,10 @@ local replaceLockStep = guarded("draw: replace lock", function()
 end)
 local readerStep = guarded("draw: reader", Reader.tick)
 local chatHeadsTickStep = guarded("draw: chat heads", ChatHeads.tick)
-local historyStep = guarded("draw: history", History.tick)
-local settingsStep = guarded("draw: settings", Settings.tick)
 
 Event.Draw.Subscribe("read_later_draw", function(event)
     local deltaSeconds = event.timeDeltaSecs
+    laterStep(deltaSeconds) -- (first: what's asked for during this frame waits for the next)
     boxOnScreen = nil -- (if the read fails, or out of the game: no dialogue boxes there)
     if inGame then
         boxStep()
@@ -294,8 +305,6 @@ Event.Draw.Subscribe("read_later_draw", function(event)
     readerStep(deltaSeconds, inGame)
     replaceLockStep()
     if inGame then chatHeadsTickStep(deltaSeconds, Reader.boxGoneFor()) end
-    historyStep(deltaSeconds)
-    settingsStep(deltaSeconds)
 end)
 
 -- Which dialogue option was picked: by click or by number key.
@@ -312,7 +321,7 @@ end))
 -- Subscribed again whenever the permission is granted, so granting it needs no reload.
 local function subscribeChat()
     Event.ChatMessage.Subscribe("read_later_chat", guarded("chat", function(event)
-        Capture.onChatMessage(event)
+        Chatbox.onChatMessage(event)
     end))
 end
 

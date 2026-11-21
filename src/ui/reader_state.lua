@@ -26,8 +26,6 @@ State.swapping = false       -- windows made again replacing old ones: the new o
 State.inCutscene = false     -- a cutscene playing: the windows hidden but the one needed (Reader.hiddenForCutscene)
 State.madeOnTop = nil        -- the key of the window made to be on top (Reader.targetChanged), nil for none
 State.sinceOpenAttempt = State.OPEN_RETRY
-State.layoutPending = false  -- a tab made separate or put back, or closed: the windows made again on the next frame
-State.rebuildAllPending = false -- settings restored: every window (the chat head panels too) made again next frame
 State.lastWidth, State.lastHeight = nil, nil -- the reader's size last laid out
 
 -- What each page is filtered by ("": not filtered), kept when the windows are made again.
@@ -38,12 +36,15 @@ State.bookFlow = nil         -- the Books tab's flow
 State.bookCombo = nil        -- the Books tab's dropdown
 State.selectedBook = nil     -- key of the book shown on the Books tab (History.bookKey, or Reader.BLANK_BOOK)
 State.suppressBookCombo = false -- the dropdown being filled: its change events ignored
-State.settingsControls = nil -- the Settings page's controls changed from elsewhere
+-- The Settings page's: updates (what SettingsPage.refresh runs), and controls changed from elsewhere
+State.settingsControls = nil
 State.nativeHeads = nil -- the dialogue box's chat heads (Capture.heads), for Native +
 State.replaceLocked = false  -- a dialogue box is up, so the Dialogue box mode can't be changed
 
 -- Tabs (and the current dialogue's window) waiting to be drawn again, and how long since the last time.
 State.pending = { dialogue = false, books = false, active = false }
+-- The reader's tabs not shown as it was resized: drawn for the new size once they're opened (key -> true).
+State.resizedHidden = {}
 State.sinceRender = State.RENDER_INTERVAL
 
 -- The Dialogue tab's view: savedView, where it was being read, kept while the windows are made again;
@@ -63,6 +64,7 @@ local History = require("src/data/history")
 local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
 local WindowStyle = require("src/ui/window_style")
+local Later = require("src/later")
 local Reader = State.Reader
 
 local RENDER_INTERVAL = State.RENDER_INTERVAL
@@ -257,10 +259,10 @@ end
 -- Each conversation's or book's searchable text, lower-cased once rather than on every render of every search:
 -- entry -> { revision, text }, its parts joined by line breaks (a search can't match across two). Made on its first
 -- search, made again when the entry changes (History.revision), and all dropped after SEARCH_CACHE_IDLE seconds
--- without a search (State.tickSearchCache), so it takes no memory while nobody searches.
+-- without a search (Later), so it takes no memory while nobody searches.
 local SEARCH_CACHE_IDLE = 300
 local searchCache = setmetatable({}, { __mode = "k" })
-local searchCacheIdle = nil -- seconds since it was last used, nil while empty
+local function dropSearchCache() searchCache = setmetatable({}, { __mode = "k" }) end
 
 -- Whether the entry's searchable text holds query (lower case). parts(entry): a list of its texts.
 local function entryMatches(entry, query, parts)
@@ -270,16 +272,8 @@ local function entryMatches(entry, query, parts)
         cached = { revision = revision, text = table.concat(parts(entry), "\n"):lower() }
         searchCache[entry] = cached
     end
-    searchCacheIdle = 0
+    Later.run("search cache", SEARCH_CACHE_IDLE, dropSearchCache)
     return cached.text:find(query, 1, true) ~= nil
-end
-
-function State.tickSearchCache(dt)
-    if searchCacheIdle == nil then return end
-    searchCacheIdle = searchCacheIdle + dt
-    if searchCacheIdle >= SEARCH_CACHE_IDLE then
-        searchCache, searchCacheIdle = setmetatable({}, { __mode = "k" }), nil
-    end
 end
 
 local function noMatches(flow, query, what)

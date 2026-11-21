@@ -22,8 +22,11 @@ OptionButtons.enabled = false
 -- Debug hooks (src/debug/option_buttons_debug.lua), set only in debug builds: log(message),
 -- showMoved (leave the moved chat area visible).
 OptionButtons.debug = nil
--- Set by the reader: function(option index, true / false) as the mouse enters / leaves a button.
+-- Set by the reader: function(target, over) as the mouse enters (true) or leaves a laid-out button, and
+-- function(target, pressed) as it's pressed (true) or let go. target is the option's index, or "continue" for the
+-- continue button.
 OptionButtons.onHover = nil
+OptionButtons.onPress = nil
 -- Set by the reader: its Dialogue tab's scroll wheel handler, so the wheel over a laid-out button
 -- scrolls the reader (the button, not the reader, is under the mouse there).
 OptionButtons.onWheel = nil
@@ -39,11 +42,6 @@ local LABEL = nil
 -- A container whose parent covers this much of the screen can be moved anywhere without being cut off.
 local SCREEN_FRACTION = 0.9
 
--- Counts the box changing as capture reads it (another box, or what it says), and every server tick's read while
--- a box is laid under the reader (the game may have laid it out again): the reader lays the box under its window
--- again only then (OptionButtons.boxRevision), not on every frame's read.
-local revision = 0
-
 -- { interfaceID, line (an options box's), continue, buttons = { option index -> control } or nil,
 --   saved = { control -> snapshot }, chain = containers from the buttons' out to host (the chat area's
 --   outermost), placedRects = { option index -> rect } last applied, placedBounds (the window's, last applied),
@@ -53,15 +51,6 @@ local session = nil
 
 local function log(message)
     if OptionButtons.debug then OptionButtons.debug.log(message) end
-end
-
--- Debug builds: a line logged only the first time for its key (the same box's details again would push the rest
--- of the console's last 1000 lines out).
-local loggedOnce = {}
-local function logOnce(key, message)
-    if not OptionButtons.debug or loggedOnce[key] then return end
-    loggedOnce[key] = true
-    log(message)
 end
 
 -- Whether the moved chat area is left visible (debug builds, to see where the game draws it).
@@ -190,12 +179,7 @@ end
 -- incomplete: only a match with a button for every option counts (else it's tried again the next time it's placed).
 local function discover()
     local ok, buttons = pcall(matchButtons, session.interfaceID, session.line.options)
-    if ok and buttons ~= nil then
-        session.buttons = buttons
-    elseif OptionButtons.debug and not session.retryReported then
-        session.retryReported = true
-        log("not every option has a button yet; trying again" .. (ok and "" or (": " .. tostring(buttons))))
-    end
+    if ok and buttons ~= nil then session.buttons = buttons end
 end
 
 -- The dialogue's chat area while it is laid under the reader (see OptionButtons.cover):
@@ -241,15 +225,6 @@ local function findChain(button)
     if screen == nil then return nil end
     local ok, chain = pcall(walkChain, button, screen, cover and cover.host)
     if not ok or chain == nil then return nil end
-    if OptionButtons.debug then
-        local names = {}
-        for index, control in ipairs(chain) do
-            local rect = globalRect(control)
-            names[index] = ("%s/%s %s,%s %sx%s"):format(control.interfaceID, control.staticID, rect.x, rect.y,
-                rect.width, rect.height)
-        end
-        logOnce("chain " .. names[1], "containers to lay over the reader: " .. table.concat(names, " > "))
-    end
     return chain
 end
 
@@ -295,23 +270,14 @@ end
 local function hook(index, button)
     if session.hooked[button] then return end
     session.hooked[button] = index
-    -- The mouse over it and pressing it told (Native + lights its own button up to match): an option's by its index
-    -- (OptionButtons.onHover, onPress), the continue button's as its own (onContinueHover, onContinuePress).
-    local continue = session.continue
+    -- The mouse over it and pressing it told (Native + lights its own button up to match).
+    local target = session.continue and "continue" or index
     local function hover(over)
-        if continue then
-            if OptionButtons.onContinueHover then OptionButtons.onContinueHover(over) end
-        elseif OptionButtons.onHover then
-            OptionButtons.onHover(index, over)
-        end
+        if OptionButtons.onHover then OptionButtons.onHover(target, over) end
         return true
     end
     local function press(pressed)
-        if continue then
-            if OptionButtons.onContinuePress then OptionButtons.onContinuePress(pressed) end
-        elseif OptionButtons.onPress then
-            OptionButtons.onPress(index, pressed)
-        end
+        if OptionButtons.onPress then OptionButtons.onPress(target, pressed) end
         return true
     end
     pcall(function()
@@ -340,12 +306,8 @@ local function unhook(button)
     -- is kept showing until the box changes, as the game's does. The continue button is: it's unhooked as the next
     -- box comes, and Native + keeps showing its own continue button for that one (a press held till then would show
     -- on it).
-    if session.continue then
-        if OptionButtons.onContinuePress then OptionButtons.onContinuePress(false) end
-        if OptionButtons.onContinueHover then OptionButtons.onContinueHover(false) end
-    elseif OptionButtons.onHover then
-        OptionButtons.onHover(index, false)
-    end
+    if session.continue and OptionButtons.onPress then OptionButtons.onPress("continue", false) end
+    if OptionButtons.onHover then OptionButtons.onHover(session.continue and "continue" or index, false) end
 end
 
 -- Everything back (the chat area itself is the cover's: put back after, by uncover).
@@ -454,18 +416,9 @@ function OptionButtons.seen(interfaceID)
     seenFrames = interfaceID ~= nil and seenFrames + 1 or 0
 end
 
-function OptionButtons.boxRevision()
-    return revision
-end
-
 -- Called by capture every read: the dialogue box shown (its interface id), or nil when none is;
--- continue: it is continued (speech or a message, not options); key: what it says; serverTick: a server tick's
--- read (not one of the reads every frame).
-function OptionButtons.showing(interfaceID, continue, key, serverTick)
-    if (serverTick and interfaceID ~= nil and OptionButtons.enabled) or interfaceID ~= showingInterface
-        or continue ~= showingContinue or key ~= showingKey then
-        revision = revision + 1
-    end
+-- continue: it is continued (speech or a message, not options); key: what it says.
+function OptionButtons.showing(interfaceID, continue, key)
     local wasContinue = showingContinue
     showingInterface, showingContinue, showingKey = interfaceID, interfaceID ~= nil and continue, key
     if showingContinue ~= wasContinue and OptionButtons.onContinueChanged then OptionButtons.onContinueChanged() end
@@ -483,11 +436,6 @@ end
 -- Whether the box on screen is one to continue (not options, not none). OptionButtons.onContinueChanged,
 -- if set, is called when that changes.
 OptionButtons.onContinueChanged = nil
--- function(over): the mouse moved onto (true) or off the game's continue button laid out under the reader.
-OptionButtons.onContinueHover = nil
--- function(index, pressed) and function(pressed): an option's button, or the continue button, pressed (true) or let go.
-OptionButtons.onPress = nil
-OptionButtons.onContinuePress = nil
 function OptionButtons.continueShowing()
     return showingContinue
 end
@@ -564,19 +512,7 @@ function OptionButtons.cover(bounds)
             and host.width == set.width and host.height == set.height
             and (showMoved() or host.alpha == 0)
     end)
-    if okNow and inPlace then return end
-    -- The reader didn't move, but the box did (or showed again): the game laid it out again. Logged
-    -- (a few times per box), to see which boxes the game keeps moving back.
-    if sameBounds and OptionButtons.debug then
-        cover.movedBack = (cover.movedBack or 0) + 1
-        if cover.movedBack <= 5 then
-            pcall(function()
-                log(("the game moved dialogue box %s back (%d): at %d,%d %dx%d alpha %s, was put at %d,%d %dx%d")
-                    :format(tostring(interfaceID), cover.movedBack, host.x, host.y, host.width, host.height,
-                        tostring(host.alpha), set.x, set.y, set.width, set.height))
-            end)
-        end
-    end
+    if okNow and inPlace then return end -- (otherwise the reader moved, or the game laid the box out again)
     local ok, err = pcall(function()
         local parent = host.parent.xyGlobal
         place(host, bounds.x - parent.x, bounds.y - parent.y, bounds.width, bounds.height)
@@ -589,9 +525,6 @@ function OptionButtons.cover(bounds)
         showHeads()
         putBack(host, cover.saved)
         cover = { interfaceID = interfaceID, failed = true }
-    elseif set == nil and OptionButtons.debug then
-        log(("dialogue box %s laid under the reader at %s,%s %sx%s"):format(tostring(interfaceID), bounds.x,
-            bounds.y, bounds.width, bounds.height))
     end
 end
 
@@ -605,7 +538,6 @@ function OptionButtons.begin(interfaceID, line)
     OptionButtons.finish()
     continueFound = nil
     session = { interfaceID = interfaceID, line = line, saved = {}, hooked = {}, set = {} }
-    if OptionButtons.enabled then log("options box opened: " .. #line.options .. " options") end
 end
 
 -- Puts everything back and forgets the options box. all: the dialogue box under the reader too
@@ -632,21 +564,14 @@ function OptionButtons.isLive(line)
     return OptionButtons.isOpen(line) and not session.picked
 end
 
+-- Whether an options box is open (OptionButtons.begin, until finish).
+function OptionButtons.optionsOpen()
+    return session ~= nil
+end
+
 -- The game's options box line's options are picked from (live: open, not yet picked), or nil.
 function OptionButtons.liveInterface(line)
     return OptionButtons.isLive(line) and session.interfaceID or nil
-end
-
--- Debug builds: the first placement of an options box, and whether some lines can't be clicked.
-local function reportFirstPlacement(rects, bounds, holder)
-    local block = Rects.bounds(rects)
-    log(("chat area laid over the reader at %s,%s %sx%s; buttons can go in %s,%s %sx%s; option lines %s,%s %sx%s")
-        :format(bounds.x, bounds.y, bounds.width, bounds.height, holder.x, holder.y, holder.width, holder.height,
-            block.x, block.y, block.width, block.height))
-    if block.y < holder.y or block.x < holder.x then
-        log("some option lines are above or left of where the buttons can go (the box's header): "
-            .. "those can't be clicked")
-    end
 end
 
 -- Whether each control is still where it was put: set = { control -> { x, y, width, height } }.
@@ -778,10 +703,6 @@ function OptionButtons.placeAll(rects, bounds)
                     x = rect.x - holder.x, y = rect.y - holder.y, width = rect.width, height = rect.height,
                 }
                 hook(index, button)
-                if OptionButtons.debug and session.placedRects == nil then
-                    logOnce("fitted " .. session.interfaceID .. "/" .. index, ("option %d fitted to %dx%d at %d,%d")
-                        :format(index, rect.width, rect.height, rect.x, rect.y))
-                end
             else
                 -- Workaround: its line is out of view (scrolled off): shrunk to nothing. Left where the
                 -- game has it, it would be in the box laid under the reader, maybe under another
@@ -797,10 +718,6 @@ function OptionButtons.placeAll(rects, bounds)
         log("could not place the buttons: " .. tostring(err))
         restoreAll()
         return false
-    end
-    if OptionButtons.debug and session.placedRects == nil and not loggedOnce["first " .. session.interfaceID] then
-        loggedOnce["first " .. session.interfaceID] = true
-        reportFirstPlacement(rects, bounds, target[chain[1]])
     end
     if not sameRects then session.placedRects = Rects.copy(rects) end
     return true
@@ -861,11 +778,6 @@ function OptionButtons.placeContinue(rect, bounds)
         local button = component(interfaceID, KNOWN_CONTINUE[interfaceID])
         if button == nil or button.visibleGlobal ~= true then return false end
         continueFound.button = button
-        logOnce("continue " .. interfaceID, "continue button: " .. interfaceID .. "/" .. KNOWN_CONTINUE[interfaceID])
-        if boxKey == "seen" and OptionButtons.debug then
-            logOnce("early " .. tostring(interfaceID),
-                "continue button of " .. tostring(interfaceID) .. " laid out before its text was read")
-        end
     end
     if session == nil then
         session = { interfaceID = interfaceID, continue = true, saved = {}, hooked = {}, set = {},

@@ -21,8 +21,10 @@ local PassThrough = {}
 local MIN_OPTION_HEIGHT = 6 -- an option line with less than this in view isn't made clickable
 
 -- The option under the mouse (reported by its game button) goes bold; in a font with no bold (the
--- bold one is the same font), it changes colour instead: the options' colour, shifted.
+-- bold one is the same font), it changes colour instead: the options' colour, shifted. Native +'s continue button
+-- lights up with the game's laid under it.
 OptionButtons.onHover = function(index, over)
+    if index == "continue" then return NativePlus.hoverContinue(over) end
     local flow = select(2, State.liveTarget())
     local liveOptions = flow and flow.liveOptions
     local label = liveOptions and liveOptions.labels[index]
@@ -36,16 +38,13 @@ OptionButtons.onHover = function(index, over)
     end
 end
 
--- Native +'s option buttons show pressed with the game's laid under them.
+-- Native +'s option and continue buttons show pressed with the game's laid under them.
 OptionButtons.onPress = function(index, pressed)
+    if index == "continue" then return NativePlus.pressContinue(pressed) end
     local flow = select(2, State.liveTarget())
     local buttons = flow and flow.liveOptions and flow.liveOptions.buttons
     if buttons ~= nil and buttons[index] ~= nil then NativePlus.pressOption(buttons[index], pressed) end
 end
-
--- Native +'s continue button lights up and shows pressed with the game's laid under it.
-OptionButtons.onContinueHover = function(over) NativePlus.hoverContinue(over) end
-OptionButtons.onContinuePress = function(pressed) NativePlus.pressContinue(pressed) end
 
 -- How far a scrolled page's content is drawn above where its components report themselves.
 -- Workaround: the scroll layer offsets drawing, and xyGlobal may not include that offset (option lines

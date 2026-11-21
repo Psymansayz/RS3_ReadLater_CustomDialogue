@@ -68,14 +68,13 @@ B.onWheel = nil
 assert(statics[15].hooks["wheelread_later_option_wheel"]("event") == true, "no reader handler: left to the game")
 B.onWheel = wheel
 -- The mouse over it: told as the continue button's hover (lit in Native +), never as an option's.
-local optionHovered, continueOver = false, nil
-B.onHover = function() optionHovered = true end
-B.onContinueHover = function(over) continueOver = over end
+local hoveredTarget, continueOver = nil, nil
+B.onHover = function(target, over) hoveredTarget, continueOver = target, over end
 statics[15].hooks["overread_later_option_hover"]()
-assert(continueOver == true and not optionHovered, "its hover told as the continue button's")
+assert(hoveredTarget == "continue" and continueOver == true, "its hover told as the continue button's")
 statics[15].hooks["leaveread_later_option_hover"]()
 assert(continueOver == false, "and the mouse leaving it")
-B.onHover, B.onContinueHover = nil, nil
+B.onHover = nil
 assert(B.indexOf(statics[15]) == nil, "never taken for an option")
 assert(chatArea.xyGlobal.x == 1200 and chatArea.alpha == 0, "box under the reader")
 -- Scrolled: the panel's part in view changes; the button follows.
@@ -84,14 +83,14 @@ assert(statics[15].xyGlobal.y == 300 and statics[15].height == 120, "follows the
 -- Pressed and held until the next line comes: its button is unhooked then, and told let go (Native + would otherwise
 -- show its continue button pressed on the next box).
 local continuePressed = nil
-B.onContinuePress = function(down) continuePressed = down end
+B.onPress = function(target, down) assert(target == "continue") continuePressed = down end
 statics[15].hooks["clickread_later_option_hover"]()
 assert(continuePressed == true, "pressed")
 -- The next line: the button looked for again, placed again.
 B.showing(1184, true, "Bob\nGoodbye.")
 assert(B.placeContinue(panel, window) and statics[15].height == 300)
 assert(continuePressed == false, "the next line: told let go")
-B.onContinuePress = nil
+B.onPress = nil
 -- No panel in view: back in the box (the box itself stays under the reader).
 B.placeContinue(nil)
 assert(statics[15].position.x == 150 and statics[15].width == 200 and statics[15].hooks["wheelread_later_option_wheel"] == nil, "back")

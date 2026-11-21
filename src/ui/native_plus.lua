@@ -145,7 +145,7 @@ local function placeContinue(native, window, x, y, width, height, continueShown)
 end
 
 -- The mouse moved onto or off the game's continue button laid under ours, or pressed or let go of it
--- (OptionButtons.onContinueHover, onContinuePress): ours shown to match, as the game's own is.
+-- (OptionButtons.onHover, onPress, as "continue"): ours shown to match, as the game's own is.
 local function setContinue(key, value)
     local native = State.active.native
     local part = native and native.continue

@@ -219,6 +219,7 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
             font = font, colour = colour, gap = added == 1 and 0 or lineGap,
             indent = centred and keepRight or PANEL_PAD, right = keepRight,
             align = centred and ui.AlignMode.CENTRE or nil,
+            maxLines = font == style.name and Flow.TITLE_LINES or nil, -- (a speaker's name)
         })
     end
     -- Space left in place of a repeated speaker's name: a fraction of a line of body text. Before a new
@@ -274,8 +275,9 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
             local held = chosen and style.nativeOptions and liveHere
             if held then chosen = nil end
             -- A generic prompt ("Choose an option:") only matters until an option is picked, and while
-            -- the options are listed it's their heading instead (promptHeading).
-            if line.text ~= "" and not GENERIC_PROMPTS[line.text] then
+            -- the options are listed it's their heading instead (promptHeading). In the current dialogue's window
+            -- (noNames) the question is its title instead.
+            if line.text ~= "" and not GENERIC_PROMPTS[line.text] and not noNames then
                 add(TextClean.escape(line.text), style.body, State.dimmed(textColour), gap)
                 lastSpeaker = nil
             end
@@ -441,6 +443,7 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
         local query = style.query
         flow:Add(State.highlight(TextClean.escape(title), query), {
             font = style.name, colour = titleColour(title, isPlayer), indent = PANEL_PAD, right = iconsWidth,
+            maxLines = Flow.TITLE_LINES,
         })
         flow:Add(State.highlight(TextClean.escape(previewLine(conversation)), query), {
             font = style.body, colour = values.textColour, gap = 2, indent = PANEL_PAD, right = PANEL_PAD,
@@ -660,7 +663,7 @@ local function renderDialogue()
     -- (before the components it changed are destroyed; one in another window is left alone)
     if State.passThrough ~= nil and State.passThrough.flow == flow then PassThrough.stopPassThrough() end
 
-    -- Which conversations are shown, worked out once (laying out again for the scrollbar doesn't change them).
+    -- Which conversations are shown.
     local conversations = History.conversations
     local shown = {}
     local query = State.searchText(State.search.dialogue)
@@ -699,38 +702,35 @@ local function renderDialogue()
     -- One conversation at a time ("old conversations to keep" at 0): it fills the tab.
     local fill = singleConversation() and #shown == 1
 
-    -- Laid out, and again if that made the scrollbar come or go (the lines wrap to the width left).
-    repeat
-        flow.liveOptions, flow.livePanel = nil, nil
-        local kept = takeKeptPanels(flow)
-        style.lineHeight = Flow.Measure("A", style.body, flow:Width())
-        if flow.placeSearch then
-            local oldTop = flow.top
-            flow.top, flow.corner = flow.placeSearch(PAD + flow:Width())
-            -- The search's row opened or closed: the scroll position kept, not the conversations' place on
-            -- screen, which would scroll the row (and the box just opened) out of view.
-            if flow.top ~= oldTop and not carried then view = { scrollY = scrollY } end
+    flow.liveOptions, flow.livePanel = nil, nil
+    local kept = takeKeptPanels(flow)
+    style.lineHeight = Flow.Measure("A", style.body, flow:Width())
+    if flow.placeSearch then
+        local oldTop = flow.top
+        flow.top, flow.corner = flow.placeSearch(PAD + flow:Width())
+        -- The search's row opened or closed: the scroll position kept, not the conversations' place on
+        -- screen, which would scroll the row (and the box just opened) out of view.
+        if flow.top ~= oldTop and not carried then view = { scrollY = scrollY } end
+    end
+    if searching and found == 0 then State.noMatches(flow, State.search.dialogue, "conversations") end
+    for position, conversation in ipairs(shown) do
+        local inProgress = conversation == going or isLiveChat(conversation)
+        local key = keepKey(flow, conversation, position, style, inProgress, fill)
+        local panel = key and kept[key]
+        if panel ~= nil then
+            kept[key] = nil
+            placeKeptPanel(flow, panel)
+        else
+            local first = #flow.components + 1
+            addPanel(flow, conversation, position == 1, style, inProgress, fill)
+            local made = flow.panels[#flow.panels]
+            made.key, made.components = key, table.move(flow.components, first, #flow.components, 1, {})
         end
-        if searching and found == 0 then State.noMatches(flow, State.search.dialogue, "conversations") end
-        for position, conversation in ipairs(shown) do
-            local inProgress = conversation == going or isLiveChat(conversation)
-            local key = keepKey(flow, conversation, position, style, inProgress, fill)
-            local panel = key and kept[key]
-            if panel ~= nil then
-                kept[key] = nil
-                placeKeptPanel(flow, panel)
-            else
-                local first = #flow.components + 1
-                addPanel(flow, conversation, position == 1, style, inProgress, fill)
-                local made = flow.panels[#flow.panels]
-                made.key, made.components = key, table.move(flow.components, first, #flow.components, 1, {})
-            end
-        end
-        for _, panel in pairs(kept) do -- (panels no longer shown, or changed: made again above)
-            for index = #panel.components, 1, -1 do panel.components[index]:Destroy() end
-        end
-        carried = true -- (the second pass keeps the view the first worked out)
-    until not flow:Finish()
+    end
+    for _, panel in pairs(kept) do -- (panels no longer shown, or changed: made again above)
+        for index = #panel.components, 1, -1 do panel.components[index]:Destroy() end
+    end
+    flow:Finish()
     restoreView(flow, view)
 end
 
@@ -816,6 +816,11 @@ end
 local flash = {}
 
 function Reader.tickDialogueFlash(dt)
+    -- (no box up and nothing flashing, nor noticed to be forgotten: nothing to do)
+    if Reader.boxOnScreen() == nil and flash.thing == nil and windowFlash.window == nil
+        and windowFlash.noticed == nil then
+        return
+    end
     local thing, kind = nil, nil
     local target, own = Reader.targetKey(), State.separate.dialogue
     local open = State.wantOpen

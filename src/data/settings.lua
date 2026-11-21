@@ -97,11 +97,12 @@ local DEFAULTS = {
     textColour = 0xFFFF00FF,
     accentColour = 0xFF00FFFF,  -- NPC names, headings, book titles
     playerColour = 0xCC66FFFF,  -- the player's name
-    messageColour = 0xA9B7C6FF, -- "Game message" and "Narration" panel titles
-    optionColour = 0x0007FFFF,  -- options that can be picked now
+    -- "Game message" and "Narration" panel titles, and options boxes' questions: the gold of the game's box titles
+    messageColour = 0xF0BE79FF,
+    optionColour = 0xFFFFFFFF,  -- options that can be picked now (white)
     searchColour = 0xFF3333FF,  -- search matches
     activeBackground = Settings.GAME_BACKGROUND_TONE, -- the dialogue box's background colour
-    gameBackground = false,     -- ... the game's own background picture instead (its sprite), where it's shown
+    gameBackground = true,      -- ... the game's own background picture instead (its sprite), where it's shown
     activeTextColour = 0x000000FF, -- the current dialogue's text, there and in the reader (black, as the game's box)
     npcNameColours = true,      -- each NPC's name in a colour of its own
     readDialogueBoxes = true,   -- the game's dialogue boxes read (what replace, the current dialogue window and the
@@ -113,7 +114,7 @@ local DEFAULTS = {
     showChatbox = true,         -- ... chatbox scenes
     conversationsKept = Settings.KEEP_MAX, -- finished conversations kept (0 to KEEP_MAX)
     gameFullScreenDialogue = false, -- the game's "use full screen dialogue boxes" is on, as last seen
-    dialogueMode = "window",    -- what stands in for the game's dialogue box (Settings.DIALOGUE_MODES)
+    dialogueMode = "nativePlus", -- what stands in for the game's dialogue box (Settings.DIALOGUE_MODES)
     activeWindowAlways = false, -- "Always show dialogue box": the current dialogue window up even with no dialogue
     showQuestHelper = true,     -- Quest Helper's highlighted options shown on ours (src/game/quest_helper.lua)
     activeWindow = { x = 300, y = 560, width = 520, height = 200 },
@@ -226,8 +227,7 @@ function Settings.load()
     values.nameSize = Settings.snapSize(Settings.nameFamily(), values.nameSize, values.nameSize, true)
 end
 
-local saver = DelayedSave.new(save, SAVE_DELAY)
-Settings.tick = saver.tick
+local saver = DelayedSave.new("settings save", save, SAVE_DELAY)
 Settings.flush = saver.flush
 
 -- Every setting back to its default (windows' places and sizes too), saved at once.

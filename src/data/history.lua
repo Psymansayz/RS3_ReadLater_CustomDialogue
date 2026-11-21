@@ -159,8 +159,7 @@ local function save()
     if failed ~= nil then print("[read_later] could not save history: " .. tostring(failed)) end
 end
 
-saver = DelayedSave.new(save, SAVE_DELAY)
-History.tick = saver.tick
+saver = DelayedSave.new("history save", save, SAVE_DELAY)
 History.flush = saver.flush
 
 -- A line added to the end of a conversation (which takes its title from the first named NPC), the

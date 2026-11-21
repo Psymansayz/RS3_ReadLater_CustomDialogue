@@ -39,11 +39,11 @@ local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
     -- (as if capture read the box every frame: the game's box laid under the window every frame)
-    boxRevision = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
     liveInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
+    optionsOpen = function() return false end,
     placeAll = function() placed = placed + 1 return true end,
     placeContinue = function() return false end,
     cover = function(bounds) covered = bounds end,
@@ -105,6 +105,10 @@ local function control(kind)
     local c = comp(nil)
     c.root = comp(nil)
     c.root.width = 400
+    -- (what every PrettyUI control here has; checkboxes and others replace these with their own)
+    c.SetDisabled = function(self, d) self.disabled = d end
+    c.SetTooltip = function(self, t) self.tooltip = t end
+    c.Refresh = function() end
     return c
 end
 local function page()
@@ -112,11 +116,11 @@ local function page()
     p._scroll = { root = p.root, viewport = comp(nil), content = p.content, scrollY = 0, scrollHeight = 0, height = 100, Refresh = function() end }
     p.SetContentHeight = function() end
     -- (as PrettyUI configures a page when it's made: its layout, and its content width, here its root's)
-    p._flowLayout = { paddingLeft = 14, paddingRight = 14, startY = 0 }
+    p._flowLayout = { paddingLeft = 14, paddingRight = 14, columnGap = 8, startY = 0 }
     setmetatable(p, { __index = function(self, key) if key == "contentWidth" then return self.root.width end end })
     p.SetScrollPosition = function() end
     p.AddTitle = function() return control() end
-    p.AddText = function(_, t) local c = control() c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
+    p.AddText = function(_, t) local c = control() c.width = 400 c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
     p.AddCheckboxButton = function(_, items)
         local c = control()
         c.items = items
@@ -138,6 +142,12 @@ local function page()
     end
     p.AddCollapseButton = function(_, title, o)
         local c = control()
+        -- (a category: its settings added in it, recorded as the page's, laid out with no padding of its own)
+        c.content, c.indent, c.expanded, c.contentHeight = comp(nil), 0, o and o.expanded, 0
+        c._flowLayout, c._managedFlowEntries = { paddingLeft = 0, paddingRight = 0, columnGap = 8, startY = 0 }, {}
+        c.RefreshLayout = function(self) self.refreshed = (self.refreshed or 0) + 1 end
+        local base = getmetatable(c).__index
+        setmetatable(c, { __index = function(_, key) if base[key] ~= nil then return base[key] end return p[key] end })
         c.left, c.middle, c.right, c.label = comp(c.root), comp(c.root), comp(c.root), comp(c.root) -- (its parts)
         c._Resize = function() end
         if o and not o.expanded and o.onToggle then o.onToggle(c, true) end
@@ -149,6 +159,7 @@ local function page()
     p.AddComboBox = function(_, o)
         local c = control()
         c.options = o
+        c.entries, c.selected = o.entries, o.selectedID -- (as PrettyUI makes it)
         c.SetDisabled = function(self, d) self.disabledNow = d end
         c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
         c.GetSelectedID = function(self) return self.selected end
@@ -195,6 +206,10 @@ Settings.values.nameFamily = 3 -- (Noto Sans Bold, as saved: what follows starts
 local History = require("src/data/history")
 History.load("x")
 local Reader = require("src/ui/reader")
+do -- a frame as main.lua's Draw runs it: what was put off (Later) first
+    local Later, readerTick = require("src/later"), Reader.tick
+    Reader.tick = function(dt, ...) Later.tick(dt) return readerTick(dt, ...) end
+end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 Reader.init(PrettyUI)
 Reader.conversationInProgress = function() return false end
@@ -206,33 +221,27 @@ for _ = 1, 3 do Reader.tick(0.5) end
 -- combos[1]: books; [2] text font; [3] names font. sliders[1] text size, [2] names size.
 local textCombo, nameCombo = combos[2], combos[3]
 local textSlider, nameSlider = sliders[1], sliders[2]
--- A font changed: the Settings page made again on the next frame (its sliders made with the new range); the new
--- page's text and names menus and sliders picked up (made first on it, in that order).
+-- A font changed: its slider given the new font's range in place (the page not made again).
 local function changeFont(combo, entryID)
     local slidersBefore, combosBefore = #sliders, #combos
     combo.options.onChange(combo, entryID, nil, ui.SelectionChangeEvent.SELECTED)
     Reader.tick(0.05)
-    assert(#sliders > slidersBefore, "the page made again")
-    textCombo, nameCombo = combos[combosBefore + 1], combos[combosBefore + 2]
-    textSlider, nameSlider = sliders[slidersBefore + 1], sliders[slidersBefore + 2]
+    assert(#sliders == slidersBefore and #combos == combosBefore, "the page not made again")
 end
 assert(textSlider.min == 9 and textSlider.max == 50, "Noto Sans: 9 to 50 (" .. textSlider.min .. "-" .. textSlider.max .. ")")
 assert(nameSlider.min == 10 and nameSlider.max == 50, "names: Noto Sans Bold, 10 to 50 (" .. nameSlider.min .. "-" .. nameSlider.max .. ")")
 assert(textCombo.selected == 1 and nameCombo.selected == 3, "the saved fonts selected: Noto Sans, Noto Sans Bold")
 assert(Settings.values.nameFamily == 3, "the saved names font")
--- Menu entries: the name, spaces, then the sizes in a dim colour.
+-- Menu entries: the name, then the sizes.
 local function entryFor(combo, entryID)
     for _, e in ipairs(combo.entries) do if e.id == entryID then return e.label end end
 end
 local noto = entryFor(textCombo, 1)
-assert(noto:match("^Noto Sans +9%-50$"), "entry: " .. noto)
-assert(entryFor(textCombo, 8):match(" 15$"), "one size: " .. entryFor(textCombo, 8))
+assert(noto == "Noto Sans (9-50)", "entry: " .. noto)
+assert(entryFor(textCombo, 8):match(" %(15%)$"), "one size: " .. entryFor(textCombo, 8))
 for _, e in ipairs(nameCombo.entries) do assert(not e.label:find("Same as text", 1, true), "no \"same as text\" any more") end
 assert(#nameCombo.entries == #textCombo.entries, "the names menu: the same fonts as the text's")
 for _, e in ipairs(textCombo.entries) do assert(not e.label:find("<", 1, true), "no tags: " .. e.label) end
--- Pushed right: about the same total width for a short and a long name (fixed-width test font: 7 per char).
-local function width(label) return #label:gsub("<[^>]*>", "") end
-assert(math.abs(width(noto) - width(entryFor(textCombo, 8))) <= 2, "lined up on the right")
 
 -- The two sizes are separate.
 textSlider.options.onChange(textSlider, 20)
@@ -294,11 +303,4 @@ press(textSlider, 1)
 assert(Settings.values.size == 18, "+ from 14: 18")
 press(textSlider, -1)
 assert(Settings.values.size == 14, "- from 18: 14")
--- A menu entry's sizes end clear of the menu's arrow and its open list's scrollbar: 68 in from the right.
-local Flow = require("src/ui/flow")
-local menuEntry = require("tests/locals")(require("src/ui/settings_page"), "menuEntry")
-local menuFont = Settings.gameFont("MUSEO_SANS_15PT_REGULAR")
-local entry = menuEntry("Noto Sans", Settings.FAMILIES[1], 300, menuFont, Flow.TextWidth(" ", menuFont))
-local used = #entry * 7 -- (these mocks' font: 7 a character)
-assert(used <= 300 - 68 and used > 300 - 68 - 7, ("the sizes end 68 in from the right: %d of 300"):format(used))
 print("ok")

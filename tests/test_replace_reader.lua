@@ -47,11 +47,11 @@ local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
     -- (as if capture read the box every frame: the game's box laid under the window every frame)
-    boxRevision = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
     liveInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
+    optionsOpen = function() return false end,
     placeAll = function() placed = placed + 1 return true end,
     placeContinue = function() return false end,
     cover = function(bounds) covered = bounds COVER_CALLS = (COVER_CALLS or 0) + 1 end,
@@ -118,6 +118,10 @@ local function control(kind)
     local c = comp(nil)
     c.root = comp(nil)
     c.root.width = 400
+    -- (what every PrettyUI control here has; checkboxes and others replace these with their own)
+    c.SetDisabled = function(self, d) self.disabled = d end
+    c.SetTooltip = function(self, t) self.tooltip = t end
+    c.Refresh = function() end
     return c
 end
 local function page()
@@ -126,7 +130,7 @@ local function page()
         SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
     p.SetContentHeight = function() end
     -- (as PrettyUI configures a page when it's made: its layout, and its content width, here its root's)
-    p._flowLayout = { paddingLeft = 14, paddingRight = 14, startY = 0 }
+    p._flowLayout = { paddingLeft = 14, paddingRight = 14, columnGap = 8, startY = 0 }
     setmetatable(p, { __index = function(self, key) if key == "contentWidth" then return self.root.width end end })
     p.SetScrollPosition = function() end
     p.AddTitle = function() return control() end
@@ -142,6 +146,12 @@ local function page()
     end
     p.AddCollapseButton = function(_, title, o)
         local c = control()
+        -- (a category: its settings added in it, recorded as the page's, laid out with no padding of its own)
+        c.content, c.indent, c.expanded, c.contentHeight = comp(nil), 0, o and o.expanded, 0
+        c._flowLayout, c._managedFlowEntries = { paddingLeft = 0, paddingRight = 0, columnGap = 8, startY = 0 }, {}
+        c.RefreshLayout = function(self) self.refreshed = (self.refreshed or 0) + 1 end
+        local base = getmetatable(c).__index
+        setmetatable(c, { __index = function(_, key) if base[key] ~= nil then return base[key] end return p[key] end })
         c.title, c.options = title, o
         c.left, c.middle, c.right, c.label = comp(c.root), comp(c.root), comp(c.root), comp(c.root) -- (its parts)
         c._Resize = function() end
@@ -163,6 +173,7 @@ local function page()
     p.AddComboBox = function(_, o)
         local c = control()
         c.options = o
+        c.entries, c.selected = o.entries, o.selectedID -- (as PrettyUI makes it)
         c.SetDisabled = function(self, d) self.disabledNow = d end
         c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
         c.GetSelectedID = function(self) return self.selected end
@@ -225,6 +236,10 @@ History.addLine({ role = "narration", speaker = "", text = "You find a coin." },
 History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
 History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
 local Reader = require("src/ui/reader")
+do -- a frame as main.lua's Draw runs it: what was put off (Later) first
+    local Later, readerTick = require("src/later"), Reader.tick
+    Reader.tick = function(dt, ...) Later.tick(dt) return readerTick(dt, ...) end
+end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 Reader.init(PrettyUI)
 Reader.conversationInProgress = function() return false end
@@ -257,6 +272,7 @@ tabsOptions.onChange(nil, 2)
 Reader.tick(0.1)
 assert(covered ~= nil and reader.closeHidden == false, "the Books tab can still be closed with the box under it")
 inProgress = true
+Reader.conversationChanged()
 Reader.tick(0.1)
 assert(tabsOptions.shown == 1, "the Dialogue tab brought up: " .. tostring(tabsOptions.shown))
 assert(reader.closeHidden == true, "no X again on the Dialogue tab")
@@ -269,6 +285,7 @@ inProgress = false
 Reader.tick(0.1)
 -- The setting off: the game's transparency again, and tabs left alone.
 OptionButtons.enabled = false
+Reader.settingsChanged("dialogueMode")
 Reader.tick(0.1)
 assert(reader.opaqueOn == false, "following the game's transparency")
 inProgress = true
@@ -581,27 +598,24 @@ OptionButtons.onContinueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(#arrows() == 0, "not in the reader with its own window")
 CONTINUE_SHOWING = false
--- The game's box laid under the window only while something may have changed (the box changing as it's read, a
--- server tick's read, the window moved, resized or scrolled, a render...): for 30 frames after, then nothing, even
--- while the box stays up.
+-- The game's box laid under the window every frame while a box is up (OptionButtons.cover and placeAll skip what's
+-- already in place); with no box up (and nothing laid under a window), nothing is looked at.
 Settings.values.dialogueMode = "reader"
 local noBox = Reader.boxOnScreen
-Reader.boxOnScreen = function() return 1184 end -- (a box up: with none, nothing is looked at)
+Reader.boxOnScreen = function() return 1184 end
 local flashWas = Reader.tickDialogueFlash
 Reader.tickDialogueFlash = function() end -- (the Dialogue tab's flash, not tested here)
-OptionButtons.boxRevision = function() return 7 end -- (the box unchanged)
-for _ = 1, 40 do Reader.tick(0.02) end
 local calls = COVER_CALLS
 for _ = 1, 10 do Reader.tick(0.02) end
-assert(COVER_CALLS == calls, "nothing changed: not laid again")
-reader.root.x = reader.root.x + 5 -- (moved)
-Reader.tick(0.02)
-assert(COVER_CALLS == calls + 1, "moved: laid again")
-for _ = 1, 40 do Reader.tick(0.02) end
+assert(COVER_CALLS == calls + 10, "a box up: laid every frame: " .. (COVER_CALLS - calls))
+Reader.boxOnScreen = function() return nil end
+local coveringWas = OptionButtons.covering
+OptionButtons.covering = function() return false end
+for _ = 1, 3 do Reader.tick(0.02) end -- (the window's X shown again: closeLocked let go)
 calls = COVER_CALLS
-OptionButtons.boxRevision = function() return 8 end -- (the box changed, or a server tick's read)
-Reader.tick(0.02)
-assert(COVER_CALLS == calls + 1, "the box changed: laid again")
+for _ = 1, 10 do Reader.tick(0.02) end
+assert(COVER_CALLS == calls, "no box: nothing laid")
+OptionButtons.covering = coveringWas
 Reader.boxOnScreen = noBox
 Reader.tickDialogueFlash = flashWas
 -- A cutscene: the reader hidden, unless it's where the dialogue is picked and a dialogue box is up; shown again

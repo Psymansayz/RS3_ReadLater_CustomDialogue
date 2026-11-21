@@ -30,7 +30,9 @@ interfaces[960] = book
 
 function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
 function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
-id = { Interface = setmetatable({}, { __index = function(_, k) return ({ MESSAGESCROLL = 220, BOOK_BIG = 960 })[k] end,
+-- (the windows listed in src/data/document_windows.lua found by name; the ability book isn't one)
+id = { Interface = setmetatable({}, { __index = function(_, k)
+    return ({ MESSAGESCROLL = 220, BOOK_BIG = 960, PARCHMENT_SCROLL = 637, PENG_CLOCKWORK_BOOK_INTERFACE = 503 })[k] end,
   __pairs = function() local t = { [220] = "MESSAGESCROLL", [960] = "BOOK_BIG", [1884] = "TOPLEVEL_V2_WINDOW_ABILITY_BOOK_MAGIC_ABILITY", [637] = "PARCHMENT_SCROLL",
     [503] = "PENG_CLOCKWORK_BOOK_INTERFACE" }
   return next, t, nil end }) }
@@ -43,12 +45,16 @@ require("tests/interface_names") -- (the game's interface ids by name)
 package.loaded["src/data/document_arrows"] = { PARCHMENT_SCROLL = { "NEXT_PAGE" }, FT3_DOSSIER = { "NEXT_LAYER" } }
 id.Component.PARCHMENT_SCROLL__NEXT_PAGE = (637 << 16) | 12
 local C = require("src/game/capture")
+local Chatbox = require("src/game/chatbox")
+local Documents = require("src/game/documents")
+local function poll() C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 local got = {}
-C.onBookPage = function(title, number, paragraphs, more, source) got[#got + 1] = { title = title, number = number, paragraphs = paragraphs, more = more, source = source } end
-C.enabled = { dialogue = false, choices = false, books = true }
-print("watched: " .. table.concat(C.documentNames(), ", "))
-C.poll()
-C.poll() -- second poll must not re-report
+Documents.onBookPage = function(title, number, paragraphs, more, source) got[#got + 1] = { title = title, number = number, paragraphs = paragraphs, more = more, source = source } end
+C.enabled = { boxes = false }
+Documents.enabled = true
+print("watched: " .. table.concat(Documents.names(), ", "))
+poll()
+poll() -- second poll must not re-report
 for _, g in ipairs(got) do
   print(("%s | page %s"):format(g.title, g.number))
   for _, p in ipairs(g.paragraphs) do print("   " .. (p.heading and "# " or "") .. p.text) end
@@ -60,10 +66,10 @@ local function titles() local t = {} for _, g in ipairs(got) do t[#t + 1] = g.ti
 assert(got[1].title:find("^Scroll: I can't believe"), "a generic title, by its first line: " .. got[1].title)
 local function reopen()
   interfaces[220] = nil
-  C.poll()
+  poll()
   interfaces[220] = scroll
   got = {}
-  C.poll()
+  poll()
 end
 local function readItem(name, itemID)
   C.onMiniMenuEntrySelected({ actionEntryType = 1, actionType = 57, fullText = "Read " .. name, subjectText = name,
@@ -74,7 +80,7 @@ reopen()
 assert(#got == 1 and got[1].title == "Ancient scroll", "named after the item read: " .. titles())
 -- Every page while it stays open, too (another page shown: still the item's name).
 scroll[3].content = "A different page now."
-C.poll()
+poll()
 assert(got[#got].title == "Ancient scroll", "kept while open: " .. titles())
 scroll[3].content = scrollLines[3]
 -- A bookcase searched (a thing in the world).
@@ -89,7 +95,7 @@ assert(got[1].title:find("^Scroll: "), "a walk in between: by its first line: " 
 -- Read too long ago (it opened by something else): not used.
 readItem("Ancient scroll")
 interfaces[220] = nil
-for _ = 1, 20 do C.poll() end -- 12 s
+for _ = 1, 20 do poll() end -- 12 s
 reopen()
 assert(got[1].title:find("^Scroll: "), "too long ago: " .. titles())
 -- An item named generically itself: no better than the first line.
@@ -99,29 +105,29 @@ assert(got[1].title:find("^Scroll: "), "a generic item name: " .. titles())
 -- A real title of its own is kept.
 readItem("Strange book")
 interfaces[960] = nil
-C.poll()
+poll()
 interfaces[960] = book
 got = {}
-C.poll()
+poll()
 assert(got[1] and got[1].title == "The Toolonomicon", "its own title kept: " .. titles())
 -- The book window's next page arrow: told with each page (more after these, or not); a scroll: unknown.
 interfaces[960] = nil
-C.poll()
+poll()
 interfaces[960] = book
 got = {}
-C.poll()
+poll()
 assert(#got == 2 and got[1].more == true and got[2].more == true, "more pages after these")
 interfaces[960] = nil
-C.poll()
+poll()
 book[75].visibleGlobal = false
 interfaces[960] = book
 got = {}
-C.poll()
+poll()
 assert(#got == 2 and got[1].more == false, "the last pages: no more")
 -- The arrow showing a tick after the text, nothing else changed: sent again, now with more pages.
 book[75].visibleGlobal = true
 got = {}
-C.poll()
+poll()
 assert(#got == 2 and got[1].more == true and got[2].more == true, "the arrow alone: sent again")
 book[75].visibleGlobal = false
 reopen()
@@ -139,7 +145,7 @@ assert(got[1].source == "loc:77", "from a bookcase: " .. tostring(got[1].source)
 -- An older book window, read generically: its next page arrow known by the game's name for it (the list made in
 -- development), so a book read only part way can be told apart from a finished one.
 interfaces[220] = nil
-for _ = 1, 20 do C.poll() end -- (what was last read long forgotten)
+for _ = 1, 20 do poll() end -- (what was last read long forgotten)
 local old = {}
 for i = 1, 6 do old[i] = label("Line " .. i .. " of an old book, with enough text to count as one.", 100, 40 + i * 16) end
 old[9] = label("3", 120, 400)
@@ -147,42 +153,42 @@ old[12] = label("", 500, 400); old[12].type = 5 -- (its next page arrow, a sprit
 old[20] = label("", 0, 0); old[20].type = 99; old[20].children = { label("Old tome", 120, 10, 0, 14) }
 interfaces[637] = old
 got = {}
-C.poll()
+poll()
 assert(got[1] and got[1].title == "Old tome" and got[1].number == 3 and got[1].more == true,
   "its arrow showing: more pages after this one: " .. titles() .. " " .. tostring(got[1] and got[1].more))
 interfaces[637] = nil
-C.poll()
+poll()
 old[12].visibleGlobal = false
 interfaces[637] = old
 got = {}
-C.poll()
+poll()
 assert(got[1] and got[1].more == false, "its arrow hidden: the last page")
 -- A window only sharing a word with books, with no title and opened by nothing read: not captured as one.
 interfaces[637] = nil
-C.poll()
+poll()
 old[20] = nil
 interfaces[637] = old
 got = {}
-C.poll()
+poll()
 assert(#got == 0, "no title, nothing read: not a document: " .. titles())
 -- A window still showing its labels' own names ("line1", "Book Title"): still loading, nothing captured.
 interfaces[637] = nil
-C.poll()
+poll()
 old[20] = label("", 0, 0); old[20].type = 99; old[20].children = { label("Old tome", 120, 10, 0, 14) }
 old[1].content = "line1"
 interfaces[637] = old
 got = {}
-C.poll()
+poll()
 assert(#got == 0, "placeholder text: not captured: " .. titles())
 -- All its text in one label (as BRUT_FOUND_DOC's): the game's line breaks kept, a blank line between them a new
 -- paragraph, and the game's colours kept beside the plain text.
 interfaces[637] = nil
-C.poll()
+poll()
 for i = 2, 6 do old[i] = nil end
 old[1].content = "Day one, the first line.<br>The second line of it.<br><br>Day two: <col=ff0000>beware</col> the dark."
 interfaces[637] = old
 got = {}
-C.poll()
+poll()
 local paras = got[1] and got[1].paragraphs or {}
 assert(#paras == 2 and paras[1].text == "Day one, the first line.\nThe second line of it." and paras[1].markup == nil,
   "a line break kept, uncoloured: " .. tostring(paras[1] and paras[1].text))
@@ -191,7 +197,7 @@ assert(paras[2].text == "Day two: beware the dark." and paras[2].markup == "Day 
 -- A document whose pages have no numbers but are flipped through (FT3_DOSSIER): each page numbered as it's first
 -- seen while open, one seen again keeping its number, and its next button telling whether more follow.
 interfaces[637] = nil
-C.poll()
+poll()
 readItem("Fairy dossier", 18675)
 local dossier = {}
 dossier[2] = label("", 0, 0); dossier[2].type = 5 -- (its next button, shown)
@@ -199,22 +205,22 @@ dossier[8] = label("Bre'egth: Aggressive female ork found patrolling Zanaris nea
 dossier[9] = label("Her bragging is well known throughout Zanaris, so she is easy to find.", 100, 120)
 interfaces[972] = dossier
 got = {}
-C.poll()
+poll()
 assert(got[1] and got[1].title == "Fairy dossier" and got[1].number == 1 and got[1].more == true, "the first page: 1")
 dossier[8].content = "Grubfoot: A young goblin, last seen near the market of Zanaris at dusk."
 dossier[2].visibleGlobal = false -- (the last page: no next button)
 got = {}
-C.poll()
+poll()
 assert(got[1] and got[1].number == 2 and got[1].more == false, "flipped: page 2, not page 1 replaced")
 dossier[8].content = "Bre'egth: Aggressive female ork found patrolling Zanaris near the windmill."
 dossier[2].visibleGlobal = true
 got = {}
-C.poll()
+poll()
 assert(got[1] and got[1].number == 1, "back to the first: still page 1")
 -- A sheet written on both halves, with no page numbers and no pages to turn (the clockwork book, its layout as seen
 -- in game): one page, its left side then its right; not two page 0s, the right replacing the left.
 interfaces[972] = nil
-C.poll()
+poll()
 readItem("Clockwork book", 10594)
 interfaces[503] = {
   [3] = label("Clockwork Toys - A Clockwork Mechanism, Chapter 1.0", 853, 233),
@@ -224,7 +230,7 @@ interfaces[503] = {
   [11] = label("It would be simple to alter the design by adding a piece of silk to the wooden frame.", 1124, 379),
 }
 got = {}
-C.poll()
+poll()
 assert(#got == 1 and got[1].title == "Clockwork book" and got[1].number == 0, "one page: " .. #got)
 local sheet = {}
 for _, paragraph in ipairs(got[1].paragraphs) do sheet[#sheet + 1] = paragraph.text end
@@ -233,5 +239,5 @@ local leftAt, rightAt = sheet:find("Making a clockwork toy", 1, true), sheet:fin
 assert(leftAt and rightAt and leftAt < rightAt and sheet:find("The clockwork mechanism.", 1, true),
   "both sides, the left first: " .. sheet)
 interfaces[503] = nil
-C.poll()
+poll()
 print("ok")

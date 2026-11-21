@@ -43,11 +43,11 @@ local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
     -- (as if capture read the box every frame: the game's box laid under the window every frame)
-    boxRevision = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
     liveInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
+    optionsOpen = function() return false end,
     placeAll = function() placed = placed + 1 return true end,
     placeContinue = function() return false end,
     cover = function(bounds) covered = bounds end,
@@ -114,6 +114,10 @@ local function control(kind)
     local c = comp(nil)
     c.root = comp(nil)
     c.root.width = 400
+    -- (what every PrettyUI control here has; checkboxes and others replace these with their own)
+    c.SetDisabled = function(self, d) self.disabled = d end
+    c.SetTooltip = function(self, t) self.tooltip = t end
+    c.Refresh = function() end
     return c
 end
 local function page()
@@ -122,7 +126,7 @@ local function page()
         SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
     p.SetContentHeight = function() end
     -- (as PrettyUI configures a page when it's made: its layout, and its content width, here its root's)
-    p._flowLayout = { paddingLeft = 14, paddingRight = 14, startY = 0 }
+    p._flowLayout = { paddingLeft = 14, paddingRight = 14, columnGap = 8, startY = 0 }
     setmetatable(p, { __index = function(self, key) if key == "contentWidth" then return self.root.width end end })
     p.SetScrollPosition = function() end
     p.AddTitle = function() return control() end
@@ -138,6 +142,12 @@ local function page()
     end
     p.AddCollapseButton = function(_, title, o)
         local c = control()
+        -- (a category: its settings added in it, recorded as the page's, laid out with no padding of its own)
+        c.content, c.indent, c.expanded, c.contentHeight = comp(nil), 0, o and o.expanded, 0
+        c._flowLayout, c._managedFlowEntries = { paddingLeft = 0, paddingRight = 0, columnGap = 8, startY = 0 }, {}
+        c.RefreshLayout = function(self) self.refreshed = (self.refreshed or 0) + 1 end
+        local base = getmetatable(c).__index
+        setmetatable(c, { __index = function(_, key) if base[key] ~= nil then return base[key] end return p[key] end })
         c.title, c.options = title, o
         c.left, c.middle, c.right, c.label = comp(c.root), comp(c.root), comp(c.root), comp(c.root) -- (its parts)
         c._Resize = function() end
@@ -159,6 +169,7 @@ local function page()
     p.AddComboBox = function(_, o)
         local c = control()
         c.options = o
+        c.entries, c.selected = o.entries, o.selectedID -- (as PrettyUI makes it)
         c.SetDisabled = function(self, d) self.disabledNow = d end
         c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
         c.GetSelectedID = function(self) return self.selected end
@@ -220,6 +231,10 @@ History.addLine({ role = "narration", speaker = "", text = "You find a coin." },
 History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
 History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
 local Reader = require("src/ui/reader")
+do -- a frame as main.lua's Draw runs it: what was put off (Later) first
+    local Later, readerTick = require("src/later"), Reader.tick
+    Reader.tick = function(dt, ...) Later.tick(dt) return readerTick(dt, ...) end
+end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 Reader.init(PrettyUI)
 Reader.conversationInProgress = function() return false end

@@ -43,11 +43,11 @@ local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
     -- (as if capture read the box every frame: the game's box laid under the window every frame)
-    boxRevision = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
     liveInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
+    optionsOpen = function() return false end,
     placeAll = function() placed = placed + 1 return true end,
     placeContinue = function() return false end,
     cover = function(bounds) covered = bounds end,
@@ -115,6 +115,10 @@ local function control(kind)
     local c = comp(nil)
     c.root = comp(nil)
     c.root.width = 400
+    -- (what every PrettyUI control here has; checkboxes and others replace these with their own)
+    c.SetDisabled = function(self, d) self.disabled = d end
+    c.SetTooltip = function(self, t) self.tooltip = t end
+    c.Refresh = function() end
     return c
 end
 local function page()
@@ -123,16 +127,17 @@ local function page()
         SetSize = function(self, w, h, wa, ha) self.sized = { w, h, wa, ha } end }
     p.SetContentHeight = function() end
     -- (as PrettyUI configures a page when it's made: its layout, and its content width, here its root's)
-    p._flowLayout = { paddingLeft = 14, paddingRight = 14, startY = 0 }
+    p._flowLayout = { paddingLeft = 14, paddingRight = 14, columnGap = 8, startY = 0 }
     setmetatable(p, { __index = function(self, key) if key == "contentWidth" then return self.root.width end end })
     p.SetScrollPosition = function() end
+    p.RefreshLayout = function(self) self.refreshed = (self.refreshed or 0) + 1 end
     -- (titles and checkboxes as added, in order: pageItems)
     p.AddTitle = function(_, text)
         pageItems = pageItems or {}
         pageItems[#pageItems + 1] = { title = text }
         return control()
     end
-    p.AddText = function(_, t) local c = control() c.SetWidth = function(self, w) self.width = w end c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
+    p.AddText = function(_, t) local c = control() c.width = 400 c.SetWidth = function(self, w) self.width = w end c.options = type(t) == "table" and t or nil c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
     -- A Settings category's header: opened at once, as a click would (so every setting is on the page).
     -- An info icon: recorded with its explanation (infoIcons).
     p.AddSpriteButton = function(_, name, action, o)
@@ -144,6 +149,12 @@ local function page()
     end
     p.AddCollapseButton = function(_, title, o)
         local c = control()
+        -- (a category: its settings added in it, recorded as the page's, laid out with no padding of its own)
+        c.content, c.indent, c.expanded, c.contentHeight = comp(nil), 0, o and o.expanded, 0
+        c._flowLayout, c._managedFlowEntries = { paddingLeft = 0, paddingRight = 0, columnGap = 8, startY = 0 }, {}
+        c.RefreshLayout = function(self) self.refreshed = (self.refreshed or 0) + 1 end
+        local base = getmetatable(c).__index
+        setmetatable(c, { __index = function(_, key) if base[key] ~= nil then return base[key] end return p[key] end })
         c.title, c.options = title, o
         c.left, c.middle, c.right, c.label = comp(nil), comp(nil), comp(nil), comp(nil)
         c._Resize = function(self) self.laidOut = self:_ExpandedHeight() end
@@ -184,6 +195,7 @@ local function page()
     p.AddComboBox = function(_, o)
         local c = control()
         c.options = o
+        c.entries, c.selected = o.entries, o.selectedID -- (as PrettyUI makes it)
         c.SetDisabled = function(self, d) self.disabledNow = d end
         c.SetEntries = function(self, entries, selected) self.entries, self.selected = entries, selected end
         c.GetSelectedID = function(self) return self.selected end
@@ -248,94 +260,90 @@ History.addLine({ role = "narration", speaker = "", text = "You find a coin." },
 History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
 History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
 local Reader = require("src/ui/reader")
+do -- a frame as main.lua's Draw runs it: what was put off (Later) first
+    local Later, readerTick = require("src/later"), Reader.tick
+    Reader.tick = function(dt, ...) Later.tick(dt) return readerTick(dt, ...) end
+end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 Reader.init(PrettyUI)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
 Reader.lastChatConversation = function() return nil end
 
--- The Settings tab in categories, each opened and closed by its header (all closed to start); the page
--- made again on the next frame with the open ones' settings.
+-- The Settings tab in categories, each opened and closed by its header (all closed to start), every setting made
+-- once inside its header: opening and closing one makes nothing again.
+local SettingsPage = require("src/ui/settings_page")
+-- (the stand-in pages don't destroy what's on them when the reader's windows are made again: only the newest
+-- page's checkboxes and texts are looked at)
+local pageStart, textStart = 1, 1
+do
+    local build = SettingsPage.buildSettings
+    SettingsPage.buildSettings = function(...)
+        pageStart, textStart = #checkboxes + 1, #texts + 1
+        return build(...)
+    end
+end
 Reader.show()
 for _ = 1, 3 do Reader.tick(0.5) end
-local function titles(from)
+local ReaderStateEarly = require("src/ui/reader_state")
+local function titles()
     local t = {}
-    for i = from or 1, #headers do t[#t + 1] = headers[i].title end
+    for i = 1, #headers do t[#t + 1] = headers[i].title end
     return table.concat(t, ",")
 end
 assert(titles() == "Text,Chat heads,Interfaces,Transcribed text,Plugin behaviour", "the categories: " .. titles())
-for _, h in ipairs(headers) do assert(h.options.expanded == false, "closed to start: " .. h.title) end
--- As tall as the font menus (30): its artwork, label and the height laid out for it.
+for _, h in ipairs(headers) do assert(h.options.expanded == false and h.options.indent == 0, "closed to start: " .. h.title) end
+-- As tall as the font menus (30): its artwork, label and the height laid out for it; open, its settings below that.
 local h = headers[1]
 assert(h.left.height == 30 and h.right.height == 30 and h.middle.height == 30 and h.label.height == 30, "30 high")
 assert(h.right.width == 30 and h.middle.x == 30, "its ends 30 wide")
 assert(h.laidOut == 30, "laid out 30 high: " .. tostring(h.laidOut))
+assert(h.content.y == 30 + 8, "its settings start below it: " .. tostring(h.content.y))
+h.expanded, h.contentHeight = true, 100
+h:_Resize()
+assert(h.laidOut == 30 + 8 + 100 + 12, "open: with its settings and a gap below them: " .. tostring(h.laidOut))
+h.expanded, h.contentHeight = false, 0
 assert(h.middle.isTiling == false, "its middle stretched, not tiled (or its bottom edge stays 20 down)")
-local function has(value, since)
-    for i = #checkboxes, since or 1, -1 do
-        for _, item in ipairs(checkboxes[i].items) do if item.value == value then return true end end
+local function has(value)
+    for i = #checkboxes, pageStart, -1 do
+        if not checkboxes[i].destroyed then
+            for _, item in ipairs(checkboxes[i].items) do if item.value == value then return true end end
+        end
     end
     return false
 end
-assert(not has("separateDialogue") and not has("chatHeadPanels"), "no settings showing")
 local function header(title)
     for i = #headers, 1, -1 do if headers[i].title == title then return headers[i] end end
 end
--- Interfaces opened: its settings, not the others'.
-local before, headersBefore = #checkboxes + 1, #headers + 1
+for _, value in ipairs({ "separateDialogue", "chatHeadPanels", "activeWindowAlways", "readDialogueBoxes",
+    "newestOnTop", "gameColours" }) do
+    assert(has(value), "made with the page: " .. value)
+end
+-- Opened and closed: nothing made again.
+local made, headersMade = #checkboxes, #headers
 header("Interfaces").options.onToggle(header("Interfaces"), true)
-assert(not has("separateDialogue", before), "not made again inside the click")
-Reader.tick(0.1)
-assert(has("separateDialogue", before), "Interfaces' settings")
-assert(not has("activeWindowAlways", before), "always show the dialogue box isn't in Interfaces")
-assert(not has("chatHeadPanels", before) and not has("captureDialogue", before), "not the other categories'")
-assert(titles(headersBefore) == "Text,Chat heads,Interfaces,Transcribed text,Plugin behaviour", "every header again")
-assert(header("Interfaces").options.expanded == true and header("Text").options.expanded == false, "shown open and closed")
--- A line's space before the header after an open category, none after a closed one.
-assert(header("Transcribed text").options.marginTop == 20, "space after the open Interfaces")
-assert(header("Interfaces").options.marginTop == nil and header("Chat heads").options.marginTop == nil
-    and header("Plugin behaviour").options.marginTop == nil, "none after closed ones")
--- Chat heads opened too: both open.
-before = #checkboxes + 1
 header("Chat heads").options.onToggle(header("Chat heads"), true)
-Reader.tick(0.1)
-assert(has("chatHeadPanels", before) and has("chatHeadsFollow", before) and has("separateDialogue", before), "both open")
--- Interfaces closed again: only chat heads.
-before = #checkboxes + 1
 header("Interfaces").options.onToggle(header("Interfaces"), false)
 Reader.tick(0.1)
-assert(has("chatHeadPanels", before) and not has("separateDialogue", before), "Interfaces closed")
--- Plugin behaviour: the Dialogue box menu, with always show under it; Transcribed text: what's captured.
-before = #checkboxes + 1
-header("Plugin behaviour").options.onToggle(header("Plugin behaviour"), true)
-header("Transcribed text").options.onToggle(header("Transcribed text"), true)
-Reader.tick(0.1)
-assert(has("activeWindowAlways", before) and has("readDialogueBoxes", before) and has("newestOnTop", before), "those two")
-local ReaderStateEarly = require("src/ui/reader_state")
+assert(#checkboxes == made and #headers == headersMade, "opening and closing makes nothing again")
 local function modeMenu() return ReaderStateEarly.settingsControls.replaceNative end
 assert(modeMenu() ~= nil and #modeMenu().options.entries == #Settings.DIALOGUE_MODES, "the Dialogue box menu")
 -- Each kind of transcribed text a checkbox of its own, with what it captures in its "i".
 local kinds = { readDialogueBoxes = "game messages and narration", captureBooks = "Books, scrolls",
     captureChatbox = "in the chatbox" }
-local seenKinds = 0
-for i = #checkboxes, before, -1 do
+local order = {}
+for i = 1, #checkboxes do
     local box = checkboxes[i]
     local value = box.items[1] and box.items[1].value
     if kinds[value] ~= nil then
         assert(#box.items == 1, "on its own: " .. value)
-        seenKinds = seenKinds + 1
+        order[#order + 1] = value
     end
-end
-assert(seenKinds == 3, "three kinds, each its own checkbox: " .. seenKinds)
-local order = {}
-for i = before, #checkboxes do
-    local value = checkboxes[i].items[1] and checkboxes[i].items[1].value
-    if kinds[value] ~= nil then order[#order + 1] = value end
 end
 assert(table.concat(order, ",") == "readDialogueBoxes,captureBooks,captureChatbox",
     "in order: " .. table.concat(order, ","))
 for _, gone in ipairs({ "captureDialogue", "captureMessages", "captureNarration" }) do
-    assert(not has(gone, before), "no longer a setting: " .. gone)
+    assert(not has(gone), "no longer a setting: " .. gone)
 end
 -- "Newest at the top" under the History subheading, first there.
 local underHistory = nil
@@ -351,67 +359,71 @@ for value, words in pairs(kinds) do
     end
     assert(found, "an i for " .. value)
 end
-for i = #checkboxes, before, -1 do
-    if checkboxes[i].items[1].value == "captureBooks" then
-        checkboxes[i].options.onChange(checkboxes[i], nil, "captureBooks", false)
-        break
+local function latest(value)
+    for i = #checkboxes, pageStart, -1 do
+        if not checkboxes[i].destroyed and checkboxes[i].items[1] and checkboxes[i].items[1].value == value then
+            return checkboxes[i]
+        end
     end
 end
+latest("captureBooks").options.onChange(latest("captureBooks"), nil, "captureBooks", false)
 assert(Settings.values.captureBooks == false and Settings.values.readDialogueBoxes == true, "only that one changed")
 Settings.set("captureBooks", true)
-local function latest(value)
-    for i = #checkboxes, 1, -1 do
-        if checkboxes[i].items[1] and checkboxes[i].items[1].value == value then return checkboxes[i] end
-    end
-end
 -- Dialogue boxes not read: replace unticked and greyed out (the setting kept), ticked and free again with them.
 local chosenMode = Settings.values.dialogueMode -- (the reader, set further up)
 Settings.values.dialogueMode = "window"
+SettingsPage.refresh()
+Reader.tick(0.1)
 local boxesBox = latest("readDialogueBoxes")
 assert(boxesBox.disabled == false and boxesBox.items[1].selected == true, "free, ticked")
 boxesBox.options.onChange(boxesBox, nil, "readDialogueBoxes", false)
 Reader.tick(0.1)
 local function modeAt(menu) return Settings.DIALOGUE_MODES[menu.options.selectedID].mode end
 local replaceBox = modeMenu()
-assert(replaceBox.options.disabled == true and modeAt(replaceBox) == "native", "the game's own with the boxes not read")
+assert(replaceBox.disabledNow == true and modeAt(replaceBox) == "native", "the game's own with the boxes not read")
 assert(Settings.values.dialogueMode == "window", "its setting kept")
 assert(latest("activeWindowAlways").disabled == true, "always show greyed out with it")
-boxesBox = latest("readDialogueBoxes")
+local function noteShown()
+    for i = textStart, #texts do
+        if texts[i].content == "Needs Dialogue boxes (Transcribed text) enabled." and not texts[i].destroyed then return true end
+    end
+end
+assert(noteShown(), "the note says why")
 boxesBox.options.onChange(boxesBox, nil, "readDialogueBoxes", true)
 Reader.tick(0.1)
 replaceBox = modeMenu()
-assert(replaceBox.options.disabled == false and modeAt(replaceBox) == "window", "back as it was")
+assert(replaceBox.disabledNow == false and modeAt(replaceBox) == "window", "back as it was")
 assert(latest("activeWindowAlways").disabled == false, "always show free again")
--- Picking a mode: saved by name; the page made again (always show greyed out but in its own window).
+assert(not noteShown(), "the note gone")
+-- Picking a mode: saved by name (always show greyed out but in its own window).
 replaceBox.options.onChange(replaceBox, 2, nil, ui.SelectionChangeEvent.SELECTED)
 assert(Settings.values.dialogueMode == "reader", "picked: the reader")
+replaceBox.selected = 2 -- (as the player's pick shows it)
 Reader.tick(0.1)
 assert(latest("activeWindowAlways").disabled == true, "always show only with its own window")
 modeMenu().options.onChange(modeMenu(), 3, nil, ui.SelectionChangeEvent.SELECTED)
+modeMenu().selected = 3
 Reader.tick(0.1)
 assert(Settings.values.dialogueMode == "window" and latest("activeWindowAlways").disabled == false, "and back")
 Settings.values.dialogueMode = chosenMode
--- A dialogue box up: reading the boxes greyed out too, where it is.
-Reader.setReplaceLocked(true)
-assert(latest("readDialogueBoxes").disabled == true, "boxes greyed out during a dialogue")
-Reader.setReplaceLocked(false)
-assert(latest("readDialogueBoxes").disabled == false, "free after")
--- A dialogue box up: replace greyed out where it is (no rebuild), and made that way while it lasts; free after.
-replaceBox = modeMenu()
-assert(replaceBox.options.disabled == false, "free with no box up")
-Reader.setReplaceLocked(true)
-assert(replaceBox.disabledNow == true, "greyed out during a dialogue")
-require("src/ui/settings_page").sections.pending = true
+SettingsPage.refresh()
 Reader.tick(0.1)
-assert(modeMenu().options.disabled == true, "made again: still greyed out")
+-- A dialogue box up: reading the boxes and the menu greyed out where they are; free after.
+Reader.setReplaceLocked(true)
+Reader.tick(0.1)
+assert(latest("readDialogueBoxes").disabled == true and latest("readDialogueBoxes").items[1].selected == true,
+    "boxes greyed out during a dialogue, still ticked")
+assert(modeMenu().disabledNow == true, "the menu greyed out during a dialogue")
 Reader.setReplaceLocked(false)
-assert(modeMenu().disabledNow == false, "free once the dialogue is over")
+Reader.tick(0.1)
+assert(latest("readDialogueBoxes").disabled == false and modeMenu().disabledNow == false, "free after")
 -- Chatbox dialogue without the chat access permission (none here): greyed out and unticked (the setting kept),
 -- its "i" its description, then that the permission is needed and how to grant it.
 local function lastInfo(words)
     for i = #infoIcons, 1, -1 do
-        local tip = infoIcons[i].options and infoIcons[i].options.tooltip
-        if tip and tip.text:find(words, 1, true) then return tip.text end
+        local icon = infoIcons[i]
+        local tip = icon.tooltip or (icon.options and icon.options.tooltip)
+        if not icon.destroyed and tip and tip.text:find(words, 1, true) then return tip.text end
     end
 end
 local chatBox = latest("captureChatbox")
@@ -423,7 +435,7 @@ assert(tip and tip:find("scripted lines there%.<br>Requires the optional chat ac
 Reader.hasChatAccess = function() return true end -- (granted, as main.lua reports it)
 Reader.chatAccessChanged()
 Reader.tick(0.1)
-chatBox = latest("captureChatbox")
+assert(latest("captureChatbox") == chatBox, "the same checkbox")
 assert(chatBox.disabled == false and chatBox.items[1].selected == true, "free with the permission, ticked as chosen")
 tip = lastInfo("NPCs talking in the chatbox")
 assert(not tip:find("Requires", 1, true), "just its description: " .. tip)
@@ -432,33 +444,13 @@ chatBox.options.onChange(chatBox, nil, "captureChatbox", false)
 Reader.hasChatAccess = function() return false end -- (revoked)
 Reader.chatAccessChanged()
 Reader.tick(0.1)
-chatBox = latest("captureChatbox")
 assert(chatBox.disabled == true and chatBox.items[1].selected == false, "revoked: greyed out")
 Reader.hasChatAccess = function() return true end -- (granted, as main.lua reports it)
 Reader.chatAccessChanged()
 Reader.tick(0.1)
-chatBox = latest("captureChatbox")
 assert(chatBox.disabled == false and chatBox.items[1].selected == false and Settings.values.captureChatbox == false,
     "granted again: off, as it was chosen")
 Reader.hasChatAccess = function() return false end -- (revoked)
--- Made again: what PrettyUI laid out on the page destroyed and its layout started over (as PrettyUI does
--- for a page), and the number box's arrows (not in the layout) destroyed too.
-local settingsPage = pages[3]
-local old = { destroyed = false }
-old.Destroy = function(self)
-    assert(settingsPage._destroyingManagedFlow == true, "destroyed as PrettyUI does (not reflowed one by one)")
-    self.destroyed = true
-end
-settingsPage._managedFlowEntries = { { component = old } }
-settingsPage._flowLayout = { startY = 12, nextY = 900, row = {}, hasItems = true, minimumContentHeight = 0,
-    paddingLeft = 14, paddingRight = 14 }
-local heights = {}
-settingsPage.SetContentHeight = function(_, h) heights[#heights + 1] = h end
-header("Text").options.onToggle(header("Text"), true)
-Reader.tick(0.1)
-assert(old.destroyed, "the old controls destroyed")
-assert(settingsPage._flowLayout.nextY == 12 and settingsPage._flowLayout.row == nil, "the layout started over")
-assert(heights[1] == 0, "its height back to nothing first")
 -- The game's colours setting, saying which colours it means.
 local found = false
 for i = #checkboxes, 1, -1 do
@@ -468,26 +460,14 @@ for i = #checkboxes, 1, -1 do
     if found then break end
 end
 assert(found == "Keep the game's colours on specially coloured words", "its label: " .. tostring(found))
-local noted = false
-for _, icon in ipairs(infoIcons or {}) do
-    local tip = icon.options and icon.options.tooltip
-    if icon.sprite == "INFO" and tip and tip.text:find("displays in a unique colour", 1, true) then noted = true end
-end
-assert(noted, 'and what it means, in its "i"')
+assert(lastInfo("displays in a unique colour") ~= nil, 'and what it means, in its "i"')
 -- Unique NPC name colours: explained in an "i", not a note on the page.
-local npcInfo = false
-for _, icon in ipairs(infoIcons or {}) do
-    local tip = icon.options and icon.options.tooltip
-    if tip and tip.text:find("Derived from the NPC's name", 1, true) then npcInfo = true end
-end
-assert(npcInfo, "unique NPC colours: an i")
+assert(lastInfo("Derived from the NPC's name") ~= nil, "unique NPC colours: an i")
 for _, t in ipairs(texts) do
     assert(not (type(t.content) == "string" and t.content:find("Derived from the NPC's name", 1, true)), "not a note on the page")
 end
 -- Each NPC's name a unique colour (on by default): the accent colour is then only for headings and
--- book titles, and says so; turned off, it's for NPC names again.
-header("Text").options.onToggle(header("Text"), true)
-Reader.tick(0.1)
+-- book titles, and says so; turned off, it's for NPC names again, the same label re-wrapped in place.
 local function lastLabel(...)
     local wanted = { ... }
     for i = #texts, 1, -1 do
@@ -495,63 +475,66 @@ local function lastLabel(...)
     end
 end
 assert(lastLabel("Headings and book titles", "NPC names, headings, and book titles") == "Headings and book titles", "with unique colours")
-local npcBox
-for i = #checkboxes, 1, -1 do
-    for _, item in ipairs(checkboxes[i].items) do if item.value == "npcNameColours" then npcBox = checkboxes[i] npcName = item.text end end
-    if npcBox then break end
-end
-assert(npcName == "Give each NPC's name a unique colour", "its name: " .. tostring(npcName))
+local npcBox = latest("npcNameColours")
+assert(npcBox.items[1].text == "Give each NPC's name a unique colour", "its name: " .. tostring(npcBox.items[1].text))
+local textCount = #texts
+local refreshed = header("Text").refreshed or 0
 npcBox.options.onChange(npcBox, nil, "npcNameColours", false)
 Reader.tick(0.1)
 assert(lastLabel("Headings and book titles", "NPC names, headings, and book titles") == "NPC names, headings, and book titles", "turned off: NPC names again")
--- "Show chat heads during dialogue" off: the rest of the chat head settings hidden (they'd do nothing).
-before = #checkboxes + 1
-header("Chat heads").options.onToggle(header("Chat heads"), true)
-Reader.tick(0.1)
-assert(has("chatHeadsAlwaysNpc", before) and has("chatHeadsFollow", before), "with it on: all of them")
-local headsBox
-for i = #checkboxes, 1, -1 do
-    for _, item in ipairs(checkboxes[i].items) do
-        if item.value == "chatHeadPanels" then headsBox, headsName = checkboxes[i], item.text end
+assert(#texts == textCount, "relabelled in place, the page not made again")
+assert(header("Text").refreshed == refreshed + 1, "its category re-flowed once")
+-- "Show chat heads during dialogue" off: the rest of the chat head settings greyed out (they'd do nothing) and shown
+-- unticked, their settings kept; free again with it back on. Nothing made again, all in the same frame.
+local headsBox = latest("chatHeadPanels")
+assert(headsBox.items[1].text == "Show chat heads during dialogue", "its name: " .. tostring(headsBox.items[1].text))
+local alwaysBox, followBox = latest("chatHeadsAlwaysNpc"), latest("chatHeadsFollow")
+local function transparencyText()
+    for i = #texts, textStart, -1 do
+        if texts[i].content and texts[i].content:find("^Chat head panel transparency") then return texts[i] end
     end
-    if headsBox then break end
 end
-assert(headsName == "Show chat heads during dialogue", "its name: " .. tostring(headsName))
+local function transparencySlider()
+    for i = #sliders, 1, -1 do -- (the newest page's)
+        if sliders[i].options.max == 100 and sliders[i].options.step == 5 then return sliders[i] end
+    end
+end
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsFollow = true, true
+SettingsPage.refresh()
+assert(alwaysBox.disabled == false and alwaysBox.items[1].selected == true and followBox.disabled == false
+    and transparencySlider().disabled ~= true, "with it on: all free")
+made = #checkboxes
 headsBox.options.onChange(headsBox, nil, "chatHeadPanels", false)
-before = #checkboxes + 1
-Reader.tick(0.1)
-assert(has("chatHeadPanels", before), "the setting itself still there")
-assert(not has("chatHeadsAlwaysNpc", before) and not has("chatHeadsFollow", before),
-    "the rest hidden")
-headsBox = checkboxes[#checkboxes]
-for i = #checkboxes, before, -1 do
-    for _, item in ipairs(checkboxes[i].items) do if item.value == "chatHeadPanels" then headsBox = checkboxes[i] end end
-end
+assert(alwaysBox.disabled == true and alwaysBox.items[1].selected == false and Settings.values.chatHeadsAlwaysNpc,
+    "always show greyed out, unticked, kept (at once)")
+assert(followBox.disabled == true and followBox.items[1].selected == false and Settings.values.chatHeadsFollow,
+    "look towards the centre greyed out, unticked, kept")
+assert(transparencySlider().disabled == true and transparencyText().rgba == 0x8B8882FF, "transparency greyed out")
+assert(lastInfo("Shown even with nobody talking"):find("Only available while chat heads are shown", 1, true),
+    "its i says why")
 headsBox.options.onChange(headsBox, nil, "chatHeadPanels", true)
-before = #checkboxes + 1
-Reader.tick(0.1)
-assert(has("chatHeadsAlwaysNpc", before) and has("chatHeadsFollow", before), "back on: the rest back")
+assert(alwaysBox.disabled == false and alwaysBox.items[1].selected == true and followBox.items[1].selected == true
+    and transparencySlider().disabled == false and transparencyText().rgba == 0xE7D7B0FF, "back on: free again")
+assert(#checkboxes == made, "nothing made again")
 -- Native +: it shows the heads in its box, so the chat head panels are greyed out and unticked (the setting kept, the
--- rest hidden), their "i" saying why; and "Hide continue arrow" greyed out (it shows the game's own continue button).
+-- rest greyed out), their "i" saying why; and "Hide continue arrow" greyed out (it shows the game's own continue button).
 -- (picked from the menu, as the player does; the arrow hidden beforehand, to see it shown unticked meanwhile)
 Settings.values.hideContinueArrow = true
-local menu = ReaderStateEarly.settingsControls.replaceNative
+local menu = modeMenu()
 local nativeIndex
 for index, entry in ipairs(Settings.DIALOGUE_MODES) do if entry.mode == "nativePlus" then nativeIndex = index end end
 menu.options.onChange(menu, nativeIndex, nil, ui.SelectionChangeEvent.SELECTED)
+menu.selected = nativeIndex
 assert(Settings.values.dialogueMode == "nativePlus" and not Settings.chatHeadsOn(), "picked: chat head panels off")
-header("Interfaces").options.onToggle(header("Interfaces"), true)
-before = #checkboxes + 1
 Reader.tick(0.1)
--- The same mode picked again: nothing changes (the page isn't made again).
-local pending = require("src/ui/settings_page").sections
-ReaderStateEarly.settingsControls.replaceNative.options.onChange(ReaderStateEarly.settingsControls.replaceNative,
-    nativeIndex, nil, ui.SelectionChangeEvent.SELECTED)
-assert(pending.pending == false and Settings.values.dialogueMode == "nativePlus", "picked again: nothing")
-local nativeHeads = latest("chatHeadPanels")
-assert(nativeHeads.disabled == true and nativeHeads.items[1].selected == false and Settings.values.chatHeadPanels,
+-- The same mode picked again: nothing changes.
+made = #checkboxes
+modeMenu().options.onChange(modeMenu(), nativeIndex, nil, ui.SelectionChangeEvent.SELECTED)
+Reader.tick(0.1)
+assert(#checkboxes == made and Settings.values.dialogueMode == "nativePlus", "picked again: nothing")
+assert(headsBox.disabled == true and headsBox.items[1].selected == false and Settings.values.chatHeadPanels,
     "chat head panels greyed out, unticked, the setting kept")
-assert(not has("chatHeadsAlwaysNpc", before), "the rest hidden")
+assert(latest("chatHeadsAlwaysNpc").disabled == true, "the rest greyed out")
 assert(lastInfo("Native + dialogue box, which shows the chat heads") ~= nil, "its i says why")
 local hideArrow = latest("hideContinueArrow")
 assert(hideArrow.disabled == true and hideArrow.items[1].selected == false and Settings.values.hideContinueArrow,
@@ -559,17 +542,15 @@ assert(hideArrow.disabled == true and hideArrow.items[1].selected == false and S
 assert(lastInfo("Not used with Native +") ~= nil, "its i says why")
 -- Back to the custom dialogue box: both free again.
 Settings.values.dialogueMode = "window"
-require("src/ui/settings_page").sections.pending = true
+SettingsPage.refresh()
 Reader.tick(0.1)
-assert(latest("chatHeadPanels").disabled == false and latest("chatHeadPanels").items[1].selected == true,
-    "chat head panels free again")
-assert(latest("hideContinueArrow").disabled ~= true and latest("hideContinueArrow").items[1].selected == true,
-    "hide continue arrow free again, ticked as it was")
+assert(headsBox.disabled == false and headsBox.items[1].selected == true, "chat head panels free again")
+assert(hideArrow.disabled ~= true and hideArrow.items[1].selected == true, "hide continue arrow free again, ticked as it was")
 -- The game's own box: no arrow at all, so "Hide continue arrow" greyed out too, its "i" saying why.
 Settings.values.dialogueMode = "native"
-require("src/ui/settings_page").sections.pending = true
+SettingsPage.refresh()
 Reader.tick(0.1)
-assert(latest("hideContinueArrow").disabled == true and latest("hideContinueArrow").items[1].selected == false,
+assert(hideArrow.disabled == true and hideArrow.items[1].selected == false,
     "the game's own box: hide continue arrow greyed out, shown unticked")
 assert(lastInfo("the arrow beside the dialogue in progress"):find("Only available while the game's dialogue box", 1, true),
     "its i says it needs the game's box replaced")
@@ -582,70 +563,118 @@ local questInfo = lastInfo("Quest Helper highlights for your quest")
 assert(questInfo:find("Requires the Quest Helper plugin", 1, true)
     and questInfo:find("Only available while the game's dialogue box", 1, true), "its i says what it needs")
 Settings.values.dialogueMode = "window"
-require("src/ui/settings_page").sections.pending = true
+SettingsPage.refresh()
 Reader.tick(0.1)
-assert(latest("showQuestHelper").disabled ~= true and latest("showQuestHelper").items[1].selected == true,
+assert(questBox.disabled ~= true and questBox.items[1].selected == true,
     "Quest Helper highlights free again with the box replaced")
 Settings.values.hideContinueArrow = false
-header("Interfaces").options.onToggle(header("Interfaces"), false)
-Reader.tick(0.1)
--- Labels wrapped to the page's width (PrettyUI's checkbox rows are one line): each row as tall as its
--- label needs, the checkbox as tall as its rows. A font that wraps at 7 a character, 18 a line.
-CompMT.__index.SetHeight = function(self, h) self.height = h end
--- (the Settings page keeps the game's fonts once looked up: the measure is swapped on that font itself)
-local measuredFont = require("src/data/settings").gameFont("MUSEO_SANS_15PT_REGULAR").config
-local realMeasure = measuredFont.GetStringHeightAndLineCount
-measuredFont.GetStringHeightAndLineCount = function(_, text, width)
-    local lines = math.max(1, math.ceil(#text * 7 / width))
-    return lines * 18, lines
+-- Labels wrapped by PrettyUI as the page resizes (cut at 2 lines); a checkbox with an "i" stops short of it, and
+-- every "i" sits at its category's right edge (the category has no padding of its own: the page's 14 is around it),
+-- level with its setting's first line.
+local always, plain = latest("chatHeadsAlwaysNpc"), latest("centreNamesReader")
+assert(always.options.maxLines == 2 and plain.options.maxLines == 2, "labels may wrap onto a second line")
+assert(always.options.width == -28 and always.options.widthAnchor == 1.0, "stops short of its \"i\"")
+assert(plain.options.width == nil, "one with no \"i\" fills the page (PrettyUI's own width)")
+-- A colour's label fills the row after its swatch up to the "i"s, wrapping onto a second line at most.
+local searchLabel
+for i = #texts, 1, -1 do if texts[i].content == "Search matches" then searchLabel = texts[i] break end end
+assert(searchLabel ~= nil, "the search colour's label")
+local o = searchLabel.options
+assert(o.inline and o.widthAnchor == 1.0 and o.maxLines == 2 and o.width == -(o.x + 28),
+    "fills the row to the \"i\"s: " .. tostring(o.width) .. " from " .. tostring(o.x))
+for _, icon in ipairs(infoIcons) do
+    local io = icon.options
+    assert(io.x == -20 and io.xAnchor == 1.0 and io.inline == true, "at the right edge, on its row")
 end
--- PrettyUI's measure of a checkbox: its widest label and the box before it.
-PrettyUI.CheckboxButton = { getSize = function(items)
-    local widest = 0
-    for _, item in ipairs(items) do widest = math.max(widest, #item.text * 7 + 22) end
-    return widest
-end }
-settingsPage.contentWidth = 300 -- (narrow: 272 inside its padding)
-before = #checkboxes + 1
-header("Chat heads").options.onToggle(header("Chat heads"), true)
-header("Interfaces").options.onToggle(header("Interfaces"), false)
-Reader.tick(0.1)
-local always
-for i = #checkboxes, before, -1 do
-    if checkboxes[i].items[1].value == "chatHeadsAlwaysNpc" then always = checkboxes[i] end
-end
-assert(always ~= nil, "the always-show pair")
--- With its "i", as wide as fits beside it: 272 - 28 = 244; labels 222 wide.
-local first, second = always.items[1], always.items[2]
-local function lines(text) return math.max(1, math.ceil(#text * 7 / 222)) end
-assert(first.label.maxLines == 0, "may take several lines")
-assert(first.row.height == math.max(22, lines(first.text) * 18 + 2), "first row as tall as its label: " .. tostring(first.row.height))
-assert(second.row.y == first.row.height, "the next row below it")
-assert(always.options.height == first.row.height + second.row.height, "room left for both")
-assert(always.root.height == always.options.height, "and the checkbox that tall")
-assert(first.row.height > 22, "(it did wrap)")
--- The reader made wider: wrapped again once it stops changing.
-settingsPage.contentWidth = 2000
-before = #checkboxes + 1
+-- The reader resized: the page isn't made again (PrettyUI re-wraps it).
+local before = #checkboxes
 local reader
 for i = #windows, 1, -1 do if not windows[i].destroyed and windows[i].title == "Read Later" then reader = windows[i] break end end
-reader:SetSize(reader.root.width + 1, reader.root.height)
-Reader.tick(0.1)
-Reader.tick(0.1)
-assert(#checkboxes < before, "not while it's changing")
+-- Only the tab shown is drawn for the new width; the others once they're opened.
+local tabs = tabsMade[#tabsMade]
+local State = ReaderStateEarly
+local dialogueIndex
+for index, key in ipairs(State.tabKeys) do if key == "dialogue" then dialogueIndex = index end end
+tabs.onChange(nil, dialogueIndex)
 Reader.tick(0.3)
-local ReaderState = require("src/ui/reader_state")
-local wasTab = ReaderState.openTabKey
-ReaderState.openTabKey = "dialogue"
-Reader.tick(0.1)
-assert(#checkboxes < before, "not while another tab is shown")
-ReaderState.openTabKey = "settings" -- (its tab opened)
-Reader.tick(0.1)
-ReaderState.openTabKey = wasTab
-for i = #checkboxes, before, -1 do
-    if checkboxes[i].items[1].value == "chatHeadsAlwaysNpc" then always = checkboxes[i] end
+State.pending.books = false
+reader:SetSize(reader.root.width + 200, reader.root.height)
+assert(State.openTabKey == "dialogue" and State.pending.dialogue == true, "the tab shown drawn again")
+assert(State.pending.books == false and State.resizedHidden.books == true, "the Books tab not yet")
+Reader.tick(0.3)
+Reader.tick(0.3)
+assert(#checkboxes == before, "not made again")
+for index, key in ipairs(State.tabKeys) do if key == "books" then tabs.onChange(nil, index) end end
+assert(State.pending.books == true and State.resizedHidden.books == nil, "the Books tab drawn once opened")
+Reader.tick(0.3)
+-- "Options you can pick now": greyed out without the game's box replaced, its "i" saying so.
+local function pickerFor(title)
+    local picked
+    for _, c in ipairs(colourPickers or {}) do
+        if c.options.windowTitle == title then picked = c end
+    end
+    return picked
 end
-assert(always.items[1].row.height == 22, "one line again when wide: " .. tostring(always.items[1].row.height))
+local function labelFor(title)
+    for i = #texts, 1, -1 do if texts[i].content == title then return texts[i] end end
+end
+Settings.values.dialogueMode, Settings.values.gameFullScreenDialogue = "window", false
+SettingsPage.refresh()
+Reader.tick(0.1)
+assert(pickerFor("Options you can pick now").disabled ~= true, "with replace on: can be picked")
+assert(labelFor("Options you can pick now").rgba == 0xE7D7B0FF, "its label PrettyUI's colour")
+Settings.values.dialogueMode = "native"
+SettingsPage.refresh()
+Reader.tick(0.1)
+assert(pickerFor("Options you can pick now").disabled == true, "with replace off: greyed out")
+assert(labelFor("Options you can pick now").rgba == 0x8B8882FF, "its label greyed in place")
+assert(lastInfo("The options in the dialogue you can click"):find("Only available while the game's dialogue box is replaced", 1, true),
+    "its i says it needs the game's box replaced")
+-- With the game's box not replaced, everything that only colours what stands in for it is greyed out too (it has no
+-- effect): the current dialogue's text and background colours, and the game's background picture (shown unticked).
+local function backgroundPicker() return pickerFor("Dialogue box background") end
+Settings.values.gameBackground = true
+SettingsPage.refresh()
+Reader.tick(0.1)
+assert(pickerFor("Current Dialogue text color").disabled == true and backgroundPicker().disabled == true,
+    "the current dialogue's colours greyed out")
+assert(latest("gameBackground").disabled == true and latest("gameBackground").items[1].selected == false
+    and Settings.values.gameBackground == true, "the game's picture greyed out, shown unticked, the setting kept")
+Settings.values.gameBackground = false
+Settings.values.dialogueMode = "window"
+SettingsPage.refresh()
+Reader.tick(0.1)
+assert(pickerFor("Current Dialogue text color").disabled ~= true and latest("gameBackground").disabled ~= true,
+    "the box replaced: free again")
+-- "Use the game's dialogue background": right after the background colour, greying it out when ticked.
+local useGame = latest("gameBackground")
+assert(useGame ~= nil and useGame.items[1].selected == false, "the checkbox, off")
+assert(backgroundPicker().disabled ~= true, "the colour can be picked")
+useGame.options.onChange(useGame, nil, "gameBackground", true)
+assert(Settings.values.gameBackground == true, "saved")
+Reader.tick(0.1)
+assert(backgroundPicker().disabled == true, "the colour greyed out with the game's picture")
+useGame.options.onChange(useGame, nil, "gameBackground", false)
+Reader.tick(0.1)
+assert(backgroundPicker().disabled ~= true, "free again")
+-- "Old conversations to keep": applied only once the field is done with (Enter or focus lost), not while typing;
+-- past 200 pulled back to 200; Escape puts the saved number back.
+local keepField
+for i = #textFields, 1, -1 do
+    if textFields[i].options.filterMode ~= nil then keepField = textFields[i] break end
+end
+assert(keepField, "the number field made")
+local was = Settings.values.conversationsKept
+keepField.options.onChange(keepField, "CONTENT_CHANGE", "1")
+assert(Settings.values.conversationsKept == was, "typing: nothing applied yet")
+keepField.options.onChange(keepField, "SUBMIT_ON_FOCUS_LOSS", "15")
+assert(Settings.values.conversationsKept == 15, "clicked away: applied")
+keepField.options.onChange(keepField, "CONTENT_CHANGE", "999")
+assert(keepField.text == "200" and Settings.values.conversationsKept == 15, "past 200: shown as 200, not applied")
+keepField.options.onChange(keepField, "SUBMIT_ON_ESCAPE", "200")
+assert(keepField.text == "15" and Settings.values.conversationsKept == 15, "Escape: the saved number back")
+keepField.options.onChange(keepField, "SUBMIT", "200")
+assert(Settings.values.conversationsKept == 200, "Enter: applied")
 -- "Restore default settings": asked first, as clearing the history is; then every setting back to its
 -- default.
 local restore
@@ -665,80 +694,4 @@ if clear then
 end
 asked.onConfirm()
 assert(Settings.values.size == 20, "restored once confirmed")
--- "Options you can pick now": greyed out without "replace native dialogue UI", its "i" saying so.
-local function optionPicker()
-    local found
-    for _, c in ipairs(colourPickers or {}) do
-        if c.options.windowTitle == "Options you can pick now" then found = c end
-    end
-    return found
-end
-Settings.values.dialogueMode, Settings.values.gameFullScreenDialogue = "window", false
-header("Text").options.onToggle(header("Text"), true)
-Reader.tick(0.1)
-assert(optionPicker() and optionPicker().options.disabled ~= true, "with replace on: can be picked")
-Settings.values.dialogueMode = "native"
-header("Text").options.onToggle(header("Text"), false)
-Reader.tick(0.1)
-header("Text").options.onToggle(header("Text"), true)
-Reader.tick(0.1)
-assert(optionPicker().options.disabled == true, "with replace off: greyed out")
-local said = false
-for _, icon in ipairs(infoIcons) do
-    local tip = icon.options and icon.options.tooltip
-    if tip and tip.text:find("Only available while the game's dialogue box is replaced", 1, true) then said = true end
-end
-assert(said, "its i says it needs the game's box replaced")
--- With the game's box not replaced, everything that only colours what stands in for it is greyed out too (it has no
--- effect): the current dialogue's text and background colours, and the game's background picture (shown unticked).
-local function pickerFor(title)
-    local found
-    for _, c in ipairs(colourPickers or {}) do
-        if c.options.windowTitle == title then found = c end
-    end
-    return found
-end
-local function backgroundPicker() return pickerFor("Dialogue box background") end
-Settings.values.gameBackground = true
-require("src/ui/settings_page").sections.pending = true
-Reader.tick(0.1)
-assert(pickerFor("Current Dialogue text color").options.disabled == true and backgroundPicker().options.disabled == true,
-    "the current dialogue's colours greyed out")
-assert(latest("gameBackground").disabled == true and latest("gameBackground").items[1].selected == false
-    and Settings.values.gameBackground == true, "the game's picture greyed out, shown unticked, the setting kept")
-Settings.values.gameBackground = false
-Settings.values.dialogueMode = "window"
-require("src/ui/settings_page").sections.pending = true
-Reader.tick(0.1)
-assert(pickerFor("Current Dialogue text color").options.disabled ~= true and latest("gameBackground").disabled ~= true,
-    "the box replaced: free again")
--- "Use the game's dialogue background": right after the background colour, greying it out when ticked.
-local useGame = latest("gameBackground")
-assert(useGame ~= nil and useGame.items[1].selected == false, "the checkbox, off")
-assert(backgroundPicker().options.disabled ~= true, "the colour can be picked")
-useGame.options.onChange(useGame, nil, "gameBackground", true)
-assert(Settings.values.gameBackground == true, "saved")
-Reader.tick(0.1)
-assert(backgroundPicker().options.disabled == true, "the colour greyed out with the game's picture")
-latest("gameBackground").options.onChange(latest("gameBackground"), nil, "gameBackground", false)
-Reader.tick(0.1)
-assert(backgroundPicker().options.disabled ~= true, "free again")
--- "Old conversations to keep": applied only once the field is done with (Enter or focus lost), not while typing;
--- past 200 pulled back to 200; Escape puts the saved number back.
-local keepField
-for i = #textFields, 1, -1 do
-    if textFields[i].options.filterMode ~= nil then keepField = textFields[i] break end
-end
-assert(keepField, "the number field made")
-local was = Settings.values.conversationsKept
-keepField.options.onChange(keepField, "CONTENT_CHANGE", "1")
-assert(Settings.values.conversationsKept == was, "typing: nothing applied yet")
-keepField.options.onChange(keepField, "SUBMIT_ON_FOCUS_LOSS", "15")
-assert(Settings.values.conversationsKept == 15, "clicked away: applied")
-keepField.options.onChange(keepField, "CONTENT_CHANGE", "999")
-assert(keepField.text == "200" and Settings.values.conversationsKept == 15, "past 200: shown as 200, not applied")
-keepField.options.onChange(keepField, "SUBMIT_ON_ESCAPE", "200")
-assert(keepField.text == "15" and Settings.values.conversationsKept == 15, "Escape: the saved number back")
-keepField.options.onChange(keepField, "SUBMIT", "200")
-assert(Settings.values.conversationsKept == 200, "Enter: applied")
 print("ok")

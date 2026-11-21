@@ -16,6 +16,9 @@ Flow.__index = Flow
 -- most, gap in from the box's edge, space clear of the panel's top and bottom.
 Flow.ARROW = { ratio = 0.4, gap = 10, lines = 5, space = 8 }
 
+-- Titles and names (speakers, conversation and book titles) are cut short after this many lines.
+Flow.TITLE_LINES = 2
+
 -- The continue arrow's width for a height.
 function Flow.arrowWidth(height)
     return math.max(8, math.floor(height * Flow.ARROW.ratio))
@@ -23,11 +26,11 @@ end
 
 -- A flow on a page, from y = top. flow.background: the colour behind its text (0xRRGGBBAA), or nil for
 -- the window's own, which is dark.
--- fitScrollbar: the right margin matches the left one, with room for the scrollbar only while it shows
--- (Finish says when the page has to be laid out again for it). Otherwise the scrollbar's room is always kept.
-function Flow.new(page, top, fitScrollbar)
+-- scrollbarMargin: the right margin is just the scrollbar's room, which it takes when it shows. Otherwise the
+-- scrollbar's room is kept beside a margin as wide as the left one.
+function Flow.new(page, top, scrollbarMargin)
     return setmetatable({ page = page, top = top, components = {}, panels = {}, y = 0, background = nil,
-        fitScrollbar = fitScrollbar == true, scrollbar = false, narrow = 0, renders = 0,
+        scrollbarMargin = scrollbarMargin == true, narrow = 0,
         floating = setmetatable({}, { __mode = "k" }) }, Flow)
 end
 
@@ -54,7 +57,6 @@ end
 -- Destroys every component, newest first (so a tooltip goes before the component it is attached to), but those
 -- in keep ({ component -> true }, or nil): kept for the caller to place again.
 function Flow:Clear(keep)
-    self.renders = self.renders + 1 -- (drawn again: what's laid under it may have moved)
     for index = #self.components, 1, -1 do
         local component = self.components[index]
         if not (keep and keep[component]) then component:Destroy() end
@@ -258,16 +260,13 @@ end
 
 -- The width text can take on the page (its scrollbar's room and margins left out), less narrow: how far
 -- the panel being drawn is kept in from the right.
--- With fitScrollbar, a scrollbar showing takes the place of the right margin (it's wider than the margin, so the
--- panels come in only by the difference and a small gap), so the room on the right widens as little as it can.
-local SCROLLBAR_GAP = 4 -- between the panels and a scrollbar beside them (PrettyUI keeps 2 more)
+-- The width doesn't depend on whether the scrollbar shows, so a page is laid out once.
 function Flow:Width()
     local width = self.page.root.width
     if width <= 0 then -- (not laid out yet)
         width = 400
     end
-    local right = SCROLLBAR_RESERVE + PAD
-    if self.fitScrollbar then right = self.scrollbar and SCROLLBAR_WIDTH + SCROLLBAR_GAP or PAD end
+    local right = self.scrollbarMargin and SCROLLBAR_WIDTH or SCROLLBAR_RESERVE + PAD
     return math.max(60, width - PAD - right - self.narrow)
 end
 
@@ -366,17 +365,9 @@ function Flow:Tooltip(target, text)
     return tooltip
 end
 
--- Returns true when the page has to be laid out again: with fitScrollbar, its scrollbar comes or goes with
--- this content, and the lines were wrapped to the width without it (or with it). It settles on the second
--- pass, as a scrollbar only makes the lines taller.
+-- The page's content made as tall as what was laid out.
 function Flow:Finish()
-    local height = self.top + self.y + PAD
-    self.page:SetContentHeight(height)
-    if not self.fitScrollbar then return false end
-    local scrollbar = height > State.viewArea(self.page).height
-    if scrollbar == self.scrollbar then return false end
-    self.scrollbar = scrollbar
-    return true
+    self.page:SetContentHeight(self.top + self.y + PAD)
 end
 
 -- Whether a page's view is at its top, and at its bottom (within a few units).

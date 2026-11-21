@@ -61,11 +61,11 @@ local covered = "unset"
 local placed = 0
 package.loaded["src/game/option_buttons"] = {
     -- (as if capture read the box every frame: the game's box laid under the window every frame)
-    boxRevision = function() TEST_POLLS = (TEST_POLLS or 0) + 1 return TEST_POLLS end,
     continueShowing = function() return CONTINUE_SHOWING == true end,
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
     liveInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
+    optionsOpen = function() return false end,
     placeAll = function() placed = placed + 1 return true end,
     placeContinue = function(rect) continueRect = rect return false end,
     cover = function(bounds) covered = bounds end,
@@ -147,11 +147,16 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
 
 local Settings = require("src/data/settings")
 Settings.load()
+Settings.values.gameBackground = false -- (the colour behind the dialogue, as these checks start from)
 Settings.values.size, Settings.values.nameSize = 16, 16 -- (written when both defaulted to 16)
 Settings.values.npcNameColours = false -- (written when this defaulted to off)
 local History = require("src/data/history")
 History.load("x")
 local Reader = require("src/ui/reader")
+do -- a frame as main.lua's Draw runs it: what was put off (Later) first
+    local Later, readerTick = require("src/later"), Reader.tick
+    Reader.tick = function(dt, ...) Later.tick(dt) return readerTick(dt, ...) end
+end
 -- (the Dialogue tab's title colour, from its locals)
 local DialogueTab = require("src/ui/dialogue_tab")
 local titleColourOf = require("tests/locals")(DialogueTab, "titleColour")
@@ -189,8 +194,11 @@ History.addLine({ role = "choice", speaker = "", text = "Are you sure?", options
 box = 1184
 tick(0.3)
 local w = windows[1]
-assert(w ~= nil and w.title == "Zezima", "titled with who is speaking (an options box: the player): " .. tostring(w.title))
-assert(w.titleText.rgba == Settings.values.playerColour, "the player's name colour in the title")
+-- An options box: titled with its question (as the game's is), not the player's name; the question not repeated in
+-- the text, only the options there.
+assert(w ~= nil and w.title == "Are you sure?", "titled with the question: " .. tostring(w.title))
+assert(w.titleText.rgba == Settings.values.messageColour, "in the game message and narration colour")
+assert(not texts(w):find("Are you sure?", 1, true) and texts(w):find("Hi.", 1, true), "only the options: " .. texts(w))
 assert(w.options.hideCloseButton == true, "no close button")
 -- A generic prompt ("What would you like to say?") heads the options instead of the player's name (the
 -- window's title here), not a line of the text; once an option is picked it isn't shown at all.
@@ -356,7 +364,7 @@ assert(bands.middle.layer.hidden == false and bands.middle.layer.y == 16 and ban
 -- Its rows from the artwork's middle, stretched: 2 rows to 12 high is a 192-high copy, centred.
 assert(bands.middle.sprites[1].height == 192 and bands.middle.sprites[1].y == -90, "the middle rows stretched: "
     .. bands.middle.sprites[1].height .. " at " .. bands.middle.sprites[1].y)
-assert(w.titleText.maxLines == 0, "the title may wrap")
+assert(w.titleText.maxLines == 2, "the title may wrap onto a second line")
 assert(bands.middle.sprites[3].isTiling == false and bands.top.sprites[3].isTiling == true, "the tiled piece stretched in the middle band only")
 assert(w._scroll.root.y == 44 and w.background.y == 44 and w.leftBorder.y == 44, "everything below it moved down")
 for _, c in ipairs(w.root.children) do
@@ -406,11 +414,13 @@ Settings.set("hideContinueArrow", false)
 w.root.width = widthWas w:_SyncOverlays(false)
 Reader.dialogueChanged()
 tick(0.3)
--- Made taller: all of it.
+-- Made taller: still no more than two lines of it, cut short.
+local twoLines = w.title
 w.root.height = 300 w:_SyncOverlays(false)
 Reader.dialogueChanged()
 tick(0.3)
-assert(w.title == longName, "all of it with room: " .. tostring(w.title))
+assert(w.title:sub(-3) == "..." and longName:find(w.title:sub(1, -4), 1, true) == 1, "cut at two lines: " .. tostring(w.title))
+assert(#w.title >= #twoLines, "at least as much as before: " .. tostring(w.title))
 w.root.height = 200 w:_SyncOverlays(false)
 History.addLine({ role = "npc", speaker = "Grand Exchange Tutor of the Western Kingdoms", text = "Welcome." }, false)
 Reader.dialogueChanged()
@@ -717,14 +727,13 @@ assert(type(continueRect) == "table" and continueRect.width == 80 and continueRe
 for _, c in ipairs(w.content.children) do assert(not (c.isCanvas and not c.destroyed), "no continue arrow") end
 -- The mouse over the game's continue button laid under it: lit as the game's is, and back off.
 local OptionButtons = require("src/game/option_buttons")
-assert(OptionButtons.onContinueHover ~= nil, "told of the mouse over the game's continue button")
-OptionButtons.onContinueHover(true)
+OptionButtons.onHover("continue", true)
 assert(continueSprite.spriteID == 18636, "lit with the mouse over it")
-OptionButtons.onContinuePress(true)
+OptionButtons.onPress("continue", true)
 assert(continueSprite.spriteID == 18637, "pressed")
-OptionButtons.onContinuePress(false)
+OptionButtons.onPress("continue", false)
 assert(continueSprite.spriteID == 18636, "let go: lit (the mouse still on it)")
-OptionButtons.onContinueHover(false)
+OptionButtons.onHover("continue", false)
 assert(continueSprite.spriteID == 18635, "back off")
 CONTINUE_SHOWING = false
 Reader.dialogueChanged()
@@ -799,6 +808,7 @@ local realHighlights = QuestHelperModule.highlights
 local optionButtonsStub = package.loaded["src/game/option_buttons"]
 local quest = { [2] = 0xFFD70080 }
 optionButtonsStub.liveInterface = function() return 1188 end
+optionButtonsStub.optionsOpen = function() return true end
 QuestHelperModule.highlights = function(interfaceID) return interfaceID == 1188 and quest or nil end
 tick(0.05)
 live = State.active.flow.liveOptions

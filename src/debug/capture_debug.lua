@@ -7,6 +7,37 @@ function CaptureDebug.log(message)
     print("[read_later] " .. message)
 end
 
+-- The game's interface names that look like documents': holding one of these words and none of the excluded ones
+-- (DOCSCAN, to bring src/data/document_windows.lua up to date after a game update). A name taken off that list on
+-- purpose goes in DOCUMENT_EXCLUDE, so it isn't reported again.
+local DOCUMENT_WORDS = { "BOOK", "SCROLL", "PARCHMENT", "LETTER", "JOURNAL", "DIARY", "TOME" }
+-- (ARCH_JOURNAL, the archaeology journal, and FMC_JOURNAL_..., are game menus rather than books)
+local DOCUMENT_EXCLUDE = { "ABILITY_BOOK", "SPELLBOOK", "TOPLEVEL", "DROPDOWN", "TOOLTIP", "BOOKCASE", "SCROLLBAR",
+    "ARCH_JOURNAL", "FMC_JOURNAL" }
+
+local function containsAny(name, words)
+    for _, word in ipairs(words) do
+        if name:find(word, 1, true) then return true end
+    end
+    return false
+end
+
+-- Those not watched (watched: name -> true), as "NAME (id)", sorted. (The game's id table is the boundary: iterating
+-- id.Interface yields number -> name, though indexing it by name gives the number.)
+function CaptureDebug.unlistedDocuments(watched)
+    local found = {}
+    pcall(function()
+        for interfaceID, name in pairs(id.Interface) do
+            name = tostring(name)
+            if not watched[name] and containsAny(name, DOCUMENT_WORDS) and not containsAny(name, DOCUMENT_EXCLUDE) then
+                found[#found + 1] = name .. " (" .. tostring(interfaceID) .. ")"
+            end
+        end
+    end)
+    table.sort(found)
+    return found
+end
+
 -- Where each label of a layout not yet verified sits, once per distinct view, to pin the layout down.
 local layouts = {} -- interfaceID -> signature last logged
 function CaptureDebug.layout(spec, labels)

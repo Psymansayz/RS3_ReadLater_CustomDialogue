@@ -7,7 +7,8 @@ local function event() return {
 } end
 Event = setmetatable({}, { __index = function(t, k) local e = event() rawset(t, k, e) return e end })
 PersistentDB = { Delete = function() end, GetStructuredData = function() return nil end, SetStructuredData = function() end }
--- The probe's scan of the interface names counted: done when it's first used, not at install.
+-- The interface names' scans counted: one at install, for document windows missing from the list (DOCSCAN); the
+-- probe's when it's first used.
 local scans = 0
 id = { Interface = setmetatable({}, { __pairs = function(t) scans = scans + 1 return next, t, nil end }), Font = {},
     Component = {}, Sprite = {} }
@@ -19,7 +20,8 @@ local printed = {}
 local realPrint = print
 print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
 
-local modules = { Capture = { documentNames = function() return { "BOOK_BIG (960)" } end }, OptionButtons = {},
+local modules = { Capture = {}, Chatbox = {}, Documents = { names = function() return { "BOOK_BIG (960)" } end },
+    OptionButtons = {},
     ChatHeads = { cameras = { npc = { yaw = 30, pitch = 10, size = 0.5, shift = -200, height = 100 },
         player = { yaw = 23, pitch = 5, size = 0.65, shift = 250, height = 200 } }, refreshCameras = function() end },
     Reader = {}, PrettyUI = {}, WindowStyle = {} }
@@ -34,7 +36,7 @@ assert(type(modules.OptionButtons.debug.log) == "function" and modules.OptionBut
 assert(type(modules.ChatHeads.debug.log) == "function", "the chat heads' log")
 assert(type(modules.Reader.debug.log) == "function" and type(modules.Reader.debug.settings) == "function", "the reader's hooks")
 assert(next(subscribed) == nil, "no events subscribed until the probe watches")
-assert(scans == 0, "the interface names not scanned at install")
+assert(scans == 1, "the interface names scanned once at install, for unlisted documents")
 assert(printed[1] and printed[1]:find("watching for documents in: BOOK_BIG (960)", 1, true), "the documents watched, logged")
 
 -- The debug settings: the probe's buttons, and the camera sliders changing the chat heads' cameras.
@@ -63,9 +65,9 @@ local Probe = require("src/debug/probe")
 print = function() end
 Probe.watch(true)
 assert(subscribed["read_later_probe"], "watching: subscribed")
-assert(scans == 1, "the interface names scanned when the probe first watches")
+assert(scans == 2, "the interface names scanned when the probe first watches")
 Probe.watch(true)
-assert(scans == 1, "and only once")
+assert(scans == 2, "and only once")
 Probe.watch(false)
 assert(unsubscribed["read_later_probe"], "stopped: unsubscribed")
 print = realPrint

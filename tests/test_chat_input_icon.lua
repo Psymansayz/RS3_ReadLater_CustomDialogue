@@ -20,26 +20,29 @@ id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BU
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
+local Chatbox = require("src/game/chatbox")
+local Documents = require("src/game/documents")
+local function poll() C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 local saved = false
-C.chatIconKnown = function() return saved end
-C.onChatIconSeen = function() saved = true end
+Chatbox.chatIconKnown = function() return saved end
+Chatbox.onChatIconSeen = function() saved = true end
 local chat = {}
-C.onChatLine = function(line, group) chat[#chat + 1] = line return group or {} end
+Chatbox.onChatLine = function(line, group) chat[#chat + 1] = line return group or {} end
 local function say(text, filtered)
-    C.onChatMessage({ chatType = 2, chatMessage = text, senderNameSimple = me, senderNameUnfiltered = me,
+    Chatbox.onChatMessage({ chatType = 2, chatMessage = text, senderNameSimple = me, senderNameUnfiltered = me,
         senderNameFiltered = filtered })
 end
 
 -- Not loaded yet: nothing known, tried again on the next tick.
-C.poll()
+poll()
 assert(not saved, "no input line yet")
 -- Loaded, but not showing the name yet: read again on the next tick.
 inputText = ""
-C.poll()
+poll()
 assert(not saved, "a blank input line")
 -- The input line with an icon before the name (seen in game): known at once, before anything is sent.
 inputText = "<img=11>Psyman Plays <col=fadc02>the Totally Quackers</col><img=3>:"
-C.poll()
+poll()
 assert(saved, "the icon in the chat input: known")
 -- So an icon-less line of theirs is scripted, taken even with no scene or dialogue going.
 say("Well, I never.", "Psyman Plays <col=fadc02>the Totally Quackers</col>")
@@ -53,33 +56,33 @@ assert(#chat == 2, "an image after the name: still scripted")
 
 -- "Restore default settings" forgets it: the input line read again on the next tick (still showing the icon here).
 saved = false
-C.forgetChatIcon()
-C.poll()
+Chatbox.forgetChatIcon()
+poll()
 assert(saved, "read again after being forgotten")
 
 -- Once read, the input line isn't read again for this character.
 local reads = 0
 local get = ui.Interfaces.GetComponent
 ui.Interfaces.GetComponent = function(self, i, s) if i == INPUT then reads = reads + 1 end return get(self, i, s) end
-C.poll()
-C.poll()
+poll()
+poll()
 assert(reads == 0, "read once only")
 ui.Interfaces.GetComponent = get
 -- Leaving the game forgets it for this session (the saved flag stays: chatIconKnown).
-C.forgetCharacter()
+C.forgetCharacter() Chatbox.forget()
 saved = false
-C.poll()
+poll()
 assert(saved, "read again after logging back in")
 
 -- Another character, whose input line shows only the image every account has (after the name): not known for them.
 require("src/game/player").forget() -- (as main.lua does when the character changes)
-package.loaded["src/game/capture"] = nil
-C = require("src/game/capture")
+package.loaded["src/game/capture"], package.loaded["src/game/chatbox"] = nil, nil
+C, Chatbox = require("src/game/capture"), require("src/game/chatbox")
 saved = false
-C.chatIconKnown = function() return saved end
-C.onChatIconSeen = function() saved = true end
+Chatbox.chatIconKnown = function() return saved end
+Chatbox.onChatIconSeen = function() saved = true end
 me = "Magelady1000"
 inputText = "Magelady1000<img=3>:"
-C.poll()
+poll()
 assert(not saved, "no icon before the name: not known")
 print("ok")

@@ -3,6 +3,7 @@
 local History = require("src/data/history")
 local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
+local Flow = require("src/ui/flow")
 local State = require("src/ui/reader_state")
 local Reader = State.Reader
 local ICON_SIZE = State.ICON_SIZE
@@ -185,7 +186,8 @@ local function layOut(flow, book, blank, shownKey, query)
             { font = body, colour = State.dimmed(values.textColour) })
     else
         flow:Add(State.highlight(TextClean.escape(book.title), query),
-            { font = headingFont, colour = values.accentColour, align = ui.AlignMode.CENTRE })
+            { font = headingFont, colour = values.accentColour, align = ui.AlignMode.CENTRE,
+                maxLines = Flow.TITLE_LINES })
         -- Each page whose next page can still be read: an arrow just after it (as many as there are), its hover
         -- saying how to get the rest.
         local incomplete = SPRITES.expanded ~= nil and incompletePages(book) or {}
@@ -199,6 +201,7 @@ local function layOut(flow, book, blank, shownKey, query)
                 end
                 flow:Add(State.highlight(TextClean.escape(book.partFormat:format(page.part)), query), {
                     font = headingFont, colour = values.accentColour, gap = sectionGap, align = ui.AlignMode.CENTRE,
+                    maxLines = Flow.TITLE_LINES,
                 })
                 part, previous = page.part, nil
             end
@@ -294,12 +297,10 @@ local function renderBooks()
         flow.shownBook = shownKey
         flow.follow = { position = shownKey ~= nil and places[shownKey] or 0 }
     end
-    -- Laid out, and again if that made a scrollbar come or go (the search, labels and order above don't change).
-    repeat
-        flow:Clear()
-        layOut(flow, book, blank, shownKey, query)
-    until not flow:Finish()
-    -- The dropdown, once the page has settled (not again on the pass laid out again for the scrollbar).
+    flow:Clear()
+    layOut(flow, book, blank, shownKey, query)
+    flow:Finish()
+    -- The dropdown.
     local combo = State.bookCombo -- (made with the flow, buildTab)
     -- (its list given again only when it changed: PrettyUI makes the whole list again each time)
     local parts = { tostring(selectedID) }

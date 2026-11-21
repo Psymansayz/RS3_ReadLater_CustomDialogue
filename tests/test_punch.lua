@@ -17,45 +17,48 @@ id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BU
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
-C.chatIconKnown = function() return false end -- (main.lua always sets it)
+local Chatbox = require("src/game/chatbox")
+local Documents = require("src/game/documents")
+local function poll() C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+Chatbox.chatIconKnown = function() return false end -- (main.lua always sets it)
 local dialogue, chat, groups = {}, {}, {}
 C.onLine = function(line, startNew) dialogue[#dialogue + 1] = { line = line, startNew = startNew } end
-C.onChatLine = function(line, group)
+Chatbox.onChatLine = function(line, group)
   chat[#chat + 1] = line
   local conv = group or { n = #groups + 1 }
   if not group then groups[#groups + 1] = conv end
   return conv
 end
-local function msg(text, t) C.onChatMessage({ chatType = t or 2, chatMessage = text, senderNameSimple = t and "" or me,
+local function msg(text, t) Chatbox.onChatMessage({ chatType = t or 2, chatMessage = text, senderNameSimple = t and "" or me,
   senderNameUnfiltered = me, senderNameFiltered = "Hardcore Ironwoman " .. me }) end
 -- No icon known (the account may have none): a line of the player's can't be told from typed chat, so it's only taken
 -- inside a scene an NPC started. Just after a dialogue, before any NPC chat: not taken, and no scene started.
-interfaces[1184] = { [4] = label("Snotgut", 0), [10] = label("You play Punch The Hungry Sheeps?", 20) }; C.poll()
-interfaces = {}; C.poll()
+interfaces[1184] = { [4] = label("Snotgut", 0), [10] = label("You play Punch The Hungry Sheeps?", 20) }; poll()
+interfaces = {}; poll()
 C.dialogueShowing = false
 local boxLines = #dialogue
 msg("Puuuunch!")
-assert(#dialogue == boxLines and #chat == 0 and C.chatConversation() == nil, "no scene yet: not taken")
+assert(#dialogue == boxLines and #chat == 0 and Chatbox.conversation() == nil, "no scene yet: not taken")
 -- An NPC's line starts the scene; the player's next line joins it.
 msg("Snotgut: Snotgut hungry.", 0)
-assert(#chat == 1 and #groups == 1 and C.chatConversation() == groups[1], "the NPC starts a scene")
+assert(#chat == 1 and #groups == 1 and Chatbox.conversation() == groups[1], "the NPC starts a scene")
 msg("Puuuunch!")
 assert(#chat == 2 and #groups == 1 and chat[2].text == "Puuuunch!", "the player joins it")
 -- Long after, with no scene and no icon known: can't tell it from typed chat, so not taken.
-for _ = 1, 60 do C.poll() end -- (past the scene's 50 quiet ticks)
+for _ = 1, 60 do poll() end -- (past the scene's 50 quiet ticks)
 msg("hello")
 assert(#chat == 2, "not taken")
 -- A later session: the saved flag says typed chat has an icon, so the first icon-less line counts.
 local saved = false
-C.chatIconKnown = function() return saved end
-C.onChatIconSeen = function() saved = true end
-C.onChatMessage({ chatType = 2, chatMessage = "typed", senderNameSimple = me, senderNameUnfiltered = me,
+Chatbox.chatIconKnown = function() return saved end
+Chatbox.onChatIconSeen = function() saved = true end
+Chatbox.onChatMessage({ chatType = 2, chatMessage = "typed", senderNameSimple = me, senderNameUnfiltered = me,
   senderNameFiltered = "<sprite=1234,0> Hardcore Ironwoman " .. me })
 assert(saved and #chat == 2, "typed chat: flag saved, line not taken")
-package.loaded["src/game/capture"] = nil
-C = require("src/game/capture")
-C.chatIconKnown = function() return saved end
-C.onChatLine = function(line, group) chat[#chat + 1] = line return group or {} end
+package.loaded["src/game/capture"], package.loaded["src/game/chatbox"] = nil, nil
+C, Chatbox = require("src/game/capture"), require("src/game/chatbox")
+Chatbox.chatIconKnown = function() return saved end
+Chatbox.onChatLine = function(line, group) chat[#chat + 1] = line return group or {} end
 msg("Puuuunch!")
 assert(#chat == 3, "known scripted from the saved flag")
 print("ok")

@@ -12,14 +12,22 @@ function Debug.log(message)
     print("[read_later] " .. message)
 end
 
--- modules: { Capture, OptionButtons, ChatHeads, Reader, PrettyUI }
+-- modules: { Capture, Chatbox, Documents, OptionButtons, ChatHeads, Reader, PrettyUI }
 function Debug.install(modules)
-    modules.Capture.debug = require("src/debug/capture_debug")
+    local captureDebug = require("src/debug/capture_debug")
+    modules.Capture.debug, modules.Chatbox.debug, modules.Documents.debug = captureDebug, captureDebug, captureDebug
     modules.OptionButtons.debug = require("src/debug/option_buttons_debug")
     modules.ChatHeads.debug = { log = function(message) Debug.log("chat heads: " .. message) end }
     modules.Reader.debug = require("src/debug/reader_debug").new(modules.PrettyUI, modules.ChatHeads, Probe)
-    local documentNames = modules.Capture.documentNames()
+    local documentNames = modules.Documents.names()
     Debug.log("watching for documents in: " .. table.concat(documentNames, ", "))
+    local watched = {}
+    for _, entry in ipairs(documentNames) do watched[entry:match("^%S+")] = true end
+    local unlisted = captureDebug.unlistedDocuments(watched)
+    if #unlisted > 0 then
+        Debug.log("DOCSCAN|named like documents, not in src/data/document_windows.lua: "
+            .. table.concat(unlisted, ", "))
+    end
     -- (interfaces and parts the game no longer knows by these names: left out, or read generically)
     local unknown = require("src/game/game_ids").unknown or {}
     if #unknown > 0 then Debug.log("names the game doesn't know: " .. table.concat(unknown, ", ")) end

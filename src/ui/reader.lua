@@ -14,6 +14,7 @@ local DialogueTab = require("src/ui/dialogue_tab")
 local BooksTab = require("src/ui/books_tab")
 local SettingsPage = require("src/ui/settings_page")
 local ActiveWindow = require("src/ui/active_window")
+local Later = require("src/later")
 local Reader = State.Reader
 local OPEN_RETRY = State.OPEN_RETRY
 local PAD = State.PAD
@@ -68,7 +69,7 @@ local SEARCH_GAP = 4
 local SEARCH_HIDE_DELAY = 1.5
 local PRETTYUI_PADDING = 14 -- PrettyUI's page padding at the sides (its layout's default)
 
-local searchBars = {} -- key -> { bar, field, button, open, hideIn, focused, inTabs }
+local searchBars = {} -- key -> { key, bar, field, button, open, focused, inTabs, place }
 
 -- Workaround: PrettyUI raises its tab buttons after the bar is made (and whenever a tab is chosen), covering
 -- the open box; so the bar is raised again as it opens and after a tab is chosen (showTabSearch).
@@ -78,7 +79,8 @@ end
 
 local function setSearchOpen(entry, open)
     local changed = entry.open ~= nil and entry.open ~= open
-    entry.open, entry.hideIn = open, nil
+    entry.open = open
+    Later.cancel("search " .. entry.key)
     if not open then entry.focused = false end
     entry.field.root.hidden = not open
     entry.field.root.clickthrough = not open
@@ -107,18 +109,14 @@ local function showTabSearch()
     end
 end
 
--- Every frame while the reader is up: boxes emptied a moment ago closed.
-local function tickSearch(dt)
-    for _, entry in pairs(searchBars) do
-        if entry.hideIn ~= nil then
-            entry.hideIn = entry.hideIn - dt
-            if entry.hideIn <= 0 then
-                entry.hideIn = nil
-                -- Still typed in: left open, and closed a moment after it loses the keyboard.
-                if not entry.focused and searchIsBlank(entry) then setSearchOpen(entry, false) end
-            end
+-- A box emptied: closed a moment later (SEARCH_HIDE_DELAY) if it's still there and empty. Still typed in, it's left
+-- open, and closed a moment after it loses the keyboard (onChange is told then).
+local function closeSoon(entry)
+    Later.run("search " .. entry.key, SEARCH_HIDE_DELAY, function()
+        if searchBars[entry.key] == entry and not entry.focused and searchIsBlank(entry) then
+            setSearchOpen(entry, false)
         end
-    end
+    end)
 end
 
 -- host: the tabs' layer (inTabs) or a separate panel's page content (its row placed as the page is built).
@@ -151,9 +149,9 @@ local function addSearchBar(key, host, inTabs)
             entry.focused = reason ~= results.SUBMIT_ON_FOCUS_LOSS and reason ~= results.SUBMIT_ON_ESCAPE
             if TextClean.plain(content) == "" then
                 apply("") -- emptied: everything shown again, and the box closed in a moment
-                entry.hideIn = SEARCH_HIDE_DELAY
+                closeSoon(entry)
             else
-                entry.hideIn = nil
+                Later.cancel("search " .. key)
             end
         end,
         onSubmit = function(_, content) apply(content) end,
@@ -274,7 +272,7 @@ local function forgetTabState(key)
         State.bookFlow, State.bookCombo = nil, nil
         BooksTab.titleCover.forget()
     end
-    State.pages[key] = nil
+    State.pages[key], State.resizedHidden[key] = nil, nil
 end
 
 -- A search box and its button (their Destroy also unbinds their tooltips).
@@ -307,7 +305,13 @@ local function closeReader()
     Settings.set("windowOpen", false)
 end
 
--- The reader moved or resized (WindowStyle.onLaidOut): its place saved, and a new size rewraps its tabs.
+-- A tab of the reader drawn again: now if it's the one shown, or else once it's opened.
+local function redrawTab(key)
+    if key == State.openTabKey then State.pending[key] = true else State.resizedHidden[key] = true end
+end
+
+-- The reader moved or resized (WindowStyle.onLaidOut): its place saved, and a new size rewraps the tab shown (the
+-- others once they're opened).
 local function readerLaidOut(window)
     if window ~= State.window then return end -- (one being destroyed or replaced: WindowStyle.onLaidOut)
     local root = window.root
@@ -318,23 +322,25 @@ local function readerLaidOut(window)
     -- The new size noted before the pages are refreshed: refreshing a page's scroll lays the window's overlays out
     -- again (PrettyUI's SetScrollPosition), which calls this again, and it must find the size already handled.
     State.lastWidth, State.lastHeight = width, height
-    for _, key in ipairs(State.tabKeys) do State.refreshScroll(State.pages[key]) end
+    -- (the others' scroll is refreshed by PrettyUI as they're shown)
+    State.refreshScroll(State.pages[State.openTabKey])
     if width ~= lastWidth then
-        -- (only the reader's own tabs: the separate windows and the current dialogue's keep their widths)
+        -- (only the reader's own tabs: the separate windows and the current dialogue's keep their widths; the
+        -- Settings page re-wraps itself)
         for _, key in ipairs(State.tabKeys) do
-            if key ~= "settings" then State.pending[key] = true end
+            if key ~= "settings" then redrawTab(key) end
         end
-        -- Resized (not just opened): the Settings page made again once it stops changing, its labels
-        -- re-wrapped (the font menus' entries fitted to the new width then too, not on every step of the resize).
-        -- (in a window of its own the Settings page keeps its width)
-        if lastWidth ~= nil and State.separate.settings == nil then SettingsPage.sections.rewrapIn = 0.25 end
     end
     -- A conversation filling the Dialogue tab (in the reader) follows its height.
     if height ~= lastHeight and State.pages.dialogue ~= nil and State.separate.dialogue == nil
         and DialogueTab.singleConversation() then
-        State.pending.dialogue = true
+        redrawTab("dialogue")
     end
 end
+
+-- Set below: the windows' smallest sizes (applyMinimums) and which window is fully opaque (applyOpacity), each worked
+-- out as the windows are made and as the settings they depend on change.
+local applyMinimums, applyOpacity
 
 -- A separate tab's NIS panel. PrettyUI keeps its place, size, docking and whether it's enabled (by id);
 -- the place it was kept in before is only its first. Its X (or its ribbon button) turns it off till the
@@ -420,6 +426,7 @@ local function create()
     local x, y, width, height = Settings.readerRect(parent.width, parent.height)
     x, y, width, height = Settings.fitToScreen(x, y, width, height, parent.width, parent.height)
     local minHeight = Reader.minHeightFor("reader", READER_MIN_HEIGHT)
+    local minWidth = State.madeOnTop == "reader" and Reader.dialogueMinWidth() or WindowStyle.MIN_WIDTH
 
     State.window = State.PrettyUI.Window.new(parent, {
         categoryID = "auto",
@@ -428,7 +435,7 @@ local function create()
         y = y,
         width = width,
         height = height,
-        minWidth = WindowStyle.MIN_WIDTH,
+        minWidth = minWidth,
         minHeight = minHeight,
         resizable = true,
         scrollable = false,
@@ -446,7 +453,7 @@ local function create()
                         break
                     end
                 end
-                State.layoutPending = true
+                Reader.rebuildSoon()
                 return
             end
             if anySeparateOpen() then
@@ -481,6 +488,10 @@ local function create()
         activeIndex = openIndex, -- (the tab it was on, if it's been made again)
         onChange = function(_, index)
             State.openTabKey = State.tabKeys[index]
+            if State.resizedHidden[State.openTabKey] then -- (resized while it wasn't shown)
+                State.resizedHidden[State.openTabKey] = nil
+                State.pending[State.openTabKey] = true
+            end
             if State.openTabKey == "dialogue" then
                 -- (chosen while it flashed for the dialogue waiting: shown at the end where that is)
                 if DialogueTab.tabFlashing() then State.pendingView = { stick = true } end
@@ -499,6 +510,8 @@ local function create()
     readerLaidOut(window)
     WindowStyle.onLaidOut(window, function() readerLaidOut(window) end)
     WindowStyle.attach(State.window)
+    applyOpacity()
+    applyMinimums() -- (the separate dialogue window's: the reader was made with its own)
     if State.readerClosed or State.swapping then State.window:Hide() end -- (swapping: shown once drawn)
     return true
 end
@@ -514,7 +527,7 @@ function Reader.show()
     -- (tabs closed with its X back: the reader made again with them)
     if next(Reader.closedTabs) ~= nil then
         Reader.closedTabs = {}
-        if State.window ~= nil then State.layoutPending = true end
+        if State.window ~= nil then Reader.rebuildSoon() end
     end
     if State.window ~= nil then
         State.window:Show()
@@ -578,13 +591,14 @@ end
 -- the separate dialogue window) kept as big as the game's box laid under it and the dialogue need
 -- (Reader.minHeightFor, Reader.dialogueMinWidth); the other windows (and in the other modes) back to their own.
 -- Worked out only when what they depend on changes: a setting they depend on (Reader.settingsChanged: key, the one
--- changed, or nil for any) or the windows they're set on (made again); PrettyUI's resizing keeps a window to its
--- minimum in between.
-local minimumsOn = {}
+-- changed, or nil for any) or the windows they're set on (made again: create). PrettyUI keeps a window to its minimum
+-- as it's resized (window.minWidth and its resize handle's, given when it's made); it has no call to change it after,
+-- so Reader.keepMinimum sets both, and makes a window already smaller than its new minimum that big.
 local MINIMUM_KEYS = { family = true, size = true, hideContinueArrow = true, dialogueMode = true,
     gameFullScreenDialogue = true, separateDialogue = true, readDialogueBoxes = true }
 function Reader.settingsChanged(key)
-    if key == nil or MINIMUM_KEYS[key] then State.minimumsPending = true end
+    if key == nil or MINIMUM_KEYS[key] then applyMinimums() end
+    applyOpacity()
     -- (a chat head panel closed with its X turns its "always show" off: its checkbox shown as it is now)
     local controls = State.settingsControls
     local headsKey = key == "chatHeadsAlwaysNpc" or key == "chatHeadsAlwaysPlayer"
@@ -592,12 +606,9 @@ function Reader.settingsChanged(key)
         controls.headsAlways:SetSelected(key, Settings.values[key], false)
     end
 end
-local function tickMinimums()
+applyMinimums = function()
     local own = State.separate.dialogue
     local ownWindow = own and own.window or nil
-    if not State.minimumsPending and minimumsOn.reader == State.window and minimumsOn.own == ownWindow then return end
-    State.minimumsPending = false
-    minimumsOn.reader, minimumsOn.own = State.window, ownWindow
     local target = OptionButtons.enabled and Reader.targetKey() or nil
     Reader.keepMinimum(State.window, target == "reader" and Reader.dialogueMinWidth() or WindowStyle.MIN_WIDTH,
         Reader.minHeightFor("reader", READER_MIN_HEIGHT))
@@ -682,7 +693,13 @@ end
 -- don't.
 function Reader.targetChanged()
     local key = OptionButtons.enabled and Reader.targetKey() or nil
-    if key ~= State.madeOnTop then State.layoutPending = true end
+    if key ~= State.madeOnTop then Reader.rebuildSoon() end
+end
+
+-- The windows made again on the next frame: asked for inside a click (a tab closed or made separate), which
+-- can't destroy what it's in.
+function Reader.rebuildSoon()
+    Later.run("rebuild windows", 0, Reader.rebuild)
 end
 
 function Reader.rebuild()
@@ -730,10 +747,10 @@ function Reader.destroy()
     State.wantOpen = false
 end
 
--- The chat access permission granted or revoked: the Settings page made again (on the next frame), the
--- chatbox dialogue setting greyed out without it, or back as it was.
+-- The chat access permission granted or revoked: the chatbox dialogue setting greyed out without it, or back as
+-- it was.
 function Reader.chatAccessChanged()
-    SettingsPage.sections.pending = true
+    SettingsPage.refresh()
 end
 
 -- The game's box to continue shown or gone: the "click to continue" line with it.
@@ -744,6 +761,17 @@ end
 -- Seconds since a dialogue box was last on screen (0 while one is).
 function Reader.boxGoneFor()
     return State.boxGoneFor
+end
+
+-- A conversation started or ended (Capture.onConversationChanged): its X shown or hidden. With the game's box
+-- replaced in the reader, one beginning while another tab is shown brings the Dialogue tab up, where it's picked.
+function Reader.conversationChanged()
+    Reader.dialogueChanged()
+    if not Reader.conversationInProgress() or not OptionButtons.enabled or State.activeWindowOn() then return end
+    if State.tabs ~= nil and State.openTabKey ~= "dialogue" then
+        local index = State.dialogueTabIndex()
+        if index ~= nil then State.tabs:SetActive(index) end -- (onChange follows)
+    end
 end
 
 -- A new or changed line: shown on the next frame (the throttle is for things like slider drags).
@@ -757,11 +785,7 @@ end
 function Reader.setReplaceLocked(locked)
     if locked == State.replaceLocked then return end
     State.replaceLocked = locked
-    local controls = State.settingsControls
-    if controls ~= nil and controls.replaceNative ~= nil then
-        controls.replaceNative:SetDisabled(State.dialogueMenuDisabled())
-    end
-    if controls ~= nil and controls.readBoxes ~= nil then controls.readBoxes:SetDisabled(locked) end
+    SettingsPage.refresh()
 end
 
 -- The dialogue box's chat heads changed (Capture.heads): Native + shows them in its box.
@@ -785,25 +809,13 @@ function Reader.historyReloaded()
     State.requestRenderAll()
 end
 
--- The game's box replaced without the current dialogue's own window: the dialogue is picked in
--- the reader (or the Dialogue tab's own window), with the game's dialogue box laid under it. That
--- window is fully opaque, so the box can't show through; and a dialogue beginning while another tab
--- is shown brings the Dialogue tab up, where it's picked.
-local wasInProgress = false
-
-local function tickReplacing()
-    local replacing = OptionButtons.enabled and not State.activeWindowOn()
-    local target = replacing and State.liveTarget() or nil
-    WindowStyle.setOpaque(State.window, target ~= nil and target == State.window)
-    for _, own in pairs(State.separate) do
-        WindowStyle.setOpaque(own.window, target ~= nil and target == own.window)
-    end
-    local inProgress = Reader.conversationInProgress()
-    if inProgress and not wasInProgress and replacing and State.tabs ~= nil and State.openTabKey ~= "dialogue" then
-        local index = State.dialogueTabIndex()
-        if index ~= nil then State.tabs:SetActive(index) end -- (onChange follows)
-    end
-    wasInProgress = inProgress
+-- The game's box replaced without the current dialogue's own window: the dialogue is picked in the reader (or the
+-- Dialogue tab's own window), with the game's dialogue box laid under it. That window is fully opaque, so the box
+-- can't show through.
+applyOpacity = function()
+    local target = OptionButtons.enabled and not State.activeWindowOn() and State.liveTarget() or nil
+    if State.window ~= nil then WindowStyle.setOpaque(State.window, target == State.window) end
+    for _, own in pairs(State.separate) do WindowStyle.setOpaque(own.window, target == own.window) end
 end
 
 -- Every frame: the reader opened when wanted (retried every OPEN_RETRY seconds while it can't be made). (Its
@@ -829,7 +841,6 @@ local function tickReader(dt)
     if State.readerClosed and not anySeparateOpen() then closeReader() end
     if State.dialogueFlow ~= nil then State.dialogueFlow:ApplyFollow() end
     if State.bookFlow ~= nil then State.bookFlow:ApplyFollow() end -- (a book opened where it was left: BooksTab)
-    tickReplacing()
 end
 
 -- Where the game's dialogue box goes under the window the dialogue is picked in (absolute interface
@@ -871,40 +882,6 @@ local function placeBox(target, flow, shown)
     local placed = bounds ~= nil and (PassThrough.placeOptionButtons(target, flow, bounds)
         or PassThrough.placeContinueButton(target, flow, bounds))
     if not placed then PassThrough.release() end
-end
-
--- placeBox only runs while something it depends on may have changed: for SETTLE_FRAMES frames after the
--- window the dialogue is picked in (which one, shown or not, its place and size), its page's scroll, a new
--- render of that page, the tab shown, the box on screen, the box changing as capture reads it (or a server
--- tick's read: the game may have laid it out again; OptionButtons.boxRevision) or the Dialogue box mode
--- changes. (The game lays a box out again a moment after it opens, and a continue button can take a few frames
--- to show: the settling frames cover those.) Otherwise nothing of it runs, even while a box is up.
-local SETTLE_FRAMES = 30
-local boxState = { frames = 0 }
-
-local function boxStateChanged()
-    local target, flow, shown = State.liveTarget()
-    local root = target ~= nil and target.root or nil
-    local scroll = flow ~= nil and flow.page._scroll or nil
-    local box, revision = Reader.boxOnScreen(), OptionButtons.boxRevision()
-    local s = boxState
-    local changed = target ~= s.target or flow ~= s.flow or shown ~= s.shown or box ~= s.box
-        or revision ~= s.revision or OptionButtons.enabled ~= s.enabled or State.openTabKey ~= s.tab
-        or (flow ~= nil and (flow.renders ~= s.renders or scroll.scrollY ~= s.scrollY))
-        or (root ~= nil and (root.x ~= s.x or root.y ~= s.y or root.width ~= s.width or root.height ~= s.height
-            or root.hidden ~= s.hidden))
-    if changed then
-        s.target, s.flow, s.shown, s.box = target, flow, shown, box
-        s.revision, s.enabled, s.tab = revision, OptionButtons.enabled, State.openTabKey
-        s.renders, s.scrollY = flow and flow.renders, scroll and scroll.scrollY
-        if root ~= nil then
-            s.x, s.y, s.width, s.height, s.hidden = root.x, root.y, root.width, root.height, root.hidden
-        end
-        s.frames = SETTLE_FRAMES
-    end
-    if s.frames <= 0 then return false end
-    s.frames = s.frames - 1
-    return true, target, flow, shown
 end
 
 -- While a cutscene plays every window is hidden, but the one the dialogue is picked in while a dialogue box is up
@@ -958,49 +935,27 @@ end
 -- Called every frame: the reader and the current dialogue's window, the game's dialogue box laid
 -- under whichever of them the dialogue is picked in, and the tabs waiting to be rebuilt. inGame: false
 -- outside the game (logged out, the lobby).
-local standInReported = nil -- TEMPORARY: the STANDIN line last logged
 function Reader.tick(dt, inGame)
     -- (kept once here for everything that waits a moment after a box goes: Reader.boxGoneFor)
-    State.boxGoneFor = Reader.boxOnScreen() ~= nil and 0 or State.boxGoneFor + dt
-    if Reader.debug and State.inCutscene then -- TEMPORARY: why the reader stops standing in before a cutscene ends
-        local line = ("STANDIN|cutscene %s, box %s, conversation in progress %s, dialogue picked in %s, setting %s")
-            :format(tostring(State.inCutscene), tostring(Reader.boxOnScreen()),
-                tostring(Reader.conversationInProgress()), Reader.targetKey(), tostring(OptionButtons.enabled))
-        if line ~= standInReported then
-            standInReported = line
-            Reader.debug.log(line)
-        end
-    end
-    SettingsPage.tick(dt)
-    -- A tab made separate or put back (not from inside its checkbox's click): the windows made again.
-    if State.layoutPending then
-        State.layoutPending = false
-        Reader.rebuild()
-    end
-    if State.rebuildAllPending then
-        State.rebuildAllPending = false
-        Reader.onRebuildAll()
-    end
+    local boxUp = Reader.boxOnScreen() ~= nil
+    State.boxGoneFor = boxUp and 0 or State.boxGoneFor + dt
     tickReader(dt)
     tickCutscene()
-    State.tickSearchCache(dt)
-    if State.window ~= nil then tickSearch(dt) end
     -- (the current dialogue's window only in game: with "always show" it would be made again the frame after
     -- logging out)
     if inGame ~= false then ActiveWindow.tickActive(dt) end
-    tickMinimums()
     Reader.tickDialogueFlash(dt)
     -- The continue arrows cut to the part of their page in view (as it scrolls).
     if State.dialogueFlow ~= nil then State.dialogueFlow:ClipChevron() end
     if State.active.flow ~= nil then State.active.flow:ClipChevron() end
-    if OptionButtons.enabled then PassThrough.tickQuestHighlights() end -- (only while live options are shown)
+    if OptionButtons.optionsOpen() then PassThrough.tickQuestHighlights() end
     if swap ~= nil then tickSwap() end
     if swap == nil then
         -- (nothing to lay under the window with no box up or the setting off; what's still covered put back once)
-        local boxUp = OptionButtons.enabled and Reader.boxOnScreen() ~= nil
-        if boxUp or OptionButtons.covering() or State.closeLocked ~= nil then
-            local changed, target, flow, shown = boxStateChanged()
-            if changed then placeBox(target, flow, shown) end
+        -- Every frame while a box is up, laid under a window or keeping a window's X hidden: placeBox's own checks
+        -- (OptionButtons.cover, placeAll: each part still where it was put) skip what's already in place.
+        if (boxUp and OptionButtons.enabled) or OptionButtons.covering() or State.closeLocked ~= nil then
+            placeBox(State.liveTarget())
         end
     elseif not OptionButtons.enabled then
         OptionButtons.cover(nil) -- (turned off: the game's box back at once; otherwise left under the old window)
@@ -1014,10 +969,12 @@ function Reader.tick(dt, inGame)
         if pending.dialogue then
             pending.dialogue = false
             if State.dialogueFlow ~= nil then DialogueTab.renderDialogue() end
+            State.resizedHidden.dialogue = nil -- (drawn for its size now)
         end
         if pending.books then
             pending.books = false
             if State.bookFlow ~= nil then BooksTab.renderBooks() end
+            State.resizedHidden.books = nil
         end
         if pending.active then
             pending.active = false

@@ -102,15 +102,15 @@ local function hideActive()
 end
 
 -- The window's title: who is speaking in the box on screen, coloured as their name is in the
--- reader (an NPC's own colour with "give each NPC's name its own colour" on). An options box is the
--- player's, or its generic prompt ("What would you like to say?", DialogueTab.promptHeading); a box
--- with nobody speaking, narration or a game message. Returns the title, its colour (nil: PrettyUI's
--- own title colour), and for a line naming several speakers, the title with each name in its own colour.
+-- reader (an NPC's own colour with "give each NPC's name its own colour" on). An options box is titled with its
+-- question, as the game's is ("Select an Option" when it asks none), not the player's name, in the game message and
+-- narration colour; a box with nobody speaking, narration or a game message. Returns the title, its colour (nil:
+-- PrettyUI's own title colour), and for a line naming several speakers, the title with each name in its own colour.
+local OPTIONS_TITLE = "Select an Option" -- (the game's options box's own title)
 local function boxTitle(conversation, line)
     local values = Settings.values
-    local heading = DialogueTab.promptHeading(line)
-    if heading ~= nil then return heading, values.playerColour end
-    local isPlayer = line.role == "player" or line.role == "choice"
+    if line.role == "choice" then return line.text ~= "" and line.text or OPTIONS_TITLE, values.messageColour end
+    local isPlayer = line.role == "player"
     local name = line.speaker
     if (name == nil or name == "") and isPlayer then name = DialogueTab.playerNameIn(conversation) end
     if name ~= nil and name ~= "" then
@@ -151,9 +151,10 @@ local function placeContent(window, header)
     return true
 end
 
-local function headerHeight(title, font)
+-- The title bar's height for a title (only its first maxLines lines, if given).
+local function headerHeight(title, font, maxLines)
     local width = math.max(20, State.active.window.root.width - TITLE_TEXT_NARROWER)
-    return math.max(TITLE_BAR, Flow.Measure(title, font, width) + TITLE_PAD * 2)
+    return math.max(TITLE_BAR, Flow.Measure(title, font, width, maxLines) + TITLE_PAD * 2)
 end
 
 local function keepDragArea(window)
@@ -216,7 +217,7 @@ local function placeHeader(window, height)
     BandedSprite.place(State.active.bands, height)
     window.titleText:SetSize(-TITLE_TEXT_NARROWER, height - TITLE_TEXT_Y * 2, 1.0)
     window.titleText:SetPos(TITLE_TEXT_X, TITLE_TEXT_Y)
-    window.titleText.maxLines = 0 -- a long name goes onto more lines
+    window.titleText.maxLines = Flow.TITLE_LINES -- (setActiveTitle cuts a longer one short)
     window.background:SetPos(WINDOW_BORDER, height)
     window.background:SetSize(-WINDOW_BORDER * 2, -height - WINDOW_BORDER, 1.0, 1.0)
     window.leftBorder:SetPos(0, height)
@@ -246,19 +247,20 @@ local function setActiveTitle(title, colour, markup)
         State.active.titleFont = font.id
         State.active.window.titleText.font = font.id
     end
-    -- With the game's dialogue box laid under it (its height kept down to what that needs, placeHeader),
-    -- a title too tall for the window as it is (leaving its bottom border and some room for the text) is
-    -- cut short, ending in "...", to the most of it that fits; in a window so narrow a line holds only a
-    -- few characters, to one line (the "..." left off if it doesn't fit).
+    -- A title longer than Flow.TITLE_LINES lines, or (with the game's dialogue box laid under it, its height kept
+    -- down to what that needs: placeHeader) too tall for the window as it is (leaving its bottom border and some
+    -- room for the text), is cut short, ending in "...", to the most of it that fits; in a window so narrow a
+    -- line holds only a few characters, to one line (the "..." left off if it doesn't fit).
     -- (worked out again only when the title, the font or the window's size changes, not on every render)
-    local cutKey, room = nil, nil
+    local room = headerHeight(title, font, Flow.TITLE_LINES)
     if Reader.minHeightFor("active", 0) > 0 then
-        room = math.max(TITLE_BAR, State.active.window.root.height - WINDOW_BORDER - WindowStyle.MIN_CONTENT)
-        cutKey = table.concat({ title, font.id, room, State.active.window.root.width }, "\0")
+        room = math.min(room,
+            math.max(TITLE_BAR, State.active.window.root.height - WINDOW_BORDER - WindowStyle.MIN_CONTENT))
     end
-    if cutKey ~= nil and cutKey == State.active.cutKey then
+    local cutKey = table.concat({ title, font.id, room, State.active.window.root.width }, "\0")
+    if cutKey == State.active.cutKey then
         title = State.active.cutTitle
-    elseif cutKey ~= nil then
+    else
         if headerHeight(title, font) > room then
             -- The game's text is Latin-1, one byte per character.
             local function cut(count, dots)
@@ -374,12 +376,6 @@ local function tickActive(dt)
     end
     local wanted = (values.activeWindowAlways or State.boxGoneFor < WindowStyle.HIDE_DELAY)
         and not Reader.hiddenForCutscene("active") -- (a cutscene playing, and it isn't needed)
-    if Reader.debug and wanted ~= State.active.reportedWanted then -- TEMPORARY: compared with the reader's STANDIN
-        State.active.reportedWanted = wanted
-        Reader.debug.log(("ACTIVEWIN|the current dialogue window %s (cutscene %s, box gone %.1f s, always %s)")
-            :format(wanted and "shown" or "hidden", tostring(State.inCutscene), State.boxGoneFor,
-                tostring(values.activeWindowAlways)))
-    end
     if not wanted then
         if State.active.window ~= nil then hideActive() end
         return
