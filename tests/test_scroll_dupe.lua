@@ -28,24 +28,24 @@ C.onLineChanged = function() made = made + 1 end
 local function choice(opts)
   local t = { [3] = label("Select an Option", 0, 3) }
   for i, o in ipairs(opts) do t[4 + i * 2] = label(o, 20 * i, 4 + i * 2); t[5 + i * 2] = label(i .. ".", 20 * i, 5 + i * 2) end
-  interfaces[1188] = t; C.poll()
+  interfaces[1188] = t; C.pollFast(true) C.poll()
 end
-local function close() interfaces[1188] = nil; C.poll() end
+local function close() interfaces[1188] = nil; C.pollFast(true) C.poll() end
 local B = require("src/game/option_buttons")
 B.enabled = true
 choice({ "Who are you?", "Where am I?", "Bye" })
 assert(#lines == 1, "captured once")
 local t = interfaces[1188]
 -- Scrolled: the buttons (and the labels in them) move about, out of order.
-t[6].xyGlobal = { x = 0, y = 500 }; C.poll()
+t[6].xyGlobal = { x = 0, y = 500 }; C.pollFast(true) C.poll()
 assert(#lines == 1, "reordered: not again")
 -- One scrolled out of view, hidden.
-t[8].visibleGlobal = false; C.poll()
+t[8].visibleGlobal = false; C.pollFast(true) C.poll()
 assert(#lines == 1, "one hidden: not again")
 -- All hidden for a moment: still open.
-for _, k in ipairs({ 6, 8, 10 }) do t[k].visibleGlobal = false end C.poll()
+for _, k in ipairs({ 6, 8, 10 }) do t[k].visibleGlobal = false end C.pollFast(true) C.poll()
 assert(#lines == 1 and B.isOpen(lines[1]), "all hidden: still the same box")
-for _, k in ipairs({ 6, 8, 10 }) do t[k].visibleGlobal = true end C.poll()
+for _, k in ipairs({ 6, 8, 10 }) do t[k].visibleGlobal = true end C.pollFast(true) C.poll()
 assert(#lines == 1, "back: not again")
 -- A different options box on the same interface still counts.
 choice({ "Tell me more", "Bye" })

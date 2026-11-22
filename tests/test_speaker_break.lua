@@ -237,6 +237,7 @@ do -- a frame as main.lua's Draw runs it: what was put off (Later) first
 end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 Reader.init(PrettyUI)
+require("src/data/settings").onChanged = Reader.settingsChanged -- (as main.lua passes changes on: syncModules)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
 Reader.lastChatConversation = function() return nil end
@@ -277,7 +278,7 @@ assert(ted2.y - (three.y + three.height) == gap + line, "and back to the first s
 -- The name and its line: together, as before.
 assert(three.y == zezima.y + zezima.height, "a name right above its line")
 local State = require("src/ui/reader_state")
-local pairName = ("<col=%06x>Snotgut</col> and <col=%06x>Zezima</col>"):format(State.npcColour("Snotgut") >> 8,
+local pairName = ("<col=%06x>Snotgut</col> and <col=%06x>Zezima</col>"):format(require("src/ui/name_colours").npcColour("Snotgut") >> 8,
     Settings.values.playerColour >> 8)
 label(pairName) -- (errors if it isn't there)
 print("ok")

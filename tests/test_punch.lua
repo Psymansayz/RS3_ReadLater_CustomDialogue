@@ -19,7 +19,7 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
-local function poll() C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.pollFast(true) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 Chatbox.chatIconKnown = function() return false end -- (main.lua always sets it)
 local dialogue, chat, groups = {}, {}, {}
 C.onLine = function(line, startNew) dialogue[#dialogue + 1] = { line = line, startNew = startNew } end

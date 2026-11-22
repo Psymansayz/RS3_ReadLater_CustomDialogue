@@ -5,7 +5,7 @@ local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
 local Flow = require("src/ui/flow")
 local State = require("src/ui/reader_state")
-local Reader = State.Reader
+local SearchText = require("src/ui/search_text")
 local ICON_SIZE = State.ICON_SIZE
 local PAD = State.PAD
 local SPRITES = State.SPRITES
@@ -44,14 +44,14 @@ function titleCover.hide()
     titleCover.saved, titleCover.shown = nil, nil
     if titleCover.label ~= nil then titleCover.label.hidden = true end
     if saved ~= nil then
-        local root = State.bookCombo.root
+        local root = BooksTab.combo.root
         root.entryText.rgba, root.selectedForegroundRGBA, root.mouseoverForegroundRGBA = saved[1], saved[2], saved[3]
         root.entryText.alpha, root.entryText.isShadowed = saved.alpha, saved.isShadowed
     end
 end
 
 function titleCover.show(title)
-    local root = State.bookCombo.root
+    local root = BooksTab.combo.root
     if titleCover.saved == nil then
         -- Invisible: its colours, and its own alpha and shadow too (seen: with only the colours
         -- cleared, the old title still showed, in black).
@@ -147,7 +147,7 @@ local function bookLabel(book, counts)
 end
 
 -- The dropdown's first entry, always there: no book, the page left blank. Its key is no book's.
-Reader.BLANK_BOOK, Reader.BLANK_LABEL = "blank:", "(Blank page)" -- (book keys are titles, or obj:/loc: ids)
+BooksTab.BLANK_BOOK, BooksTab.BLANK_LABEL = "blank:", "(Blank page)" -- (book keys are titles, or obj:/loc: ids)
 
 -- What a book is searched by: its title and every paragraph.
 local function bookTexts(book)
@@ -165,6 +165,7 @@ local places = {}
 -- Forgotten with the history they belong to (another character's).
 function BooksTab.forgetPlaces()
     places = {}
+    if BooksTab.flow ~= nil then BooksTab.flow.shownBook = nil end
 end
 
 -- The book shown kept where it's scrolled to, as its page goes (the windows made again): the new page opens it
@@ -191,7 +192,7 @@ local function layOut(flow, book, blank, shownKey, query)
         flow:Add("No books yet. Open a book in game and turn its pages; every page you see is saved here.",
             { font = body, colour = State.dimmed(values.textColour) })
     else
-        flow:Add(State.highlight(TextClean.escape(book.title), query),
+        flow:Add(SearchText.highlight(TextClean.escape(book.title), query),
             { font = headingFont, colour = values.accentColour, align = ui.AlignMode.CENTRE,
                 maxLines = Flow.TITLE_LINES })
         -- Each page whose next page can still be read: an arrow just after it (as many as there are), its hover
@@ -205,7 +206,7 @@ local function layOut(flow, book, blank, shownKey, query)
                     flow:Add(missingParts(book, (part or 0) + 1, page.part - 1), { font = body,
                         colour = State.dimmed(values.textColour), gap = sectionGap, align = ui.AlignMode.CENTRE })
                 end
-                flow:Add(State.highlight(TextClean.escape(book.partFormat:format(page.part)), query), {
+                flow:Add(SearchText.highlight(TextClean.escape(book.partFormat:format(page.part)), query), {
                     font = headingFont, colour = values.accentColour, gap = sectionGap, align = ui.AlignMode.CENTRE,
                     maxLines = Flow.TITLE_LINES,
                 })
@@ -227,7 +228,7 @@ local function layOut(flow, book, blank, shownKey, query)
                 local shown = (values.gameColours and paragraph.markup) or TextClean.escape(paragraph.text)
                 local first = true
                 for line in (shown .. "\n"):gmatch("(.-)\n") do
-                    flow:Add(State.highlight(line, query), {
+                    flow:Add(SearchText.highlight(line, query), {
                         font = heading and headingFont or body,
                         colour = heading and values.accentColour or values.textColour,
                         gap = first and (heading and gap + 6 or gap) or 0,
@@ -261,20 +262,23 @@ local function renderBooks()
     -- Searching: only the books with the text in a paragraph (or the title), the one shown among them.
     -- (listed: most recently read first, which picks the book shown when none is chosen; the dropdown lists
     -- them A to Z)
-    local query = State.searchText(State.search.books)
+    local query = SearchText.plain(State.search.books)
     local listed = {}
     for _, book in ipairs(History.books) do
-        if query == "" or State.entryMatches(book, query, bookTexts) then listed[#listed + 1] = book end
+        if query == "" or SearchText.entryMatches(book, query, bookTexts) then listed[#listed + 1] = book end
     end
-    -- The book shown: the one chosen if it's listed, else the first listed (unless the blank page is chosen).
-    local blank = State.selectedBook == Reader.BLANK_BOOK
+    -- The book shown: the one chosen if it's listed, else the first listed (unless the blank page is chosen). A search
+    -- that leaves the chosen book out shows another without forgetting the choice; with none chosen, the one shown
+    -- becomes it.
+    local blank = State.selectedBook == BooksTab.BLANK_BOOK
     local keys, book, shownKey = {}, nil, nil
     for index, listedBook in ipairs(listed) do
         keys[index] = History.bookKey(listedBook)
         if keys[index] == State.selectedBook then book, shownKey = listedBook, keys[index] end
     end
     if book == nil and not blank and listed[1] ~= nil then
-        State.selectedBook, book, shownKey = keys[1], listed[1], keys[1]
+        book, shownKey = listed[1], keys[1]
+        if State.selectedBook == nil then State.selectedBook = shownKey end
     end
     -- The dropdown: the blank page first, then the books A to Z by how they're listed (ignoring case).
     local counts = titleCounts()
@@ -288,15 +292,15 @@ local function renderBooks()
         if a.order ~= b.order then return a.order < b.order end
         return a.key < b.key
     end)
-    local blankID = bookEntryID(Reader.BLANK_BOOK)
-    local entries, selectedID = { { label = Reader.BLANK_LABEL, id = blankID } }, blank and blankID or nil
+    local blankID = bookEntryID(BooksTab.BLANK_BOOK)
+    local entries, selectedID = { { label = BooksTab.BLANK_LABEL, id = blankID } }, blank and blankID or nil
     for _, item in ipairs(sorted) do
         local entryID = bookEntryID(item.key)
         entries[#entries + 1] = { label = item.label, id = entryID }
-        if item.key == State.selectedBook then selectedID = entryID end
+        if item.key == shownKey then selectedID = entryID end
     end
 
-    local flow = State.bookFlow
+    local flow = BooksTab.flow
     -- Another book shown: where the last one was left remembered, and this one opened where it was left.
     if shownKey ~= flow.shownBook then
         if flow.shownBook ~= nil then places[flow.shownBook] = flow.page._scroll.scrollY end
@@ -307,16 +311,16 @@ local function renderBooks()
     layOut(flow, book, blank, shownKey, query)
     flow:Finish()
     -- The dropdown.
-    local combo = State.bookCombo -- (made with the flow, buildTab)
+    local combo = BooksTab.combo -- (made with the flow, buildTab)
     -- (its list given again only when it changed: PrettyUI makes the whole list again each time)
     local parts = { tostring(selectedID) }
     for _, entry in ipairs(entries) do parts[#parts + 1] = entry.id .. "=" .. entry.label end
     local signature = table.concat(parts, "\n")
     if signature ~= combo.readLaterEntries then
         combo.readLaterEntries = signature
-        State.suppressBookCombo = true
+        BooksTab.suppressCombo = true
         combo:SetEntries(entries, selectedID)
-        State.suppressBookCombo = false
+        BooksTab.suppressCombo = false
     end
     if titleCover.wanted and book ~= nil then
         titleCover.show(shownLabel)

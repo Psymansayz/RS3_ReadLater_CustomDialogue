@@ -8,6 +8,8 @@ local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
 local OptionPrompts = require("src/data/option_prompts")
 local State = require("src/ui/reader_state")
+local SearchText = require("src/ui/search_text")
+local NameColours = require("src/ui/name_colours")
 local WindowStyle = require("src/ui/window_style")
 local Flow = require("src/ui/flow")
 local PassThrough = require("src/ui/pass_through")
@@ -61,7 +63,7 @@ end
 -- scene can), or its options would vanish from under the game's buttons. (An options box open in game keeps the
 -- conversation in progress.)
 local function standsInForBox(conversation)
-    return OptionButtons.enabled and not State.activeWindowOn() and conversation == History.currentConversation()
+    return OptionButtons.enabled and not Settings.activeWindowOn() and conversation == History.currentConversation()
         and Reader.conversationInProgress()
 end
 
@@ -169,7 +171,7 @@ function DialogueTab.speakersMarkup(line)
         local at = line.speaker:find(named.name, from, true)
         if at == nil then return nil end
         parts[#parts + 1] = TextClean.escape(line.speaker:sub(from, at - 1))
-        local colour = named.player and values.playerColour or State.npcColour(named.name)
+        local colour = named.player and values.playerColour or NameColours.npcColour(named.name)
         parts[#parts + 1] = ("<col=%06x>%s</col>"):format(colour >> 8, TextClean.escape(named.name))
         from = at + #named.name
     end
@@ -187,7 +189,7 @@ end
 
 local function titleColour(title, kind)
     if kind == "player" then return Settings.values.playerColour end
-    if kind == "npc" then return State.npcColour(title) end
+    if kind == "npc" then return NameColours.npcColour(title) end
     return Settings.values.messageColour
 end
 
@@ -215,7 +217,7 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
     local query = style.query
     local function add(text, font, colour, lineGap, right, centred)
         if centred == nil then centred = style.centred == true end
-        text = State.highlight(text, query)
+        text = SearchText.highlight(text, query)
         added = added + 1
         local keepRight = math.max(added == 1 and firstRight or PANEL_PAD, right or 0, flow.rightReserve or 0)
         return flow:Add(text, {
@@ -347,7 +349,7 @@ local function addLines(flow, conversation, style, firstRight, noNames, standIn)
         else
             local names = DialogueTab.speakersMarkup(line)
             local nameColour = names and textColour
-                or (line.role == "player" and values.playerColour or State.npcColour(line.speaker))
+                or (line.role == "player" and values.playerColour or NameColours.npcColour(line.speaker))
             speech(line.speaker, shown(line), nameColour, nil, names)
         end
     end
@@ -446,11 +448,11 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     else
         local title, kind = conversationTitle(conversation)
         local query = style.query
-        flow:Add(State.highlight(TextClean.escape(title), query), {
+        flow:Add(SearchText.highlight(TextClean.escape(title), query), {
             font = style.name, colour = titleColour(title, kind), indent = PANEL_PAD, right = iconsWidth,
             maxLines = Flow.TITLE_LINES,
         })
-        flow:Add(State.highlight(TextClean.escape(previewLine(conversation)), query), {
+        flow:Add(SearchText.highlight(TextClean.escape(previewLine(conversation)), query), {
             font = style.body, colour = values.textColour, gap = 2, indent = PANEL_PAD, right = PANEL_PAD,
             maxLines = PREVIEW_LINES,
         })
@@ -542,13 +544,6 @@ end
 -- The flow made to follow that end on the next frame.
 local function followEnd(flow)
     flow.follow = { toBottom = not Settings.values.newestOnTop }
-end
-
--- Sticks a flow to the end where new things appear if the view was there (atTop/atBottom, read
--- before the rebuild) or `first`. Done on the next frame, once the scroll area has taken the
--- new content height.
-local function followNewest(flow, atTop, atBottom, first)
-    if first or atNewestEnd(atTop, atBottom) then followEnd(flow) else flow.follow = nil end
 end
 
 -- The panel shown on an empty Dialogue tab: like a conversation, but its X closes it for good
@@ -664,12 +659,12 @@ local function renderDialogue()
     local scrollY = flow.page._scroll.scrollY
     State.pendingView = nil
     -- (before the components it changed are destroyed; one in another window is left alone)
-    if State.passThrough ~= nil and State.passThrough.flow == flow then PassThrough.stopPassThrough() end
+    PassThrough.beforeRender(flow)
 
     -- Which conversations are shown.
     local conversations = History.conversations
     local shown = {}
-    local query = State.searchText(State.search.dialogue)
+    local query = SearchText.plain(State.search.dialogue)
     local searching, found = query ~= "", 0
     local style = State.textStyle()
     style.query, style.latest = query, latestActive()
@@ -686,7 +681,7 @@ local function renderDialogue()
         -- hidden, the player couldn't see or continue it. Filtered as usual once its dialogue is over.
         local show
         if searching then
-            local match = State.entryMatches(conversation, query, conversationTexts)
+            local match = SearchText.entryMatches(conversation, query, conversationTexts)
             if match then found = found + 1 end
             show = match or standsInForBox(conversation)
         else
@@ -739,9 +734,7 @@ end
 
 DialogueTab.addPanel = addPanel
 DialogueTab.captureView = captureView
-DialogueTab.followNewest = followNewest
 DialogueTab.playerNameIn = playerNameIn
-DialogueTab.promptHeading = promptHeading
 DialogueTab.lineKind = lineKind
 DialogueTab.KIND_TITLES = KIND_TITLES
 DialogueTab.renderDialogue = renderDialogue

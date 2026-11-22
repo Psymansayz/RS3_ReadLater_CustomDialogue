@@ -4,7 +4,6 @@
 local OptionButtons = require("src/game/option_buttons")
 local GameIDs = require("src/game/game_ids")
 local State = require("src/ui/reader_state")
-local Reader = State.Reader
 
 local DialogueFlash = {}
 
@@ -95,7 +94,7 @@ function DialogueFlash.tick(dt, boxUp)
         return
     end
     local thing, kind = nil, nil
-    local target, own = Reader.targetKey(), State.separate.dialogue
+    local target, own = State.targetKey(), State.separate.dialogue
     local open = State.wantOpen
         and ((target == "reader" and not State.readerClosed)
             or (target == "separate:dialogue" and State.separateShown("dialogue")))

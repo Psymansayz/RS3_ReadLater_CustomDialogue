@@ -20,14 +20,14 @@ local C = require("src/game/capture")
 local got = {}
 C.onLine = function(line, startNew) got[#got + 1] = line; print(line.role, line.speaker, line.text, startNew) end
 local function talk()
-  interfaces[1191] = { [4] = label("Name", 0), [10] = label("", 20) } C.poll()
-  interfaces[1191] = { [4] = label("Mage\194\160Lady", 0), [10] = label("Hi there.", 20) } C.poll() C.poll()
-  interfaces[1184] = { [4] = label("Name", 0), [10] = label("", 20) } C.poll()
-  interfaces[1184] = { [4] = label("Grand Exchange clerk", 0), [10] = label("Good day to you, madam. How can I help?", 20) } C.poll()
+  interfaces[1191] = { [4] = label("Name", 0), [10] = label("", 20) } C.pollFast(true) C.poll()
+  interfaces[1191] = { [4] = label("Mage\194\160Lady", 0), [10] = label("Hi there.", 20) } C.pollFast(true) C.poll() C.pollFast(true) C.poll()
+  interfaces[1184] = { [4] = label("Name", 0), [10] = label("", 20) } C.pollFast(true) C.poll()
+  interfaces[1184] = { [4] = label("Grand Exchange clerk", 0), [10] = label("Good day to you, madam. How can I help?", 20) } C.pollFast(true) C.poll()
   -- conversation over, but both interfaces stay loaded and hidden
   interfaces[1191] = { [4] = label("Mage\194\160Lady", 0, false), [10] = label("Hi there.", 20, false) }
   interfaces[1184] = { [4] = label("Grand Exchange clerk", 0, false), [10] = label("Good day to you, madam. How can I help?", 20, false) }
-  for _ = 1, 10 do C.poll() end
+  for _ = 1, 10 do C.pollFast(true) C.poll() end
 end
 talk() talk()
 assert(#got == 4, "expected 4 lines, got " .. #got)

@@ -253,33 +253,40 @@ History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
 local Reader = require("src/ui/reader")
 do -- a frame as main.lua's Draw runs it: what was put off (Later) first
     local Later, readerTick = require("src/later"), Reader.tick
-    Reader.tick = function(dt, ...) Later.tick(dt) return readerTick(dt, ...) end
+    -- (and the box on screen, as main.lua keeps it: BoxState, from the test's Reader.boxOnScreen)
+    local BoxState = require("src/game/box_state")
+    Reader.tick = function(dt, ...)
+        Later.tick(dt)
+        BoxState.update(Reader.boxOnScreen and Reader.boxOnScreen() or nil, dt)
+        return readerTick(dt, ...)
+    end
 end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 PrettyUI.NisPanel = require("tests/nis_stub")(PrettyUI.Window.new) -- (PrettyUI 1.4.0's panels)
 Reader.init(PrettyUI)
+require("src/data/settings").onChanged = Reader.settingsChanged -- (as main.lua passes changes on: syncModules)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
 -- The window the dialogue is picked in, by the key its layer is chosen by: the current dialogue's own
 -- window, else the separate dialogue window, else the reader.
 Settings.values.dialogueMode, Settings.values.separateDialogue = "window", true
-assert(Reader.targetKey() == "active", "the current dialogue's window")
+assert(require("src/ui/reader_state").targetKey() == "active", "the current dialogue's window")
 Settings.values.dialogueMode = "reader"
-assert(Reader.targetKey() == "separate:dialogue", "the separate dialogue window")
+assert(require("src/ui/reader_state").targetKey() == "separate:dialogue", "the separate dialogue window")
 Settings.values.separateDialogue = false
-assert(Reader.targetKey() == "reader", "the reader")
+assert(require("src/ui/reader_state").targetKey() == "reader", "the reader")
 -- Its smallest height: tall enough for the game's dialogue box laid under it (113, and its bottom border;
 -- in the reader, its tab row as well: 4 + 42), with "replace native dialogue UI" on; the others (and with
 -- it off) as they were.
-assert(Reader.minHeightFor("reader", 70) == 121 + 46, "the reader the box is under: room for it below its tabs")
+assert(require("src/ui/window_sizes").minHeightFor("reader", 70) == 121 + 46, "the reader the box is under: room for it below its tabs")
 Settings.values.separateDialogue = true
-assert(Reader.minHeightFor("separate:dialogue", 70) == 121, "the separate dialogue window: no tab row")
+assert(require("src/ui/window_sizes").minHeightFor("separate:dialogue", 70) == 121, "the separate dialogue window: no tab row")
 Settings.values.separateDialogue = false
-assert(Reader.minHeightFor("reader", 200) == 200, "never less than it was")
-assert(Reader.minHeightFor("separate:books", 70) == 70 and Reader.minHeightFor("active", 70) == 70, "the others as they were")
+assert(require("src/ui/window_sizes").minHeightFor("reader", 200) == 200, "never less than it was")
+assert(require("src/ui/window_sizes").minHeightFor("separate:books", 70) == 70 and require("src/ui/window_sizes").minHeightFor("active", 70) == 70, "the others as they were")
 local OB = package.loaded["src/game/option_buttons"]
 OB.enabled = false
-assert(Reader.minHeightFor("reader", 70) == 70, "replace off: as it was")
+assert(require("src/ui/window_sizes").minHeightFor("reader", 70) == 70, "replace off: as it was")
 OB.enabled = true
 Reader.lastChatConversation = function() return nil end
 
@@ -346,12 +353,12 @@ reader.root.width, reader.root.height = 60, 90
 Reader.settingsChanged() -- (as Settings.set tells it, through main.lua: applied at once)
 Reader.tick(0.05)
 assert(reader.minHeight == 167 and reader.root.height == 167, "as tall as the box needs below its tabs: " .. tostring(reader.root.height))
-assert(reader.minWidth == Reader.dialogueMinWidth() and reader.root.width == reader.minWidth,
+assert(reader.minWidth == require("src/ui/window_sizes").dialogueMinWidth() and reader.root.width == reader.minWidth,
     "as wide as a character, the continue arrow and a scrollbar: " .. tostring(reader.root.width))
 OptionButtons.enabled = false
 Reader.settingsChanged()
 Reader.tick(0.05)
-assert(reader.minHeight < 167 and reader.minWidth < Reader.dialogueMinWidth() + 1, "the setting off: its own smallest")
+assert(reader.minHeight < 167 and reader.minWidth < require("src/ui/window_sizes").dialogueMinWidth() + 1, "the setting off: its own smallest")
 OptionButtons.enabled = true
 -- While the dialogue picked in the Dialogue tab waits on the game's box out of sight, what leads to it
 -- flashes: the tab with another tab chosen; the scrollbar's arrow towards it with its panel scrolled away.

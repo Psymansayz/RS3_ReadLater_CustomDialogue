@@ -22,7 +22,7 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
-local function poll() C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.pollFast(true) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 -- (each line as capture gives it: { text, markup })
 local function asLines(texts)
   local out = {}

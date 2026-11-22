@@ -65,9 +65,9 @@ assert(Settings.values.dialogueMode == "window" and Settings.values.chatHeadPane
 assert(Settings.dialogueMode() == "native", "the game's own box meanwhile")
 Settings.set("readDialogueBoxes", true)
 assert(Settings.replacing() and Settings.activeWindowOn() and Settings.chatHeadsOn(), "back on with it")
-Settings.set("gameFullScreenDialogue", true)
+Settings.setFullScreenDialogue(true)
 assert(not Settings.replacing() and not Settings.chatHeadsOn() and not Settings.activeWindowOn(), "full-screen boxes")
-Settings.set("gameFullScreenDialogue", false)
+Settings.setFullScreenDialogue(false)
 assert(Settings.activeWindowOn() and Settings.values.dialogueMode == "window", "full-screen off again: as it was")
 -- Each mode: replacing in all but the game's own; the current dialogue window in its own and in Native +; the chat
 -- head panels in all but Native + (which shows the heads in its box).
@@ -94,12 +94,12 @@ assert(v.windowOpen == false and v.welcomeDismissed == true, "the reader's open 
 assert(store[next(store)] ~= nil, "saved")
 Settings.load("x")
 assert(Settings.values.size == 20 and Settings.values.windowOpen == false, "saved as restored")
--- With the game's full-screen dialogue boxes: kept as seen, replacing off with them.
-Settings.set("gameFullScreenDialogue", true)
+-- With the game's full-screen dialogue boxes: not a setting, so kept, and replacing off with them.
+Settings.setFullScreenDialogue(true)
 Settings.restoreDefaults()
-assert(Settings.values.gameFullScreenDialogue == true and not Settings.replacing(), "replacing off")
+assert(Settings.fullScreenDialogue == true and not Settings.replacing(), "replacing off")
 -- Restored while a dialogue box is up: the Dialogue box mode and reading the boxes can't change, so they're kept.
-Settings.set("gameFullScreenDialogue", false)
+Settings.setFullScreenDialogue(false)
 Settings.set("dialogueMode", "native")
 Settings.set("readDialogueBoxes", false)
 Settings.restoreDefaults(true)
@@ -108,10 +108,17 @@ assert(Settings.values.dialogueMode == "native" and Settings.values.readDialogue
 Settings.restoreDefaults()
 assert(Settings.values.dialogueMode == "nativePlus" and Settings.values.readDialogueBoxes == true,
   "with no box up, back to their defaults")
--- Saved with full-screen boxes and the reader chosen: kept, but not replacing.
-store["settings:x"] = { gameFullScreenDialogue = true, dialogueMode = "reader" }
+-- The reader chosen while the game uses full-screen boxes: kept, but not replacing; and the game's style is never
+-- saved.
+store["settings:x"] = { dialogueMode = "reader" }
 Settings.load("x")
+Settings.setFullScreenDialogue(true)
 assert(Settings.values.dialogueMode == "reader" and not Settings.replacing(), "kept, not replacing")
+Settings.set("size", 22)
+Settings.flush()
+assert(store["settings:x"].gameFullScreenDialogue == nil and store["settings:x"].fullScreenDialogue == nil,
+  "the game's style not saved")
+Settings.setFullScreenDialogue(false)
 -- A mode no longer offered: the default.
 store["settings:x"] = { dialogueMode = "gone" }
 Settings.load("x")
@@ -136,7 +143,7 @@ store["settings:x"] = { family = 1, size = 20 }
 Settings.load("x")
 local font = Settings.font(false)
 assert(font.id == 119 and font.size == 19, ("the nearest size the game has: %d at %d"):format(font.id, font.size))
-assert(Settings.gameFont("NO_SUCH_FONT") == nil, "an unknown name: no font")
+assert(require("tests/locals")(require("src/data/fonts"), "fontByName")("NO_SUCH_FONT") == nil, "an unknown name: no font")
 assert(Settings.font(false) == font, "looked up once (the same font)")
 -- A family the game has none of: Museo Sans 15.
 store["settings:x"] = { family = 6 }

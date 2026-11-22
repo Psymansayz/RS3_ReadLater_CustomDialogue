@@ -159,7 +159,7 @@ function NativePlus.hoverContinue(over) setContinue("over", over) end
 function NativePlus.pressContinue(pressed) setContinue("pressed", pressed) end
 
 -- Where the game's continue button is drawn on screen ({ x, y, width, height }), or nil while it isn't shown: the
--- game's own continue button is laid under it (PassThrough.placeContinueButton).
+-- game's own continue button is laid under it (src/ui/pass_through.lua: placeContinueButton).
 function NativePlus.continueRect()
     local native = State.active.native
     local part = native and native.continue

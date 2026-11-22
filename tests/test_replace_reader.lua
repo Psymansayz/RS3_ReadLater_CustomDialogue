@@ -207,6 +207,7 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
         f.GetText = function(self) return self.text end
         f.type = function(self, text) self.text = text o.onChange(self, "CHANGE", text) end
         f.enter = function(self) o.onSubmit(self, self.text) end
+        function f:Destroy() self.destroyed = true end
         fields[#fields + 1] = f
         return f
     end },
@@ -217,6 +218,7 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
       return b end },
     SpriteButton = { new = function(parent, name, action, o)
         local b = { root = comp(parent), name = name, action = action, o = o }
+        function b:Destroy() self.destroyed = true end
         buttons[#buttons + 1] = b
         return b
     end }, Tooltip = { attach = function() return { Destroy = function() end } end },
@@ -238,10 +240,17 @@ History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
 local Reader = require("src/ui/reader")
 do -- a frame as main.lua's Draw runs it: what was put off (Later) first
     local Later, readerTick = require("src/later"), Reader.tick
-    Reader.tick = function(dt, ...) Later.tick(dt) return readerTick(dt, ...) end
+    -- (and the box on screen, as main.lua keeps it: BoxState, from the test's Reader.boxOnScreen)
+    local BoxState = require("src/game/box_state")
+    Reader.tick = function(dt, ...)
+        Later.tick(dt)
+        BoxState.update(Reader.boxOnScreen and Reader.boxOnScreen() or nil, dt)
+        return readerTick(dt, ...)
+    end
 end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 Reader.init(PrettyUI)
+require("src/data/settings").onChanged = Reader.settingsChanged -- (as main.lua passes changes on: syncModules)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
 Reader.lastChatConversation = function() return nil end
@@ -285,7 +294,7 @@ inProgress = false
 Reader.tick(0.1)
 -- The setting off: the game's transparency again, and tabs left alone.
 OptionButtons.enabled = false
-Reader.settingsChanged("dialogueMode")
+Reader.settingsChanged(nil) -- (the windows' opacity worked out again; not the mode's own reactions, a rebuild)
 Reader.tick(0.1)
 assert(reader.opaqueOn == false, "following the game's transparency")
 inProgress = true

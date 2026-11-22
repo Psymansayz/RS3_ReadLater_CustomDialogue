@@ -6,6 +6,7 @@
 -- The heads are drawn by src/ui/head_view.lua. Capture reads the heads into plain numbers, and on the next frame the
 -- panels are built and updated from those.
 
+local BoxState = require("src/game/box_state")
 local Settings = require("src/data/settings")
 local HeadView = require("src/ui/head_view")
 local WindowStyle = require("src/ui/window_style")
@@ -27,7 +28,7 @@ local KINDS = {
 }
 -- The heads go this long after the dialogue box does (as the current dialogue's window), or at once if
 -- the dialogue carries on in a box without them.
-local HIDE_DELAY = WindowStyle.HIDE_DELAY
+local HIDE_DELAY = BoxState.HIDE_DELAY
 local PLAYER_HEAD = ui.ModelType.PLAYER_HEAD
 -- PrettyUI's panel border (4 wide); the smallest a panel is made: its border round MIN_CONTENT of heads.
 local PANEL_BORDER = 4
@@ -314,10 +315,10 @@ local function panelFor(kind)
 end
 
 -- Called every frame: opens, shows, hides and updates the panels from the last tick's reading (only when there is
--- one, or once the box has gone for HIDE_DELAY: nothing is read from the game otherwise).
--- boxGoneFor: seconds since one of the game's dialogue boxes was last on screen, 0 while one is (Reader.boxGoneFor:
--- so the heads go as soon as the box does, not on the next server tick).
-function ChatHeads.tick(boxGoneFor)
+-- one, or once the box has gone for HIDE_DELAY: nothing is read from the game otherwise). The box's going is
+-- followed by the frame (BoxState.goneFor), so the heads go as soon as the box does, not on the next server tick.
+function ChatHeads.tick()
+    local boxGoneFor = BoxState.goneFor
     -- The dialogue box gone for HIDE_DELAY: nobody talking from now, without waiting for the server tick.
     -- Each kind's current heads are cleared when it applies, so this fires once.
     if boxGoneFor >= HIDE_DELAY and pending == nil and next(current) ~= nil then
@@ -384,18 +385,6 @@ function ChatHeads.destroy()
     local old = panels
     pending, current, panels = nil, {}, {}
     for _, panel in pairs(old) do WindowStyle.destroy(panel.window) end
-end
-
--- Debug support (used only by src/debug/reader_debug.lua's camera sliders)
-
--- The camera settings, tuned by eye against the game's own heads.
-ChatHeads.cameras = HeadView.CAMERAS
-
--- The cameras were changed: placed again on screen at once.
-function ChatHeads.refreshCameras()
-    for _, panel in pairs(panels) do
-        for _, slot in ipairs(panel.slots) do HeadView.placeCamera(slot) end
-    end
 end
 
 return ChatHeads

@@ -6,6 +6,7 @@ local QuestHelper = require("src/game/quest_helper")
 local NativePlus = require("src/ui/native_plus")
 local Rects = require("src/game/rects")
 local Settings = require("src/data/settings")
+local WindowStyle = require("src/ui/window_style")
 local State = require("src/ui/reader_state")
 local Reader = State.Reader
 
@@ -18,6 +19,17 @@ local PassThrough = {}
 --   flow.livePanel: the panel of the conversation in progress, { background, arrow }; a
 --     continue box's button is laid under all of it, and its continue arrow (out past the panel in the
 --     current dialogue's window).
+-- A colour changed enough to tell apart: a light one darkened by a third, a dark one taken halfway
+-- to white (the alpha kept).
+local function shifted(colour)
+    local r, g, b = (colour >> 24) & 0xFF, (colour >> 16) & 0xFF, (colour >> 8) & 0xFF
+    local light = (r * 299 + g * 587 + b * 114) / 1000 > 140
+    local function channel(c)
+        return math.floor(light and c * 2 / 3 or c + (255 - c) / 2)
+    end
+    return (channel(r) << 24) | (channel(g) << 16) | (channel(b) << 8) | (colour & 0xFF)
+end
+
 local MIN_OPTION_HEIGHT = 6 -- an option line with less than this in view isn't made clickable
 
 -- The option under the mouse (reported by its game button) goes bold; in a font with no bold (the
@@ -34,7 +46,7 @@ OptionButtons.onHover = function(index, over)
         label.font = (over and liveOptions.bold or liveOptions.body).id
     else
         local colour = Settings.values.optionColour
-        label.rgba = over and State.shifted(colour) or colour
+        label.rgba = over and shifted(colour) or colour
     end
 end
 
@@ -65,12 +77,25 @@ end
 -- components under the lines (the window, its scroll layers, the panel) let clicks through, and
 -- invisible blockers behind the window catch clicks everywhere else in it, so empty reader space never
 -- clicks the game world. A rebuild of the lines destroys the components changed here, so it stops the
--- pass-through first (stopPassThrough), and it's made again on the next frame.
+-- pass-through first (PassThrough.beforeRender), and it's made again on the next frame. The blockers aren't in the
+-- lines, so they're kept for it (spare), to be moved into place rather than made again.
+
+-- Blockers kept from a pass-through stopped, and the window they're behind: the next one on that window takes them
+-- (another window could be behind them). Destroyed when the pass-through is let go of for good (PassThrough.release).
+local spare = nil -- { root, blockers }
+
+local function dropSpare()
+    if spare == nil then return end
+    for _, blocker in ipairs(spare.blockers) do blocker:Destroy() end
+    spare = nil
+end
 
 local function stopPassThrough()
-    if State.passThrough == nil then return end
-    for component, previous in pairs(State.passThrough.changed) do component.clickthrough = previous end
-    for _, blocker in ipairs(State.passThrough.blockers) do blocker:Destroy() end
+    local current = State.passThrough
+    if current == nil then return end
+    for component, previous in pairs(current.changed) do component.clickthrough = previous end
+    dropSpare()
+    spare = { root = current.root, blockers = current.blockers }
     State.passThrough = nil
 end
 
@@ -139,8 +164,11 @@ local function startPassThrough(target, flow, rects, holder, shift)
         return
     end
     stopPassThrough()
+    local blockers = {}
+    if spare ~= nil and spare.root == root then blockers = spare.blockers else dropSpare() end
+    spare = nil
     State.passThrough = { root = root, flow = flow, holder = holder, area = area, rects = Rects.copy(rects),
-        changed = {}, blockers = {} }
+        changed = {}, blockers = blockers }
     local changed = State.passThrough.changed
     local function letThrough(component)
         if changed[component] == nil and component.clickthrough ~= true then
@@ -171,8 +199,8 @@ local function startPassThrough(target, flow, rects, holder, shift)
             return false
         end)
     end
-    placeBlockers(target, flow, area, rects)
-    target:Show() -- (raised above the blockers, with its title drag area and resize handles)
+    -- (raised above new blockers, with its title drag area and resize handles; kept ones are behind it already)
+    if placeBlockers(target, flow, area, rects) then target:Show() end
 end
 
 -- Lays the game's option buttons under the option lines that are in view, and lets clicks through
@@ -243,11 +271,19 @@ local function placeContinueButton(target, flow, bounds)
         return false
     end
     local rect
-    local nativeContinue = target == State.active.window and NativePlus.continueRect() or nil
-    if nativeContinue ~= nil then
-        rect = nativeContinue -- (Native +: only its continue button continues, as the game's box)
+    if target == State.active.window and Settings.nativePlus() then
+        -- Native +: only its continue button continues, as the game's box. Before it's drawn (a box shown a moment
+        -- before its text can be read) nothing does, rather than the whole window.
+        rect = NativePlus.continueRect()
+        if rect == nil then
+            OptionButtons.placeContinue(nil)
+            return false
+        end
     elseif target == State.active.window then
-        rect = { x = math.floor(bounds.x), y = math.floor(bounds.y), width = math.floor(bounds.width),
+        -- (all of it but a scrollbar showing, whose arrows must still scroll)
+        local scroll = target._scroll
+        local width = bounds.width - (scroll.scrollbarVisible and State.SCROLLBAR_RESERVE or 0)
+        rect = { x = math.floor(bounds.x), y = math.floor(bounds.y), width = math.floor(width),
             height = math.floor(bounds.height) }
     else
         local right = position.x + panel.width
@@ -295,12 +331,55 @@ function PassThrough.tickQuestHighlights()
     end
 end
 
-PassThrough.placeContinueButton = placeContinueButton
-PassThrough.placeOptionButtons = placeOptionButtons
-PassThrough.stopPassThrough = stopPassThrough
+-- Where the game's dialogue box goes under the window the dialogue is picked in (absolute interface
+-- units), or nil while that window isn't shown. It goes within the window's border at the sides and
+-- bottom (it would show through the border's artwork there), but from near the window's top: an options
+-- box keeps a header strip (about 40) where it puts no buttons, which has to sit under the title bar,
+-- not over the first option.
+-- Workaround: from the very top, the box's frame showed as a thin line above the window's top border; so
+-- it starts BOX_TOP_INSET below.
+local BOX_TOP_INSET = 4
+
+local function boxBounds(target, shown)
+    if not shown or target.root.hidden then return nil end
+    local inside, top = target._scroll.root, target.root.xyGlobal.y + BOX_TOP_INSET
+    -- (Native +'s text page leaves room for its head rings and continue button: the box goes under them too)
+    local room = target == State.active.window and State.active.content or nil
+    local left, right = room and room.left or 0, room and room.right or 0
+    local bottom = inside.xyGlobal.y + inside.height + (room and room.bottom or 0)
+    return { x = inside.xyGlobal.x - left, y = top, width = inside.width + left + right, height = bottom - top }
+end
+
+-- Called every frame while a box is up, laid under a window or keeping a window's X hidden (Reader.tick): the game's
+-- dialogue box under the window the dialogue is picked in (if the setting is on), then the option buttons in it.
+function PassThrough.placeBox(target, flow, shown)
+    local bounds = target ~= nil and boxBounds(target, shown) or nil
+    OptionButtons.cover(bounds)
+    -- Workaround: the game lays a box out for the size it has when it opens, and doesn't lay it out again
+    -- when it goes back to its own place, so a box closed away from under the reader mid-dialogue showed
+    -- without its options. So the window the dialogue is picked in has no X while a box is under it, but
+    -- the reader only while it shows the Dialogue tab: its other tabs' X closes just that tab.
+    local onDialogue = target ~= State.window or State.openTabKey == "dialogue"
+    local closeLocked = OptionButtons.covering() and onDialogue and target or nil
+    if closeLocked ~= State.closeLocked then
+        if State.closeLocked ~= nil then WindowStyle.setCloseHidden(State.closeLocked, false) end
+        if closeLocked ~= nil then WindowStyle.setCloseHidden(closeLocked, true) end
+        State.closeLocked = closeLocked
+    end
+    -- The wheel over a laid-out game button scrolls that window's text.
+    OptionButtons.onWheel = flow and flow.page._onScrollWheel or nil
+    local placed = bounds ~= nil and (placeOptionButtons(target, flow, bounds) or placeContinueButton(target, flow, bounds))
+    if not placed then PassThrough.release() end
+end
+
+-- Before a flow's lines are drawn again: the pass-through on them stopped (its blockers kept for the next).
+function PassThrough.beforeRender(flow)
+    if State.passThrough ~= nil and State.passThrough.flow == flow then stopPassThrough() end
+end
 -- Everything put back: the components let clicks through, and the game's buttons laid under the lines.
 function PassThrough.release()
     stopPassThrough()
+    dropSpare()
     OptionButtons.clear()
 end
 

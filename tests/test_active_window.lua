@@ -156,7 +156,13 @@ History.load("x")
 local Reader = require("src/ui/reader")
 do -- a frame as main.lua's Draw runs it: what was put off (Later) first
     local Later, readerTick = require("src/later"), Reader.tick
-    Reader.tick = function(dt, ...) Later.tick(dt) return readerTick(dt, ...) end
+    -- (and the box on screen, as main.lua keeps it: BoxState, from the test's Reader.boxOnScreen)
+    local BoxState = require("src/game/box_state")
+    Reader.tick = function(dt, ...)
+        Later.tick(dt)
+        BoxState.update(Reader.boxOnScreen and Reader.boxOnScreen() or nil, dt)
+        return readerTick(dt, ...)
+    end
 end
 -- (the Dialogue tab's title colour, from its locals)
 local DialogueTab = require("src/ui/dialogue_tab")
@@ -165,6 +171,7 @@ local conversationTitle = require("tests/locals")(DialogueTab, "conversationTitl
 local function titleColour(conversation) return titleColourOf(conversationTitle(conversation)) end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 Reader.init(PrettyUI)
+require("src/data/settings").onChanged = Reader.settingsChanged -- (as main.lua passes changes on: syncModules)
 local box = nil
 Reader.boxOnScreen = function() return box end
 Reader.conversationInProgress = function() return true end
@@ -205,11 +212,12 @@ assert(w.options.hideCloseButton == true, "no close button")
 -- window's title here), not a line of the text; once an option is picked it isn't shown at all.
 local DialogueTab = package.loaded["src/ui/dialogue_tab"]
 local ask = { role = "choice", speaker = "", text = "What would you like to say?", options = { "Hi.", "Bye." } }
-assert(DialogueTab.promptHeading(ask) == "What would you like to say?", "the prompt heads the options")
-assert(DialogueTab.promptHeading({ role = "choice", speaker = "", text = "Are you sure?", options = { "Yes" } }) == nil,
+local promptHeading = require("tests/locals")(DialogueTab, "promptHeading")
+assert(promptHeading(ask) == "What would you like to say?", "the prompt heads the options")
+assert(promptHeading({ role = "choice", speaker = "", text = "Are you sure?", options = { "Yes" } }) == nil,
     "a real question stays in the text")
 ask.chosen = 1
-assert(DialogueTab.promptHeading(ask) == nil, "an option picked: not shown")
+assert(promptHeading(ask) == nil, "an option picked: not shown")
 -- With the dialogue picked in it, never shorter than the game's dialogue box laid under it needs.
 assert(w.minHeight == 121, "room for the game's box: " .. tostring(w.minHeight))
 -- Never narrower than a character of its text and the continue arrow at its widest (5 lines of text tall,
@@ -324,15 +332,15 @@ assert(w.titleText.rgba == Settings.values.accentColour, "an NPC's name colour i
 Settings.set("npcNameColours", true)
 Reader.dialogueChanged()
 tick(0.3)
-assert(w.titleText.rgba == State.npcColour("Hans") and w.titleText.rgba ~= Settings.values.accentColour,
+assert(w.titleText.rgba == require("src/ui/name_colours").npcColour("Hans") and w.titleText.rgba ~= Settings.values.accentColour,
     ("Hans's own colour in the title: %08X"):format(w.titleText.rgba))
 -- A pair box's line: each name in its own colour, as in the reader, the words between in the title's colour.
 History.addLine({ role = "npc", speaker = "Snotgut and Hans", text = "Both of us.",
     speakers = { { name = "Snotgut" }, { name = "Hans" } } }, false)
 Reader.dialogueChanged()
 tick(0.3)
-assert(w.title == ("<col=%06x>Snotgut</col> and <col=%06x>Hans</col>"):format(State.npcColour("Snotgut") >> 8,
-    State.npcColour("Hans") >> 8) and w.titleText.rgba == 0xF4E4B8FF, "each name coloured: " .. tostring(w.title))
+assert(w.title == ("<col=%06x>Snotgut</col> and <col=%06x>Hans</col>"):format(require("src/ui/name_colours").npcColour("Snotgut") >> 8,
+    require("src/ui/name_colours").npcColour("Hans") >> 8) and w.titleText.rgba == 0xF4E4B8FF, "each name coloured: " .. tostring(w.title))
 Settings.set("npcNameColours", false)
 Reader.dialogueChanged()
 tick(0.3)
@@ -584,8 +592,9 @@ local function rings()
     return found
 end
 Settings.set("dialogueMode", "nativePlus")
-State.requestRenderAll()
-tick(0.3)
+-- (the reader never opened here, so the windows are made again for the new mode: Reader.targetChanged)
+for _ = 1, 10 do tick(0.05) end
+w = windows[#windows]
 local page = w._scroll.root
 assert(#rings() == 0 and page.x == 8, "no heads yet: no rings, the text the whole width")
 local npcHead = { modelType = 1, id = 77, anim = 9742, ortho = false, view = 2150 }
@@ -662,14 +671,17 @@ assert(page.x > ringRight and room.left == page.x - 8 and room.right == 0,
     ("the text right of it: page at %d, ring to %d"):format(page.x, ringRight))
 local inside = w.root.width - 16
 assert(back.width <= inside * 0.25 + 1, "at most a quarter of the width")
--- A new head and a new ring size in the same layout: the head's camera placed once, not once for each.
+-- A new head: laid out at once (its camera placed once), and the text not drawn again while the rings take the same
+-- room; then a new ring size: placed once more.
 local cameraPlacements = 0
 local updateCamera = methods.UpdateCamera
 methods.UpdateCamera = function() cameraPlacements = cameraPlacements + 1 end
 Reader.headsChanged({ npc = { { modelType = 1, id = 78, anim = 9742, ortho = false, view = 1800 } } })
+assert(cameraPlacements == 1, "the new head's camera placed once: " .. cameraPlacements)
+assert(not State.pending.active, "the same room: no render")
 w:SetSize(w.root.width + 40, w.root.height)
 tick(0.3)
-assert(cameraPlacements == 1, "the camera placed once: " .. cameraPlacements)
+assert(cameraPlacements == 2, "placed once for the new size: " .. cameraPlacements)
 methods.UpdateCamera = updateCamera
 Reader.headsChanged({ npc = { npcHead } })
 w:SetSize(w.root.width - 40, w.root.height)
@@ -857,8 +869,9 @@ optionButtons.isOpen = isOpen
 -- Back to the custom dialogue box: no rings, whatever the heads.
 Reader.headsChanged({ npc = { npcHead } })
 Settings.set("dialogueMode", "window")
-State.requestRenderAll()
-tick(0.3)
+for _ = 1, 10 do tick(0.05) end
+w = windows[#windows] -- (made again for the new mode, as above)
+page = w._scroll.root
 assert(#rings() == 0 and page.x == 8, "the custom dialogue box has no rings")
 for _, c in ipairs(w.content.children) do
     if not c.destroyed and type(c.content) == "string" and c.content ~= "" then

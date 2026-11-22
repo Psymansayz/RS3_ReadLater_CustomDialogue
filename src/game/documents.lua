@@ -40,6 +40,7 @@ local ENTRY_INTERFACE, ENTRY_OBJ, ENTRY_LOC = MiniMenuEntryType.INTERFACE, MiniM
 -- wasn't opened by it. (Counted in ticks: the game's Lua has no os library, so no clock.)
 local lastSubject = nil
 local SUBJECT_TICKS = 17
+local lastActionAt = -SUBJECT_TICKS - 1 -- (ticks then: the player's last action, named or not)
 
 -- Its name, and which thing it is ("obj:<id>" for an item, "loc:<id>" for a thing in the world, nil
 -- if not known): two different items can share a name ("Notes"), and their documents are kept apart.
@@ -65,11 +66,12 @@ local function subjectOf(entry, entryType)
     return name, source
 end
 
--- The player did something other than continue a dialogue (Capture.onMiniMenuEntrySelected): what they acted on
--- remembered, for a document it opens.
-function Documents.acted(entry, entryType)
-    local name, source = subjectOf(entry, entryType)
+-- The player did something in the game other than continue a dialogue (main.lua, as Capture.onMiniMenuEntrySelected
+-- tells): what they acted on remembered, for a document it opens.
+function Documents.acted(entry)
+    local name, source = subjectOf(entry, entry.actionEntryType)
     lastSubject = name and { name = name, source = source, at = ticks } or nil
+    lastActionAt = ticks
 end
 
 local KNOWN_DOCUMENTS = {
@@ -123,7 +125,8 @@ local documents = nil -- specs being watched, built on the first poll
 --   counted: a document whose pages have no numbers but are flipped through (spec.countPages) has each page
 --     numbered in the order it's first seen, a page seen again keeping its number (it opens at its first page, so
 --     the numbers follow the book): { count, [page text] = number };
---   parts: the static ids its window has, looked up once (readGenericDocument), not on every tick it stays open.
+--   parts: the static ids its window has, looked up once (readGenericDocument), not on every tick it stays open;
+--   empty: its last read found nothing (Documents.poll looks for another window then).
 local open = nil
 
 local function countedPage(entries)
@@ -440,6 +443,17 @@ end
 
 -- Every server tick: the open document window read, a page reported (Documents.onBookPage) when it shows one not
 -- reported yet. While none is open, the windows are checked for one that opened (there's no event for that).
+-- Workaround: some document windows stay loaded after use, showing only their placeholders (isDocumentPlaceholder),
+-- so the one found open may hold nothing while another opens. A document opens after something the player does (and
+-- a click outside one closes it), so while the open window shows nothing, the others are checked again for
+-- SUBJECT_TICKS after each action.
+local function otherOpen()
+    for _, spec in ipairs(documents) do
+        if spec ~= (open and open.spec) and isLoaded(spec.interfaceID) then return spec end
+    end
+    return nil
+end
+
 function Documents.poll()
     ticks = ticks + 1
     if not Documents.enabled then return end
@@ -448,19 +462,16 @@ function Documents.poll()
         if Documents.debug then Documents.debug.documentClosed(open.spec) end -- TEMPORARY
         open = nil
     end
-    if open == nil then
-        for _, spec in ipairs(documents) do
-            if isLoaded(spec.interfaceID) then
-                open = opened(spec)
-                break
-            end
-        end
+    if open == nil or (open.empty and ticks - lastActionAt <= SUBJECT_TICKS) then
+        local spec = otherOpen()
+        if spec ~= nil then open = opened(spec) end
         if open == nil then return end
     end
     local spec = open.spec
     if Documents.debug then Documents.debug.documentLayout(spec) end -- TEMPORARY: its components, once filled
     local read = spec.firstLine ~= nil and readKnownDocument or readGenericDocument
     local title, lines, numbers, more = read(spec)
+    open.empty = lines == nil
     local subject = open.subject or nil
     if lines ~= nil then
         emitDocument(spec, title, lines, numbers, subject and subject.name, more, subject and subject.source)

@@ -19,7 +19,7 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
-local function poll() C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.pollFast(true) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 Chatbox.chatIconKnown = function() return false end -- (main.lua always sets it)
 local dialogue, chat = {}, {}
 C.onLine = function(line, startNew, separate) dialogue[#dialogue + 1] = { line = line, startNew = startNew } end
@@ -62,11 +62,4 @@ assert(Chatbox.conversation() == nil, "the player's lines don't keep the scene g
 local taken = #chat
 msg(2, "After the scene.", me)
 assert(#chat == taken, "the scene over: not taken")
--- Leaving the game forgets the scene, and the conversation it was in.
-msg(0, "Bob: Back again!")
-assert(Chatbox.conversation() == scene and Chatbox.lastConversation() == scene, "a new scene")
-C.forgetCharacter() Chatbox.forget()
-assert(Chatbox.conversation() == nil and Chatbox.lastConversation() == nil, "forgotten on leaving the game")
-msg(2, "Another character's chat.", me)
-assert(#chat == taken + 1, "the next character's chat not taken into it")
 print("ok")

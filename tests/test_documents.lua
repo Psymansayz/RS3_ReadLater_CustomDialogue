@@ -46,7 +46,9 @@ id.Component.PARCHMENT_SCROLL__NEXT_PAGE = (637 << 16) | 12
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
-local function poll() C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.pollFast(true) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+-- (a click, as main.lua passes it on)
+local function act(entry) if C.onMiniMenuEntrySelected(entry) then Documents.acted(entry) end end
 local got = {}
 Documents.onBookPage = function(title, number, paragraphs, more, source) got[#got + 1] = { title = title, number = number, paragraphs = paragraphs, more = more, source = source } end
 C.enabled = false
@@ -67,6 +69,25 @@ for _, g in ipairs(got) do
 end
 assert(#got == 3, "expected 3 pages, got " .. #got)
 
+-- A document window left loaded with only its placeholders: a book opened after a click is still found.
+local stale = {}
+for i = 0, 5 do stale[i] = label("lj" .. (60 + i), 100, 50 + i * 16) end
+interfaces[220] = nil
+interfaces[637] = stale -- (PARCHMENT_SCROLL, before the book in id order)
+poll()
+interfaces[960] = book
+got = {}
+poll()
+assert(#got == 0, "no action since: the empty window still the one watched")
+act({ actionEntryType = 0, actionType = 23, subjectText = "" })
+poll()
+assert(#got == 2 and got[1].title == "The Toolonomicon", "after a click: the book found")
+interfaces[637], interfaces[960] = nil, nil
+poll()
+interfaces[220] = scroll
+got = {}
+poll()
+
 -- Named after what it was opened from. Without that, a generic "Scroll" is named by its first line.
 local function titles() local t = {} for _, g in ipairs(got) do t[#t + 1] = g.title end return table.concat(t, " / ") end
 assert(got[1].title:find("^Scroll: I can't believe"), "a generic title, by its first line: " .. got[1].title)
@@ -78,7 +99,7 @@ local function reopen()
   poll()
 end
 local function readItem(name, itemID)
-  C.onMiniMenuEntrySelected({ actionEntryType = 1, actionType = 57, fullText = "Read " .. name, subjectText = name,
+  act({ actionEntryType = 1, actionType = 57, fullText = "Read " .. name, subjectText = name,
     componentData = { component = { interfaceID = 1473, staticID = 5 }, objConfig = { name = name, id = itemID } } })
 end
 readItem("Ancient scroll")
@@ -90,12 +111,12 @@ poll()
 assert(got[#got].title == "Ancient scroll", "kept while open: " .. titles())
 scroll[3].content = scrollLines[3]
 -- A bookcase searched (a thing in the world).
-C.onMiniMenuEntrySelected({ actionEntryType = 3, actionType = 3, subjectText = "Bookcase", locData = { config = { name = "Dusty bookcase" } } })
+act({ actionEntryType = 3, actionType = 3, subjectText = "Bookcase", locData = { config = { name = "Dusty bookcase" } } })
 reopen()
 assert(got[1].title == "Dusty bookcase", "named after the bookcase: " .. titles())
 -- Walking after reading it: not opened by that.
 readItem("Ancient scroll")
-C.onMiniMenuEntrySelected({ actionEntryType = 0, actionType = 23, subjectText = "" })
+act({ actionEntryType = 0, actionType = 23, subjectText = "" })
 reopen()
 assert(got[1].title:find("^Scroll: "), "a walk in between: by its first line: " .. titles())
 -- Read too long ago (it opened by something else): not used.
@@ -146,7 +167,7 @@ assert(got[1].title == "Notes" and got[1].source == "obj:101", "from item 101: "
 readItem("Notes", 202)
 reopen()
 assert(got[1].source == "obj:202", "from item 202: " .. tostring(got[1].source))
-C.onMiniMenuEntrySelected({ actionEntryType = 3, actionType = 3, subjectText = "Bookcase", locData = { config = { name = "Dusty bookcase", id = 77 } } })
+act({ actionEntryType = 3, actionType = 3, subjectText = "Bookcase", locData = { config = { name = "Dusty bookcase", id = 77 } } })
 reopen()
 assert(got[1].source == "loc:77", "from a bookcase: " .. tostring(got[1].source))
 -- An older book window, read generically: its next page arrow known by the game's name for it (the list made in

@@ -1,20 +1,22 @@
 -- "Custom dialogue box" (Dialogue box): a window holding only the dialogue box on screen,
 -- titled with its speaker, which takes the reader's place over the game's dialogue box. Shown while one of the
--- game's dialogue boxes is on screen (and WindowStyle.HIDE_DELAY after), or always with "always show" on.
+-- game's dialogue boxes is on screen (and BoxState.HIDE_DELAY after), or always with "always show" on.
 
+local BoxState = require("src/game/box_state")
 local History = require("src/data/history")
 local OptionPrompts = require("src/data/option_prompts")
 local Settings = require("src/data/settings")
 local WindowStyle = require("src/ui/window_style")
 local State = require("src/ui/reader_state")
+local NameColours = require("src/ui/name_colours")
 local Flow = require("src/ui/flow")
+local WindowSizes = require("src/ui/window_sizes")
 local DialogueTab = require("src/ui/dialogue_tab")
 local PassThrough = require("src/ui/pass_through")
 local NativePlus = require("src/ui/native_plus")
 local BandedSprite = require("src/ui/banded_sprite")
 local OptionButtons = require("src/game/option_buttons")
 local Reader = State.Reader
-local PAD = State.PAD
 local TEXT_MARGIN = 6 -- above and below the text, as close to the title bar as the game's box has it
 local TITLE_BAR = State.TITLE_BAR
 
@@ -91,7 +93,7 @@ end
 local function showActive()
     if State.active.shown then return end
     State.active.shown = true
-    State.active.flow.first = true -- starts at the newest line
+    State.active.shownLine = false -- (opened at the top of what it shows first: renderActive)
     State.pending.active = true
     if not State.swapping then State.active.window:Show() end -- (swapping: shown once drawn, tickSwap)
 end
@@ -116,7 +118,7 @@ local function boxTitle(conversation, line)
     local name = line.speaker
     if (name == nil or name == "") and isPlayer then name = DialogueTab.playerNameIn(conversation) end
     if name ~= nil and name ~= "" then
-        return name, isPlayer and values.playerColour or State.npcColour(name), DialogueTab.speakersMarkup(line)
+        return name, isPlayer and values.playerColour or NameColours.npcColour(name), DialogueTab.speakersMarkup(line)
     end
     local kind = DialogueTab.lineKind(line)
     if kind ~= nil and kind ~= "message" then return DialogueTab.KIND_TITLES[kind], values.messageColour end
@@ -131,9 +133,9 @@ local TITLE_PAD = 4 -- space above and below a title taller than the bar
 local BACKDROP_UNDER_TITLE = 8 -- how far the coloured background goes up behind the title bar
 
 -- The text's page under the title bar (header high), less the room Native + takes: its head rings at the sides and
--- its continue button at the foot; laid
--- out on each render (after the title, which sets the header) and as the window is resized. Its text is wrapped again
--- (on the render that follows) when its place changed. Returns whether it did.
+-- its continue button at the foot. Laid out on each render (after the title, which sets the header, and before the
+-- text is drawn for it), as the window is resized and as Native +'s heads change. Returns whether its place changed
+-- (the text then needs drawing again, unless a render is under way).
 local function placeContent(window, header)
     local width = window.root.width - WINDOW_BORDER * 2
     local height = window.root.height - header - WINDOW_BORDER
@@ -148,7 +150,6 @@ local function placeContent(window, header)
     window._scroll.root:SetPos(WINDOW_BORDER + left, header)
     window._scroll:SetSize(-WINDOW_BORDER * 2 - left - right, -header - WINDOW_BORDER - bottom, 1.0, 1.0)
     State.refreshScroll(State.active.flow.page)
-    State.pending.active = true
     return true
 end
 
@@ -176,11 +177,11 @@ windowChanged = function(window)
     local width, height = window.root.width, window.root.height
     if width ~= State.active.width or height ~= State.active.height then
         State.active.width, State.active.height = width, height
-        -- (the rings scale; a page placed again is refreshed and drawn again by placeContent itself)
+        -- (the rings scale; a page placed again is refreshed by placeContent itself)
         if State.active.header == nil or not placeContent(window, State.active.header) then
             State.refreshScroll(State.active.flow.page)
-            State.pending.active = true
         end
+        State.pending.active = true
     end
 end
 
@@ -235,13 +236,13 @@ local function placeHeader(window, height)
     State.active.backing:SetPos(WINDOW_BORDER, height - BACKDROP_UNDER_TITLE)
     State.active.backing:SetSize(-WINDOW_BORDER * 2, -height + BACKDROP_UNDER_TITLE - WINDOW_BORDER, 1.0, 1.0)
     -- Never shorter than its title bar and bottom border (whatever the title bar's height now); with the
-    -- game's dialogue box laid under it, never shorter than that needs (Reader.minHeightFor), and no
+    -- game's dialogue box laid under it, never shorter than that needs (WindowSizes.minHeightFor), and no
     -- more (a long title is cut short to fit instead: setActiveTitle).
-    local minimum = Reader.minHeightFor("active", 0)
+    local minimum = WindowSizes.minHeightFor("active", 0)
     if minimum == 0 then
         minimum = math.max(WindowStyle.MIN_HEIGHT, height + WINDOW_BORDER + WindowStyle.MIN_CONTENT)
     end
-    Reader.keepMinimum(window, nil, minimum)
+    WindowSizes.keep(window, nil, minimum)
     keepDragArea(window)
 end
 
@@ -259,7 +260,7 @@ local function setActiveTitle(title, colour, markup)
     -- line holds only a few characters, to one line (the "..." left off if it doesn't fit).
     -- (worked out again only when the title, the font or the window's size changes, not on every render)
     local room = headerHeight(title, font, Flow.TITLE_LINES)
-    if Reader.minHeightFor("active", 0) > 0 then
+    if WindowSizes.minHeightFor("active", 0) > 0 then
         room = math.min(room,
             math.max(TITLE_BAR, State.active.window.root.height - WINDOW_BORDER - WindowStyle.MIN_CONTENT))
     end
@@ -311,7 +312,7 @@ local function setActiveTitle(title, colour, markup)
         State.active.titleColour = colour
         State.active.window.titleText.rgba = colour
     end
-    Reader.keepMinimum(State.active.window, Reader.dialogueMinWidth(), nil)
+    WindowSizes.keep(State.active.window, WindowSizes.dialogueMinWidth(), nil)
 end
 
 local function renderActive()
@@ -334,7 +335,7 @@ local function renderActive()
     State.active.continueShown = newest ~= nil and OptionButtons.enabled and OptionButtons.continueShowing()
     placeContent(State.active.window, State.active.header)
     -- (before the components it changed are destroyed; one in another window is left alone)
-    if State.passThrough ~= nil and State.passThrough.flow == flow then PassThrough.stopPassThrough() end
+    PassThrough.beforeRender(flow)
     flow:Clear()
     local style = State.textStyle()
     if newest ~= nil then
@@ -361,9 +362,8 @@ local function renderActive()
     flow:Finish()
     -- A new box is read from its top, as the game's is (an options box too long for the window used to open at its
     -- last options); the same box drawn again keeps its place.
-    flow.follow = (flow.first or newest ~= State.active.shownLine) and { position = 0 } or nil
+    flow.follow = newest ~= State.active.shownLine and { position = 0 } or nil
     State.active.shownLine = newest
-    flow.first = false
     if Reader.debug then -- TEMPORARY (ACTIVEGAP): where the text sits under the title bar
         local window, first = State.active.window, nil
         for _, component in ipairs(flow.components) do
@@ -391,11 +391,11 @@ end
 -- off), and its text kept following the newest line.
 local function tickActive(dt)
     local values = Settings.values
-    if not State.activeWindowOn() then
+    if not Settings.activeWindowOn() then
         if State.active.window ~= nil then destroyActive() end
         return
     end
-    local wanted = (values.activeWindowAlways or State.boxGoneFor < WindowStyle.HIDE_DELAY)
+    local wanted = (values.activeWindowAlways or BoxState.recentlyUp())
         and not Reader.hiddenForCutscene("active") -- (a cutscene playing, and it isn't needed)
     if not wanted then
         if State.active.window ~= nil then hideActive() end
@@ -417,6 +417,13 @@ local function tickActive(dt)
 end
 
 ActiveWindow.renderActive = renderActive
+
+-- Native +'s heads changed: the rings placed again, and the text drawn again only if the room they take changed.
+function ActiveWindow.headsChanged()
+    local window, header = State.active.window, State.active.header
+    if window ~= nil and header ~= nil and placeContent(window, header) then State.pending.active = true end
+end
+
 ActiveWindow.tickActive = tickActive
 
 return ActiveWindow

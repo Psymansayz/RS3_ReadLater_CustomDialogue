@@ -18,15 +18,15 @@ local changes, starts = 0, {}
 C.onLine = function(line, startNew) starts[#starts + 1] = startNew end
 C.onConversationChanged = function() changes = changes + 1 end
 assert(C.inConversation() == false)
-interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Hi.", 20) }; C.poll()
+interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Hi.", 20) }; C.pollFast(true) C.poll()
 assert(C.inConversation() == true and changes == 1, "started")
 interfaces = {}
-C.poll()
+C.pollFast(true) C.poll()
 assert(C.inConversation() == true, "one quiet tick: still going")
-C.poll()
+C.pollFast(true) C.poll()
 assert(C.inConversation() == false and changes == 2, "finished after 2 quiet ticks (~1.2 s)")
 -- dialogue resumes within ~5 s (e.g. after a cutscene pause): same conversation, in progress again
 C.onMiniMenuEntrySelected({ actionEntryType = 1, componentData = { component = { interfaceID = 1184 } } })
-interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Where was I?", 20) }; C.poll()
+interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Where was I?", 20) }; C.pollFast(true) C.poll()
 assert(C.inConversation() == true and changes == 3 and starts[2] == false, "resumed in the same panel")
 print("ok")

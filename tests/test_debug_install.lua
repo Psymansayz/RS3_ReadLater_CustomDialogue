@@ -23,8 +23,7 @@ print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
 local modules = { Capture = {}, Cutscene = {}, OptionPicks = {}, Chatbox = {},
     Documents = { names = function() return { "BOOK_BIG (960)" } end },
     OptionButtons = {},
-    ChatHeads = { cameras = { npc = { yaw = 30, pitch = 10, size = 0.5, shift = -200, height = 100 },
-        player = { yaw = 23, pitch = 5, size = 0.65, shift = 250, height = 200 } }, refreshCameras = function() end },
+    ChatHeads = { rebuild = function() end },
     Reader = {}, PrettyUI = {}, WindowStyle = {} }
 local Debug = require("src/debug/debug")
 Debug.install(modules)
@@ -56,7 +55,7 @@ printed = {}
 print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
 sliders[1].onChange(nil, 40)
 print = realPrint
-assert(modules.ChatHeads.cameras.npc.yaw == 40, "a slider changes its camera")
+assert(require("src/ui/head_view").CAMERAS.npc.yaw == 40, "a slider changes its camera")
 assert(printed[1] and printed[1]:find("chat head cameras: npc = { yaw = 40", 1, true), "and the numbers are logged")
 
 -- The probe's Watch: its events subscribed only while it is on.

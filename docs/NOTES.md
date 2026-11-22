@@ -22,8 +22,8 @@ document interfaces and continue buttons, run once over a few hundred names and 
 updates, so they stay at runtime); dev-only code stays on `dev`. `main.lua` catches an error once per
 event handler and prints each distinct message once.
 
-What runs every frame (`Event.Draw` in `main.lua`): the fast
-dialogue polls for a moment after a box changes, one scan for the dialogue box on screen (shared by the
+What runs every frame (`Event.Draw` in `main.lua`): the dialogue boxes' reads while one is up (and for a moment
+after; the server tick only counts the dialogue's quiet time), one scan for the dialogue box on screen (shared by the
 option buttons, the chat heads, the current dialogue window and the tab flash), the reader's tick (window
 geometry, search box, number field repeats, the active window, minimum sizes, the dialogue flash, chevron
 clipping, the game's box and buttons under the window, pending renders) and the chat heads' tick.
@@ -36,7 +36,7 @@ Modules call their local `log()`, which does nothing when no hook is set.
 
 The release (`main`) has no `DEBUG` flag and no `src/debug/`: `main.lua` differs between the branches there,
 so edits to it are applied to each. (At the time of writing `main` still carries both; stripping them is
-open.) The "Debug support" section at the end of `src/ui/chat_heads.lua` (the camera tuning hooks) goes too.
+open.) 
 
 ## Workarounds
 
@@ -97,7 +97,7 @@ The background is `CCBA9A` (`activeBackground`).
   - 32-high title bar, 8-wide borders, 16-wide corners;
   - the tab row is 42 high and starts 4 below the title bar;
   - the close button is 20 square, 8 from the right edge and 7 down.
-- **Window the dialogue is picked in** (`Reader.minHeightFor`), with "replace native dialogue UI" on:
+- **Window the dialogue is picked in** (`WindowSizes.minHeightFor`, src/ui/window_sizes.lua), with "replace native dialogue UI" on:
   - minimum height 121: the game's box needs 113, plus the 8-unit border;
   - the reader also adds its tab row;
   - any shorter, and the game's option buttons overlapped and stopped taking clicks.

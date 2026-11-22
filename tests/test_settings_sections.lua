@@ -288,6 +288,7 @@ do -- a frame as main.lua's Draw runs it: what was put off (Later) first
 end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 Reader.init(PrettyUI)
+require("src/data/settings").onChanged = Reader.settingsChanged -- (as main.lua passes changes on: syncModules)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
 Reader.lastChatConversation = function() return nil end
@@ -651,7 +652,11 @@ Reader.tick(0.3)
 -- The windows made again twice from the Settings tab: the Settings page back where it was scrolled to, and the
 -- Dialogue tab (never drawn in between) still given the view it was being read at.
 openTab("settings")
-local settingsPage = ReaderStateEarly.pages.settings
+-- (the stand-in tab page the Settings page is built on: the same one each time the reader is made)
+local function settingsTabPage()
+    for index, tabKey in ipairs(ReaderStateEarly.tabKeys) do if tabKey == "settings" then return pages[index] end end
+end
+local settingsPage = settingsTabPage()
 settingsPage._scroll.scrollY = 120
 ReaderStateEarly.pendingView = { scrollY = 77 } -- (as a Dialogue page not drawn yet holds it)
 for _ = 1, 2 do
@@ -659,7 +664,7 @@ for _ = 1, 2 do
     for _ = 1, 4 do Reader.tick(0.3) end
 end
 assert(ReaderStateEarly.openTabKey == "settings", "still on Settings")
-assert(ReaderStateEarly.pages.settings.scrolledTo == 120, "Settings scrolled back: " .. tostring(ReaderStateEarly.pages.settings.scrolledTo))
+assert(settingsTabPage().scrolledTo == 120, "Settings scrolled back: " .. tostring(settingsTabPage().scrolledTo))
 assert(ReaderStateEarly.pendingView ~= nil and ReaderStateEarly.pendingView.scrollY == 77, "the Dialogue tab's view kept")
 -- "Options you can pick now": greyed out without the game's box replaced, its "i" saying so.
 local function pickerFor(title)
@@ -672,7 +677,7 @@ end
 local function labelFor(title)
     for i = #texts, 1, -1 do if texts[i].content == title then return texts[i] end end
 end
-Settings.values.dialogueMode, Settings.values.gameFullScreenDialogue = "window", false
+Settings.values.dialogueMode, Settings.fullScreenDialogue = "window", false
 SettingsPage.refresh()
 Reader.tick(0.1)
 assert(pickerFor("Options you can pick now").disabled ~= true, "with replace on: can be picked")

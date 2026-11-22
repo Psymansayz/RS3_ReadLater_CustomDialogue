@@ -66,9 +66,10 @@ function OptionPicks.fromClick(entry, openChoice)
 end
 
 -- Workaround: the game ignores a number key while the player types in the chatbox or a text field, and that
--- can't be told from the key itself; so a number key pressed with options up only counts as their pick once the
--- options box goes within KEY_PICK_TICKS server ticks of it (the game answering it). A click on an option, or the
--- player's next line saying one, picks first.
+-- can't be told from the key itself; so in an options box that doesn't show its picked button pressed (the full-screen
+-- one: a box that does tells the pick itself, Capture's pickPressed), a number key pressed with options up only counts
+-- as their pick once the box goes within KEY_PICK_TICKS server ticks of it (the game answering it). Whichever comes
+-- first of that, a click on an option and the player's next line saying one, picks.
 local KEY_PICK_TICKS = 3
 local keyPick = nil -- { line, index, at (the server tick) }
 

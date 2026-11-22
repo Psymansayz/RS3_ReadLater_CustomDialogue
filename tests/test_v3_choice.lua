@@ -36,7 +36,7 @@ C.enabled = true
 
 -- Shown, but only the prompt and the name: not open, nothing captured.
 interfaces[387] = { [8] = label("Choose an option . . .", 741, 8), [19] = label("Mage Lady", 711, 19), [22] = layer(22, {}) }
-C.poll()
+C.pollFast(true) C.poll()
 assert(#lines == 0, "no options: nothing captured (got " .. #lines .. ")")
 assert(not C.dialogueShowing, "and no dialogue showing")
 
@@ -48,7 +48,7 @@ for n, text in ipairs(opts) do
   children[#children + 1] = label(text, 500 + n * 65, 22)
 end
 interfaces[387][22] = layer(22, children)
-C.poll()
+C.pollFast(true) C.poll()
 assert(#lines == 1 and lines[1].role == "choice", "an options line")
 assert(#lines[1].options == 3 and lines[1].options[1] == opts[1] and lines[1].options[3] == opts[3],
   "the three options: " .. table.concat(lines[1].options, " | "))

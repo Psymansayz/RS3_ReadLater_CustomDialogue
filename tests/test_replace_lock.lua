@@ -201,8 +201,9 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
 local Settings = require("src/data/settings")
 -- Saved with full-screen boxes and the reader chosen: loaded showing the game's own.
 local getStored = PersistentDB.GetStructuredData
-PersistentDB.GetStructuredData = function() return { gameFullScreenDialogue = true, dialogueMode = "reader" } end
+PersistentDB.GetStructuredData = function() return { dialogueMode = "reader" } end
 Settings.load("x")
+Settings.fullScreenDialogue = true
 PersistentDB.GetStructuredData = getStored
 local History = require("src/data/history")
 History.load("x")
@@ -213,6 +214,7 @@ do -- a frame as main.lua's Draw runs it: what was put off (Later) first
 end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 Reader.init(PrettyUI)
+require("src/data/settings").onChanged = Reader.settingsChanged -- (as main.lua passes changes on: syncModules)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
 Reader.lastChatConversation = function() return nil end
@@ -245,7 +247,7 @@ local function noteSince(from)
 end
 local function latestReplace() return modeMenuIn(combos) end
 local function styleChanged(fullScreen)
-  Settings.values.gameFullScreenDialogue = fullScreen
+  Settings.fullScreenDialogue = fullScreen
   local since = #texts + 1
   Reader.rebuild()
   for _ = 1, 3 do Reader.tick(0.5) end

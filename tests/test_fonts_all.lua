@@ -21,7 +21,7 @@ local S = require("src/data/settings")
 S.load()
 
 local used = {}
-for _, family in ipairs(S.FAMILIES) do
+for _, family in ipairs(require("src/data/fonts").FAMILIES) do
     S.values.family = family.id
     S.values.nameFamily = family.id
     -- Every size in both weights; the names it reaches must exist.
@@ -47,7 +47,7 @@ for _, family in ipairs(S.FAMILIES) do
 end
 -- Ids unique.
 local seen = {}
-for _, family in ipairs(S.FAMILIES) do
+for _, family in ipairs(require("src/data/fonts").FAMILIES) do
     assert(not seen[family.id], "id used twice: " .. family.id)
     seen[family.id] = true
 end
@@ -70,7 +70,7 @@ table.sort(missing)
 assert(#missing == 0, "not offered: " .. table.concat(missing, ", "))
 -- Named fonts get sizes from their heights: RuneScape Plain's p11 and p12 at different sizes, b12 bold.
 local plain
-for _, family in ipairs(S.FAMILIES) do if family.label == "RuneScape Plain" then plain = family end end
+for _, family in ipairs(require("src/data/fonts").FAMILIES) do if family.label == "RuneScape Plain" then plain = family end end
 S.values.family = plain.id
 S.values.size = 30
 assert(S.font(true).id == id.Font.B12_FULL, "classic bold")
@@ -82,4 +82,4 @@ S.values.family = 5
 assert(S.font(true).id == id.Font.VERDANA_15PT_REGULAR, "Verdana 15 has no bold: the regular at 15, not bold at 13")
 S.values.size = 13
 assert(S.font(true).id == id.Font.VERDANA_13PT_BOLD, "Verdana bold at 13")
-print("ok", #S.FAMILIES .. " families")
+print("ok", #require("src/data/fonts").FAMILIES .. " families")

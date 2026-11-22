@@ -31,14 +31,14 @@ function ReaderDebug.new(prettyUI, chatHeads, probe)
             { key = "shift", label = "left/right", min = -500, max = 500, step = 5, unit = "" },
             { key = "height", label = "up/down", min = -500, max = 500, step = 5, unit = "" },
         }
-        local cameras = chatHeads.cameras
+        local cameras = require("src/ui/head_view").CAMERAS
         local function changed()
             local function list(c)
                 return ("{ yaw = %d, pitch = %d, size = %.2f, shift = %d, height = %d }"):format(c.yaw, c.pitch, c.size,
                     c.shift, c.height)
             end
             hooks.log("chat head cameras: npc = " .. list(cameras.npc) .. ", player = " .. list(cameras.player))
-            chatHeads.refreshCameras()
+            chatHeads.rebuild() -- (the panels made again, their cameras placed from the new numbers)
         end
         for _, side in ipairs({ { "npc", "NPC heads " }, { "player", "Your head " } }) do
             local camera = cameras[side[1]]

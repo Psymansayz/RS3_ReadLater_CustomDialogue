@@ -39,6 +39,7 @@ local Settings = require("src/data/settings")
 Settings.load()
 require("tests/interface_names") -- (the game's constants by name)
 local H = require("src/ui/chat_heads")
+require("src/game/box_state").update(1, 0) -- (a dialogue box up: the heads kept)
 -- A box head as capture passes it on: plain values (the player's own head as -1).
 local function head(c, speaker)
   return { modelType = c.modelType, id = c.modelType == 3 and -1 or c.modelID1, anim = c.animID,
@@ -53,7 +54,7 @@ local function away(c)
 end
 local function seenFrom(c) local _, dx, dz = away(c) return math.deg(math.atan(dx, -dz)) end
 -- An NPC: its own chat head (animation and all), seen 30 degrees round to the right.
-H.update({ npc = { head({ modelType = 2, modelID1 = 77, animID = 9, viewDistance = 2000 }, "X") } }) H.tick(0, 0)
+H.update({ npc = { head({ modelType = 2, modelID1 = 77, animID = 9, viewDistance = 2000 }, "X") } }) H.tick()
 local npc = models[#models]
 assert(#groups == 1 and npc.parent == groups[1] and npc.set[1] == 2 and npc.set[2] == 77 and npc.animID == 9, "the NPC's own head, in a group")
 local cam = groups[1].camera
@@ -61,7 +62,7 @@ local cam = groups[1].camera
 assert(math.abs(away(cam) - 2000 / 0.5 * 180 / 160) < 0.01, "distance: " .. away(cam))
 assert(math.abs(seenFrom(cam) + math.deg(math.atan(math.tan(math.rad(30)) / math.cos(math.rad(10))))) < 0.01, "NPC: 30 round the other way, nodded 10")
 -- Your head: 23 degrees round, nodded 5 (seen from above, a little more than 23).
-H.update({ player = { head({ modelType = 3, modelID1 = 8, animID = 5, viewDistance = 2150 }, "Me") } }) H.tick(0, 0)
+H.update({ player = { head({ modelType = 3, modelID1 = 8, animID = 5, viewDistance = 2150 }, "Me") } }) H.tick()
 local mine = models[#models]
 local mineCam = groups[#groups].camera
 assert(mine.parent == groups[#groups] and mine.set[1] == 3 and mine.set[2] == -1, "your head inside a model group")
@@ -72,11 +73,8 @@ win.content.width, win.content.height = 80, 180 win.dockBounds:RememberPosition(
 assert(math.abs(away(mineCam) - d * 2) < 0.01, "narrower panel: camera twice as far back")
 win.content.width, win.content.height = 360, 180 win.dockBounds:RememberPosition()
 assert(math.abs(away(mineCam) - 2150 / 0.65) < 0.01, "wide panel: fitted to its height")
--- Tuning (debug): a bigger size brings the camera closer.
-H.cameras.player.size = 1.6 H.refreshCameras()
-assert(math.abs(away(mineCam) - 2150 / 1.6) < 0.01, "size slider")
 -- A second NPC in your panel: an NPC's camera, turned your way.
-H.update({ player = { head({ modelType = 2, modelID1 = 78, animID = 5, viewDistance = 2000 }, "Bob") } }) H.tick(0, 0)
+H.update({ player = { head({ modelType = 2, modelID1 = 78, animID = 5, viewDistance = 2000 }, "Bob") } }) H.tick()
 local bobCam = groups[#groups].camera
 assert(math.abs(seenFrom(bobCam) - math.deg(math.atan(math.tan(math.rad(30)) / math.cos(math.rad(10))))) < 0.01, "a second NPC: 30 degrees, your panel's way " .. seenFrom(bobCam))
 print("ok")

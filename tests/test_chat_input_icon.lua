@@ -22,7 +22,7 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
-local function poll() C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.pollFast(true) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 local saved = false
 Chatbox.chatIconKnown = function() return saved end
 Chatbox.onChatIconSeen = function() saved = true end
@@ -68,15 +68,10 @@ poll()
 poll()
 assert(reads == 0, "read once only")
 ui.Interfaces.GetComponent = get
--- Leaving the game forgets it for this session (the saved flag stays: chatIconKnown).
-C.forgetCharacter() Chatbox.forget()
-saved = false
-poll()
-assert(saved, "read again after logging back in")
-
 -- Another character, whose input line shows only the image every account has (after the name): not known for them.
-require("src/game/player").forget() -- (as main.lua does when the character changes)
+-- (a new session: the lobby restarts the plugin)
 package.loaded["src/game/capture"], package.loaded["src/game/chatbox"] = nil, nil
+package.loaded["src/game/player"] = nil
 C, Chatbox = require("src/game/capture"), require("src/game/chatbox")
 saved = false
 Chatbox.chatIconKnown = function() return saved end

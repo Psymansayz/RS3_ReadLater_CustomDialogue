@@ -2,6 +2,7 @@
 -- PersistentDB for each character. Until a character is known they're the defaults, and nothing is saved.
 
 local DelayedSave = require("src/data/delayed_save")
+local Fonts = require("src/data/fonts")
 
 local Settings = {}
 
@@ -27,54 +28,6 @@ Settings.GAME_BACKGROUND_TONE = 0xCCBA9AFF
 
 local modeKnown = {}
 for _, entry in ipairs(Settings.DIALOGUE_MODES) do modeKnown[entry.mode] = true end
-
-local function range(first, last)
-    local sizes = {}
-    for size = first, last do sizes[#sizes + 1] = size end
-    return sizes
-end
-
--- The font families offered. Each maps a point size to an id.Font name: `regular` and `bold` are a
--- pattern for its sizes ("%d" the size) or a table of size -> name. Families of fonts with no size in their
--- names list them in `named` (and `namedBold`); their sizes are worked out in game (resolveNamed).
--- `sizes` are listed smallest first. Ids are saved in the settings: never reuse or renumber one.
-Settings.FAMILIES = {
-    { id = 1, label = "Noto Sans", regular = "NOTOSANS_%d", bold = "NOTOSANS_BOLD_%d", sizes = range(9, 50) },
-    { id = 2, label = "Noto Sans Semibold", regular = "NOTOSANS_SEMIBOLD_%d", bold = "NOTOSANS_BOLD_%d",
-        sizes = range(10, 50) },
-    { id = 3, label = "Noto Sans Bold", regular = "NOTOSANS_BOLD_%d", bold = "NOTOSANS_BOLD_%d",
-        sizes = range(10, 50) },
-    { id = 9, label = "Noto Sans Outline",
-        regular = { [9] = "NOTO_SANS_09PT_REGULAR_OUTLINE" },
-        bold = { [11] = "NOTO_SANS_11PT_BOLD_OUTLINE", [13] = "NOTO_SANS_13PT_BOLD_OUTLINE",
-            [21] = "NOTO_SANS_21PT_BOLD_OUTLINE" },
-        sizes = { 9, 11, 13, 21 } },
-    { id = 10, label = "Noto Sans Shadow",
-        regular = { [9] = "NOTO_SANS_09PT_REGULAR_SHADOW" },
-        bold = { [11] = "NOTO_SANS_11PT_BOLD_SHADOW", [21] = "NOTO_SANS_21PT_BOLD_SHADOW" },
-        sizes = { 9, 11, 21 } },
-    { id = 4, label = "Museo Sans", regular = "MUSEO_SANS_%dPT_REGULAR", bold = "MUSEO_SANS_%dPT_BOLD",
-        sizes = { 11, 13, 15, 17, 19, 21, 24, 27 } },
-    { id = 8, label = "Museo Sans Heavy Italic", regular = { [15] = "MUSEO_SANS_15PT_HEAVY_ITALIC" }, sizes = { 15 } },
-    { id = 5, label = "Verdana", regular = "VERDANA_%dPT_REGULAR", bold = "VERDANA_%dPT_BOLD", sizes = { 11, 13, 15 } },
-    { id = 6, label = "Palatino", regular = "PALATINO_LINOTYPE_%dPT_REGULAR", sizes = { 14, 18 } },
-    { id = 7, label = "Cinzel", regular = "CINZEL_%dPT_BOLD", sizes = { 12, 13, 15, 18, 35, 48, 72, 90 } },
-    { id = 11, label = "Quill", named = { "QUILL_OBLIQUE_LARGE" } },
-    { id = 12, label = "Quill Capitals", named = { "QUILL_CAPS_LARGE" } },
-    { id = 13, label = "RuneScape Plain", named = { "P11_FULL", "P12_FULL" }, namedBold = { "B12_FULL" } },
-    { id = 14, label = "RuneScape M", named = { "M11_FULL", "M12_FULL" } },
-    { id = 15, label = "RuneScape Quill", named = { "Q8_FULL" } },
-    { id = 16, label = "Welcome", named = { "WELCOME_FONT_TINY", "WELCOME_FONT_SMALL", "WELCOME_FONT_LARGE" } },
-    { id = 17, label = "Tutorial", named = { "TUTORIAL_FONT", "TUTORIAL_FONT_BIG" } },
-    { id = 18, label = "Menu", named = { "MENU_FONT_SMALL" } },
-    { id = 19, label = "Friends List", named = { "FRIENDSLIST_FONT" } },
-    { id = 20, label = "Surok", named = { "SUROK_FONT" } },
-    { id = 21, label = "Barbarian Assault", named = { "BARBASSAULT_FONT" } },
-    { id = 22, label = "Scratched", named = { "LUC2_FONT_SCRATCH", "LUC2_FONT_SCRATCH_LARGE" } },
-}
-
-local familyByID = {}
-for _, family in ipairs(Settings.FAMILIES) do familyByID[family.id] = family end
 
 local DEFAULTS = {
     family = 1,                 -- the text's font: Noto Sans (the game's dialogue box text)
@@ -114,7 +67,6 @@ local DEFAULTS = {
     showNarration = true,       -- ... narration
     showChatbox = true,         -- ... chatbox scenes
     conversationsKept = Settings.KEEP_MAX, -- finished conversations kept (0 to KEEP_MAX)
-    gameFullScreenDialogue = false, -- the game's "use full screen dialogue boxes" is on, as last seen
     dialogueMode = "nativePlus", -- what stands in for the game's dialogue box (Settings.DIALOGUE_MODES)
     activeWindowAlways = false, -- "Always show dialogue box": the current dialogue window up even with no dialogue
     showQuestHelper = true,     -- Quest Helper's highlighted options shown on ours (src/game/quest_helper.lua)
@@ -128,15 +80,13 @@ local DEFAULTS = {
     booksWindow = { x = 1000, y = 80, width = 440, height = 520 },
 }
 
--- Not settings, so kept by Settings.restoreDefaults: whether the reader is open, the game's dialogue style
--- as last seen, the "nothing here yet" panel closed.
-local KEPT_ON_RESTORE = { windowOpen = true, gameFullScreenDialogue = true, welcomeDismissed = true }
+-- Not settings, so kept by Settings.restoreDefaults: whether the reader is open, the "nothing here yet" panel closed.
+local KEPT_ON_RESTORE = { windowOpen = true, welcomeDismissed = true }
 
 local COLOUR_KEYS = { "textColour", "accentColour", "playerColour", "messageColour", "optionColour", "searchColour",
     "activeBackground", "activeTextColour" }
 
 Settings.values = {}
-
 
 local function copy(value)
     if type(value) ~= "table" then return value end
@@ -175,7 +125,7 @@ end
 -- The dialogue box mode in effect: the one chosen, or "native" while it can't be.
 function Settings.dialogueMode()
     local values = Settings.values
-    if not values.readDialogueBoxes or values.gameFullScreenDialogue then return "native" end
+    if not values.readDialogueBoxes or Settings.fullScreenDialogue then return "native" end
     return values.dialogueMode
 end
 
@@ -196,7 +146,7 @@ end
 function Settings.chatHeadsOn()
     local values = Settings.values
     -- (not with Native +, which shows the heads in the box)
-    return values.readDialogueBoxes and values.chatHeadPanels and not values.gameFullScreenDialogue
+    return values.readDialogueBoxes and values.chatHeadPanels and not Settings.fullScreenDialogue
         and not Settings.nativePlus()
 end
 
@@ -205,6 +155,15 @@ end
 Settings.onChanged = nil
 
 local saver -- (below: it saves with save)
+
+-- The game's own "use full screen dialogue boxes", as the game reports it (main.lua: on entering the game and
+-- whenever its variable changes). Not a setting of ours, so not saved: the game is asked again each session.
+Settings.fullScreenDialogue = false
+
+function Settings.setFullScreenDialogue(on)
+    Settings.fullScreenDialogue = on
+    if Settings.onChanged then Settings.onChanged("fullScreenDialogue") end
+end
 
 -- A character's settings (what's saved for them, over the defaults; a saved value of the wrong type ignored), the
 -- last character's saved first. characterName: nil for the defaults alone, before a character is known.
@@ -227,11 +186,11 @@ function Settings.load(characterName)
     end
     if not modeKnown[values.dialogueMode] then values.dialogueMode = DEFAULTS.dialogueMode end
     -- A font no longer offered goes back to the default.
-    if familyByID[values.family] == nil then values.family = DEFAULTS.family end
-    if familyByID[values.nameFamily] == nil then values.nameFamily = DEFAULTS.nameFamily end
+    if Fonts.familyByID[values.family] == nil then values.family = DEFAULTS.family end
+    if Fonts.familyByID[values.nameFamily] == nil then values.nameFamily = DEFAULTS.nameFamily end
     -- Each size one its font comes in (the nearest), once here rather than wherever it's shown.
-    values.size = Settings.snapSize(Settings.family(), values.size, values.size, true)
-    values.nameSize = Settings.snapSize(Settings.nameFamily(), values.nameSize, values.nameSize, true)
+    values.size = Fonts.snapSize(Settings.family(), values.size, values.size, true)
+    values.nameSize = Fonts.snapSize(Settings.nameFamily(), values.nameSize, values.nameSize, true)
 end
 
 saver = DelayedSave.new("settings save", save, SAVE_DELAY)
@@ -313,154 +272,22 @@ end
 
 -- The text's font family.
 function Settings.family()
-    return familyByID[Settings.values.family]
+    return Fonts.familyByID[Settings.values.family]
 end
 
 -- The names' and headings' font family.
 function Settings.nameFamily()
-    return familyByID[Settings.values.nameFamily]
-end
-
--- The game's font by its id.Font name: { id, config }, or nil if the game has no such font. Looked up in the
--- game once per name (the fonts don't change) as a font is asked for on every render and whenever the dialogue
--- window's minimum width is worked out. The same table is returned each time: don't change it.
-local fontsByName = {} -- name -> { id, config }, or false for a name the game doesn't have
-
-local function fontByName(name)
-    local known = fontsByName[name]
-    if known == nil then
-        known = false
-        -- An unknown name reads -1 in the game (nil only in the tests' plain tables).
-        local fontID = id.Font[name]
-        if fontID ~= nil and fontID >= 0 then
-            local ok, fontConfig = pcall(function() return config.Font.FromID(fontID) end)
-            if ok and fontConfig ~= nil then known = { id = fontID, config = fontConfig } end
-        end
-        fontsByName[name] = known
-    end
-    return known or nil
-end
-Settings.gameFont = fontByName
-
--- The height of a line of text in a font (fontByName's), or nil.
-local function lineHeight(font)
-    if font == nil then return nil end
-    local ok, height = pcall(function()
-        return font.config:GetStringHeightAndLineCount("Ag", 1000, font.config.baseline, false, false, false)
-    end)
-    return ok and type(height) == "number" and height > 0 and height or nil
-end
-
--- Workaround: some of the game's fonts have no size in their names. A family of them gets sizes once, from
--- each font's line height against Noto Sans 16's (the size Noto would have at that height, so the size
--- slider means the same in every family). (Every named font could be measured, seen in game.)
-local REFERENCE_SIZE = 16
-local function resolveNamed(family)
-    if family.sizes ~= nil then return end
-    local reference = lineHeight(fontByName("NOTOSANS_" .. REFERENCE_SIZE))
-    local regular, bold, sizes = {}, {}, {}
-    local function place(names, into)
-        for _, name in ipairs(names or {}) do
-            local size = math.max(1, math.floor(REFERENCE_SIZE * lineHeight(fontByName(name)) / reference + 0.5))
-            while into[size] do size = size + 1 end -- (two the same height: still two sizes)
-            into[size], sizes[size] = name, true
-        end
-    end
-    place(family.named, regular)
-    place(family.namedBold, bold)
-    family.regular, family.bold, family.sizes = regular, next(bold) and bold or nil, {}
-    for size in pairs(sizes) do family.sizes[#family.sizes + 1] = size end
-    table.sort(family.sizes)
-end
-
--- A font's name at a size: spec is a { size -> name } table, a name pattern with the size in it, or nil.
-local function fontName(spec, size)
-    if type(spec) == "table" then return spec[size] end
-    return spec and spec:format(size)
-end
-
--- { id, config, size }: a font of the family at the size nearest `wanted`. At each size, from the nearest
--- out, the weight asked for, else the other one; failing all, Museo Sans 15.
-local function findFont(family, bold, wanted)
-    resolveNamed(family)
-    local first, second = family.regular, family.bold
-    if bold then first, second = family.bold, family.regular end
-    -- (its sizes, nearest the wanted size first)
-    local sizes = {}
-    for _, size in ipairs(family.sizes) do sizes[#sizes + 1] = size end
-    table.sort(sizes, function(a, b)
-        local da, db = math.abs(a - wanted), math.abs(b - wanted)
-        if da ~= db then return da < db end
-        return a < b
-    end)
-    for _, size in ipairs(sizes) do
-        for weight = 1, 2 do -- (either may be missing, so not ipairs)
-            local name = fontName(weight == 1 and first or second, size)
-            local font = name and fontByName(name)
-            if font then return { id = font.id, config = font.config, size = size } end
-        end
-    end
-    local museo = fontByName("MUSEO_SANS_15PT_REGULAR") -- (the game's own default, always there)
-    return { id = museo.id, config = museo.config, size = 15 }
-end
-
--- findFont's answers, as it's asked several times per render: family -> { [bold] = { [wanted] = font } }.
--- Shared tables: don't change them.
-local fontsFound = {}
-
-local function fontIn(family, bold, wanted)
-    bold = bold == true
-    local byWeight = fontsFound[family]
-    if byWeight == nil then
-        byWeight = { [true] = {}, [false] = {} }
-        fontsFound[family] = byWeight
-    end
-    local font = byWeight[bold][wanted]
-    if font == nil then
-        font = findFont(family, bold, wanted)
-        byWeight[bold][wanted] = font
-    end
-    return font
+    return Fonts.familyByID[Settings.values.nameFamily]
 end
 
 -- The text's font (bold: for an option under the mouse).
 function Settings.font(bold)
-    return fontIn(Settings.family(), bold, Settings.values.size)
+    return Fonts.inFamily(Settings.family(), bold, Settings.values.size)
 end
 
--- The names' and headings' font: bold where the family has one, at their size (or `size`).
-function Settings.nameFont(size)
-    return fontIn(Settings.nameFamily(), true, size or Settings.values.nameSize)
-end
-
--- The smallest and biggest sizes a family comes in.
-function Settings.sizeRange(family)
-    resolveNamed(family)
-    local sizes = family.sizes -- (smallest first)
-    return sizes[1], sizes[#sizes]
-end
-
--- The size a size slider lands on (one the family has). A step of one from `old` (its + and - buttons)
--- goes to the next size that way; anything else (a click, a drag) goes to the nearest size, a tie going the
--- way it moved.
-function Settings.snapSize(family, value, old, dragging)
-    resolveNamed(family)
-    local sizes = family.sizes -- (smallest first)
-    local up = value > old
-    if not dragging and math.abs(value - old) == 1 then
-        if up then
-            for _, size in ipairs(sizes) do if size > old then return size end end
-            return sizes[#sizes]
-        end
-        for index = #sizes, 1, -1 do if sizes[index] < old then return sizes[index] end end
-        return sizes[1]
-    end
-    local best = sizes[1]
-    for _, size in ipairs(sizes) do
-        local d, bestD = math.abs(size - value), math.abs(best - value)
-        if d < bestD or (d == bestD and ((up and size > best) or (not up and size < best))) then best = size end
-    end
-    return best
+-- The names' and headings' font: bold where the family has one, at their size.
+function Settings.nameFont()
+    return Fonts.inFamily(Settings.nameFamily(), true, Settings.values.nameSize)
 end
 
 return Settings

@@ -227,6 +227,7 @@ end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 PrettyUI.NisPanel = require("tests/nis_stub")(PrettyUI.Window.new) -- (PrettyUI 1.4.0's panels)
 Reader.init(PrettyUI)
+require("src/data/settings").onChanged = Reader.settingsChanged -- (as main.lua passes changes on: syncModules)
 Reader.conversationInProgress = function() return false end
 Reader.chatConversation = function() return nil end
 Reader.lastChatConversation = function() return nil end
@@ -305,6 +306,17 @@ for _ = 1, 3 do Reader.tick(0.5) end
 assert(live("Read Later").root.hidden == true, "the reader stays hidden when made again")
 target, _, shown = State.liveTarget()
 assert(target == live("Dialogue") and shown == true, "still picked in the Dialogue window")
+-- A cutscene meanwhile: the panels hidden (PrettyUI turns them off to hide them), but the reader not closed for good
+-- (it would be with no panel open), and the panels back after.
+Reader.cutsceneChanged(true)
+for _ = 1, 3 do Reader.tick(0.5) end
+assert(live("Dialogue"):IsActive() == false and live("Books"):IsActive() == false, "hidden for the cutscene")
+assert(Settings.values.windowOpen == true and State.wantOpen == true, "the reader not closed by it")
+Reader.cutsceneChanged(false)
+Reader.tick(0.5)
+assert(live("Dialogue"):IsActive() == true and live("Books"):IsActive() == true, "back after it")
+target, _, shown = State.liveTarget()
+assert(target == live("Dialogue") and shown == true, "still picked in the Dialogue window after it")
 -- Then the last own window closed: the reader closed too.
 live("Books"):Close()
 assert(Settings.values.windowOpen == true, "one window still open")
@@ -326,6 +338,16 @@ assert(live("Dialogue").root.hidden == true, "still closed when made again")
 assert(select(3, State.liveTarget()) == false, "nothing shown to pick the dialogue in")
 Reader.show()
 assert(live("Dialogue").root.hidden ~= true, "back when the reader's opened")
+-- Destroyed while hidden for a cutscene (a reload or logout): turned back on first, so it isn't left off.
+Reader.cutsceneChanged(true)
+for _ = 1, 3 do Reader.tick(0.5) end
+local hiddenPanel = live("Dialogue")
+assert(hiddenPanel:IsActive() == false, "hidden for the cutscene")
+Reader.destroy()
+assert(hiddenPanel.destroyed and hiddenPanel:IsActive() == true, "on again before it went")
+Reader.cutsceneChanged(false)
+Reader.show()
+for _ = 1, 3 do Reader.tick(0.5) end
 -- Both off: tabs again.
 box = checkbox("separateDialogue")
 box.options.onChange(box, nil, "separateDialogue", false)

@@ -1,11 +1,12 @@
 -- The Settings tab (or page): every setting, in categories that open and close.
 
 local History = require("src/data/history")
-local OptionButtons = require("src/game/option_buttons")
 local Settings = require("src/data/settings")
+local Fonts = require("src/data/fonts")
 local State = require("src/ui/reader_state")
 local Flow = require("src/ui/flow")
 local DialogueTab = require("src/ui/dialogue_tab")
+local BooksTab = require("src/ui/books_tab")
 local Later = require("src/later")
 local Reader = State.Reader
 local TOOLTIP_WIDTH = State.TOOLTIP_WIDTH
@@ -19,7 +20,7 @@ local function sizeNote(names)
     local font = names and Settings.nameFont() or Settings.font(false)
     local family = names and Settings.nameFamily() or Settings.family()
     local note = label .. size
-    local low, high = Settings.sizeRange(family)
+    local low, high = Fonts.sizeRange(family)
     if low == high then
         note = note .. "   (" .. family.label .. " comes in one size)"
     elseif font.size ~= size then
@@ -30,7 +31,7 @@ end
 
 -- A font's sizes, as listed in the font menus: "9-50", or "15" for one size.
 local function rangeText(family)
-    local low, high = Settings.sizeRange(family)
+    local low, high = Fonts.sizeRange(family)
     return low == high and tostring(low) or (low .. "-" .. high)
 end
 
@@ -38,7 +39,7 @@ end
 -- Every font's menu entry: its name, then its sizes ("Noto Sans (9-50)").
 local function menuEntries()
     local list = {}
-    for _, family in ipairs(Settings.FAMILIES) do
+    for _, family in ipairs(Fonts.FAMILIES) do
         list[#list + 1] = { label = family.label .. " (" .. rangeText(family) .. ")", id = family.id }
     end
     return list
@@ -152,7 +153,7 @@ end
 -- which it reads as it's drawn: so they're set and it's drawn again. A font in one size gets a slider greyed out
 -- (a slider needs some range).
 local function setSizeRange(slider, family, value)
-    local low, high = Settings.sizeRange(family)
+    local low, high = Fonts.sizeRange(family)
     slider.min, slider.max = low, math.max(high, low + 1)
     slider:SetDisabled(high <= low)
     slider:SetValue(value, false)
@@ -188,10 +189,9 @@ local function accentLabel(npcColours)
     return npcColours and "Headings and book titles" or "NPC names, headings, and book titles"
 end
 
--- A group of checkboxes' change: the setting it names set, and everything drawn again.
-local function setAndRender(_, _, changedValue, on)
+-- A group of checkboxes' change: the setting it names set (what that calls for: Reader.settingsChanged).
+local function setChecked(_, _, changedValue, on)
     Settings.set(changedValue, on)
-    State.requestRenderAll()
 end
 
 local function tooltip(text)
@@ -221,16 +221,14 @@ local function checkbox(owner, items, options, explanation)
     local control = owner:AddCheckboxButton(items, options)
     return control, explanation ~= nil and info(owner, explanation) or nil
 end
--- A checkbox for one boolean setting. how (all optional): info, its "i"'s text, or infoNow, a function giving it
--- as things are now; after(on), run once it's saved; off, a function true while it can't apply now: greyed out and
--- shown unticked (the setting itself kept); locked, one true while it can't be changed: greyed out as it is.
+-- A checkbox for one boolean setting (what its change calls for: Reader.settingsChanged). how (all optional): info,
+-- its "i"'s text, or infoNow, a function giving it as things are now; off, a function true while it can't apply now:
+-- greyed out and shown unticked (the setting itself kept); locked, one true while it can't be changed: greyed out as
+-- it is.
 -- Returns it and its "i".
 local function settingCheckbox(owner, text, key, how)
     local control, icon = checkbox(owner, { { text = text, value = key, selected = Settings.values[key] } }, {
-        onChange = function(_, _, _, on)
-            Settings.set(key, on)
-            if how.after then how.after(on) end
-        end,
+        onChange = function(_, _, _, on) Settings.set(key, on) end,
     }, how.info or (how.infoNow and how.infoNow()))
     if how.off or how.locked then
         track(function()
@@ -264,10 +262,9 @@ local function fontPicker(owner, label, key, sizeKey, names)
             -- size one change: saved and told together, by the size's Settings.set.)
             Settings.values[key] = entryID
             local current = Settings.values[sizeKey]
-            Settings.set(sizeKey, Settings.snapSize(family(), current, current, true))
+            Settings.set(sizeKey, Fonts.snapSize(family(), current, current, true))
             setSizeRange(slider, family(), Settings.values[sizeKey])
             relabel(owner, note, sizeNote(names))
-            State.requestRenderAll()
         end,
     })
     note = owner:AddText(sizeNote(names))
@@ -275,12 +272,11 @@ local function fontPicker(owner, label, key, sizeKey, names)
         min = 0, max = 1, step = 1, -- (its range set below, as a new font sets it)
         -- Only sizes the font has: + and - go to the next one, a click or drag to the nearest.
         onChange = function(control, value)
-            local size = Settings.snapSize(family(), value, Settings.values[sizeKey], control.dragStart ~= nil)
+            local size = Fonts.snapSize(family(), value, Settings.values[sizeKey], control.dragStart ~= nil)
             if size ~= value then control:SetValue(size, false) end
             if size == Settings.values[sizeKey] then return end
             Settings.set(sizeKey, size)
             note.content = sizeNote(names) -- (only its number changes)
-            State.requestRenderAll()
         end,
     })
     setSizeRange(slider, family(), Settings.values[sizeKey])
@@ -299,14 +295,12 @@ local function buildText(owner)
         onChange = function(_, value)
             Settings.set("paragraphGap", value)
             gap.content = "Paragraph spacing: " .. value
-            State.requestRenderAll()
         end,
     })
-    settingCheckbox(owner, "Centre names in the reader", "centreNamesReader", { after = State.requestRenderAll })
+    settingCheckbox(owner, "Centre names in the reader", "centreNamesReader", {})
     settingCheckbox(owner, "Keep the game's colours on specially coloured words", "gameColours", {
         info = "Text the game displays in a unique colour retains that colour (usually warnings or important "
             .. "phrases).",
-        after = State.requestRenderAll,
     })
     owner:AddTitle("Colours")
     local colours = {
@@ -332,7 +326,6 @@ local function buildText(owner)
             windowTitle = entry.label,
             onChange = function(_, colour)
                 Settings.set(entry.key, colour)
-                State.requestRenderAll()
             end,
         })
         -- Its label fills the rest of the row, up to the "i"s, wrapped by PrettyUI as the page resizes and cut
@@ -360,20 +353,12 @@ local function buildText(owner)
             settingCheckbox(owner, "Use the game's dialogue background", "gameBackground", {
                 infoNow = unlessReplacing("The game's own dialogue box background picture behind the dialogue, in "
                     .. "place of the colour above, wherever the game's dialogue box is replaced."),
-                after = function()
-                    refresh() -- (the colour greyed out or not)
-                    State.requestRenderAll()
-                end,
                 off = notReplacing,
             })
         end
     end
     settingCheckbox(owner, "Give each NPC's name a unique colour", "npcNameColours", {
         info = "Derived from the NPC's name, so the same NPC always has the same colour.",
-        after = function()
-            State.requestRenderAll()
-            refresh() -- (the accent colour's label changes)
-        end,
     })
 end
 
@@ -384,7 +369,7 @@ local HEADS_OFF = "<br>Only available while chat heads are shown (Show chat head
 local function buildHeads(owner)
     local values = Settings.values
     local function why()
-        if values.gameFullScreenDialogue then
+        if Settings.fullScreenDialogue then
             return "Not available while the game uses its full screen dialogue boxes, which show their own chat "
                 .. "heads."
         elseif Settings.nativePlus() then
@@ -396,9 +381,8 @@ local function buildHeads(owner)
     end
     settingCheckbox(owner, "Show chat heads during dialogue", "chatHeadPanels", {
         infoNow = why,
-        after = refresh, -- (the rest greyed out or not with it)
         off = function()
-            return values.gameFullScreenDialogue or Settings.nativePlus() or not values.readDialogueBoxes
+            return Settings.fullScreenDialogue or Settings.nativePlus() or not values.readDialogueBoxes
         end,
     })
     local headsOff = function() return not Settings.chatHeadsOn() end
@@ -453,7 +437,6 @@ local function buildInterfaces(owner)
                 or Settings.nativePlus() and "<br>Not used with Native +, which shows the game's own continue "
                 .. "button." or "")
         end,
-        after = function() OptionButtons.onContinueChanged() end,
         off = function() return Settings.nativePlus() or not Settings.replacing() end,
     })
     owner:AddTitle("Windows")
@@ -461,10 +444,7 @@ local function buildInterfaces(owner)
         { text = "Separate dialogue window", value = "separateDialogue", selected = Settings.values.separateDialogue },
         { text = "Separate books window", value = "separateBooks", selected = Settings.values.separateBooks },
     }, {
-        onChange = function(_, _, changedValue, selected)
-            Settings.set(changedValue, selected)
-            Reader.rebuildSoon() -- the windows made again on the next frame (not inside this click)
-        end,
+        onChange = setChecked, -- (the windows made again on the next frame: Reader.settingsChanged)
     }, "Each a window of its own instead of a tab here. Closing one closes it until the reader is opened again "
         .. "(\"Open reader\" in the Plugins window).")
 end
@@ -479,16 +459,10 @@ local function buildCaptured(owner)
             .. "(\"Shown on the Dialogue tab\" picks which kinds it shows).<br>Replacing the game's dialogue box "
             .. "(Dialogue box, in Plugin behaviour) and chat heads rely on it, so they're off while it is.<br>Cannot "
             .. "be changed while a dialogue box is open.",
-        after = function()
-            Reader.targetChanged()
-            refresh()
-            State.requestRenderAll()
-        end,
         locked = function() return State.replaceLocked end,
     })
     settingCheckbox(owner, "Books", "captureBooks", {
         info = "Books, scrolls, letters and notes you open in game: every page you turn to is saved on the Books tab.",
-        after = State.requestRenderAll,
     })
     -- Chatbox dialogue can't be read without the chat access permission: greyed out and unticked until it's granted
     -- (the setting itself kept), its "i" saying how.
@@ -498,7 +472,6 @@ local function buildCaptured(owner)
             return CHATBOX .. (Reader.hasChatAccess() and "" or "<br>Requires the optional chat access permission: "
                 .. "to enable it, open the client's plugin list, select Read Later and grant it chat access.")
         end,
-        after = State.requestRenderAll,
         off = function() return not Reader.hasChatAccess() end,
     })
     owner:AddTitle("Shown on the Dialogue tab")
@@ -507,17 +480,13 @@ local function buildCaptured(owner)
         { text = "Narration", value = "showNarration", selected = values.showNarration },
         { text = "Chatbox dialogue", value = "showChatbox", selected = values.showChatbox },
     }, {
-        onChange = setAndRender,
+        onChange = setChecked,
     }, "Which kinds of saved conversation the Dialogue tab shows. Hidden ones are still saved, and searching "
         .. "finds them.")
     owner:AddTitle("History")
     settingCheckbox(owner, "Newest at the top", "newestOnTop", {
         info = "Reverses the order of the saved dialogue transcripts: the newest conversations (and lines) at the "
             .. "top instead of the bottom.",
-        after = function()
-            State.pendingView = { stick = true } -- jump to where the new things now are
-            State.requestRenderAll()
-        end,
     })
     -- How many finished conversations are kept: 0 to 200 (as many as the history holds), typed in a text
     -- field that takes only digits (the game's own input filter); past 200 it's pulled back to 200. Applied
@@ -553,14 +522,15 @@ local function buildCaptured(owner)
         confirm("Clear dialogue", "Delete all saved dialogue for this character? (Any conversation still going "
             .. "on is kept.)", function()
             History.clearDialogue(Reader.stillGoing)
-            State.requestRenderAll()
+            State.renderSoon("dialogue")
         end)
     end)
     owner:AddSimpleButton("Clear books", function()
         confirm("Clear books", "Delete all saved books for this character?", function()
             History.clearBooks()
             State.selectedBook = nil
-            State.requestRenderAll()
+            BooksTab.forgetPlaces() -- (a book read again opens at its top)
+            State.renderSoon("books")
         end)
     end, { inline = true, columnGap = 8 })
 end
@@ -592,9 +562,6 @@ local function buildBehaviour(owner)
                     return
                 end
                 Settings.set("dialogueMode", entry.mode)
-                Reader.targetChanged()
-                refresh() -- (what depends on it)
-                State.requestRenderAll()
             end,
         }))
     end
@@ -614,7 +581,7 @@ local function buildBehaviour(owner)
     settingCheckbox(owner, "Always show dialogue box", "activeWindowAlways", {
         info = "Keeps the dialogue box window up with no dialogue going on, so you can move and resize it. Only with "
             .. "\"Custom dialogue box\" and \"Native +\".",
-        after = State.requestRenderAll,
+        -- (no render: the window follows it each frame, ActiveWindow.tickActive)
         off = function() return not Settings.activeWindowOn() end,
     })
     -- (greyed out with the game's own box, where Quest Helper draws its highlights itself)
@@ -628,7 +595,7 @@ local function buildBehaviour(owner)
     local note
     track(function()
         local values = Settings.values
-        local words = values.gameFullScreenDialogue and FULL_SCREEN_NOTE
+        local words = Settings.fullScreenDialogue and FULL_SCREEN_NOTE
             or not values.readDialogueBoxes and NEEDS_BOXES or nil
         if words ~= nil and note == nil then
             note = owner:AddText(words)

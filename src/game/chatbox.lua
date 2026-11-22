@@ -184,10 +184,4 @@ function Chatbox.endScene()
     chatGroup = nil
 end
 
--- Leaving the game (the lobby, or another character next): this character's scene and chat icon forgotten.
-function Chatbox.forget()
-    chatGroup, lastChatConversation = nil, nil
-    Chatbox.forgetChatIcon()
-end
-
 return Chatbox

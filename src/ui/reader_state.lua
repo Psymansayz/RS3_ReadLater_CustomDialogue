@@ -13,29 +13,19 @@ State.OPEN_RETRY = 1.0       -- seconds between attempts to make the reader whil
 State.PrettyUI = nil
 State.window = nil           -- the reader's window
 State.tabs = nil             -- its tabs
-State.pages = {}             -- key -> the page a tab's contents are built on (in the reader's tabs, or its own
-                             -- panel while PrettyUI has its content made)
 State.tabKeys = {}           -- the reader's tab index -> key
 State.separate = {}          -- key -> { window (its NIS panel), tab, top, width, height }: a tab in a panel of its own
 State.closeLocked = nil     -- the window whose X is hidden while the game's dialogue box is under it
 State.openTabKey = "dialogue" -- the reader's tab shown (kept when it's made again)
 State.wantOpen = false       -- the reader should be open (made again when it can be)
 State.readerClosed = false   -- its last tab closed while a tab's own panel stays open: only the reader hidden
-State.boxGoneFor = math.huge -- seconds since a dialogue box was last on screen (Reader.tick; 0 while one is)
 State.swapping = false       -- windows made again replacing old ones: the new ones made hidden till drawn (tickSwap)
-State.inCutscene = false     -- a cutscene playing: the windows hidden but the one needed (Reader.hiddenForCutscene)
-State.madeOnTop = nil        -- the key of the window made to be on top (Reader.targetChanged), nil for none
-State.sinceOpenAttempt = State.OPEN_RETRY
-State.lastWidth, State.lastHeight = nil, nil -- the reader's size last laid out
 
 -- What each page is filtered by ("": not filtered), kept when the windows are made again.
 State.search = { dialogue = "", books = "" }
 
 State.dialogueFlow = nil     -- the Dialogue tab's flow
-State.bookFlow = nil         -- the Books tab's flow
-State.bookCombo = nil        -- the Books tab's dropdown
-State.selectedBook = nil     -- key of the book shown on the Books tab (History.bookKey, or Reader.BLANK_BOOK)
-State.suppressBookCombo = false -- the dropdown being filled: its change events ignored
+State.selectedBook = nil     -- key of the book shown on the Books tab (History.bookKey, or BooksTab.BLANK_BOOK)
 -- The Settings page's: updates (what SettingsPage.refresh runs), and controls changed from elsewhere
 State.settingsControls = nil
 State.nativeHeads = nil -- the dialogue box's chat heads (Capture.heads), for Native +
@@ -50,7 +40,6 @@ State.sinceRender = State.RENDER_INTERVAL
 -- The Dialogue tab's view: savedView, where it was being read, kept while the windows are made again;
 -- pendingView, the view for the next render (that view in a new window, or the newest end: { stick = true }).
 State.savedView = nil
-State.settingsScroll = nil -- the Settings page's scroll, kept while the windows are made again
 State.pendingView = nil
 
 -- "Custom dialogue box" (Dialogue box): that window's state. { window, flow, shown, size, title,
@@ -61,12 +50,10 @@ State.active = {}
 State.passThrough = nil
 
 local GameIDs = require("src/game/game_ids")
+local OptionButtons = require("src/game/option_buttons")
 local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
 local WindowStyle = require("src/ui/window_style")
-local NameColours = require("src/ui/name_colours")
-local SearchText = require("src/ui/search_text")
-local Reader = State.Reader
 
 local RENDER_INTERVAL = State.RENDER_INTERVAL
 
@@ -84,14 +71,6 @@ local TITLE_BAR = WindowStyle.TITLE_BAR
 local TAB_ROW = 42 -- PrettyUI's tab row (its tabs' baseline), from the top of the tabs
 local TABS_TOP = 4 -- the tabs' top, below the title bar
 
--- The reader's tabs. Dialogue and Books can each be a NIS panel of its own instead ("separate dialogue
--- window", "separate books window": setting; geometry: its first place, as PrettyUI keeps it from then
--- on); Settings stays in the reader.
-local TABS = {
-    { key = "dialogue", label = "Dialogue", setting = "separateDialogue", geometry = "dialogueWindow" },
-    { key = "books", label = "Books", setting = "separateBooks", geometry = "booksWindow" },
-    { key = "settings", label = "Settings" },
-}
 
 -- Colours and fonts
 
@@ -99,16 +78,6 @@ local function dimmed(colour)
     return (colour & 0xFFFFFF00) | 0xA0
 end
 
--- A colour changed enough to tell apart: a light one darkened by a third, a dark one taken halfway
--- to white (the alpha kept).
-local function shifted(colour)
-    local r, g, b = (colour >> 24) & 0xFF, (colour >> 16) & 0xFF, (colour >> 8) & 0xFF
-    local light = (r * 299 + g * 587 + b * 114) / 1000 > 140
-    local function channel(c)
-        return math.floor(light and c * 2 / 3 or c + (255 - c) / 2)
-    end
-    return (channel(r) << 24) | (channel(g) << 16) | (channel(b) << 8) | (colour & 0xFF)
-end
 
 -- The fonts lines are drawn in: body (the text), bold (the text in bold: an option under the
 -- mouse) and name (names and headings, in a font of their own if one is picked).
@@ -123,6 +92,20 @@ local activeWindowOn = Settings.activeWindowOn
 local function separateShown(key)
     local own = State.separate[key]
     return own ~= nil and own.window.content ~= nil and own.window.root.hidden ~= true
+end
+
+-- The key of the window the dialogue is picked and continued in (liveTarget), as the windows are made
+-- with it (WindowStyle.parentLayer): the current dialogue's own window, the separate dialogue window, or
+-- the reader.
+local function targetKey()
+    if activeWindowOn() then return "active" end
+    if Settings.values.separateDialogue then return "separate:dialogue" end
+    return "reader"
+end
+
+-- That window's key while the game's dialogue box is replaced (laid under it), or nil.
+local function replaceTarget()
+    return OptionButtons.enabled and targetKey() or nil
 end
 
 -- Where the dialogue in progress is picked and continued, and the game's dialogue box laid under:
@@ -204,13 +187,16 @@ local function renderSoon(what)
     State.sinceRender = RENDER_INTERVAL
 end
 
--- Everything drawn again (a setting that changes how it all looks).
-State.renderGeneration = 0 -- (bumped when everything is drawn again: nothing drawn before is kept)
-local function requestRenderAll()
+-- Views drawn again for a setting that changes how they look: any of "dialogue", "books" and "active". Nothing
+-- drawn before is kept (the Dialogue tab's kept panels go by State.renderGeneration).
+State.renderGeneration = 0
+local function restyle(...)
     State.renderGeneration = State.renderGeneration + 1
-    State.pending.dialogue = true
-    State.pending.books = true
-    State.pending.active = true
+    for _, what in ipairs({ ... }) do State.pending[what] = true end
+end
+
+local function requestRenderAll()
+    restyle("dialogue", "books", "active")
 end
 
 State.ICON_SIZE = ICON_SIZE
@@ -220,31 +206,27 @@ State.PANEL_PAD = PANEL_PAD
 State.SCROLLBAR_RESERVE = SCROLLBAR_RESERVE
 State.SCROLLBAR_WIDTH = SCROLLBAR_WIDTH
 State.SPRITES = SPRITES
-State.TABS = TABS
 State.TABS_TOP = TABS_TOP
 State.TAB_ROW = TAB_ROW
 State.TITLE_BAR = TITLE_BAR
 State.TOOLTIP_WIDTH = TOOLTIP_WIDTH
-State.activeWindowOn = activeWindowOn
 State.bindWheel = bindWheel
 State.dimmed = dimmed
-State.highlight = SearchText.highlight
-State.entryMatches = SearchText.entryMatches
 State.liveTarget = liveTarget
 State.separateShown = separateShown
 State.noMatches = noMatches
-State.npcColour = NameColours.npcColour
 State.refreshScroll = refreshScroll
+State.targetKey = targetKey
+State.replaceTarget = replaceTarget
 State.renderSoon = renderSoon
+State.restyle = restyle
 State.requestRenderAll = requestRenderAll
-State.searchText = SearchText.plain
-State.shifted = shifted
 
 -- Whether the Dialogue box menu is greyed out: while a dialogue box is up (State.replaceLocked), and while the mode
 -- can only be the game's own (its full-screen boxes, or the boxes not read).
 function State.dialogueMenuDisabled()
     local values = Settings.values
-    return State.replaceLocked or values.gameFullScreenDialogue or not values.readDialogueBoxes
+    return State.replaceLocked or Settings.fullScreenDialogue or not values.readDialogueBoxes
 end
 
 -- The background of what stands in for the game's dialogue box (the custom dialogue box, and the dialogue picked in

@@ -30,14 +30,24 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 
 interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Hi.", 20) }
-C.poll()
+C.pollFast(true) C.poll()
 assert(C.boxOnScreen() == 1184, "attached: on screen")
 assert(C.dialogueShowing == true, "attached: read")
 
 attached = false -- closed, left loaded and detached
-C.poll()
+C.pollFast(true) C.poll()
 assert(C.boxOnScreen() == nil, "detached: not on screen")
 assert(C.dialogueShowing == false, "detached: not read")
-C.poll()
+C.pollFast(true) C.poll()
 assert(C.inConversation() == false, "detached: the conversation ends")
+
+-- As big as the screen: a box the game opened without showing doesn't count, but a full-screen box (CHAT_V3) does.
+attached = true
+outer.width, outer.height = 1920, 1080
+assert(C.boxOnScreen() == nil, "a legacy box as big as the screen: not on screen")
+interfaces[1184] = nil
+interfaces[327] = { [4] = label("Bob", 0), [10] = label("Full screen.", 20) }
+assert(C.boxOnScreen() == 327, "a full-screen box: on screen")
+outer.visibleGlobal = false
+assert(C.boxOnScreen() == nil, "a full-screen box hidden: not on screen")
 print("ok")

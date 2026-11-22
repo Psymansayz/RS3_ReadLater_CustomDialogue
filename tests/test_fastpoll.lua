@@ -29,14 +29,27 @@ interfaces = {}
 local frames = 0
 while C.pollFast(false) do frames = frames + 1 end
 assert(frames == 30, "30 frames after the box went, then it stops: " .. frames)
--- A box the per-frame check misses but a read found (Capture.dialogueShowing) is read every frame too.
+-- A server tick doesn't read the boxes: only frames do.
 interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Again!", 20) }
+local before = #got
 C.poll()
+assert(#got == before, "a server tick: nothing read")
+-- A box a frame's read found (Capture.dialogueShowing) is read every frame, even if the per-frame check misses it.
+assert(C.pollFast(true) == true and got[#got] == "Again!", "read on a frame")
 for _ = 1, 100 do assert(C.pollFast(false) == true, "dialogue found by a read") end
--- Fast reads don't move the conversation's timing: only server ticks do.
+-- Fast reads don't move the conversation's timing: only server ticks do, and only with no box up.
 interfaces = {}
 for _ = 1, 40 do C.pollFast(false) end
 assert(C.inConversation() == true, "fast reads don't end the conversation")
 C.poll() C.poll()
 assert(C.inConversation() == false, "two quiet server ticks do")
+interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Still here.", 20) }
+C.pollFast(true)
+for _ = 1, 10 do C.poll() end
+assert(C.inConversation() == true, "a box up: the ticks don't end it")
+-- "Dialogue boxes" turned off with a box showing: one read more lets it go, then nothing is read.
+C.enabled = false
+assert(C.pollFast(true) == true and C.dialogueShowing == false, "let go of")
+assert(C.pollFast(true) == false, "then nothing read")
+C.enabled = true
 print("ok")

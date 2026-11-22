@@ -25,7 +25,7 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
-local function poll() C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.pollFast(true) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 local lines, pages = {}, {}
 C.onLine = function(line) lines[#lines + 1] = line end
 Documents.onBookPage = function(title, number, paragraphs) pages[#pages + 1] = { title = title, number = number } end

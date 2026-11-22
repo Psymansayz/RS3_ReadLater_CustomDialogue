@@ -42,11 +42,11 @@ local Settings = require("src/data/settings")
 Settings.load()
 require("tests/interface_names") -- (the game's constants by name)
 local H = require("src/ui/chat_heads")
--- (the frames' boxGoneFor, as the reader counts it: Reader.boxGoneFor)
-local gone = 0
+-- (the box on screen each frame, as main.lua keeps it: BoxState)
+local BoxState = require("src/game/box_state")
 local function tick(dt, boxShown)
-    gone = boxShown and 0 or gone + dt
-    H.tick(gone)
+    BoxState.update(boxShown and 1 or nil, dt)
+    H.tick()
 end
 -- A box head as capture passes it on: plain values (the player's own head as -1).
 local function head(c, speaker)
