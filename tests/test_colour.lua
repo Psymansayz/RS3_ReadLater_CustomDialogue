@@ -11,9 +11,9 @@ function PersistentDB:GetStructuredData(k) return roundTrip(db.v or db.settings)
 function PersistentDB:SetStructuredData(k, v) db.v = roundTrip(v) end
 id = { Font = {} } config = { Font = {} }
 local S = require("src/data/settings")
-S.load()
+S.load("x")
 S.set("textColour", 0xE7D7B0FF)
-S.flush() S.load()
+S.flush() S.load("x")
 print("round trip", string.format("%08X", S.values.textColour), math.type(S.values.textColour))
 assert(S.values.textColour == 0xE7D7B0FF and S.values.accentColour & 0xFF == 0xFF)
 print("ok")

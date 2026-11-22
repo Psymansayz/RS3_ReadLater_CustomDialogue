@@ -26,7 +26,8 @@ id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BU
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000, CUTSCENE_VAR = 1113 }
 require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
-C.enabled = { boxes = true }
+local Cutscene = require("src/game/cutscene")
+C.enabled = true
 local lines = {}
 C.onLine = function(line, startNew, separate) lines[#lines + 1] = { line = line, new = startNew, separate = separate } end
 local OptionButtons = require("src/game/option_buttons")
@@ -42,7 +43,7 @@ local function cutscene(value)
   C.onVarTransmit({ var = { id = 1113 }, newValue = value })
 end
 cutscene(423) -- (as seen in game: 256 outside a cutscene, 423 in one)
-assert(C.inCutscene and changes[1] == true, "a cutscene started")
+assert(Cutscene.playing and changes[1] == true, "a cutscene started")
 local function show(text)
   interfaces[1372] = { [2] = label(text, 0, 2), [3] = label(text, 0, 3) }
   C.poll()
@@ -55,7 +56,7 @@ local endedEarly = false
 C.onConversationChanged = function() endedEarly = endedEarly or not C.inConversation() end
 for _ = 1, 10 do C.poll() end -- (hidden a moment between lines, longer than a conversation's pause)
 C.onConversationChanged = nil
-assert(C.inCutscene, "still in the cutscene")
+assert(Cutscene.playing, "still in the cutscene")
 assert(C.inConversation() and not endedEarly,
   "the scene's conversation still going (the reader stands in for its box till the cutscene ends)")
 show("You are Legatus Maximus, you are supposed to be loyal.")
@@ -81,7 +82,7 @@ interfaces[1372][2].visibleGlobal, interfaces[1372][3].visibleGlobal = false, fa
 local endedConversation = false
 C.onConversationChanged = function() endedConversation = not C.inConversation() end
 cutscene(256)
-assert(not C.inCutscene and changes[4] == false, "the cutscene over")
+assert(not Cutscene.playing and changes[4] == false, "the cutscene over")
 C.poll() C.poll()
 assert(not C.inConversation() and endedConversation, "its conversation over a moment after it, and told")
 C.onConversationChanged = nil
@@ -92,12 +93,12 @@ C.poll()
 assert(#lines == 4, "nor is its text read outside a cutscene")
 -- One told in dialogue boxes (seen in game): the interface hidden (262) without STATUS: a cutscene all the same.
 cutscene(262)
-assert(C.inCutscene and changes[5] == true, "the game's interface hidden: in a cutscene")
+assert(Cutscene.playing and changes[5] == true, "the game's interface hidden: in a cutscene")
 cutscene(256)
-assert(not C.inCutscene and changes[6] == false, "shown again: over")
+assert(not Cutscene.playing and changes[6] == false, "shown again: over")
 -- (KEEP_UI, not seen set yet: the interface asked to stay, so not one to hide for)
 cutscene(256 | 64 | 4 | 1)
-assert(not C.inCutscene, "the interface kept: not hidden for")
+assert(not Cutscene.playing, "the interface kept: not hidden for")
 
 -- The message box: narration during a cutscene (a story told in it), a game message otherwise.
 interfaces = {}
@@ -116,10 +117,10 @@ cutscene(256)
 -- A cutscene told in still pictures (IMAGE_SEQUENCE) doesn't set CUTSCENE_VAR: one plays while it's open.
 interfaces[94] = {}
 C.poll()
-assert(C.inCutscene and changes[7] == true, "pictures open: in a cutscene")
+assert(Cutscene.playing and changes[7] == true, "pictures open: in a cutscene")
 interfaces[94] = nil
 C.poll()
-assert(not C.inCutscene and changes[8] == false, "closed: over")
+assert(not Cutscene.playing and changes[8] == false, "closed: over")
 -- In a cutscene, a message box with the subtitle panel still loaded (an earlier line, its text hidden): the
 -- message box is the one on screen.
 cutscene(262)

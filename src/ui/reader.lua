@@ -11,6 +11,7 @@ local State = require("src/ui/reader_state")
 local Flow = require("src/ui/flow")
 local PassThrough = require("src/ui/pass_through")
 local DialogueTab = require("src/ui/dialogue_tab")
+local DialogueFlash = require("src/ui/dialogue_flash")
 local BooksTab = require("src/ui/books_tab")
 local SettingsPage = require("src/ui/settings_page")
 local ActiveWindow = require("src/ui/active_window")
@@ -168,7 +169,7 @@ local function addSearchBar(key, host, inTabs)
     end, {
         x = -SEARCH_BUTTON, xAnchor = 1.0, y = math.floor((rowHeight - SEARCH_BUTTON) / 2),
         -- Workaround: a tooltip's box is made in its parent, by default the button's (the bar), which has
-        -- an ID of its own (PrettyUI 1.3.0's automatic IDs), and PrettyUI refuses to make it there ("cannot
+        -- an ID of its own (PrettyUI's automatic IDs), and PrettyUI refuses to make it there ("cannot
         -- host a content container"); so it's made in the host (the tab row, or the page's content).
         categoryID = "auto", size = SEARCH_BUTTON, tooltip = { text = "Search", parent = host },
     })
@@ -256,21 +257,36 @@ local function buildTab(key, page, separate)
         end
     else
         SettingsPage.buildSettings(page)
+        -- Back where it was scrolled to, if the windows were made again: on the next frame, once the page has
+        -- its size.
+        local scrollY = State.settingsScroll
+        State.settingsScroll = nil
+        if scrollY ~= nil and scrollY > 0 then
+            Later.run("settings scroll", 0, function()
+                if State.pages.settings == page then page:SetScrollPosition(scrollY) end
+            end)
+        end
     end
 end
 
--- What a tab's page holds, forgotten as the page goes (its window destroyed or its content let go): the
--- Dialogue tab's view saved for the next page (State.savedView), its flow and flashes; the Books tab's flow,
--- dropdown and the cover over it.
+-- What a tab's page holds, forgotten as the page goes (its window destroyed or its content let go), each tab's place
+-- kept for the next page: the Dialogue tab's view (State.savedView; the one it was given, if it was never drawn),
+-- its flow and flashes; the Books tab's book's place (BooksTab.keepPlace), flow, dropdown and the cover over it;
+-- the Settings page's scroll.
 local function forgetTabState(key)
     if key == "dialogue" then
         -- (no flow if its build failed part way)
-        if State.dialogueFlow ~= nil then State.savedView = DialogueTab.captureView(State.dialogueFlow) end
-        State.dialogueFlow = nil
-        DialogueTab.forgetFlashes()
+        if State.dialogueFlow ~= nil then
+            State.savedView = State.pendingView or DialogueTab.captureView(State.dialogueFlow)
+        end
+        State.dialogueFlow, State.pendingView = nil, nil
+        DialogueFlash.forget()
     elseif key == "books" then
+        if State.bookFlow ~= nil then BooksTab.keepPlace(State.bookFlow) end
         State.bookFlow, State.bookCombo = nil, nil
         BooksTab.titleCover.forget()
+    elseif State.pages.settings ~= nil then
+        State.settingsScroll = State.pages.settings._scroll.scrollY
     end
     State.pages[key], State.resizedHidden[key] = nil, nil
 end
@@ -488,13 +504,14 @@ local function create()
         activeIndex = openIndex, -- (the tab it was on, if it's been made again)
         onChange = function(_, index)
             State.openTabKey = State.tabKeys[index]
+            if State.openTabKey == "settings" then SettingsPage.shown() end
             if State.resizedHidden[State.openTabKey] then -- (resized while it wasn't shown)
                 State.resizedHidden[State.openTabKey] = nil
                 State.pending[State.openTabKey] = true
             end
             if State.openTabKey == "dialogue" then
                 -- (chosen while it flashed for the dialogue waiting: shown at the end where that is)
-                if DialogueTab.tabFlashing() then State.pendingView = { stick = true } end
+                if DialogueFlash.tabFlashing() then State.pendingView = { stick = true } end
                 State.pending.dialogue = true
             end
             showTabSearch()
@@ -602,7 +619,7 @@ function Reader.settingsChanged(key)
     -- (a chat head panel closed with its X turns its "always show" off: its checkbox shown as it is now)
     local controls = State.settingsControls
     local headsKey = key == "chatHeadsAlwaysNpc" or key == "chatHeadsAlwaysPlayer"
-    if headsKey and controls ~= nil and controls.headsAlways ~= nil then
+    if headsKey and controls ~= nil then -- (none while the reader isn't made)
         controls.headsAlways:SetSelected(key, Settings.values[key], false)
     end
 end
@@ -629,7 +646,7 @@ function Reader.targetKey()
 end
 
 -- The reader and the current dialogue's window, and what goes with them, taken out of State to be
--- destroyed (destroyWindows); the separate tabs' panels stay (syncSeparate). The Dialogue tab's view, if
+-- destroyed (destroyWindows); the separate tabs' panels stay (dropSeparate, addSeparate). The Dialogue tab's view, if
 -- it's in the reader, is saved for the next windows (State.savedView).
 local function takeWindows()
     local taken = { window = State.window, tabs = State.tabs, active = State.active.window, searchBars = {} }
@@ -683,10 +700,6 @@ local function tickSwap()
     end
 end
 
--- The windows made again, in the layer WindowStyle.parentLayer gives now, as they were: the reader if it
--- was open, the current dialogue's window when wanted. With windows on screen, the new ones replace them
--- without a gap (swap); without, they're made on the next frame. The separate tabs' panels are kept, or
--- made again only to change layer, as the reader is made (syncSeparate).
 -- A setting the window the dialogue is picked in depends on changed (the Dialogue box mode, or reading the boxes;
 -- the separate dialogue window makes them again anyway): the windows made
 -- again, once, if that window changed, as it goes in the top plugin layer (WindowStyle.onTop) and the others
@@ -702,6 +715,10 @@ function Reader.rebuildSoon()
     Later.run("rebuild windows", 0, Reader.rebuild)
 end
 
+-- The windows made again, in the layer WindowStyle.parentLayer gives now, as they were: the reader if it
+-- was open, the current dialogue's window when wanted. With windows on screen, the new ones replace them
+-- without a gap (swap); without, they're made on the next frame. The separate tabs' panels are kept, or
+-- made again only to change layer, as the reader is made (dropSeparate, addSeparate).
 function Reader.rebuild()
     PassThrough.release() -- (it changed the old windows' components)
     if swap ~= nil then
@@ -719,10 +736,6 @@ function Reader.rebuild()
     end
     State.sinceOpenAttempt = OPEN_RETRY -- (made on the next tick)
     State.sinceRender = RENDER_INTERVAL -- (and drawn at once)
-end
-
-function Reader.isOpen()
-    return State.window ~= nil and State.wantOpen
 end
 
 -- Opens at login if it was open last time.
@@ -785,7 +798,7 @@ end
 function Reader.setReplaceLocked(locked)
     if locked == State.replaceLocked then return end
     State.replaceLocked = locked
-    SettingsPage.refresh()
+    SettingsPage.lockChanged()
 end
 
 -- The dialogue box's chat heads changed (Capture.heads): Native + shows them in its box.
@@ -826,8 +839,8 @@ local function tickReader(dt)
         State.sinceOpenAttempt = State.sinceOpenAttempt + dt
         if State.sinceOpenAttempt < OPEN_RETRY then return end
         State.sinceOpenAttempt = 0
-        -- (making the windows and building the pages is the one place an error is caught: the reader
-        -- gives up rather than trying every second)
+        -- (making the windows and building their pages is a boundary: an error there is caught and reported, and
+        -- the reader gives up rather than trying every second)
         local ok, created = pcall(create)
         if not ok then
             print("[read_later] could not open the reader: " .. tostring(created))
@@ -855,10 +868,10 @@ local BOX_TOP_INSET = 4
 local function boxBounds(target, shown)
     if not shown or target.root.hidden then return nil end
     local inside, top = target._scroll.root, target.root.xyGlobal.y + BOX_TOP_INSET
-    local bottom = inside.xyGlobal.y + inside.height
-    -- (Native +'s text page leaves room for its head rings: the box goes under them too)
+    -- (Native +'s text page leaves room for its head rings and continue button: the box goes under them too)
     local room = target == State.active.window and State.active.content or nil
     local left, right = room and room.left or 0, room and room.right or 0
+    local bottom = inside.xyGlobal.y + inside.height + (room and room.bottom or 0)
     return { x = inside.xyGlobal.x - left, y = top, width = inside.width + left + right, height = bottom - top }
 end
 
@@ -939,12 +952,16 @@ function Reader.tick(dt, inGame)
     -- (kept once here for everything that waits a moment after a box goes: Reader.boxGoneFor)
     local boxUp = Reader.boxOnScreen() ~= nil
     State.boxGoneFor = boxUp and 0 or State.boxGoneFor + dt
+    -- Switching the Dialogue box mode during a dialogue moves the game's box between the reader and the chatbox
+    -- mid-line, so it's locked while a box is up. It's freed only once no box has been up for a moment, so the menu
+    -- doesn't flicker between one box and the next.
+    Reader.setReplaceLocked(State.boxGoneFor < WindowStyle.HIDE_DELAY)
     tickReader(dt)
     tickCutscene()
     -- (the current dialogue's window only in game: with "always show" it would be made again the frame after
     -- logging out)
     if inGame ~= false then ActiveWindow.tickActive(dt) end
-    Reader.tickDialogueFlash(dt)
+    DialogueFlash.tick(dt, boxUp)
     -- The continue arrows cut to the part of their page in view (as it scrolls).
     if State.dialogueFlow ~= nil then State.dialogueFlow:ClipChevron() end
     if State.active.flow ~= nil then State.active.flow:ClipChevron() end

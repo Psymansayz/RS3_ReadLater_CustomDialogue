@@ -11,6 +11,7 @@ local Settings = require("src/data/settings")
 local History = require("src/data/history")
 local Capture = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
+local Cutscene = require("src/game/cutscene")
 local Documents = require("src/game/documents")
 local Reader = require("src/ui/reader")
 local OptionButtons = require("src/game/option_buttons")
@@ -26,8 +27,9 @@ local function debugLog(message)
 end
 
 -- An error escaping an event handler is printed once per distinct message: a failing frame handler would
--- otherwise fill the console (about 1000 lines are kept) before its first line could be read. This is the
--- only place errors are caught; the modules let them through.
+-- otherwise fill the console (about 1000 lines are kept) before its first line could be read. The modules let
+-- errors through, but where they make a PrettyUI window (a boundary: the reader, the current dialogue window, the
+-- chat head panels, a confirmation), which they report and go on without.
 local reported = {}
 local function guarded(tag, handler)
     return function(...)
@@ -43,17 +45,21 @@ end
 local PrettyUI = prettyui
 local launcher = nil
 
--- History is kept per character. The plugin runs from client start, through the lobby and across
--- character switches, so the history is (re)loaded whenever the current name differs from the
--- loaded one. Returns false while no character is available.
+-- History and settings are kept per character. The plugin runs from client start, through the lobby and across
+-- character switches, so both are (re)loaded whenever the current name differs from the loaded one, and the
+-- windows made again from the character's settings (settingsLoaded, below).
 local character = nil -- (forgotten on leaving the game, and looked for on each server tick until known)
 local inGame = false -- set by Event.GameStateChanged: the chat head panels wait for it, as the reader does
+local settingsLoaded -- (below, once what it updates exists)
 
+-- Returns false while no character is available.
 local function useCurrentCharacter()
     local name = GamePlayer.name()
     if name == "" then return false end
     if name ~= character then
         character = name
+        Settings.load(name)
+        settingsLoaded()
         History.load(name)
         debugLog("history for '" .. name .. "': " .. #History.conversations .. " conversations")
         Reader.historyReloaded()
@@ -160,8 +166,9 @@ ChatHeads.onClosed = function(kind)
 end
 
 if Debug then
-    Debug.install({ Capture = Capture, Chatbox = Chatbox, Documents = Documents, OptionButtons = OptionButtons,
-        ChatHeads = ChatHeads, Reader = Reader, PrettyUI = PrettyUI })
+    Debug.install({ Capture = Capture, Cutscene = Cutscene, OptionPicks = require("src/game/option_picks"),
+        Chatbox = Chatbox, Documents = Documents, OptionButtons = OptionButtons, ChatHeads = ChatHeads, Reader = Reader,
+        PrettyUI = PrettyUI })
 end
 
 -- The optional chat access permission, as last reported (Event.OptionalPermissionChanged keeps it current).
@@ -174,7 +181,7 @@ Reader.hasChatAccess = function() return chatAccess end
 -- key: the setting changed (Settings.set), or nil when any may have.
 local function syncModules(key)
     local values = Settings.values
-    Capture.enabled.boxes = values.readDialogueBoxes
+    Capture.enabled = values.readDialogueBoxes
     Documents.enabled = values.captureBooks
     -- Chatbox dialogue: as chosen, while the chat access permission is granted (the choice itself kept, so
     -- it applies again once it's granted again).
@@ -192,6 +199,16 @@ end
 Settings.onChanged = syncModules
 syncModules()
 
+-- A character's own settings in place of those in use: everything that copies them told, and the windows made
+-- again from them (opened if the reader was open for this character).
+settingsLoaded = function()
+    WindowStyle.behindGame = Settings.values.gameFullScreenDialogue
+    syncModules()
+    Reader.destroy()
+    ChatHeads.rebuild()
+    Reader.restore()
+end
+
 -- Everything saved and the windows closed: on leaving the game and on unloading.
 local function saveAndClose()
     History.flush()
@@ -206,7 +223,7 @@ local function enterGame()
     inGame = true
     useCurrentCharacter()
     checkFullScreenSetting()
-    Capture.readCutscene()
+    Cutscene.read()
     Reader.restore()
 end
 
@@ -258,8 +275,13 @@ local chatHeadsStep = guarded("chat heads", updateChatHeads)
 
 local characterStep = guarded("character", useCurrentCharacter)
 
+-- TEMPORARY (BOXTICK): can a dialogue box show on a frame when the server tick before it saw no box loaded? (If
+-- never, the per-frame check could wait for a tick that sees one.)
+local boxTick = { loaded = false, frames = 0, shown = false }
+
 Event.ServerLogic.Subscribe("read_later_capture", function()
     if not inGame then return end -- (no dialogue, books or chat heads in the lobby)
+    if Debug then boxTick.loaded, boxTick.frames = Capture.anyBoxLoaded(), 0 end -- TEMPORARY (BOXTICK)
     if character == nil then characterStep() end
     captureStep()
     chatboxStep()
@@ -280,16 +302,18 @@ local fastPollStep = guarded("draw: fast poll", function()
     if Capture.pollFast(boxOnScreen ~= nil) then updateChatHeads() end
 end)
 local boxStep = guarded("draw: box on screen", function()
-    if not Capture.enabled.boxes then return end
+    if not Capture.enabled then return end
     boxOnScreen = Capture.boxOnScreen()
+    if Debug then -- TEMPORARY (BOXTICK)
+        boxTick.frames = boxTick.frames + 1
+        if (boxOnScreen ~= nil) ~= boxTick.shown then
+            boxTick.shown = boxOnScreen ~= nil
+            debugLog(("BOXTICK|%s|interface %s|last tick saw a box loaded: %s|frames since that tick: %d"):format(
+                boxTick.shown and "shown" or "gone", tostring(boxOnScreen), tostring(boxTick.loaded), boxTick.frames))
+        end
+    end
     if Debug then Capture.debugBoxLayouts() end
     if OptionButtons.enabled then OptionButtons.seen(boxOnScreen) end
-end)
--- Switching the Dialogue box mode during a dialogue moves the game's box between the reader and the
--- chatbox mid-line, so it's locked while a box is up. It's freed only once no box has been up for a moment,
--- so the menu doesn't flicker between one box and the next.
-local replaceLockStep = guarded("draw: replace lock", function()
-    Reader.setReplaceLocked(Reader.boxGoneFor() < WindowStyle.HIDE_DELAY) -- (after the reader's tick has counted it)
 end)
 local readerStep = guarded("draw: reader", Reader.tick)
 local chatHeadsTickStep = guarded("draw: chat heads", ChatHeads.tick)
@@ -303,8 +327,7 @@ Event.Draw.Subscribe("read_later_draw", function(event)
         fastPollStep()
     end
     readerStep(deltaSeconds, inGame)
-    replaceLockStep()
-    if inGame then chatHeadsTickStep(deltaSeconds, Reader.boxGoneFor()) end
+    if inGame then chatHeadsTickStep(Reader.boxGoneFor()) end
 end)
 
 -- Which dialogue option was picked: by click or by number key.

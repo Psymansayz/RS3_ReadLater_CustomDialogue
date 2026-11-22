@@ -8,7 +8,7 @@ id = { Font = {} }
 config = { Font = { FromID = function() return nil end } }
 
 local Settings = require("src/data/settings")
-Settings.load()
+Settings.load("x")
 local v = Settings.values
 
 assert(v.paragraphGap == 3, "paragraph spacing 3")
@@ -58,8 +58,8 @@ x, y = Settings.headRect("npcHeadWindow", 1280, 720)
 assert(x == 1280 - 180 and y == 720 - 200, ("kept on a smaller screen: %d,%d"):format(x, y))
 -- What relies on reading the dialogue boxes is off while they aren't read, and replacing and the chat heads with
 -- the game's full-screen boxes; the settings themselves kept, so each comes back as it was.
-store.settings = { readDialogueBoxes = false, dialogueMode = "window" } -- (Native +, the default, shows no panels)
-Settings.load()
+store["settings:x"] = { readDialogueBoxes = false, dialogueMode = "window" } -- (Native +, the default, shows no panels)
+Settings.load("x")
 assert(not Settings.replacing() and not Settings.activeWindowOn() and not Settings.chatHeadsOn(), "boxes not read")
 assert(Settings.values.dialogueMode == "window" and Settings.values.chatHeadPanels, "the settings kept")
 assert(Settings.dialogueMode() == "native", "the game's own box meanwhile")
@@ -92,7 +92,7 @@ assert(v.textColour == 0xFFFF00FF and v.size == 20 and v.separateDialogue == fal
 assert(v.window.x == nil and v.window.width == 440, "the reader's place and size too")
 assert(v.windowOpen == false and v.welcomeDismissed == true, "the reader's open state and the welcome panel kept")
 assert(store[next(store)] ~= nil, "saved")
-Settings.load()
+Settings.load("x")
 assert(Settings.values.size == 20 and Settings.values.windowOpen == false, "saved as restored")
 -- With the game's full-screen dialogue boxes: kept as seen, replacing off with them.
 Settings.set("gameFullScreenDialogue", true)
@@ -109,16 +109,16 @@ Settings.restoreDefaults()
 assert(Settings.values.dialogueMode == "nativePlus" and Settings.values.readDialogueBoxes == true,
   "with no box up, back to their defaults")
 -- Saved with full-screen boxes and the reader chosen: kept, but not replacing.
-store.settings = { gameFullScreenDialogue = true, dialogueMode = "reader" }
-Settings.load()
+store["settings:x"] = { gameFullScreenDialogue = true, dialogueMode = "reader" }
+Settings.load("x")
 assert(Settings.values.dialogueMode == "reader" and not Settings.replacing(), "kept, not replacing")
 -- A mode no longer offered: the default.
-store.settings = { dialogueMode = "gone" }
-Settings.load()
+store["settings:x"] = { dialogueMode = "gone" }
+Settings.load("x")
 assert(Settings.values.dialogueMode == "nativePlus", "unknown mode: the default")
 -- Old saves checked at load: a font no longer offered goes back to the default.
-store.settings = { family = 99, nameFamily = 98, size = 16, conversationsKept = 150, paragraphGap = 2.5 }
-Settings.load()
+store["settings:x"] = { family = 99, nameFamily = 98, size = 16, conversationsKept = 150, paragraphGap = 2.5 }
+Settings.load("x")
 v = Settings.values
 assert(v.family == 1 and v.nameFamily == 7, "unlisted fonts: the defaults")
 assert(Settings.family().id == 1 and Settings.nameFamily().id == 7, "their families")
@@ -132,15 +132,29 @@ id = { Font = setmetatable({ NOTOSANS_19 = 119, NOTOSANS_21 = 121, MUSEO_SANS_15
     { __index = function() return -1 end }) }
 -- (the game's config lookup is not relied on to refuse -1)
 config = { Font = { FromID = function() return { baseline = 0 } end } }
-store.settings = { family = 1, size = 20 }
-Settings.load()
+store["settings:x"] = { family = 1, size = 20 }
+Settings.load("x")
 local font = Settings.font(false)
 assert(font.id == 119 and font.size == 19, ("the nearest size the game has: %d at %d"):format(font.id, font.size))
 assert(Settings.gameFont("NO_SUCH_FONT") == nil, "an unknown name: no font")
 assert(Settings.font(false) == font, "looked up once (the same font)")
 -- A family the game has none of: Museo Sans 15.
-store.settings = { family = 6 }
-Settings.load()
+store["settings:x"] = { family = 6 }
+Settings.load("x")
 font = Settings.font(false)
 assert(font.id == 30 and font.size == 15, "Palatino missing: Museo Sans 15")
+-- Each character's settings their own; before a character is known, the defaults, and nothing saved.
+for k in pairs(store) do store[k] = nil end
+Settings.load("Alice")
+Settings.set("conversationsKept", 0)
+Settings.load("Bob") -- (Alice's saved first)
+assert(store["settings:Alice"].conversationsKept == 0, "Alice's saved under her name")
+assert(Settings.values.conversationsKept == Settings.KEEP_MAX, "Bob's his own: the default")
+Settings.load("Alice")
+assert(Settings.values.conversationsKept == 0, "Alice's back")
+Settings.load(nil)
+Settings.set("size", 30)
+Settings.flush()
+assert(store["settings:nil"] == nil and store.settings == nil and Settings.values.conversationsKept == Settings.KEEP_MAX,
+    "no character: the defaults, nothing saved")
 print("ok")

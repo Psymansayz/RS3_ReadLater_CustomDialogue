@@ -50,6 +50,7 @@ State.sinceRender = State.RENDER_INTERVAL
 -- The Dialogue tab's view: savedView, where it was being read, kept while the windows are made again;
 -- pendingView, the view for the next render (that view in a new window, or the newest end: { stick = true }).
 State.savedView = nil
+State.settingsScroll = nil -- the Settings page's scroll, kept while the windows are made again
 State.pendingView = nil
 
 -- "Custom dialogue box" (Dialogue box): that window's state. { window, flow, shown, size, title,
@@ -60,11 +61,11 @@ State.active = {}
 State.passThrough = nil
 
 local GameIDs = require("src/game/game_ids")
-local History = require("src/data/history")
 local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
 local WindowStyle = require("src/ui/window_style")
-local Later = require("src/later")
+local NameColours = require("src/ui/name_colours")
+local SearchText = require("src/ui/search_text")
 local Reader = State.Reader
 
 local RENDER_INTERVAL = State.RENDER_INTERVAL
@@ -115,58 +116,6 @@ local function textStyle()
     return { body = Settings.font(false), bold = Settings.font(true), name = Settings.nameFont() }
 end
 
--- An NPC's own colour ("colour NPC names" on), from a hash of its name (FNV-1a), so the same NPC always has the
--- same colour: its hue (one of NAME_HUES), then, from the rest of the hash, a saturation and a brightness anywhere
--- in their ranges, kept to a band that reads well on the dark panels. Off: the accent colour.
-local NAME_HUES = 360
-local NAME_SATURATION_MIN, NAME_SATURATION_MAX = 0.45, 1.00
-local NAME_VALUE_MIN, NAME_VALUE_MAX = 0.80, 1.00
-local NAME_STEPS = 2048 -- (each of saturation and brightness: 11 bits of the hash's rest)
--- Dark blues are too dark to read on the panels when strongly saturated, so they are held to this saturation.
-local DARK_BLUE_FIRST, DARK_BLUE_LAST = 220, 260
-local DARK_BLUE_SATURATION = 0.75
-
-local function nameHash(name)
-    local hash = 2166136261
-    for index = 1, #name do
-        hash = ((hash ~ name:byte(index)) * 16777619) & 0xFFFFFFFF
-    end
-    return hash
-end
-
--- The hue at full saturation and brightness, each channel from 0 to 1.
-local function hueChannels(hue)
-    local x = 1 - math.abs((hue / 60) % 2 - 1)
-    if hue < 60 then return 1, x, 0
-    elseif hue < 120 then return x, 1, 0
-    elseif hue < 180 then return 0, 1, x
-    elseif hue < 240 then return 0, x, 1
-    elseif hue < 300 then return x, 0, 1 end
-    return 1, 0, x
-end
-
--- The colour (RRGGBBAA) of an HSV hue, saturation and brightness, a dark blue's saturation held back.
-local function nameColour(hue, saturation, value)
-    local r, g, b = hueChannels(hue)
-    if hue >= DARK_BLUE_FIRST and hue <= DARK_BLUE_LAST then
-        saturation = math.min(saturation, DARK_BLUE_SATURATION)
-    end
-    local function byte(f) return math.floor(value * (1 - saturation + saturation * f) * 255 + 0.5) end
-    return (byte(r) << 24) | (byte(g) << 16) | (byte(b) << 8) | 0xFF
-end
-
-local function npcColour(name)
-    local values = Settings.values
-    if not values.npcNameColours or name == nil or name == "" then return values.accentColour end
-    local hash = nameHash(name:lower())
-    local rest = hash // NAME_HUES
-    local saturationPart = (rest % NAME_STEPS) / (NAME_STEPS - 1)
-    local valuePart = (rest // NAME_STEPS % NAME_STEPS) / (NAME_STEPS - 1)
-    local saturation = NAME_SATURATION_MIN + (NAME_SATURATION_MAX - NAME_SATURATION_MIN) * saturationPart
-    local value = NAME_VALUE_MIN + (NAME_VALUE_MAX - NAME_VALUE_MIN) * valuePart
-    return nameColour(hash % NAME_HUES, saturation, value)
-end
-
 local activeWindowOn = Settings.activeWindowOn
 
 -- Whether a separate tab's panel is up with its page made: enabled, and its tab the one picked if it's in
@@ -201,79 +150,6 @@ end
 -- The part of a page on screen: its scroll area (a tab page's own layer also holds its search bar).
 local function viewArea(page)
     return page._scroll.root
-end
-
--- Search
-
--- Text as it's matched (plain, lower case).
-local function searchText(text)
-    return TextClean.plain(text or ""):lower()
-end
-
--- Search matches in text ready to show (escaped, or the game's markup) in the search colour, ignoring
--- case. Tags are stepped over (<lt> and <gt> are a character each); the game's colour a match cuts
--- through is left out of the match and put back after it. query: lower case, as searchText makes it.
-local function highlight(text, query)
-    if query == nil or query == "" then return text end
-    -- (no tags, and the query not in it: nothing to do)
-    if not text:find("<", 1, true) and not text:lower():find(query, 1, true) then return text end
-    local shown, starts, ends = {}, {}, {}
-    local i = 1
-    while i <= #text do
-        local close = text:sub(i, i) == "<" and text:find(">", i, true) or nil
-        if close ~= nil then
-            local tag = text:sub(i + 1, close - 1):lower()
-            if tag == "lt" or tag == "gt" then
-                local at = #shown + 1
-                shown[at], starts[at], ends[at] = tag == "lt" and "<" or ">", i, close
-            end
-            i = close + 1
-        else
-            local at = #shown + 1
-            shown[at], starts[at], ends[at] = text:sub(i, i):lower(), i, i
-            i = i + 1
-        end
-    end
-    local plain = table.concat(shown)
-    local colour = ("<col=%06x>"):format(Settings.values.searchColour >> 8)
-    local out, copied, from = {}, 0, 1
-    local current = nil -- the colour the text is in where the last match ended (carried forward, match by match)
-    while true do
-        local first, last = plain:find(query, from, true)
-        if first == nil then break end
-        local a, b = starts[first], ends[last]
-        out[#out + 1] = text:sub(copied + 1, a - 1)
-        out[#out + 1] = colour .. text:sub(a, b):gsub("</?[cC][oO][lL]=?%x*>", "") .. "</col>"
-        -- The colour the text was in where the match ends, back on.
-        for closing, hex in text:sub(copied + 1, b):gmatch("<(/?)[cC][oO][lL]=?(%x*)>") do
-            current = closing == "" and hex or nil
-        end
-        if current ~= nil then out[#out + 1] = "<col=" .. current .. ">" end
-        copied, from = b, last + 1
-    end
-    if copied == 0 then return text end
-    out[#out + 1] = text:sub(copied + 1)
-    return table.concat(out)
-end
-
--- Each conversation's or book's searchable text, lower-cased once rather than on every render of every search:
--- entry -> { revision, text }, its parts joined by line breaks (a search can't match across two). Made on its first
--- search, made again when the entry changes (History.revision), and all dropped after SEARCH_CACHE_IDLE seconds
--- without a search (Later), so it takes no memory while nobody searches.
-local SEARCH_CACHE_IDLE = 300
-local searchCache = setmetatable({}, { __mode = "k" })
-local function dropSearchCache() searchCache = setmetatable({}, { __mode = "k" }) end
-
--- Whether the entry's searchable text holds query (lower case). parts(entry): a list of its texts.
-local function entryMatches(entry, query, parts)
-    local revision = History.revision(entry)
-    local cached = searchCache[entry]
-    if cached == nil or cached.revision ~= revision then
-        cached = { revision = revision, text = table.concat(parts(entry), "\n"):lower() }
-        searchCache[entry] = cached
-    end
-    Later.run("search cache", SEARCH_CACHE_IDLE, dropSearchCache)
-    return cached.text:find(query, 1, true) ~= nil
 end
 
 local function noMatches(flow, query, what)
@@ -352,16 +228,16 @@ State.TOOLTIP_WIDTH = TOOLTIP_WIDTH
 State.activeWindowOn = activeWindowOn
 State.bindWheel = bindWheel
 State.dimmed = dimmed
-State.highlight = highlight
-State.entryMatches = entryMatches
+State.highlight = SearchText.highlight
+State.entryMatches = SearchText.entryMatches
 State.liveTarget = liveTarget
 State.separateShown = separateShown
 State.noMatches = noMatches
-State.npcColour = npcColour
+State.npcColour = NameColours.npcColour
 State.refreshScroll = refreshScroll
 State.renderSoon = renderSoon
 State.requestRenderAll = requestRenderAll
-State.searchText = searchText
+State.searchText = SearchText.plain
 State.shifted = shifted
 
 -- Whether the Dialogue box menu is greyed out: while a dialogue box is up (State.replaceLocked), and while the mode

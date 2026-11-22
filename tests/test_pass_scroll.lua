@@ -56,7 +56,7 @@ package.loaded["src/game/option_buttons"] = {
 }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
-package.loaded["src/ui/window_style"] = {
+package.loaded["src/ui/window_style"] = { hoverSprite = function() end,
     onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
     -- (as WindowStyle: fn run as PrettyUI lays the window out, shown, moved or resized)
     onLaidOut = function(window, fn)
@@ -492,6 +492,11 @@ for _ = 1, 5 do Reader.tick(0.2) end
 local function readerWindow()
     for i = #windows, 1, -1 do if not windows[i].destroyed and windows[i].title == "Read Later" then return windows[i] end end
 end
+-- (the reader made and wanted open)
+local function readerOpen()
+    local State = require("src/ui/reader_state")
+    return State.window ~= nil and State.wantOpen
+end
 local function tabLabels()
     local labels = {}
     for _, value in ipairs(tabsMade[#tabsMade].values) do labels[#labels + 1] = value.text end
@@ -501,15 +506,15 @@ assert(tabLabels() == "Dialogue,Books,Settings", "all three tabs: " .. tabLabels
 tabsMade[#tabsMade].onChange(nil, 1) -- (the Dialogue tab shown)
 readerWindow().options.onClose()
 for _ = 1, 5 do Reader.tick(0.2) end
-assert(Reader.isOpen() and tabLabels() == "Books,Settings", "the Dialogue tab closed, the reader open: " .. tabLabels())
+assert(readerOpen() and tabLabels() == "Books,Settings", "the Dialogue tab closed, the reader open: " .. tabLabels())
 readerWindow().options.onClose()
 for _ = 1, 5 do Reader.tick(0.2) end
-assert(Reader.isOpen() and tabLabels() == "Settings", "the Books tab closed: " .. tabLabels())
+assert(readerOpen() and tabLabels() == "Settings", "the Books tab closed: " .. tabLabels())
 readerWindow().options.onClose()
-assert(not Reader.isOpen(), "the last tab: the reader closed")
+assert(not readerOpen(), "the last tab: the reader closed")
 Reader.show()
 for _ = 1, 5 do Reader.tick(0.2) end
-assert(Reader.isOpen() and tabLabels() == "Dialogue,Books,Settings", "opened again: all its tabs back: " .. tabLabels())
+assert(readerOpen() and tabLabels() == "Dialogue,Books,Settings", "opened again: all its tabs back: " .. tabLabels())
 -- Logging out while the Dialogue tab flashes: the flash goes with the windows (nothing left to put back).
 tabsMade[#tabsMade].onChange(nil, 2) -- (Books shown)
 lastTabs.activeIndex = 2

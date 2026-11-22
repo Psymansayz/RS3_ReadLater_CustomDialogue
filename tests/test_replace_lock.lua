@@ -52,7 +52,7 @@ package.loaded["src/game/option_buttons"] = {
 }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
-package.loaded["src/ui/window_style"] = {
+package.loaded["src/ui/window_style"] = { hoverSprite = function() end,
     onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
     -- (as WindowStyle: fn run as PrettyUI lays the window out, shown, moved or resized)
     onLaidOut = function(window, fn)
@@ -202,7 +202,7 @@ local Settings = require("src/data/settings")
 -- Saved with full-screen boxes and the reader chosen: loaded showing the game's own.
 local getStored = PersistentDB.GetStructuredData
 PersistentDB.GetStructuredData = function() return { gameFullScreenDialogue = true, dialogueMode = "reader" } end
-Settings.load()
+Settings.load("x")
 PersistentDB.GetStructuredData = getStored
 local History = require("src/data/history")
 History.load("x")
@@ -223,7 +223,14 @@ for _ = 1, 3 do Reader.tick(0.5) end
 -- The Dialogue box menu: locked on the game's own while the game shows full-screen boxes, with its note.
 local State = require("src/ui/reader_state")
 local function modeAt(menu) return Settings.DIALOGUE_MODES[menu.options.selectedID].mode end
-local replace = State.settingsControls.replaceNative
+-- (the Dialogue box menu: the newest combo box listing the modes)
+local function modeMenuIn(list)
+    for i = #list, 1, -1 do
+        local entries = list[i].options and list[i].options.entries
+        if not list[i].destroyed and entries and #entries == #Settings.DIALOGUE_MODES then return list[i] end
+    end
+end
+local replace = modeMenuIn(combos)
 assert(replace ~= nil, "the menu")
 assert(replace.disabledNow == true and modeAt(replace) == "native", "locked on the game's own")
 local note
@@ -236,7 +243,7 @@ local function noteSince(from)
     if texts[i].content and texts[i].content:find("full screen dialogue boxes", 1, true) then return texts[i] end
   end
 end
-local function latestReplace() return State.settingsControls.replaceNative end
+local function latestReplace() return modeMenuIn(combos) end
 local function styleChanged(fullScreen)
   Settings.values.gameFullScreenDialogue = fullScreen
   local since = #texts + 1

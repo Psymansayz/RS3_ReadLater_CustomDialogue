@@ -74,7 +74,7 @@ package.loaded["src/game/option_buttons"] = {
 }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
-package.loaded["src/ui/window_style"] = {
+package.loaded["src/ui/window_style"] = { hoverSprite = function() end,
     onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
     -- (as WindowStyle: fn run as PrettyUI lays the window out, shown, moved or resized)
     onLaidOut = function(window, fn)
@@ -96,6 +96,7 @@ local function window(parent, o)
     local w = { parent = parent, title = o.title, options = o }
     w.SetTitle = function(self, t) self.title = t end
     w.titleText = comp(w.root)
+    w.titleText.rgba = 0xF4E4B8FF -- (PrettyUI's title colour)
     w.root = comp(parent)
     w.root:SetPos(o.x, o.y)
     -- (kept within its smallest size, resizable and titled, as PrettyUI's windows are)
@@ -709,7 +710,7 @@ local pRingCentre, pSlotCentre = pBack.x + pBack.width / 2, playerSlot.x + playe
 assert(math.abs(pSlotCentre - (pRingCentre + math.floor(pBack.width * 0.12))) <= 1,
     ("further right: head box centre %.1f, ring centre %.1f"):format(pSlotCentre, pRingCentre))
 -- A box to continue: the game's continue button at its own size, centred at the box's foot, with the game's button
--- laid under just it (no continue arrow).
+-- laid under just it (no continue arrow), the game's box reaching under ours.
 CONTINUE_SHOWING = true
 Reader.dialogueChanged()
 tick(0.3)
@@ -724,6 +725,8 @@ assert(continueSprite.x == 8 + math.floor((w.root.width - 16 - 80) / 2), "centre
 assert(type(continueRect) == "table" and continueRect.width == 80 and continueRect.height == 19
     and continueRect.x == continueSprite.xyGlobal.x and continueRect.y == continueSprite.xyGlobal.y,
     "the game's continue button laid under it only")
+assert(covered.y + covered.height >= continueSprite.xyGlobal.y + continueSprite.height,
+    "the game's box reaches under our continue button")
 for _, c in ipairs(w.content.children) do assert(not (c.isCanvas and not c.destroyed), "no continue arrow") end
 -- The mouse over the game's continue button laid under it: lit as the game's is, and back off.
 local OptionButtons = require("src/game/option_buttons")

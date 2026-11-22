@@ -245,7 +245,7 @@ local function placeContinueButton(target, flow, bounds)
     local rect
     local nativeContinue = target == State.active.window and NativePlus.continueRect() or nil
     if nativeContinue ~= nil then
-        rect = nativeContinue -- (Native +: under the game's continue button it shows, at its own size)
+        rect = nativeContinue -- (Native +: only its continue button continues, as the game's box)
     elseif target == State.active.window then
         rect = { x = math.floor(bounds.x), y = math.floor(bounds.y), width = math.floor(bounds.width),
             height = math.floor(bounds.height) }

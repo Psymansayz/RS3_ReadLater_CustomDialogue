@@ -167,6 +167,12 @@ function BooksTab.forgetPlaces()
     places = {}
 end
 
+-- The book shown kept where it's scrolled to, as its page goes (the windows made again): the new page opens it
+-- there. (Nothing if the page was never drawn: what was kept stays.)
+function BooksTab.keepPlace(flow)
+    if flow.shownBook ~= nil then places[flow.shownBook] = flow.page._scroll.scrollY end
+end
+
 local INCOMPLETE_TIP = "Not every page of this book has been read yet. Open it in game and flip through all of its "
     .. "pages to save the rest here."
 

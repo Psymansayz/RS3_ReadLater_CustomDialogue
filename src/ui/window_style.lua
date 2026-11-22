@@ -11,13 +11,13 @@
 -- PrettyUI 1.4.0 does the rest itself: the game's "lock interface" setting, showing and hiding, and raising
 -- the title drag area and resize handles with the window. NIS panels also keep their own places, docking
 -- and whether they're enabled (by id), and have a ribbon button each.
--- PrettyUI's version is pinned (plugin.json), so its windows' parts (root, titleDrag, resize, _scroll,
+-- The plugin is written against PrettyUI 1.4.0, so its windows' parts (root, titleDrag, resize, _scroll,
 -- a NIS panel's surface and header...) are used as they are, without guards. Every Window attached here
 -- is titled and resizable.
 
 local WindowStyle = {}
 
-local windows = setmetatable({}, { __mode = "k" }) -- window -> { opaque, closeHidden, ghost, clickThrough... }
+local windows = setmetatable({}, { __mode = "k" }) -- window -> { opaque, closeHidden, ghost... }
 
 -- PrettyUI's window frame, in one place for every module that lays things out by it: the title bar's height,
 -- the side and bottom borders' thickness, a bottom corner's size, and the title bar's pieces: its left end, the
@@ -47,14 +47,14 @@ WindowStyle.behindGame = false
 -- is picked in while the game's box is replaced, the box laid under it), by the key it's made with.
 WindowStyle.onTop = nil
 
--- The layer a window is made in: the top plugin layer, above the game's own interfaces (the chatbox and
--- its dialogue included), for the window kept on top (WindowStyle.onTop, by key), unless
--- WindowStyle.behindGame; else the game area, below them (also the fallback).
 -- Whether the window made with this key goes in the top plugin layer (parentLayer).
 function WindowStyle.onTopLayer(key)
     return not WindowStyle.behindGame and key ~= nil and WindowStyle.onTop ~= nil and WindowStyle.onTop(key)
 end
 
+-- The layer a window is made in: the top plugin layer, above the game's own interfaces (the chatbox and
+-- its dialogue included), for the window kept on top (WindowStyle.onTop, by key), unless
+-- WindowStyle.behindGame; else the game area, below them (also the fallback).
 function WindowStyle.parentLayer(key)
     if WindowStyle.onTopLayer(key) then
         local layer = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP)
@@ -160,7 +160,7 @@ end
 -- A newly created plain panel likewise, but for the game's transparency setting: a plain panel doesn't follow
 -- it (PrettyUI's default for panels); its own transparency decides (setPanelTransparency).
 function WindowStyle.attachPlainPanel(panel)
-    windows[panel] = { plain = true, opaque = false, ghost = false, clickThrough = false } -- (transparency: set first)
+    windows[panel] = { plain = true, opaque = false, ghost = false } -- (transparency: set first)
 end
 
 local TITLE_LEFT_WIDTH, TITLE_INNER_WIDTH = WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER
@@ -214,29 +214,20 @@ function WindowStyle.destroy(window)
     window:Destroy()
 end
 
--- A plain panel's own parts letting clicks through to the game (or taking them again): its background, its
--- contents' area and its scroll area (a switch of its own). Its frame lets clicks through already; its
--- controls (resize edges, close button) and whatever is in it keep their own. What each part was is kept, to
--- put back.
+-- A plain panel's own parts letting clicks through to the game: its background, its contents' area and its scroll
+-- area (a switch of its own). Its frame lets clicks through already; its controls (resize edges, close button) and
+-- whatever is in it keep their own.
 local PLAIN_CLICK_THROUGH = { "root", "background", "container" }
 
-function WindowStyle.setClickThrough(panel, on)
-    local state = windows[panel]
-    if state.clickThrough == on then return end
-    panel.dock.scroll:SetClickthrough(on)
-    if on then
-        local saved = {}
-        for _, name in ipairs(PLAIN_CLICK_THROUGH) do
-            local component = panel.dock[name]
-            saved[component] = component.clickthrough == true
-            component.clickthrough = true
-        end
-        state.clickSaved = saved
-    else
-        for component, was in pairs(state.clickSaved) do component.clickthrough = was end
-        state.clickSaved = nil
-    end
-    state.clickThrough = on
+function WindowStyle.setClickThrough(panel)
+    panel.dock.scroll:SetClickthrough(true)
+    for _, name in ipairs(PLAIN_CLICK_THROUGH) do panel.dock[name].clickthrough = true end
+end
+
+-- A sprite of ours showing hover while the mouse is over it.
+function WindowStyle.hoverSprite(sprite, normal, hover)
+    sprite:Subscribe(ui.Hook.ONMOUSEOVER, "read_later_hover", function() sprite.spriteID = hover end)
+    sprite:Subscribe(ui.Hook.ONMOUSELEAVE, "read_later_hover", function() sprite.spriteID = normal end)
 end
 
 return WindowStyle

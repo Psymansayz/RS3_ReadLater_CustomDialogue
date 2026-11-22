@@ -46,7 +46,7 @@ local H = require("src/ui/chat_heads")
 local gone = 0
 local function tick(dt, boxShown)
     gone = boxShown and 0 or gone + dt
-    H.tick(dt, gone)
+    H.tick(gone)
 end
 -- A box head as capture passes it on: plain values (the player's own head as -1).
 local function head(c, speaker)

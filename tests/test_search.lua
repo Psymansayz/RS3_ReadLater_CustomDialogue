@@ -56,7 +56,7 @@ package.loaded["src/game/option_buttons"] = {
 }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
-package.loaded["src/ui/window_style"] = {
+package.loaded["src/ui/window_style"] = { hoverSprite = function() end,
     onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
     -- (as WindowStyle: fn run as PrettyUI lays the window out, shown, moved or resized)
     onLaidOut = function(window, fn)
@@ -308,6 +308,17 @@ Reader.dialogueChanged()
 refresh()
 assert(not shownText(dialoguePage.content):find("coin", 1, true), "hidden again once it's over")
 History.currentConversation, OptionButtons.enabled = currentWas, false
+-- An NPC named "Narration" is an NPC: not hidden with narration (kinds aren't told apart by their titles).
+local bob
+for _, c in ipairs(History.conversations) do if c.lines[1].text == "Axes!" then bob = c end end
+local bobTitle = bob.title
+bob.title, Settings.values.showNarration = "Narration", false
+Reader.dialogueChanged()
+refresh()
+assert(shownText(dialoguePage.content):find("Axes", 1, true), "an NPC named Narration still shown")
+bob.title, Settings.values.showNarration = bobTitle, true
+Reader.dialogueChanged()
+refresh()
 fields[1]:type("coin")
 buttons[1].action()
 refresh()

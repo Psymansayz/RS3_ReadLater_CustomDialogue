@@ -66,7 +66,7 @@ function HeadView.placeCamera(slot)
         z - distance * math.cos(yaw) * math.cos(pitch)), 0)
     -- Workaround: a head in a box much taller than it is wide (Native + cuts it off only at the window's edges) has
     -- its camera far back, and vanished past the camera's default far limit; so the limits are set round the head
-    -- wherever the camera is. (The camera is the game's: guarded.)
+    -- wherever the camera is. (Guarded: an older client's camera has no clip planes, and is placed all the same.)
     pcall(function() view:SetClipPlanes(distance * CLIP_NEAR, distance * CLIP_FAR + CLIP_MARGIN) end)
     slot.group:UpdateCamera(slot.cameraID, view) -- the group keeps its own copy
 end

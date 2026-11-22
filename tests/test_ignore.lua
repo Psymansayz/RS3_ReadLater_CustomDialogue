@@ -33,7 +33,7 @@ assert(#got == 3 and got[1] == "NEW You find a coin." and got[2] == "NEW Take th
 -- the conversation ends as if the box had gone; nothing is read from then on.
 interfaces[1184] = { [4] = label("Xenia", 0), [10] = label("Hello again.", 20) }; C.poll()
 assert(#got == 4 and C.inConversation(), "read")
-C.enabled.boxes = false
+C.enabled = false
 local reads = 0
 local get = ui.Interfaces.GetComponent
 ui.Interfaces.GetComponent = function(self, i, s) reads = reads + 1 return get(self, i, s) end
@@ -44,7 +44,7 @@ assert(C.pollFast(true) == false, "no reads per frame either")
 interfaces[1184][10] = label("Something new.", 20); C.poll()
 assert(#got == 4 and reads == 0, "still nothing read")
 ui.Interfaces.GetComponent = get
-C.enabled.boxes = true
+C.enabled = true
 C.poll()
 assert(#got == 5 and got[5] == "NEW Something new.", "read again once turned back on")
 print("ok")

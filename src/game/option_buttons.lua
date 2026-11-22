@@ -15,6 +15,7 @@
 
 local Rects = require("src/game/rects")
 local TextClean = require("src/data/text_clean")
+local InterfaceText = require("src/game/interface_text")
 
 local OptionButtons = {}
 
@@ -33,8 +34,6 @@ OptionButtons.onWheel = nil
 
 local HOVER_HOOK = "read_later_option_hover"
 local WHEEL_HOOK = "read_later_option_wheel"
-
-local MAX_SCAN_ID = 80
 
 local MAX_BUTTON_HEIGHT = 48
 -- ui.ComponentType.LABEL, read when first needed (test_logic loads this module before it sets up ui).
@@ -58,10 +57,9 @@ local function showMoved()
     return OptionButtons.debug ~= nil and OptionButtons.debug.showMoved == true
 end
 
--- (a missing part, or one of a box that isn't loaded, reads nil: seen in game)
-local function component(interfaceID, staticID)
-    return ui.Interfaces:GetComponent(interfaceID, staticID)
-end
+-- A box's part (nil if it's missing, or the box isn't loaded: seen in game), and the parts it has (looked up once
+-- per opening: InterfaceText.partsOf).
+local component, partsOf = InterfaceText.get, InterfaceText.partsOf
 
 -- Rectangles in absolute interface units.
 local function globalRect(control)
@@ -117,8 +115,8 @@ end
 local function matchButtons(interfaceID, options)
     LABEL = LABEL or ui.ComponentType.LABEL
     local labels, candidates = {}, {}
-    for staticID = 0, MAX_SCAN_ID do
-        local control = ui.Interfaces:GetComponent(interfaceID, staticID)
+    for _, staticID in ipairs(partsOf(interfaceID)) do
+        local control = component(interfaceID, staticID)
         if control ~= nil and control.visibleGlobal == true then
             local position = control.xyGlobal
             local entry = { control = control, staticID = staticID, y = position.y, height = control.height }
@@ -330,7 +328,7 @@ local showingKey = nil
 -- The chat area holding an interface's components: the outermost container of the first one found.
 -- A host with no parent (an interface's own top) can't be placed.
 local function hostOf(interfaceID)
-    for staticID = 0, MAX_SCAN_ID do
+    for _, staticID in ipairs(partsOf(interfaceID)) do
         local control = component(interfaceID, staticID)
         if control ~= nil then
             local chain = findChain(control)

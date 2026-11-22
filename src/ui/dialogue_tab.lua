@@ -6,7 +6,9 @@ local History = require("src/data/history")
 local OptionButtons = require("src/game/option_buttons")
 local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
+local OptionPrompts = require("src/data/option_prompts")
 local State = require("src/ui/reader_state")
+local WindowStyle = require("src/ui/window_style")
 local Flow = require("src/ui/flow")
 local PassThrough = require("src/ui/pass_through")
 local NativePlus = require("src/ui/native_plus")
@@ -103,15 +105,10 @@ local function addOtherOptions(flow, line, labelY)
     local x = PAD + flow:Width() - math.max(PANEL_PAD, flow.rightReserve or 0) - INFO_SIZE
     local icon = flow:Sprite(SPRITES.info, x, labelY + 2, INFO_SIZE)
     flow:Tooltip(icon, table.concat(others, "<br>"))
-    if SPRITES.infoHover then
-        icon:Subscribe(ui.Hook.ONMOUSEOVER, "read_later_info", function() icon.spriteID = SPRITES.infoHover end)
-        icon:Subscribe(ui.Hook.ONMOUSELEAVE, "read_later_info", function() icon.spriteID = SPRITES.info end)
-    end
+    if SPRITES.infoHover then WindowStyle.hoverSprite(icon, SPRITES.info, SPRITES.infoHover) end
 end
 
--- Option list titles that say nothing about the options.
-local GENERIC_PROMPTS = { ["Choose an option:"] = true, ["Select an Option"] = true, ["Select an option"] = true,
-    ["Choose an option . . ."] = true, ["What would you like to say?"] = true, ["What would you like to say"] = true }
+local GENERIC_PROMPTS = OptionPrompts.GENERIC
 
 -- An options line's generic prompt ("What would you like to say?"), while its options are listed (none
 -- picked yet): shown as their heading, in place of the player's name, not as a line of text. Once one is
@@ -132,25 +129,33 @@ local function playerNameIn(conversation)
     return GamePlayer.name()
 end
 
--- The first NPC to speak; with no NPC, the player if they spoke, else "Narration" for
--- speakerless text from a dialogue box or "Game message" for message and item boxes and lone
--- prompts (a teleport's Yes/No).
--- Also returns true if the title is the player's name.
+-- What a line with nobody named is: "cutscene" (a cutscene's subtitles), "narration" (speakerless text from a dialogue
+-- box) or "message" (message and item boxes, lone prompts like a teleport's Yes/No); nil for anyone's speech.
+local function lineKind(line)
+    if line.source == "subtitle" then return "cutscene" end
+    if line.role == "narration" then return line.source == "dialogue" and "narration" or "message" end
+    return nil
+end
+
+-- The titles of the kinds with nobody named.
+local KIND_TITLES = { cutscene = "Cutscene", narration = "Narration", message = "Game message" }
+
+-- A conversation's title and kind: the first NPC to speak ("npc"); with no NPC, the player if they spoke ("player"),
+-- else what its lines are (lineKind: a cutscene's subtitles first, then narration, else a game message).
 local function conversationTitle(conversation)
-    if conversation.title ~= nil then return conversation.title, false end
+    if conversation.title ~= nil then return conversation.title, "npc" end
     local narration, subtitles = false, false
     for _, line in ipairs(conversation.lines) do
         if line.role == "player" then
             local name = playerNameIn(conversation)
-            if name ~= "" then return name, true end
-        elseif line.role == "narration" and line.source == "dialogue" then
-            narration = true
-        elseif line.source == "subtitle" then
-            subtitles = true
+            if name ~= "" then return name, "player" end
         end
+        local kind = lineKind(line)
+        narration = narration or kind == "narration"
+        subtitles = subtitles or kind == "cutscene"
     end
-    if subtitles then return "Cutscene", false end -- (a cutscene's subtitles, nobody named)
-    return narration and "Narration" or "Game message", false
+    local kind = subtitles and "cutscene" or narration and "narration" or "message"
+    return KIND_TITLES[kind], kind
 end
 
 -- A line naming several speakers at once (line.speakers: a pair box's "Scrambles and Snotgut", maybe with the
@@ -172,20 +177,18 @@ function DialogueTab.speakersMarkup(line)
     return table.concat(parts)
 end
 
-local SHOWN_TITLES = { ["Game message"] = "showMessages", ["Narration"] = "showNarration" }
+-- The kinds the Dialogue tab can hide (Settings showMessages, showNarration; still found by searching).
+local SHOWN_SETTING = { message = "showMessages", narration = "showNarration" }
 
--- Whether a conversation with this title is hidden because its kind isn't shown on the Dialogue tab (Settings
--- showMessages, showNarration; still found by searching).
-local function hiddenKind(title)
-    local setting = SHOWN_TITLES[title]
+local function hiddenKind(kind)
+    local setting = SHOWN_SETTING[kind]
     return setting ~= nil and Settings.values[setting] == false
 end
 
--- isPlayer: the title is the player's name (a conversation with no NPC in it).
-local function titleColour(title, isPlayer)
-    if isPlayer then return Settings.values.playerColour end
-    if title == "Cutscene" or SHOWN_TITLES[title] ~= nil then return Settings.values.messageColour end
-    return State.npcColour(title) -- an NPC's name
+local function titleColour(title, kind)
+    if kind == "player" then return Settings.values.playerColour end
+    if kind == "npc" then return State.npcColour(title) end
+    return Settings.values.messageColour
 end
 
 -- A chatbox scene (its lines read from the chatbox), hidden with "Chatbox dialogue" unticked under
@@ -396,7 +399,9 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     end
     local border = not bare and flow:Rect(x, y, PANEL_BORDER_COLOUR, true) or nil
 
-    flow.y = top + PANEL_PAD
+    -- (in the current dialogue's window the window is the panel: its text needs no room above and below of its own)
+    local inset = bare and 0 or PANEL_PAD
+    flow.y = top + inset
     local iconsWidth = bare and PANEL_PAD or PANEL_PAD + ICON_SIZE * 2 + ICON_GAP * 2
     -- Continued from here (the game's box replaced: the game's continue button under it): a continue
     -- arrow (">") while the game shows a box to continue, ARROW_LINES lines of text tall, ARROW_RATIO as
@@ -427,7 +432,7 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
         addLines(flow, conversation, style, iconsWidth, bare, standIn)
         -- In the current dialogue's window, the arrow goes in the room kept for a scrollbar, unless the lines
         -- are too tall for the window (a scrollbar shows there): then laid out again with it left of that.
-        if continueArrow and bare and flow.top + flow.y + PANEL_PAD + PAD > viewHeightOf(flow) then
+        if continueArrow and bare and flow.top + flow.y + inset + flow.bottom > viewHeightOf(flow) then
             arrowEdge = x + width
             for index = #flow.components, mark + 1, -1 do
                 flow.components[index]:Destroy()
@@ -439,10 +444,10 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
         end
         flow.rightReserve = nil
     else
-        local title, isPlayer = conversationTitle(conversation)
+        local title, kind = conversationTitle(conversation)
         local query = style.query
         flow:Add(State.highlight(TextClean.escape(title), query), {
-            font = style.name, colour = titleColour(title, isPlayer), indent = PANEL_PAD, right = iconsWidth,
+            font = style.name, colour = titleColour(title, kind), indent = PANEL_PAD, right = iconsWidth,
             maxLines = Flow.TITLE_LINES,
         })
         flow:Add(State.highlight(TextClean.escape(previewLine(conversation)), query), {
@@ -450,8 +455,9 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
             maxLines = PREVIEW_LINES,
         })
     end
-    flow.y = math.max(flow.y, top + PANEL_PAD + ICON_SIZE) + PANEL_PAD -- never shorter than the icons
-    if fill then flow.y = math.max(flow.y, viewHeightOf(flow) - flow.top - PAD) end
+    if not bare then flow.y = math.max(flow.y, top + PANEL_PAD + ICON_SIZE) + PANEL_PAD end -- (never shorter than
+    -- its icons)
+    if fill then flow.y = math.max(flow.y, viewHeightOf(flow) - flow.top - flow.bottom) end
     local height = flow.y - top
     background:SetSize(width, height)
     if picture then picture:SetSize(width, height) end
@@ -507,10 +513,7 @@ local function addPanel(flow, conversation, first, style, inProgress, fill, bare
     if hasDelete then
         local delete = flow:Sprite(SPRITES.delete, deleteX, iconY, ICON_SIZE)
         delete.clickthrough = false
-        if SPRITES.deleteHover then
-            delete:Subscribe(ui.Hook.ONMOUSEOVER, function() delete.spriteID = SPRITES.deleteHover end)
-            delete:Subscribe(ui.Hook.ONMOUSELEAVE, function() delete.spriteID = SPRITES.delete end)
-        end
+        if SPRITES.deleteHover then WindowStyle.hoverSprite(delete, SPRITES.delete, SPRITES.deleteHover) end
         delete:Subscribe(ui.Hook.ONCLICK, function()
             if conversation.onDelete then conversation.onDelete() else History.removeConversation(conversation) end
             manuallyOpen[conversation] = nil
@@ -688,7 +691,7 @@ local function renderDialogue()
             show = match or standsInForBox(conversation)
         else
             show = standsInForBox(conversation)
-                or (not hiddenKind((conversationTitle(conversation))) and not hiddenChat(conversation))
+                or (not hiddenKind(select(2, conversationTitle(conversation))) and not hiddenChat(conversation))
         end
         if show and conversation == going then
             goingShown = true
@@ -734,185 +737,13 @@ local function renderDialogue()
     restoreView(flow, view)
 end
 
-
--- The separate Dialogue panel's frame (and its header, shown while unlocked) flashes too (tinted gold, in
--- turn) while the dialogue waiting in it is scrolled out of view (own: that panel then, else nil), until
--- the mouse goes over the panel or it's clicked: noticed, they stop, and don't start again until the
--- dialogue's been in view or the box has gone. A see-through layer of ours over the panel notices that
--- (hooks run on see-through layers; clicks still go through it to what's under it). windowFlash: { window,
--- saved = { part -> rgba }, time, on, noticed, overlay }.
-local windowFlash = {}
-
--- A tab drawn as the one shown, flashing (its three parts).
-local CURRENT_TAB_SPRITES = { left = id.Sprite.RS3_PARENT_TAB_CURRENT_LEFT,
-    middle = id.Sprite.RS3_PARENT_TAB_CURRENT_TILE, right = id.Sprite.RS3_PARENT_TAB_CURRENT_RIGHT }
-local FLASH_EVERY, FLASH_COLOUR = 0.5, 0xFAD794FF
--- (the NIS panel's: its frame's sprites are its surface's, its header's its own)
-local FLASH_PARTS = { "top", "bottom", "left", "right", "topLeft", "topRight", "bottomLeft", "bottomRight",
-    "headerLeft", "headerRight", "headerTop", "headerFill" }
-
--- The flashing window's frame back to its own colours and the overlay gone.
-local function stopWindowFlash()
-    for part, colour in pairs(windowFlash.saved) do part.rgba = colour end
-    windowFlash.overlay:Destroy()
-end
-
-local function tickWindowFlash(dt, own)
-    local window = own and own.window or nil
-    if window == nil then windowFlash.noticed = nil end -- (the dialogue seen, or the box gone: may flash again)
-    local wanted = window ~= nil and not windowFlash.noticed
-    if windowFlash.window ~= nil and (not wanted or windowFlash.window ~= window) then
-        stopWindowFlash()
-        windowFlash.window, windowFlash.saved, windowFlash.overlay, windowFlash.on = nil, nil, nil, false
-    end
-    if not wanted then return end
-    if windowFlash.window == nil then
-        windowFlash.window, windowFlash.saved, windowFlash.time, windowFlash.on = window, {}, 0, false
-        for _, name in ipairs(FLASH_PARTS) do
-            local part = window.surface[name] or window[name]
-            if part ~= nil then windowFlash.saved[part] = part.rgba end
-        end
-        local overlay = State.PrettyUI.NewComponent(ui.Layer, window.root)
-        overlay:SetPos(0, 0)
-        overlay:SetSize(0, 0, 1.0, 1.0)
-        overlay.clickthrough = true
-        local function noticed()
-            windowFlash.noticed = true
-            return false
-        end
-        for _, hook in ipairs({ ui.Hook.ONMOUSEOVER, ui.Hook.ONMOUSEREPEAT, ui.Hook.ONCLICK }) do
-            overlay:Subscribe(hook, noticed)
-        end
-        State.bindWheel(overlay, State.dialogueFlow.page) -- (only the arrow's flash, which needs the flow, gets here)
-        windowFlash.overlay = overlay
-    end
-    windowFlash.overlay:MoveToFront()
-    windowFlash.time = windowFlash.time + dt
-    local on = math.floor(windowFlash.time / FLASH_EVERY) % 2 == 0
-    if on == windowFlash.on then return end
-    windowFlash.on = on
-    for part, colour in pairs(windowFlash.saved) do part.rgba = on and FLASH_COLOUR or colour end
-end
-
--- Puts a flashing thing (a tab, or a scrollbar arrow) back to its own look.
-local function unflash(flash)
-    if flash.catcher ~= nil then flash.catcher:Destroy() end
-    flash.catcher = nil
-    local was, colour = flash.thing, flash.colour
-    if flash.kind == "tab" then
-        was.label.rgba = colour
-        State.tabs:_UpdateTab(was)
-    else
-        was.rgba = colour
-    end
-    flash.thing, flash.on = nil, false
-end
-
--- Every frame: while the dialogue in progress is picked in the reader's Dialogue tab (or the separate
--- dialogue window) and waits on the game's box, but can't be seen, what leads to it flashes, twice a
--- second: the Dialogue tab (the chosen tab's look, its name in gold) with another tab chosen; the
--- scrollbar's arrow towards it (tinted gold) with its panel scrolled out of view.
--- flash: { thing, kind ("tab" or "arrow"), time, on, colour, catcher }.
-local flash = {}
-
-function Reader.tickDialogueFlash(dt)
-    -- (no box up and nothing flashing, nor noticed to be forgotten: nothing to do)
-    if Reader.boxOnScreen() == nil and flash.thing == nil and windowFlash.window == nil
-        and windowFlash.noticed == nil then
-        return
-    end
-    local thing, kind = nil, nil
-    local target, own = Reader.targetKey(), State.separate.dialogue
-    local open = State.wantOpen
-        and ((target == "reader" and not State.readerClosed)
-            or (target == "separate:dialogue" and State.separateShown("dialogue")))
-    if open and OptionButtons.enabled and State.dialogueFlow ~= nil and Reader.boxOnScreen() ~= nil then
-        if target == "reader" and State.openTabKey ~= "dialogue" then
-            local index = State.dialogueTabIndex()
-            if index ~= nil then thing, kind = State.tabs:GetTab(index), "tab" end
-        else
-            local livePanel = State.dialogueFlow.livePanel
-            if livePanel ~= nil then -- (else nothing waiting in it)
-                local scroll, panel = State.dialogueFlow.page._scroll, livePanel.background
-                local top, bottom = scroll.scrollY, scroll.scrollY + scroll.height
-                local shown = math.min(bottom, panel.y + panel.height) - math.max(top, panel.y)
-                if shown < math.min(panel.height, 20) then
-                    thing, kind = panel.y < top and scroll.upArrow or scroll.downArrow, "arrow"
-                end
-            end
-        end
-    end
-    -- (the separate dialogue window's frame too, while its dialogue is scrolled out of view)
-    tickWindowFlash(dt, kind == "arrow" and target == "separate:dialogue" and own or nil)
-    -- (stopped, or something else flashing now: the one flashing back to its own look)
-    if flash.thing ~= nil and flash.thing ~= thing then unflash(flash) end
-    if thing == nil then return end
-    if flash.thing == nil then
-        flash.thing, flash.kind, flash.time, flash.on = thing, kind, 0, false
-        flash.colour = kind == "tab" and thing.label.rgba or thing.rgba
-        -- A flashing arrow clicked: scrolled straight to the waiting dialogue's panel (all of it in view, from
-        -- the side it was on), not by PrettyUI's step.
-        -- Workaround: extra listeners on PrettyUI's arrow don't fire; so a layer of our own over the arrow
-        -- takes the click (kept over it as it moves; gone with the flash).
-        if kind == "arrow" then
-            local up = thing == State.dialogueFlow.page._scroll.upArrow
-            local catcher = State.PrettyUI.NewComponent(ui.Layer, thing.parent)
-            catcher.clickthrough = false
-            State.bindWheel(catcher, State.dialogueFlow.page)
-            catcher:Subscribe(ui.Hook.ONCLICK, function()
-                -- (a render since the flash started may have left nothing waiting)
-                local live = State.dialogueFlow.livePanel
-                if live == nil then return false end
-                local scroll, panel = State.dialogueFlow.page._scroll, live.background
-                local position = up and panel.y or panel.y + panel.height - scroll.height
-                State.dialogueFlow.follow = { position = math.max(0, math.floor(position)) }
-                return false
-            end)
-            flash.catcher = catcher
-        end
-    end
-    if flash.catcher ~= nil then
-        local catcher = flash.catcher
-        if catcher.x ~= thing.x or catcher.y ~= thing.y then catcher:SetPos(thing.x, thing.y) end
-        if catcher.width ~= thing.width or catcher.height ~= thing.height then
-            catcher:SetSize(thing.width, thing.height)
-        end
-        catcher:MoveToFront()
-    end
-    flash.time = flash.time + dt
-    local on = math.floor(flash.time / FLASH_EVERY) % 2 == 0
-    if on == flash.on then return end
-    flash.on = on
-    if kind == "arrow" then
-        thing.rgba = on and FLASH_COLOUR or flash.colour
-    elseif on then
-        for part, sprite in pairs(CURRENT_TAB_SPRITES) do thing[part].spriteID = sprite end
-        thing.label.rgba, thing.label.alpha = FLASH_COLOUR, 1
-    else
-        thing.label.rgba = flash.colour
-        State.tabs:_UpdateTab(thing)
-    end
-end
-
--- Whether the Dialogue tab is flashing (for the dialogue waiting in it).
-function DialogueTab.tabFlashing()
-    return flash.thing ~= nil and flash.kind == "tab"
-end
-
--- The windows destroyed: the flashes forgotten (their catcher and overlay went with the windows).
--- The separate panel's frame put back to its own colours and its overlay gone: they're on the panel, which
--- outlives its page (the page is let go when the panel is turned off from its ribbon button). The rest was on
--- the page, gone with it.
-function DialogueTab.forgetFlashes()
-    if windowFlash.window ~= nil and windowFlash.window.root ~= nil then stopWindowFlash() end
-    flash, windowFlash = {}, {}
-end
-
 DialogueTab.addPanel = addPanel
 DialogueTab.captureView = captureView
 DialogueTab.followNewest = followNewest
 DialogueTab.playerNameIn = playerNameIn
 DialogueTab.promptHeading = promptHeading
+DialogueTab.lineKind = lineKind
+DialogueTab.KIND_TITLES = KIND_TITLES
 DialogueTab.renderDialogue = renderDialogue
 DialogueTab.singleConversation = singleConversation
 

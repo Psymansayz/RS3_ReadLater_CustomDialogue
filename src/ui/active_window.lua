@@ -3,6 +3,7 @@
 -- game's dialogue boxes is on screen (and WindowStyle.HIDE_DELAY after), or always with "always show" on.
 
 local History = require("src/data/history")
+local OptionPrompts = require("src/data/option_prompts")
 local Settings = require("src/data/settings")
 local WindowStyle = require("src/ui/window_style")
 local State = require("src/ui/reader_state")
@@ -14,6 +15,7 @@ local BandedSprite = require("src/ui/banded_sprite")
 local OptionButtons = require("src/game/option_buttons")
 local Reader = State.Reader
 local PAD = State.PAD
+local TEXT_MARGIN = 6 -- above and below the text, as close to the title bar as the game's box has it
 local TITLE_BAR = State.TITLE_BAR
 
 local ActiveWindow = {}
@@ -49,6 +51,7 @@ local function createActive()
         return false
     end
     State.active.window = window
+    State.active.ownTitleColour = window.titleText.rgba -- (PrettyUI's, for a title of no colour of its own)
     if State.swapping then window:Hide() end -- (replacing an old one: shown once drawn, tickSwap)
     -- Its background in a colour of its own (the game's dialogue box's).
     -- Workaround: PrettyUI's background is a dark texture a tint can't lighten; so it's hidden and a plain
@@ -59,9 +62,7 @@ local function createActive()
     -- picture (seen in game); so they're made in a layer of their own, the picture after the rectangle (drawn in
     -- the order made), and only that layer is moved behind (placed with the title bar: placeHeader).
     local backing = State.PrettyUI.NewComponent(ui.Layer, window.root)
-    backing.clickthrough = true
-    backing:SetPos(8, 24)
-    backing:SetSize(-16, -32, 1.0, 1.0)
+    backing.clickthrough = true -- (placed with the title bar: placeHeader)
     backing:MoveToBack()
     local backdrop = State.PrettyUI.NewComponent(ui.Rectangle, backing)
     backdrop.fill = true
@@ -77,7 +78,7 @@ local function createActive()
     end
     State.active.backing, State.active.backdrop, State.active.picture = backing, backdrop, picture
     window.background.hidden = true
-    State.active.flow = Flow.new(State.pageOver(window), PAD)
+    State.active.flow = Flow.new(State.pageOver(window), TEXT_MARGIN, nil, TEXT_MARGIN)
     WindowStyle.attach(window)
     -- PrettyUI lays a window's overlays out whenever it's shown, moved or resized (Window:_SyncOverlays), and
     -- sets the title drag area back to 32 high at those same moments: so the drag area is registered as one, and
@@ -106,46 +107,46 @@ end
 -- question, as the game's is ("Select an Option" when it asks none), not the player's name, in the game message and
 -- narration colour; a box with nobody speaking, narration or a game message. Returns the title, its colour (nil:
 -- PrettyUI's own title colour), and for a line naming several speakers, the title with each name in its own colour.
-local OPTIONS_TITLE = "Select an Option" -- (the game's options box's own title)
 local function boxTitle(conversation, line)
     local values = Settings.values
-    if line.role == "choice" then return line.text ~= "" and line.text or OPTIONS_TITLE, values.messageColour end
+    if line.role == "choice" then
+        return line.text ~= "" and line.text or OptionPrompts.DEFAULT, values.messageColour
+    end
     local isPlayer = line.role == "player"
     local name = line.speaker
     if (name == nil or name == "") and isPlayer then name = DialogueTab.playerNameIn(conversation) end
     if name ~= nil and name ~= "" then
         return name, isPlayer and values.playerColour or State.npcColour(name), DialogueTab.speakersMarkup(line)
     end
-    if line.role == "narration" and line.source == "dialogue" then return "Narration", values.messageColour end
-    if line.source == "subtitle" then return "Cutscene", values.messageColour end
+    local kind = DialogueTab.lineKind(line)
+    if kind ~= nil and kind ~= "message" then return DialogueTab.KIND_TITLES[kind], values.messageColour end
     if line.role == "npc" or isPlayer then return ACTIVE_TITLE, nil end
-    return "Game message", values.messageColour
+    return DialogueTab.KIND_TITLES.message, values.messageColour
 end
 
-local ACTIVE_TITLE_COLOUR = 0xF4E4B8FF -- PrettyUI's window title colour
 local WINDOW_BORDER, WINDOW_CORNER = WindowStyle.BORDER, WindowStyle.CORNER
 local TITLE_LEFT, TITLE_INNER = WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER
 local TITLE_TEXT_X, TITLE_TEXT_Y, TITLE_TEXT_NARROWER = 12, 2, 48
 local TITLE_PAD = 4 -- space above and below a title taller than the bar
 local BACKDROP_UNDER_TITLE = 8 -- how far the coloured background goes up behind the title bar
 
--- The title bar grows to fit the title: the names' font at their size, on as many lines as it takes
--- at the window's width, and everything below it moved down to match.
--- Workaround: PrettyUI lays its title bar out 32 high once, so its parts are placed again here. It sets
--- its drag area back to 32 high after some moves and resizes, so that is put right as it lays the window out
--- (windowChanged, keepDragArea).
--- The text's page under the title bar (header high), less the room Native +'s head rings take at its sides; laid
+-- The text's page under the title bar (header high), less the room Native + takes: its head rings at the sides and
+-- its continue button at the foot; laid
 -- out on each render (after the title, which sets the header) and as the window is resized. Its text is wrapped again
 -- (on the render that follows) when its place changed. Returns whether it did.
 local function placeContent(window, header)
     local width = window.root.width - WINDOW_BORDER * 2
     local height = window.root.height - header - WINDOW_BORDER
-    local left, right = NativePlus.layout(window, WINDOW_BORDER, header, width, height, State.active.continueShown)
+    local left, right, bottom = NativePlus.layout(window, WINDOW_BORDER, header, width, height,
+        State.active.continueShown)
     local placed = State.active.content
-    if placed ~= nil and placed.header == header and placed.left == left and placed.right == right then return false end
-    State.active.content = { header = header, left = left, right = right }
+    if placed ~= nil and placed.header == header and placed.left == left and placed.right == right
+        and placed.bottom == bottom then
+        return false
+    end
+    State.active.content = { header = header, left = left, right = right, bottom = bottom }
     window._scroll.root:SetPos(WINDOW_BORDER + left, header)
-    window._scroll:SetSize(-WINDOW_BORDER * 2 - left - right, -header - WINDOW_BORDER, 1.0, 1.0)
+    window._scroll:SetSize(-WINDOW_BORDER * 2 - left - right, -header - WINDOW_BORDER - bottom, 1.0, 1.0)
     State.refreshScroll(State.active.flow.page)
     State.pending.active = true
     return true
@@ -212,6 +213,11 @@ local function makeTitleBands(window)
     return bands
 end
 
+-- The title bar grows to fit the title: the names' font at their size, on as many lines as it takes
+-- at the window's width, and everything below it moved down to match.
+-- Workaround: PrettyUI lays its title bar out 32 high once, so its parts are placed again here. It sets
+-- its drag area back to 32 high after some moves and resizes, so that is put right as it lays the window out
+-- (windowChanged, keepDragArea).
 local function placeHeader(window, height)
     if State.active.bands == nil then State.active.bands = makeTitleBands(window) end -- made with the first title
     BandedSprite.place(State.active.bands, height)
@@ -293,10 +299,10 @@ local function setActiveTitle(title, colour, markup)
         State.active.header = height
         placeHeader(State.active.window, height)
     end
-    colour = colour or ACTIVE_TITLE_COLOUR
+    colour = colour or State.active.ownTitleColour
     -- (the names' colours only on the whole title: one cut short is shown plain)
     local shown = markup ~= nil and title == whole and markup or title
-    if shown == markup then colour = ACTIVE_TITLE_COLOUR end -- (the words between the names)
+    if shown == markup then colour = State.active.ownTitleColour end -- (the words between the names)
     if shown ~= State.active.title then
         State.active.title = shown
         State.active.window:SetTitle(shown)
@@ -327,7 +333,6 @@ local function renderActive()
     -- (Native +: the game's continue button while a box to continue is up)
     State.active.continueShown = newest ~= nil and OptionButtons.enabled and OptionButtons.continueShowing()
     placeContent(State.active.window, State.active.header)
-    local atTop, atBottom = Flow.scrollState(flow.page)
     -- (before the components it changed are destroyed; one in another window is left alone)
     if State.passThrough ~= nil and State.passThrough.flow == flow then PassThrough.stopPassThrough() end
     flow:Clear()
@@ -342,7 +347,7 @@ local function renderActive()
         local nativePlus = Settings.nativePlus()
         DialogueTab.addPanel(flow, { lines = { newest } }, true, style, true, not nativePlus, true)
         if nativePlus then
-            local spare = State.viewArea(flow.page).height - (flow.top + flow.y + PAD)
+            local spare = State.viewArea(flow.page).height - (flow.top + flow.y + flow.bottom)
             local down = math.floor(spare / 2)
             if down > 0 then
                 flow:Move(flow.components, down)
@@ -354,12 +359,26 @@ local function renderActive()
             { font = style.body, colour = State.dimmed(Settings.values.activeTextColour) })
     end
     flow:Finish()
-    DialogueTab.followNewest(flow, atTop, atBottom, flow.first)
+    -- A new box is read from its top, as the game's is (an options box too long for the window used to open at its
+    -- last options); the same box drawn again keeps its place.
+    flow.follow = (flow.first or newest ~= State.active.shownLine) and { position = 0 } or nil
+    State.active.shownLine = newest
     flow.first = false
+    if Reader.debug then -- TEMPORARY (ACTIVEGAP): where the text sits under the title bar
+        local window, first = State.active.window, nil
+        for _, component in ipairs(flow.components) do
+            if component.content ~= nil and component.content ~= "" then first = component break end
+        end
+        local scroll = window._scroll
+        Reader.debug.log(("ACTIVEGAP|header=%s|titleText y=%s h=%s|page y=%s scrollY=%s view h=%s content h=%s|flow top=%s"
+            .. "|first y=%s h=%s font=%s|%s"):format(tostring(State.active.header), tostring(window.titleText.y),
+            tostring(window.titleText.height), tostring(scroll.root.y), tostring(scroll.scrollY),
+            tostring(scroll.height), tostring(scroll.scrollHeight), tostring(flow.top),
+            first and tostring(first.y) or "-", first and tostring(first.height) or "-",
+            first and tostring(first.font) or "-", first and tostring(first.content):sub(1, 40) or "-"))
+    end
 end
 
--- Every frame: opens, shows and hides the window, keeps its place and size saved, and its text
--- fitted and following the newest line.
 -- Turned off (neither "Custom dialogue box" nor "Native +"): the window destroyed, not just hidden, so nothing of
 -- it (its resize handle's polling) stays behind; made again when it's turned back on.
 local function destroyActive()
@@ -368,6 +387,8 @@ local function destroyActive()
     State.active = {}
 end
 
+-- Every frame: the window made, shown and hidden as the dialogue boxes come and go (or destroyed while it's turned
+-- off), and its text kept following the newest line.
 local function tickActive(dt)
     local values = Settings.values
     if not State.activeWindowOn() then

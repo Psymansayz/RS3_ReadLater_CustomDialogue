@@ -72,14 +72,7 @@ local function addClose(window)
     button:SetSize(CLOSE_SIZE, CLOSE_SIZE)
     button.spriteID = PrettyUI.Sprites.CLOSE
     button.clickthrough = false
-    button:Subscribe(ui.Hook.ONMOUSEOVER, function()
-        button.spriteID = PrettyUI.Sprites.CLOSE_ACTIVE
-        return false
-    end)
-    button:Subscribe(ui.Hook.ONMOUSELEAVE, function()
-        button.spriteID = PrettyUI.Sprites.CLOSE
-        return false
-    end)
+    WindowStyle.hoverSprite(button, PrettyUI.Sprites.CLOSE, PrettyUI.Sprites.CLOSE_ACTIVE)
     button:Subscribe(ui.Hook.ONCLICK, function()
         window:Close()
         return false
@@ -156,7 +149,7 @@ local function create(kind)
     WindowStyle.attachPlainPanel(panel.window)
     -- Clicks always go through it to the game (the dialogue's buttons under it among them); its X and
     -- resize edges still take them.
-    WindowStyle.setClickThrough(panel.window, true)
+    WindowStyle.setClickThrough(panel.window)
     applyTransparency(panel)
     watchPlace(panel)
     return panel
@@ -324,7 +317,7 @@ end
 -- one, or once the box has gone for HIDE_DELAY: nothing is read from the game otherwise).
 -- boxGoneFor: seconds since one of the game's dialogue boxes was last on screen, 0 while one is (Reader.boxGoneFor:
 -- so the heads go as soon as the box does, not on the next server tick).
-function ChatHeads.tick(dt, boxGoneFor)
+function ChatHeads.tick(boxGoneFor)
     -- The dialogue box gone for HIDE_DELAY: nobody talking from now, without waiting for the server tick.
     -- Each kind's current heads are cleared when it applies, so this fires once.
     if boxGoneFor >= HIDE_DELAY and pending == nil and next(current) ~= nil then

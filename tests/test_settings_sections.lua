@@ -56,7 +56,7 @@ package.loaded["src/game/option_buttons"] = {
 }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
-package.loaded["src/ui/window_style"] = {
+package.loaded["src/ui/window_style"] = { hoverSprite = function() end,
     onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
     -- (as WindowStyle: fn run as PrettyUI lays the window out, shown, moved or resized)
     onLaidOut = function(window, fn)
@@ -129,7 +129,7 @@ local function page()
     -- (as PrettyUI configures a page when it's made: its layout, and its content width, here its root's)
     p._flowLayout = { paddingLeft = 14, paddingRight = 14, columnGap = 8, startY = 0 }
     setmetatable(p, { __index = function(self, key) if key == "contentWidth" then return self.root.width end end })
-    p.SetScrollPosition = function() end
+    p.SetScrollPosition = function(self, y) self.scrolledTo = y end
     p.RefreshLayout = function(self) self.refreshed = (self.refreshed or 0) + 1 end
     -- (titles and checkboxes as added, in order: pageItems)
     p.AddTitle = function(_, text)
@@ -137,7 +137,10 @@ local function page()
         pageItems[#pageItems + 1] = { title = text }
         return control()
     end
-    p.AddText = function(_, t) local c = control() c.width = 400 c.SetWidth = function(self, w) self.width = w end c.options = type(t) == "table" and t or nil c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
+    p.AddText = function(_, t) -- (in PrettyUI's text colour)
+        local c = control()
+        c.rgba = 0xE7D7B0FF
+        c.width = 400 c.SetWidth = function(self, w) self.width = w end c.options = type(t) == "table" and t or nil c.content = type(t) == "table" and t.text or t texts[#texts + 1] = c return c end
     -- A Settings category's header: opened at once, as a click would (so every setting is on the page).
     -- An info icon: recorded with its explanation (infoIcons).
     p.AddSpriteButton = function(_, name, action, o)
@@ -154,7 +157,26 @@ local function page()
         c._flowLayout, c._managedFlowEntries = { paddingLeft = 0, paddingRight = 0, columnGap = 8, startY = 0 }, {}
         c.RefreshLayout = function(self) self.refreshed = (self.refreshed or 0) + 1 end
         local base = getmetatable(c).__index
-        setmetatable(c, { __index = function(_, key) if base[key] ~= nil then return base[key] end return p[key] end })
+        -- (each control added in it listed in its layout, as PrettyUI keeps it: its own controls' Destroy takes them
+        -- out, a text's (a game component) doesn't)
+        setmetatable(c, { __index = function(_, key)
+            if base[key] ~= nil then return base[key] end
+            local method = p[key]
+            if type(method) ~= "function" or key:sub(1, 3) ~= "Add" then return method end
+            return function(self, ...)
+                local made = method(self, ...)
+                local entries = self._managedFlowEntries
+                table.insert(entries, { component = made })
+                if key ~= "AddText" and key ~= "AddTitle" then
+                    local destroy = made.Destroy
+                    made.Destroy = function(component)
+                        for i = #entries, 1, -1 do if entries[i].component == component then table.remove(entries, i) end end
+                        return destroy(component)
+                    end
+                end
+                return made
+            end
+        end })
         c.title, c.options = title, o
         c.left, c.middle, c.right, c.label = comp(nil), comp(nil), comp(nil), comp(nil)
         c._Resize = function(self) self.laidOut = self:_ExpandedHeight() end
@@ -326,7 +348,14 @@ header("Chat heads").options.onToggle(header("Chat heads"), true)
 header("Interfaces").options.onToggle(header("Interfaces"), false)
 Reader.tick(0.1)
 assert(#checkboxes == made and #headers == headersMade, "opening and closing makes nothing again")
-local function modeMenu() return ReaderStateEarly.settingsControls.replaceNative end
+-- (the Dialogue box menu: the newest combo box listing the modes)
+local function modeMenuIn(list)
+    for i = #list, 1, -1 do
+        local entries = list[i].options and list[i].options.entries
+        if not list[i].destroyed and entries and #entries == #Settings.DIALOGUE_MODES then return list[i] end
+    end
+end
+local function modeMenu() return modeMenuIn(combos) end
 assert(modeMenu() ~= nil and #modeMenu().options.entries == #Settings.DIALOGUE_MODES, "the Dialogue box menu")
 -- Each kind of transcribed text a checkbox of its own, with what it captures in its "i".
 local kinds = { readDialogueBoxes = "game messages and narration", captureBooks = "Books, scrolls",
@@ -395,6 +424,11 @@ replaceBox = modeMenu()
 assert(replaceBox.disabledNow == false and modeAt(replaceBox) == "window", "back as it was")
 assert(latest("activeWindowAlways").disabled == false, "always show free again")
 assert(not noteShown(), "the note gone")
+for _, h in ipairs(headers) do
+    for _, entry in ipairs(h._managedFlowEntries) do
+        assert(not entry.component.destroyed, "nothing destroyed left in a category's layout")
+    end
+end
 -- Picking a mode: saved by name (always show greyed out but in its own window).
 replaceBox.options.onChange(replaceBox, 2, nil, ui.SelectionChangeEvent.SELECTED)
 assert(Settings.values.dialogueMode == "reader", "picked: the reader")
@@ -408,15 +442,22 @@ assert(Settings.values.dialogueMode == "window" and latest("activeWindowAlways")
 Settings.values.dialogueMode = chosenMode
 SettingsPage.refresh()
 Reader.tick(0.1)
--- A dialogue box up: reading the boxes and the menu greyed out where they are; free after.
+-- A dialogue box up: reading the boxes and the menu greyed out where they are; free after. Only while the Settings
+-- tab is shown: with another tab shown nothing's touched, and opening Settings puts them as they are.
+local lockTabs = tabsMade[#tabsMade]
+local function openTab(key)
+    for index, tabKey in ipairs(ReaderStateEarly.tabKeys) do if tabKey == key then lockTabs.onChange(nil, index) end end
+end
+openTab("dialogue")
 Reader.setReplaceLocked(true)
-Reader.tick(0.1)
+assert(latest("readDialogueBoxes").disabled == false and modeMenu().disabledNow == false,
+    "the Settings tab not shown: left alone")
+openTab("settings")
 assert(latest("readDialogueBoxes").disabled == true and latest("readDialogueBoxes").items[1].selected == true,
-    "boxes greyed out during a dialogue, still ticked")
+    "opened: boxes greyed out during a dialogue, still ticked")
 assert(modeMenu().disabledNow == true, "the menu greyed out during a dialogue")
 Reader.setReplaceLocked(false)
-Reader.tick(0.1)
-assert(latest("readDialogueBoxes").disabled == false and modeMenu().disabledNow == false, "free after")
+assert(latest("readDialogueBoxes").disabled == false and modeMenu().disabledNow == false, "free after, at once")
 -- Chatbox dialogue without the chat access permission (none here): greyed out and unticked (the setting kept),
 -- its "i" its description, then that the permission is needed and how to grant it.
 local function lastInfo(words)
@@ -607,6 +648,19 @@ assert(#checkboxes == before, "not made again")
 for index, key in ipairs(State.tabKeys) do if key == "books" then tabs.onChange(nil, index) end end
 assert(State.pending.books == true and State.resizedHidden.books == nil, "the Books tab drawn once opened")
 Reader.tick(0.3)
+-- The windows made again twice from the Settings tab: the Settings page back where it was scrolled to, and the
+-- Dialogue tab (never drawn in between) still given the view it was being read at.
+openTab("settings")
+local settingsPage = ReaderStateEarly.pages.settings
+settingsPage._scroll.scrollY = 120
+ReaderStateEarly.pendingView = { scrollY = 77 } -- (as a Dialogue page not drawn yet holds it)
+for _ = 1, 2 do
+    Reader.rebuild()
+    for _ = 1, 4 do Reader.tick(0.3) end
+end
+assert(ReaderStateEarly.openTabKey == "settings", "still on Settings")
+assert(ReaderStateEarly.pages.settings.scrolledTo == 120, "Settings scrolled back: " .. tostring(ReaderStateEarly.pages.settings.scrolledTo))
+assert(ReaderStateEarly.pendingView ~= nil and ReaderStateEarly.pendingView.scrollY == 77, "the Dialogue tab's view kept")
 -- "Options you can pick now": greyed out without the game's box replaced, its "i" saying so.
 local function pickerFor(title)
     local picked

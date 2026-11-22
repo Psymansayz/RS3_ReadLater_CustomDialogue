@@ -20,7 +20,8 @@ local printed = {}
 local realPrint = print
 print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
 
-local modules = { Capture = {}, Chatbox = {}, Documents = { names = function() return { "BOOK_BIG (960)" } end },
+local modules = { Capture = {}, Cutscene = {}, OptionPicks = {}, Chatbox = {},
+    Documents = { names = function() return { "BOOK_BIG (960)" } end },
     OptionButtons = {},
     ChatHeads = { cameras = { npc = { yaw = 30, pitch = 10, size = 0.5, shift = -200, height = 100 },
         player = { yaw = 23, pitch = 5, size = 0.65, shift = 250, height = 200 } }, refreshCameras = function() end },

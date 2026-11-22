@@ -12,10 +12,11 @@ function Debug.log(message)
     print("[read_later] " .. message)
 end
 
--- modules: { Capture, Chatbox, Documents, OptionButtons, ChatHeads, Reader, PrettyUI }
+-- modules: { Capture, Cutscene, OptionPicks, Chatbox, Documents, OptionButtons, ChatHeads, Reader, PrettyUI }
 function Debug.install(modules)
     local captureDebug = require("src/debug/capture_debug")
     modules.Capture.debug, modules.Chatbox.debug, modules.Documents.debug = captureDebug, captureDebug, captureDebug
+    modules.Cutscene.log, modules.OptionPicks.log = captureDebug.log, captureDebug.log -- (capture's parts)
     modules.OptionButtons.debug = require("src/debug/option_buttons_debug")
     modules.ChatHeads.debug = { log = function(message) Debug.log("chat heads: " .. message) end }
     modules.Reader.debug = require("src/debug/reader_debug").new(modules.PrettyUI, modules.ChatHeads, Probe)

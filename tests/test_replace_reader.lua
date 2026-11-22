@@ -60,7 +60,7 @@ package.loaded["src/game/option_buttons"] = {
 }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
-package.loaded["src/ui/window_style"] = {
+package.loaded["src/ui/window_style"] = { hoverSprite = function() end,
     onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
     -- (as WindowStyle: fn run as PrettyUI lays the window out, shown, moved or resized)
     onLaidOut = function(window, fn)
@@ -603,8 +603,9 @@ CONTINUE_SHOWING = false
 Settings.values.dialogueMode = "reader"
 local noBox = Reader.boxOnScreen
 Reader.boxOnScreen = function() return 1184 end
-local flashWas = Reader.tickDialogueFlash
-Reader.tickDialogueFlash = function() end -- (the Dialogue tab's flash, not tested here)
+local DialogueFlash = require("src/ui/dialogue_flash")
+local flashWas = DialogueFlash.tick
+DialogueFlash.tick = function() end -- (the Dialogue tab's flash, not tested here)
 local calls = COVER_CALLS
 for _ = 1, 10 do Reader.tick(0.02) end
 assert(COVER_CALLS == calls + 10, "a box up: laid every frame: " .. (COVER_CALLS - calls))
@@ -617,7 +618,7 @@ for _ = 1, 10 do Reader.tick(0.02) end
 assert(COVER_CALLS == calls, "no box: nothing laid")
 OptionButtons.covering = coveringWas
 Reader.boxOnScreen = noBox
-Reader.tickDialogueFlash = flashWas
+DialogueFlash.tick = flashWas
 -- A cutscene: the reader hidden, unless it's where the dialogue is picked and a dialogue box is up; shown again
 -- once it ends.
 local boxWas = Reader.boxOnScreen
@@ -638,8 +639,8 @@ Reader.cutsceneChanged(false)
 Reader.tick(0.02)
 assert(reader.root.hidden == false, "the cutscene over: shown again")
 -- On another tab, the Dialogue tab still in the reader: kept up for the box, as on the Dialogue tab.
-local flashing = Reader.tickDialogueFlash
-Reader.tickDialogueFlash = function() end -- (the Dialogue tab's flash: not what's tested here)
+local flashing = DialogueFlash.tick
+DialogueFlash.tick = function() end -- (the Dialogue tab's flash: not what's tested here)
 tabsMade[#tabsMade].onChange(nil, 2)
 Reader.cutsceneChanged(true)
 Reader.boxOnScreen = function() return 1188 end
@@ -655,6 +656,6 @@ Reader.cutsceneChanged(false)
 Reader.tick(0.02)
 assert(reader.root.hidden == false, "shown again after")
 ReaderState.tabKeys = tabKeys
-Reader.tickDialogueFlash = flashing
+DialogueFlash.tick = flashing
 Reader.boxOnScreen = boxWas
 print("ok")

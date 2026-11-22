@@ -1,4 +1,4 @@
--- The next page arrows of the document windows read generically (src/game/capture.lua), by the game's names:
+-- The next page arrows of the document windows read generically (src/game/documents.lua), by the game's names:
 -- interface name -> its arrow parts' names (the part of "PARCHMENT_SCROLL__NEXT_PAGE" after the "__"). While
 -- one shows, the book has pages not read yet. Found during development: a debug build lists each document
 -- window's parts when it first opens ("document <NAME> parts: ..."); add the arrow's name here. (BOOK_BIG has a

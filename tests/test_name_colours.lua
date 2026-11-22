@@ -1,8 +1,9 @@
-local f = io.open("src/ui/reader_state.lua") local src = f:read("a") f:close()
+local f = io.open("src/ui/name_colours.lua") local src = f:read("a") f:close()
 local a = src:find("local NAME_HUES", 1, true)
-local b = src:find("local activeWindowOn = Settings.activeWindowOn", 1, true) -- (the code after npcColour)
+local b = src:find("return NameColours", 1, true)
 Settings = { values = { npcNameColours = true, accentColour = 0x11223344 } }
-local chunk = "local Settings = Settings\n" .. src:sub(a, b - 1) .. "\nreturn npcColour, nameColour"
+local chunk = "local Settings = Settings\nlocal NameColours = {}\n" .. src:sub(a, b - 1)
+    .. "\nreturn NameColours.npcColour, nameColour"
 local npcColour, nameColour = assert(load(chunk))()
 local c1, c2 = npcColour("Lumbridge Sage"), npcColour("Lumbridge Sage")
 assert(c1 == c2, "same name, same colour")

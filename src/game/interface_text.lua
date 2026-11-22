@@ -97,9 +97,24 @@ local function isLoaded(interface)
     return ui.Interfaces:GetInterface(interface) ~= nil
 end
 
--- An interface's static ids that exist (of 0..MAX_SCAN_ID), looked up once per opening rather than on every
--- read: interfaceID -> { staticID... }. Forgotten when the interface is closed (by the polls: forgetParts), so
--- one opened again is looked at afresh.
+-- The static ids that exist in a loaded interface, of 0..last (MAX_SCAN_ID if nil), stopping after maxGap missing
+-- in a row (never if nil).
+local function scanParts(interface, last, maxGap)
+    local parts = {}
+    local gap = 0
+    for staticID = 0, last or MAX_SCAN_ID do
+        if get(interface, staticID) ~= nil then
+            parts[#parts + 1], gap = staticID, 0
+        else
+            gap = gap + 1
+            if maxGap ~= nil and gap > maxGap then break end
+        end
+    end
+    return parts
+end
+
+-- A dialogue box's parts (scanParts), looked up once per opening rather than on every read: interfaceID ->
+-- { staticID... }. Forgotten when the box is closed (forgetParts), so one opened again is looked at afresh.
 local existingParts = {}
 
 function InterfaceText.partsKnown(interface)
@@ -110,21 +125,10 @@ function InterfaceText.forgetParts(interface)
     existingParts[interface] = nil
 end
 
--- last: the highest static id looked at (MAX_SCAN_ID if nil); maxGap: stop after this many missing in a row
--- (none if nil).
-local function partsOf(interface, last, maxGap)
+local function partsOf(interface)
     local parts = existingParts[interface]
     if parts == nil then
-        parts = {}
-        local gap = 0
-        for staticID = 0, last or MAX_SCAN_ID do
-            if get(interface, staticID) ~= nil then
-                parts[#parts + 1], gap = staticID, 0
-            else
-                gap = gap + 1
-                if maxGap ~= nil and gap > maxGap then break end
-            end
-        end
+        parts = scanParts(interface)
         existingParts[interface] = parts
     end
     return parts
@@ -168,6 +172,7 @@ InterfaceText.findLabel = findLabel
 InterfaceText.plainOf = plainOf
 InterfaceText.labelText = labelText
 InterfaceText.isLoaded = isLoaded
+InterfaceText.scanParts = scanParts
 InterfaceText.partsOf = partsOf
 InterfaceText.visibleLabels = visibleLabels
 

@@ -32,7 +32,7 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local lines = {}
 C.onLine = function(line) lines[#lines + 1] = line end
-C.enabled.boxes = true
+C.enabled = true
 
 -- Shown, but only the prompt and the name: not open, nothing captured.
 interfaces[387] = { [8] = label("Choose an option . . .", 741, 8), [19] = label("Mage Lady", 711, 19), [22] = layer(22, {}) }

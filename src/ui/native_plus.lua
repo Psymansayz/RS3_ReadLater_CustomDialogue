@@ -37,7 +37,8 @@ local PLAYER_SHIFT = 0.12
 local TEXT_GAP = 2
 local MAX_SHARE = 0.25
 -- The game's continue button: always its own size (not scaled), centred across the box, BOTTOM above its foot.
-local CONTINUE = { width = 80, height = 19, bottom = 2 }
+-- The text stops GAP above it.
+local CONTINUE = { width = 80, height = 19, bottom = 2, gap = 2 }
 
 local SIDES = { "npc", "player" } -- the NPC's on the left, the player's on the right
 
@@ -170,8 +171,8 @@ end
 
 -- Lays the window out for the heads now (State.nativeHeads: Capture.heads) in the area under its title bar (x, y,
 -- width, height on the window): the rings, and the game's continue button while a box to continue is up
--- (continueShown). Returns the room the rings take on the left and on the right, which the text leaves free. Not
--- Native +: all of it hidden, and no room taken.
+-- (continueShown). Returns the room the rings take on the left and on the right, and the continue button at the
+-- foot, which the text leaves free. Not Native +: all of it hidden, and no room taken.
 function NativePlus.layout(window, x, y, width, height, continueShown)
     local native = State.active.native
     if not Settings.nativePlus() then
@@ -179,7 +180,7 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
             for _, part in pairs(native.sides) do setShown(part, false) end
             if native.continue ~= nil then setShown(native.continue, false) end
         end
-        return 0, 0
+        return 0, 0, 0
     end
     if native == nil then
         native = { sides = {} }
@@ -219,7 +220,7 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
             setShown(part, false)
         end
     end
-    return room.npc, room.player
+    return room.npc, room.player, continueShown and CONTINUE.height + CONTINUE.bottom + CONTINUE.gap or 0
 end
 
 -- Options

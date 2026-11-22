@@ -26,8 +26,11 @@ local box = comp({ staticID = 0, type = 0, x = 300, y = 700, width = 500, height
 local statics = { [0] = box }
 statics[8] = comp({ staticID = 8, type = 20, x = 0, y = 0, width = 300, height = 18 }, box)
 statics[6] = comp({ staticID = 6, type = LABEL, content = "Yes", x = 10, y = 2, width = 280, height = 14 }, box)
--- "No" isn't laid out yet: its label sits below every button.
+-- "No" isn't laid out yet: its label sits below every button, and its button isn't shown. (A box's parts all exist
+-- once it's loaded: only their layout comes later.)
 statics[33] = comp({ staticID = 33, type = LABEL, content = "No", x = 10, y = 90, width = 280, height = 14 }, box)
+statics[13] = comp({ staticID = 13, type = 20, x = 0, y = 20, width = 300, height = 18 }, box)
+statics[13].visibleGlobal = false
 id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
 function ui.Interfaces:GetComponent(i, s) if i == "game area" then return screen end return i == 1188 and statics[s] or nil end
 require("tests/interface_names") -- (the game's interface ids by name)
@@ -42,7 +45,7 @@ B.cover(window) -- (as the reader does: the chat area under the window first)
 assert(not B.placeAll(rects, window), "not yet: option 2 has no button")
 assert(statics[8].position.y == 0, "no button moved")
 -- The box finishes its layout.
-statics[13] = comp({ staticID = 13, type = 20, x = 0, y = 20, width = 300, height = 18 }, box)
+statics[13].visibleGlobal = true
 statics[33].position = { x = 10, y = 22 }
 -- Looked for again the next frame.
 assert(B.placeAll(rects, window), "placed once complete")

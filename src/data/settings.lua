@@ -1,5 +1,5 @@
 -- The plugin's settings (fonts, colours, spacing, what's captured, window places and sizes), saved in
--- PersistentDB. Shared by every character on this PC.
+-- PersistentDB for each character. Until a character is known they're the defaults, and nothing is saved.
 
 local DelayedSave = require("src/data/delayed_save")
 
@@ -9,7 +9,8 @@ local Settings = {}
 -- more. (Set here only; src/data/history.lua reads it.)
 Settings.KEEP_MAX = 200
 
-local KEY = "settings"
+local KEY_PREFIX = "settings:"
+local key = nil -- the current character's (KEY_PREFIX .. name), or nil while none is known
 local SAVE_DELAY = 3.0 -- seconds after the last change
 
 -- What stands in for the game's dialogue box ("Dialogue box" on the Settings page), in the menu's order. The menu
@@ -160,9 +161,10 @@ end
 -- Loading and saving
 
 local function save()
+    if key == nil then return end
     local data = copy(Settings.values)
     for _, key in ipairs(COLOUR_KEYS) do data[key] = colourForSaving(Settings.values[key]) end
-    local ok, err = pcall(function() PersistentDB:SetStructuredData(KEY, data) end)
+    local ok, err = pcall(function() PersistentDB:SetStructuredData(key, data) end)
     if not ok then print("[read_later] could not save settings: " .. tostring(err)) end
 end
 
@@ -202,10 +204,15 @@ end
 -- other modules (main.lua): function(key), key being the setting changed, or nil when they all may have.
 Settings.onChanged = nil
 
--- What's saved, over the defaults (a saved value of the wrong type ignored).
-function Settings.load()
+local saver -- (below: it saves with save)
+
+-- A character's settings (what's saved for them, over the defaults; a saved value of the wrong type ignored), the
+-- last character's saved first. characterName: nil for the defaults alone, before a character is known.
+function Settings.load(characterName)
+    if saver ~= nil then saver.flush() end
+    key = characterName and KEY_PREFIX .. characterName or nil
     local stored = nil
-    pcall(function() stored = PersistentDB:GetStructuredData(KEY) end)
+    if key ~= nil then pcall(function() stored = PersistentDB:GetStructuredData(key) end) end
     local values = copy(DEFAULTS)
     Settings.values = values
     if type(stored) == "table" then
@@ -227,7 +234,7 @@ function Settings.load()
     values.nameSize = Settings.snapSize(Settings.nameFamily(), values.nameSize, values.nameSize, true)
 end
 
-local saver = DelayedSave.new("settings save", save, SAVE_DELAY)
+saver = DelayedSave.new("settings save", save, SAVE_DELAY)
 Settings.flush = saver.flush
 
 -- Every setting back to its default (windows' places and sizes too), saved at once.
@@ -315,8 +322,8 @@ function Settings.nameFamily()
 end
 
 -- The game's font by its id.Font name: { id, config }, or nil if the game has no such font. Looked up in the
--- game once per name (the fonts don't change) as a font is asked for on every render and, for the
--- dialogue window's minimum width, every frame. The same table is returned each time: don't change it.
+-- game once per name (the fonts don't change) as a font is asked for on every render and whenever the dialogue
+-- window's minimum width is worked out. The same table is returned each time: don't change it.
 local fontsByName = {} -- name -> { id, config }, or false for a name the game doesn't have
 
 local function fontByName(name)

@@ -27,7 +27,7 @@ local PLACEHOLDERS = InterfaceText.PLACEHOLDERS
 local partID, get, visibleLabel, findLabel = InterfaceText.partID, InterfaceText.get, InterfaceText.visibleLabel,
     InterfaceText.findLabel
 local plainOf, labelText, isLoaded = InterfaceText.plainOf, InterfaceText.labelText, InterfaceText.isLoaded
-local partsOf, dynamicChildren = InterfaceText.partsOf, InterfaceText.dynamicChildren
+local scanParts, dynamicChildren = InterfaceText.scanParts, InterfaceText.dynamicChildren
 
 local ticks = 0 -- server ticks (Documents.poll calls)
 
@@ -114,21 +114,26 @@ local BUTTON_TEXT = {
 }
 local SHORT_TITLE_LENGTH = 40
 
-local documents = nil              -- specs being watched, built on the first poll
-local lastDocumentSignature = {}   -- interfaceID -> signature of the last captured view
--- A document whose pages have no numbers but are flipped through (spec.countPages): each page numbered in the
--- order it's first seen while the window stays open, a page seen again keeping its number (it opens at its
--- first page, so the numbers follow the book). interfaceID -> { count, [page text] = number }; gone on closing.
-local countedPages = {}
+local documents = nil -- specs being watched, built on the first poll
 
-local function countedPage(spec, entries)
+-- The document window open now, nil while none is (the game shows one at a time). Forgotten when it closes:
+--   spec;
+--   subject: what it was opened from, { name, source }, or false if not known; every page it shows goes under it;
+--   signature: of the last view reported, so a book left open isn't reported again every tick;
+--   counted: a document whose pages have no numbers but are flipped through (spec.countPages) has each page
+--     numbered in the order it's first seen, a page seen again keeping its number (it opens at its first page, so
+--     the numbers follow the book): { count, [page text] = number };
+--   parts: the static ids its window has, looked up once (readGenericDocument), not on every tick it stays open.
+local open = nil
+
+local function countedPage(entries)
     local texts = {}
     for _, entry in ipairs(entries) do texts[#texts + 1] = entry.text end
     local key = table.concat(texts, "\n")
-    local counted = countedPages[spec.interfaceID]
+    local counted = open.counted
     if counted == nil then
         counted = { count = 0 }
-        countedPages[spec.interfaceID] = counted
+        open.counted = counted
     end
     if counted[key] == nil then
         counted.count = counted.count + 1
@@ -314,8 +319,8 @@ local function readGenericDocument(spec)
         return true
     end
 
-    -- (its parts looked up once per opening, not on every tick it stays open: partsOf)
-    for _, staticID in ipairs(partsOf(spec.interfaceID, MAX_DOCUMENT_SCAN_ID, MAX_DOCUMENT_GAP)) do
+    open.parts = open.parts or scanParts(spec.interfaceID, MAX_DOCUMENT_SCAN_ID, MAX_DOCUMENT_GAP)
+    for _, staticID in ipairs(open.parts) do
         local component = get(spec.interfaceID, staticID)
         if component ~= nil then
             if not add(component, false) then return nil end
@@ -384,8 +389,8 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
     -- The next page arrow too: it can show a tick after the text, and the book then isn't complete.
     signatureParts[#signatureParts + 1] = tostring(more)
     local signature = table.concat(signatureParts, "\n\n")
-    if signature == lastDocumentSignature[spec.interfaceID] then return end
-    lastDocumentSignature[spec.interfaceID] = signature
+    if signature == open.signature then return end
+    open.signature = signature
 
     local pageTexts = {}
     for index, column in ipairs(columns) do
@@ -410,7 +415,7 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
     for index, texts in ipairs(pageTexts) do
         -- Unnumbered pages are stored as page 0 and replaced by the next unnumbered view.
         local number = numbers[index] and numbers[index].number
-            or (spec.countPages and countedPage(spec, texts)) or 0
+            or (spec.countPages and countedPage(texts)) or 0
         local pageParagraphs = paragraphs(texts)
         if #pageParagraphs > 0 then
             if Documents.debug then
@@ -421,44 +426,44 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
     end
 end
 
--- interfaceID -> what an open document was opened from, { name, source } (false: not known), kept
--- while it's open so every page it shows goes under the same name.
-local documentSubject = {}
+-- A document window just opened, named after what the player last acted on if that was recent.
+local function opened(spec)
+    local recent = lastSubject ~= nil and ticks - lastSubject.at <= SUBJECT_TICKS
+    local subject = recent and { name = lastSubject.name, source = lastSubject.source } or false
+    if Documents.debug then
+        log("document " .. spec.name .. " opened from: "
+            .. (subject and (subject.name .. " (" .. tostring(subject.source) .. ")") or "false"))
+        Documents.debug.documentParts(spec) -- (its parts' names, to find its arrow)
+    end
+    return { spec = spec, subject = subject }
+end
 
--- Every server tick: each document window open read, a page reported (Documents.onBookPage) when it shows one
--- not reported yet.
+-- Every server tick: the open document window read, a page reported (Documents.onBookPage) when it shows one not
+-- reported yet. While none is open, the windows are checked for one that opened (there's no event for that).
 function Documents.poll()
     ticks = ticks + 1
     if not Documents.enabled then return end
     if documents == nil then buildDocuments() end
-    for _, spec in ipairs(documents) do
-        local interfaceID = spec.interfaceID
-        if isLoaded(interfaceID) then
-            if documentSubject[interfaceID] == nil then -- just opened
-                local recent = lastSubject ~= nil and ticks - lastSubject.at <= SUBJECT_TICKS
-                documentSubject[interfaceID] = recent and { name = lastSubject.name, source = lastSubject.source }
-                    or false
-                if Documents.debug then
-                    local subject = documentSubject[interfaceID]
-                    log("document " .. spec.name .. " opened from: "
-                        .. (subject and (subject.name .. " (" .. tostring(subject.source) .. ")") or "false"))
-                    Documents.debug.documentParts(spec) -- (its parts' names, to find its arrow)
-                end
+    if open ~= nil and not isLoaded(open.spec.interfaceID) then
+        if Documents.debug then Documents.debug.documentClosed(open.spec) end -- TEMPORARY
+        open = nil
+    end
+    if open == nil then
+        for _, spec in ipairs(documents) do
+            if isLoaded(spec.interfaceID) then
+                open = opened(spec)
+                break
             end
-            if Documents.debug then Documents.debug.documentLayout(spec) end -- TEMPORARY: its components, once filled
-            local read = spec.firstLine ~= nil and readKnownDocument or readGenericDocument
-            local title, lines, numbers, more = read(spec)
-            local subject = documentSubject[interfaceID] or nil
-            if lines ~= nil then
-                emitDocument(spec, title, lines, numbers, subject and subject.name, more, subject and subject.source)
-            end
-        else
-            lastDocumentSignature[interfaceID] = nil
-            documentSubject[interfaceID] = nil
-            InterfaceText.forgetParts(interfaceID) -- (opened again: its parts looked up afresh)
-            countedPages[interfaceID] = nil
-            if Documents.debug then Documents.debug.documentClosed(spec) end -- TEMPORARY
         end
+        if open == nil then return end
+    end
+    local spec = open.spec
+    if Documents.debug then Documents.debug.documentLayout(spec) end -- TEMPORARY: its components, once filled
+    local read = spec.firstLine ~= nil and readKnownDocument or readGenericDocument
+    local title, lines, numbers, more = read(spec)
+    local subject = open.subject or nil
+    if lines ~= nil then
+        emitDocument(spec, title, lines, numbers, subject and subject.name, more, subject and subject.source)
     end
 end
 

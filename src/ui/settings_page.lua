@@ -72,8 +72,8 @@ local NEEDS_REPLACE = "<br>Only available while the game's dialogue box is repla
 -- The Settings tab's categories: which are open, kept while the plugin runs (all closed to start).
 local sections = { open = {} }
 
--- PrettyUI's text colour, and the grey of a setting that can't apply now.
-local TEXT_COLOUR, GREY = 0xE7D7B0FF, 0x8B8882FF
+-- The grey of a setting that can't apply now. (A text greyed out goes back to the colour PrettyUI gave it.)
+local GREY = 0x8B8882FF
 
 -- Everything on the page that depends on other settings or on the game (greyed out, ticked, its "i", shown or
 -- not) is put as things are now by its update, each kept in State.settingsControls.updates; refresh runs them all,
@@ -86,10 +86,25 @@ local function refresh()
 end
 SettingsPage.refresh = refresh
 
--- An update kept for refresh, and run once now to put its controls as things start.
-local function track(update)
-    local updates = State.settingsControls.updates
-    updates[#updates + 1] = update
+-- A dialogue box coming and going locks and frees what can't change while one is up (the Dialogue box mode, and
+-- reading the boxes: Reader.setReplaceLocked). That happens with every dialogue, so only those updates run, and only
+-- while the Settings tab is shown; opening it runs them (SettingsPage.shown).
+local function refreshLocked()
+    local controls = State.settingsControls
+    if controls == nil then return end
+    for _, update in ipairs(controls.lockUpdates) do update() end
+end
+function SettingsPage.lockChanged()
+    if State.openTabKey == "settings" then refreshLocked() end
+end
+SettingsPage.shown = refreshLocked
+
+-- An update kept for refresh (and for refreshLocked too if it follows the dialogue lock: locked), and run once now
+-- to put its controls as things start.
+local function track(update, locked)
+    local controls = State.settingsControls
+    controls.updates[#controls.updates + 1] = update
+    if locked then controls.lockUpdates[#controls.lockUpdates + 1] = update end
     update()
 end
 
@@ -104,6 +119,17 @@ local function placeAfter(owner, after)
             break
         end
     end
+    owner:RefreshLayout()
+end
+
+-- A text taken off the page. PrettyUI takes only its own controls out of its flow as they're destroyed, not a text
+-- (a game component), so its entry goes first and the flow is laid out again.
+local function removeText(owner, text)
+    local entries = owner._managedFlowEntries
+    for index = #entries, 1, -1 do
+        if entries[index].component == text then table.remove(entries, index) end
+    end
+    text:Destroy()
     owner:RefreshLayout()
 end
 
@@ -212,7 +238,7 @@ local function settingCheckbox(owner, text, key, how)
             control:SetDisabled(off or (how.locked ~= nil and how.locked()))
             control:SetSelected(key, Settings.values[key] and not off, false)
             if how.infoNow then icon:SetTooltip(tooltip(how.infoNow())) end
-        end)
+        end, how.locked ~= nil)
     end
     return control, icon
 end
@@ -315,6 +341,7 @@ local function buildText(owner)
         local text = owner:AddText({ text = entry.label, inline = true, x = x,
             width = -(x + layout.paddingRight + INFO_ROOM), widthAnchor = 1.0, maxLines = Flow.TITLE_LINES })
         local icon = entry.info ~= nil and info(owner, entry.info) or nil
+        local ownColour = text.rgba
         if entry.needsReplace or entry.key == "accentColour" then
             track(function()
                 local replacing = Settings.replacing()
@@ -322,7 +349,7 @@ local function buildText(owner)
                 local off = (entry.needsReplace and not replacing)
                     or (entry.key == "activeBackground" and Settings.values.gameBackground)
                 picker:SetDisabled(off)
-                text.rgba = off and GREY or TEXT_COLOUR
+                text.rgba = off and GREY or ownColour
                 if icon then icon:SetTooltip(tooltip(entry.info .. (replacing and "" or NEEDS_REPLACE))) end
                 if entry.key == "accentColour" then
                     relabel(owner, text, accentLabel(Settings.values.npcNameColours))
@@ -402,13 +429,14 @@ local function buildHeads(owner)
             relabel(owner, transparency, transparencyText(value))
         end,
     })
+    local ownColour = transparency.rgba
     track(function()
         local off = headsOff()
         always:SetDisabled(off)
         always:SetSelected("chatHeadsAlwaysNpc", values.chatHeadsAlwaysNpc and not off, false)
         always:SetSelected("chatHeadsAlwaysPlayer", values.chatHeadsAlwaysPlayer and not off, false)
         icon:SetTooltip(tooltip(ALWAYS .. (off and HEADS_OFF or "")))
-        transparency.rgba = off and GREY or TEXT_COLOUR
+        transparency.rgba = off and GREY or ownColour
         slider:SetDisabled(off)
     end)
     settingCheckbox(owner, "Chat heads always look towards the centre of the screen", "chatHeadsFollow",
@@ -582,8 +610,7 @@ local function buildBehaviour(owner)
         local _, current = modeEntries()
         if menu:GetSelectedID() ~= current then menu = replace(owner, menu, makeMenu) end
         menu:SetDisabled(State.dialogueMenuDisabled())
-        State.settingsControls.replaceNative = menu
-    end)
+    end, true)
     settingCheckbox(owner, "Always show dialogue box", "activeWindowAlways", {
         info = "Keeps the dialogue box window up with no dialogue going on, so you can move and resize it. Only with "
             .. "\"Custom dialogue box\" and \"Native +\".",
@@ -609,7 +636,7 @@ local function buildBehaviour(owner)
         elseif words ~= nil then
             relabel(owner, note, words)
         elseif note ~= nil then
-            note:Destroy()
+            removeText(owner, note)
             note = nil
         end
     end)
@@ -617,7 +644,7 @@ local function buildBehaviour(owner)
 end
 
 local function buildSettings(page)
-    State.settingsControls = { updates = {} }
+    State.settingsControls = { updates = {}, lockUpdates = {} }
     -- Each category's settings in its header, made once: opening and closing it shows and hides them.
     for _, category in ipairs({
         { "text", "Text", buildText },

@@ -1,4 +1,4 @@
--- The document windows read generically (src/game/capture.lua: books, scrolls, letters, notes), by the game's
+-- The document windows read generically (src/game/documents.lua: books, scrolls, letters, notes), by the game's
 -- interface names; those with a layout of their own (BOOK_BIG, RAND_BOOK, FT3_DOSSIER) are listed there.
 -- Generated from the game's interface names holding a document word (BOOK, SCROLL, LETTER...), with those found in
 -- game added. After a game update, a debug build lists the names with such a word missing here (DOCSCAN:

@@ -53,12 +53,10 @@ W.setPanelTransparency(plain, 0)
 assert(not plain.dock.background.hidden and not plain.closeButton.hidden and plain.dock.background.alpha == 1,
   "back, opaque")
 assert(not plain.locked and plain.respectLock, "following the game's lock again")
-W.setClickThrough(plain, true)
+W.setClickThrough(plain)
 assert(plain.root.clickthrough and plain.dock.background.clickthrough and plain.dock.container.clickthrough
   and plain.dock.scroll.clickthrough, "a plain panel lets clicks through")
 assert(plain.closeButton.clickthrough == false, "its X still takes them")
-W.setClickThrough(plain, false)
-assert(not plain.root.clickthrough and not plain.dock.scroll.clickthrough, "back as it was")
 -- No X while the game's box is under the window: the button gone and the title bar's right end without
 -- its frame (the left end, flipped); both back after.
 local function placeable(t)

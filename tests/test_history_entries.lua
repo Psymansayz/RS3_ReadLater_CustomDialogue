@@ -149,12 +149,12 @@ assert(#H.books == 1 and H.books[1].source == "obj:42", "the source kept after l
 assert(not H.setBookPage("Map", 1, { { text = "North." } }, nil, "obj:42"), "then unchanged")
 
 package.loaded["src/data/settings"] = nil
-store.settings = nil
+store["settings:x"] = nil
 local S = require("src/data/settings")
-S.load()
+S.load("x")
 assert(S.values.conversationsKept == 200, "default 200")
-store.settings = { size = 22, nameSize = 15 }
-S.load()
+store["settings:x"] = { size = 22, nameSize = 15 }
+S.load("x")
 assert(S.values.nameSize == 15 and S.values.size == 22, "saved sizes kept")
 -- A line named after it was added (a pair box's heads showing after its text): its conversation titled then.
 local unnamed = { role = "npc", speaker = "", text = "Yes!" }
@@ -164,7 +164,7 @@ unnamed.speaker = "Snotgut and Scrambles"
 H.touch(unnamed)
 assert(paired.title == "Snotgut and Scrambles", "titled once named: " .. tostring(paired.title))
 -- A saved size the font doesn't come in (Cinzel has 13 and 15, not 14): the nearest one it has, at load.
-store.settings = { nameSize = 14 }
-S.load()
+store["settings:x"] = { nameSize = 14 }
+S.load("x")
 assert(S.values.nameSize == 13 or S.values.nameSize == 15, "snapped to a size the font has: " .. S.values.nameSize)
 print("ok", count())

@@ -28,8 +28,10 @@ end
 -- the window's own, which is dark.
 -- scrollbarMargin: the right margin is just the scrollbar's room, which it takes when it shows. Otherwise the
 -- scrollbar's room is kept beside a margin as wide as the left one.
-function Flow.new(page, top, scrollbarMargin)
-    return setmetatable({ page = page, top = top, components = {}, panels = {}, y = 0, background = nil,
+-- top: the margin above the flow's first component; bottom: below its last (PAD if nil).
+function Flow.new(page, top, scrollbarMargin, bottom)
+    return setmetatable({ page = page, top = top, bottom = bottom or PAD, components = {}, panels = {}, y = 0,
+        background = nil,
         scrollbarMargin = scrollbarMargin == true, narrow = 0,
         floating = setmetatable({}, { __mode = "k" }) }, Flow)
 end
@@ -270,31 +272,20 @@ function Flow:Width()
     return math.max(60, width - PAD - right - self.narrow)
 end
 
--- Height of text wrapped to width in font, at most maxLines lines if given. The game's font measuring is
--- the boundary here: a font without a config (or a failed measure) gets a guess from its size.
+-- Height of text wrapped to width in font, at most maxLines lines if given. (Every font the settings give has its
+-- config: Settings.fontByName.)
 function Flow.Measure(text, font, width, maxLines)
     local config = font.config
-    if config ~= nil then
-        local ok, h, lines = pcall(config.GetStringHeightAndLineCount, config, text, width, config.baseline,
-            false, false, false)
-        if ok then
-            if maxLines and lines > maxLines then
-                h = math.ceil(h * maxLines / lines)
-            end
-            return h + 2
-        end
+    local h, lines = config:GetStringHeightAndLineCount(text, width, config.baseline, false, false, false)
+    if maxLines and lines > maxLines then
+        h = math.ceil(h * maxLines / lines)
     end
-    return (font.size + 8) * (maxLines or 1)
+    return h + 2
 end
 
 -- Width of text on one line in font.
 function Flow.TextWidth(text, font)
-    local config = font.config
-    if config ~= nil then
-        local ok, width = pcall(config.GetStringWidth, config, text, false)
-        if ok then return width end
-    end
-    return #text * math.ceil(font.size * 0.55)
+    return font.config:GetStringWidth(text, false)
 end
 
 -- Width of the longest line of text wrapped (at spaces) to width in font.
@@ -367,7 +358,7 @@ end
 
 -- The page's content made as tall as what was laid out.
 function Flow:Finish()
-    self.page:SetContentHeight(self.top + self.y + PAD)
+    self.page:SetContentHeight(self.top + self.y + self.bottom)
 end
 
 -- Whether a page's view is at its top, and at its bottom (within a few units).

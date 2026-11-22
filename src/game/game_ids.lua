@@ -24,6 +24,12 @@ function GameIDs.variable(name)
     return known(id.VarPlayer, name)
 end
 
+-- A player variable's value (var.VarPlayer), or nil if the game doesn't know it by this name (it reads nil).
+function GameIDs.playerValue(name)
+    local variable = var.VarPlayer[name]
+    return variable and variable.value
+end
+
 -- A sprite's id (id.Sprite), or nil.
 function GameIDs.sprite(name)
     return known(id.Sprite, name)

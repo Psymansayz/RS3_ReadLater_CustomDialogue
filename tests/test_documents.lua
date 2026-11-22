@@ -26,7 +26,6 @@ for i, text in ipairs(right) do book[rightIDs[i]] = label(text, 300, 40 + i * 16
 book[78] = label("1", 120, 400); book[77] = label("2", 360, 400)
 book[79] = label("", 0, 0); book[79].type = 99; book[79].children = { label("The Toolonomicon", 200, 5, 0, 14) }
 book[75] = label("", 500, 400); book[75].type = 5 -- its next page arrow (a sprite), shown: more pages
-interfaces[960] = book
 
 function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
 function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
@@ -50,11 +49,18 @@ local Documents = require("src/game/documents")
 local function poll() C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 local got = {}
 Documents.onBookPage = function(title, number, paragraphs, more, source) got[#got + 1] = { title = title, number = number, paragraphs = paragraphs, more = more, source = source } end
-C.enabled = { boxes = false }
+C.enabled = false
 Documents.enabled = true
 print("watched: " .. table.concat(Documents.names(), ", "))
+-- (one document window open at a time, as in the game: the scroll, then the book)
 poll()
 poll() -- second poll must not re-report
+interfaces[220] = nil
+interfaces[960] = book
+poll()
+poll()
+interfaces[960] = nil
+interfaces[220] = scroll
 for _, g in ipairs(got) do
   print(("%s | page %s"):format(g.title, g.number))
   for _, p in ipairs(g.paragraphs) do print("   " .. (p.heading and "# " or "") .. p.text) end
@@ -104,7 +110,7 @@ reopen()
 assert(got[1].title:find("^Scroll: "), "a generic item name: " .. titles())
 -- A real title of its own is kept.
 readItem("Strange book")
-interfaces[960] = nil
+interfaces[220] = nil
 poll()
 interfaces[960] = book
 got = {}
@@ -130,6 +136,7 @@ got = {}
 poll()
 assert(#got == 2 and got[1].more == true and got[2].more == true, "the arrow alone: sent again")
 book[75].visibleGlobal = false
+interfaces[960] = nil
 reopen()
 assert(got[1].more == nil, "a scroll: can't be told")
 -- What it was opened from goes with each page, so two items of the same name keep their documents apart.
