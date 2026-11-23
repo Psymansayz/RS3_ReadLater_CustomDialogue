@@ -1,7 +1,6 @@
--- Discovery probe: finds which built-in interfaces hold a piece of text.
--- Enabled with DEBUG = true in main.lua; opens a small window whose buttons print to the console (ALT + `).
--- Watch prints every label whose text changes, with its interface name and static id, and every
--- variable that changes (VarTransmit).
+-- Discovery probe, which finds which built-in interfaces hold a piece of text. It is enabled with DEBUG = true in
+-- main.lua and opens a small window whose buttons print to the console (ALT + `). Watch prints every label whose text
+-- changes, with its interface name and static id, and every variable that changes.
 
 local Probe = {}
 
@@ -11,17 +10,16 @@ local MAX_DEPTH = 4         -- how deep to follow dynamic children
 
 local GUESSES = {
     "CHAT", "DIALOG", "NPC", "OBJBOX", "MESBOX", "MULTI", "MESSAGE", "TEXT",
-    -- reading material
+    -- Words found in the names of reading material.
     "BOOK", "SCROLL", "PARCHMENT", "LETTER", "JOURNAL", "DIARY", "TOME", "NOTE", "PAGE", "LORE", "CLUE",
     "PLAQUE", "TABLET", "INSCRIPTION", "SIGN", "POEM", "STORY", "CODEX", "MANUAL", "GUIDE", "READ", "WRIT",
 }
 
-local interfaceNames = nil  -- id -> name, built when the probe is first opened or watches
+local interfaceNames = nil  -- interface names by id, built when first needed
 local watching = false
-local seen = {}             -- "ifid:staticid:path" -> last text
+local seen = {}             -- the last text seen for each label
 
--- Iterating an id table (id.Interface, id.Font, ...) yields number -> name, though indexing it by
--- name gives the number. Accept either order. Returns { [number] = name }.
+-- Turns an id table into names by number, since iterating one can give the pairs either way round.
 local function idNames(tbl)
     local names = {}
     local ok, err = pcall(function()
@@ -37,7 +35,7 @@ local function idNames(tbl)
     return names
 end
 
--- Built on first use rather than at load: a debug build that never opens the probe skips the scan.
+-- Builds the interface names on first use, so a debug build that never opens the probe skips the scan.
 local function buildInterfaceNames()
     if interfaceNames == nil then interfaceNames = idNames(id.Interface) end
 end
@@ -58,7 +56,7 @@ local function isVisible(component)
     return ok and visible == true
 end
 
--- Calls fn(component, path) for a component and its dynamic children.
+-- Calls fn for a component and its dynamic children.
 local function visit(component, path, depth, fn)
     fn(component, path)
     if depth >= MAX_DEPTH then return end
@@ -70,7 +68,7 @@ local function visit(component, path, depth, fn)
     end)
 end
 
--- Calls fn(component, path) for every component reachable in a loaded interface.
+-- Calls fn for every component reachable in a loaded interface.
 local function scanInterface(interfaceID, fn)
     local gap = 0
     for staticID = 0, MAX_STATIC_ID do
@@ -121,7 +119,7 @@ end
 
 local function RLDump(which)
     local interfaceID = which
-    if type(which) ~= "number" then interfaceID = id.Interface[which] end -- (-1 if the game doesn't know it)
+    if type(which) ~= "number" then interfaceID = id.Interface[which] end -- -1 if the game doesn't know the name
     if interfaceID < 0 or ui.Interfaces:GetInterface(interfaceID) == nil then
         print("[read_later] interface not loaded: " .. tostring(which))
         return
@@ -145,8 +143,7 @@ local function RLFonts()
     print("[read_later] " .. #names .. " fonts")
 end
 
--- Watch: the first scan records what is already on screen silently; after that only new or
--- changed label text is printed, so static UI text stays out of the log.
+-- Prints new or changed label text, recording the first scan silently so static text stays out of the log.
 local function watchScan(silent)
     for _, interfaceID in ipairs(loadedInterfaces()) do
         scanInterface(interfaceID, function(component, path)
@@ -175,7 +172,7 @@ local function varLabel(config)
     return ok and text or tostring(config)
 end
 
--- Lists variables whose names contain a pattern (no argument = transparency guesses), with values.
+-- Lists variables whose names contain a pattern, or the transparency guesses, with their values.
 local function RLFindVars(pattern)
     local patterns = pattern and { string.upper(pattern) } or VAR_GUESSES
     local count = 0
@@ -199,7 +196,7 @@ local function RLFindVars(pattern)
     print("[read_later] " .. count .. " matching vars")
 end
 
--- Snapshot/compare: catches variables that change without a VarTransmit (client-side ones).
+-- A snapshot of every variable, to catch client-side ones that change without telling the plugin.
 local varSnapshot = nil
 
 local function readAllVars()
@@ -220,7 +217,7 @@ local function readAllVars()
     return values, count
 end
 
--- First call records every variable; the next call prints the ones that changed since.
+-- Records every variable on the first press and prints the ones that changed on the next.
 local function RLVarSnapshot()
     if varSnapshot == nil then
         local count
@@ -241,7 +238,7 @@ local function RLVarSnapshot()
     varSnapshot = nil
 end
 
--- While watching, every variable that actually changes is printed.
+-- Prints every variable that changes while watching.
 local function onVarTransmit(event)
     if event.oldValue == event.newValue then return end
     local ok, name = pcall(function()
@@ -251,7 +248,7 @@ local function onVarTransmit(event)
         .. tostring(event.newValue))
 end
 
--- The watch's events are subscribed only while it is on.
+-- The name the watch's event subscriptions go under while it is on.
 local WATCH_EVENT = "read_later_probe"
 
 local function stopWatching()
@@ -301,7 +298,7 @@ function Probe.open(PrettyUI)
         return true
     end
     buildInterfaceNames()
-    -- The top plugin layer, like the reader: above the game's own interfaces.
+    -- Use the top plugin layer, like the reader, so the probe sits above the game's own interfaces.
     local parent = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP)
         or ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
     if parent == nil then return false end

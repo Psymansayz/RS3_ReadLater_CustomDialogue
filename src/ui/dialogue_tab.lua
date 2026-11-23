@@ -1,5 +1,7 @@
--- The Dialogue tab: the conversations as panels of lines, kept where they're being read as they change, and searched.
--- (What draws the eye to the dialogue waiting to be continued out of sight: src/ui/dialogue_flash.lua.)
+-- The Dialogue tab, which shows each saved conversation as a panel of lines. Panels can be expanded, collapsed,
+-- deleted and searched, and the view stays where the player is reading as new dialogue arrives. While the game's
+-- dialogue box is replaced, the conversation in progress also stands in for it here. Drawing attention to dialogue
+-- that is waiting out of sight is handled by src/ui/dialogue_flash.lua.
 
 local Capture = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
@@ -29,32 +31,27 @@ local SPRITES = State.SPRITES
 
 local DialogueTab = {}
 
--- Each conversation is a panel, newest first. Collapsed it shows the first NPC's name and first
--- line; a click anywhere on it expands the whole conversation, and its X deletes it. Clicks only
--- change state: the panels are rebuilt on the next frame, never inside their own click handler.
+-- Clicks on a panel only change state, and the panels are rebuilt on the next frame rather than in the click handler.
 
 local PANEL_GAP = 8
 local ICON_GAP = 6
 local PREVIEW_LINES = 2
 local INFO_SIZE = 18
-local REPEAT_SPEAKER_GAP = 0.24 -- lines of space between lines from the same speaker
+local REPEAT_SPEAKER_GAP = 0.24 -- The space between lines from the same speaker, as a fraction of a line.
 local PANEL_COLOUR = 0xFFFFFF0D
-local BARE_PANEL_COLOUR = 0xFFFFFF00 -- (see-through: the custom dialogue box's own background shows)
+local BARE_PANEL_COLOUR = 0xFFFFFF00 -- Fully see-through so the window's own background shows.
 local PANEL_HOVER_COLOUR = 0xFFFFFF1F
 local PANEL_BORDER_COLOUR = 0x9A7E4EB0
 
--- The conversation in progress is expanded, and every other one collapsed, unless the player has
--- opened or closed it themselves: conversation -> true (opened) / false (closed).
+-- Conversations the player has opened or closed by hand, which overrides the automatic choice.
 local manuallyOpen = setmetatable({}, { __mode = "k" })
 
--- A chatbox scene still going (NPCs talking in the chatbox): treated like a dialogue in progress.
+-- Whether a conversation is a chatbox scene that is still going on.
 local function isLiveChat(conversation)
     return conversation == Chatbox.conversation()
 end
 
--- The conversation shown expanded on its own: the latest of the dialogue in progress (or last
--- finished) and the latest chatbox scene, so starting either collapses the other. (Conversations are numbered in
--- the order they were started: History's ids.)
+-- The most recent conversation, which is the one expanded automatically.
 local function latestActive()
     local dialogue = History.currentConversation()
     local chat = Chatbox.lastConversation()
@@ -62,33 +59,27 @@ local function latestActive()
     return chat.id > dialogue.id and chat or dialogue
 end
 
--- The game's box replaced, without the current dialogue's own window (the box is under that
--- then): the dialogue in progress from the game's dialogue boxes stands in for the box, as its options
--- are picked and it's continued here. Such a conversation stays expanded and can't be collapsed (a chatbox
--- scene can), or its options would vanish from under the game's buttons. (An options box open in game keeps the
--- conversation in progress.)
+-- Whether a conversation replaces the game's dialogue box in the reader, which keeps it expanded.
 local function standsInForBox(conversation)
     return Settings.replacing() and not Settings.activeWindowOn() and conversation == History.currentConversation()
         and Capture.inConversation()
 end
 
--- "Old conversations to keep" at 0: each conversation goes once it ends, so only one is ever shown.
--- It fills the Dialogue tab and is always expanded (no arrow, no collapsing).
+-- Whether only one conversation is kept, in which case it fills the tab and is always expanded.
 local function singleConversation()
     return Settings.values.conversationsKept == 0
 end
 
--- Whether a conversation's panel is expanded (one standing in for the box always is: addPanel). latest:
--- latestActive().
+-- Whether a conversation's panel is expanded.
 local function isExpanded(conversation, latest)
     if singleConversation() then return true end
     local manual = manuallyOpen[conversation]
     if manual ~= nil then return manual end
-    -- A chatbox scene still going stays open as new lines come, even below a newer dialogue.
+    -- A chatbox scene stays open while it is going on, even below a newer dialogue.
     return conversation == latest or isLiveChat(conversation)
 end
 
--- The first NPC's first line, or the first line of any kind.
+-- The line shown under a collapsed panel's title, preferring the main NPC's first line.
 local function previewLine(conversation)
     for _, line in ipairs(conversation.lines) do
         if line.role == "npc" and line.speaker == conversation.title and line.text ~= "" then return line.text end
@@ -102,7 +93,7 @@ local function previewLine(conversation)
     return ""
 end
 
--- The info icon after a chosen option: hovering it lists the options not picked.
+-- Adds an icon after a chosen option whose tooltip lists the options that weren't picked.
 local function addOtherOptions(flow, line, labelY)
     local others = {}
     for n, option in ipairs(line.options) do
@@ -117,16 +108,13 @@ end
 
 local GENERIC_PROMPTS = OptionPrompts.GENERIC
 
--- An options line's generic prompt ("What would you like to say?"), while its options are listed (none
--- picked yet): shown as their heading, in place of the player's name, not as a line of text. Once one is
--- picked it isn't shown at all. nil for any other line or prompt (a real question stays in the text).
+-- A generic options prompt to use as the heading over unpicked options, or nil.
 local function promptHeading(line)
     if line.role ~= "choice" or line.chosen ~= nil or not GENERIC_PROMPTS[line.text] then return nil end
     return line.text
 end
 
--- The player's name as recorded in a conversation: the speaker of any of their lines, or of a
--- chosen option; else the current character's.
+-- The player's name as recorded in a conversation, or the current character's name.
 local function playerNameIn(conversation)
     for _, line in ipairs(conversation.lines) do
         if (line.role == "player" or line.role == "choice") and line.speaker ~= nil and line.speaker ~= "" then
@@ -136,19 +124,17 @@ local function playerNameIn(conversation)
     return GamePlayer.name()
 end
 
--- What a line with nobody named is: "cutscene" (a cutscene's subtitles), "narration" (speakerless text from a dialogue
--- box) or "message" (message and item boxes, lone prompts like a teleport's Yes/No); nil for anyone's speech.
+-- What kind of line has no speaker, such as cutscene subtitles, narration or a game message, or nil for speech.
 local function lineKind(line)
     if line.source == "subtitle" then return "cutscene" end
     if line.role == "narration" then return line.source == "dialogue" and "narration" or "message" end
     return nil
 end
 
--- The titles of the kinds with nobody named.
+-- The titles shown for conversations without a speaker.
 local KIND_TITLES = { cutscene = "Cutscene", narration = "Narration", message = "Game message" }
 
--- A conversation's title and kind: the first NPC to speak ("npc"); with no NPC, the player if they spoke ("player"),
--- else what its lines are (lineKind: a cutscene's subtitles first, then narration, else a game message).
+-- A conversation's title and kind, taken from the first NPC, the player, or the kind of its lines.
 local function conversationTitle(conversation)
     if conversation.title ~= nil then return conversation.title, "npc" end
     local narration, subtitles = false, false
@@ -165,9 +151,7 @@ local function conversationTitle(conversation)
     return KIND_TITLES[kind], kind
 end
 
--- A line naming several speakers at once (line.speakers: a pair box's "Scrambles and Snotgut", maybe with the
--- player): each name in its own colour (the player's, or that NPC's), the words between in the colour of the text
--- around them; nil for any other line, or with NPC names all one colour. (The current dialogue window's title too.)
+-- Colours each name in a line spoken by several speakers at once, or returns nil when that doesn't apply.
 function DialogueTab.speakersMarkup(line)
     local values = Settings.values
     if line.speakers == nil or not values.npcNameColours then return nil end
@@ -184,7 +168,7 @@ function DialogueTab.speakersMarkup(line)
     return table.concat(parts)
 end
 
--- The kinds the Dialogue tab can hide (Settings showMessages, showNarration; still found by searching).
+-- The settings that hide each kind of conversation from the tab.
 local SHOWN_SETTING = { message = "showMessages", narration = "showNarration" }
 
 local function hiddenKind(kind)
@@ -198,28 +182,21 @@ local function titleColour(title, kind)
     return Settings.values.messageColour
 end
 
--- A chatbox scene (its lines read from the chatbox), hidden with "Chatbox dialogue" unticked under
--- "Shown on the Dialogue tab".
+-- Whether a conversation is a chatbox scene the player has chosen to hide.
 local function hiddenChat(conversation)
     return not Settings.values.showChatbox and conversation.lines[1].source == "chat"
 end
 
--- options: firstRight (space kept free on the right of the first label, for the panel's icons), noNames (no
--- speaker's name above the lines: the current dialogue's window has it as its title), standIn (the lines stand in
--- for the game's dialogue box, in the current dialogue's own window or as the dialogue in progress picked in the
--- reader: in the current dialogue's text colour, as the game's box has it).
+-- Lays out a conversation's lines, with speaker names, chosen options and any options still waiting to be picked.
+-- When the options are open in game, their labels are remembered so the game's buttons can be placed over them.
 local function addLines(flow, conversation, style, options)
     local firstRight, noNames, standIn = options.firstRight or PANEL_PAD, options.noNames, options.standIn
     local values = Settings.values
     local textColour = standIn and values.activeTextColour or values.textColour
     local gap = values.paragraphGap
     local added = 0
-    -- Names centred ("centre names", set apart for the reader and the current dialogue's window).
     local centreNames = values.centreNamesReader
-    -- centred: across the panel, so the space kept free on the right is kept on the left too; nil: as the render has
-    -- it (style.centred: Native +, centred as the game's box is), false: never (the options, whose clickable width
-    -- is worked out from their left).
-    -- Searching: the matches highlighted (in names too), on the Dialogue page.
+    -- Adds one label with search matches highlighted, centring it when asked or when the style is centred.
     local query = style.query
     local function add(text, font, colour, lineGap, right, centred)
         if centred == nil then centred = style.centred == true end
@@ -230,22 +207,20 @@ local function addLines(flow, conversation, style, options)
             font = font, colour = colour, gap = added == 1 and 0 or lineGap,
             indent = centred and keepRight or PANEL_PAD, right = keepRight,
             align = centred and ui.AlignMode.CENTRE or nil,
-            maxLines = font == style.name and Flow.TITLE_LINES or nil, -- (a speaker's name)
+            maxLines = font == style.name and Flow.TITLE_LINES or nil,
         })
     end
-    -- Space left in place of a repeated speaker's name: a fraction of a line of body text. Before a new
-    -- speaker's name (not the first line): a paragraph break, a blank line of body text, as well.
+    -- A small gap replaces a repeated speaker's name, and a blank line comes before each new speaker.
     local lineHeight = style.lineHeight
     local repeatGap = math.floor(lineHeight * REPEAT_SPEAKER_GAP)
     local speakerGap = gap + lineHeight
-    local lastSpeaker = nil -- speaker of the line just shown, while lines keep coming from them
-    -- The text as shown: with the game's colouring if it had any and the setting keeps it.
+    local lastSpeaker = nil -- The speaker of the line just shown.
+    -- A line's text as shown, keeping the game's formatting when the setting asks for it.
     local function shown(line)
         if values.gameColours and line.markup ~= nil then return line.markup end
         return TextClean.escape(line.text)
     end
-    -- Returns the text label's top. text is ready to show (escaped, or the game's markup). nameText: the name as
-    -- shown, when it's markup of its own (speakersMarkup).
+    -- Adds a spoken line under its speaker's name and returns the top of the line's label.
     local function speech(speaker, text, nameColour, right, nameText)
         local textGap = gap
         if speaker ~= nil and speaker ~= "" and not noNames then
@@ -261,46 +236,37 @@ local function addLines(flow, conversation, style, options)
         return top
     end
     local lines = conversation.lines
-    -- The player's lines that only repeat the option just chosen (already shown as that option).
+    -- Skip the player's lines that only repeat the option they just chose.
     local skip = {}
     for index, line in ipairs(lines) do
         local chosen = line.role == "choice" and line.chosen and line.options[line.chosen]
         local nextLine = lines[index + 1]
         if chosen and nextLine and nextLine.role == "player" and nextLine.text == chosen then skip[nextLine] = true end
     end
-    -- Oldest line first, or newest first with "newest at the top".
     local newestFirst = values.newestOnTop
     for step = 1, #lines do
         local index = newestFirst and (#lines - step + 1) or step
         local line = lines[index]
         if skip[line] then
-            -- already shown as the chosen option
+            -- Already shown as the chosen option.
         elseif line.role == "choice" then
-            -- A question other than "Select an Option" is kept. The option picked is shown with its
-            -- number as the player's line; the others are listed by the info icon after it.
             local chosen = line.chosen and line.options[line.chosen]
-            -- Native +: picked, with nothing after it yet (it shows only the newest line): the options kept on their
-            -- buttons, the picked one pressed, as the game's box shows them until the next box comes or it closes
-            -- (the conversation over), never the picked line.
+            -- Native + keeps showing the options with the picked one pressed, as the game's box does.
             local liveHere = flow == select(2, State.liveTarget())
             local held = chosen and style.nativeOptions and liveHere
             if held then chosen = nil end
-            -- A generic prompt ("Choose an option:") only matters until an option is picked, and while
-            -- the options are listed it's their heading instead (promptHeading). In the current dialogue's window
-            -- (noNames) the question is its title instead.
+            -- A real question is shown as a line, while generic prompts are only used as headings.
             if line.text ~= "" and not GENERIC_PROMPTS[line.text] and not noNames then
                 add(TextClean.escape(line.text), style.body, State.dimmed(textColour), gap)
                 lastSpeaker = nil
             end
             if chosen then
-                -- (clear of its "i")
+                -- The chosen option is shown as the player's line, with an icon listing the others.
                 local top = speech(line.speaker, line.chosen .. ". " .. TextClean.escape(chosen), values.playerColour,
                     PANEL_PAD + INFO_SIZE + ICON_GAP)
                 addOtherOptions(flow, line, top)
             else
-                -- Left without choosing (or the pick wasn't seen): every option, one per line, under the
-                -- player's name since they are things the player could have said, or under the generic
-                -- prompt asking for them ("What would you like to say?").
+                -- With no option chosen, every option is listed under the player's name or the prompt.
                 local name = promptHeading(line)
                     or line.speaker ~= nil and line.speaker ~= "" and line.speaker or playerNameIn(conversation)
                 local firstGap = gap
@@ -308,16 +274,12 @@ local function addLines(flow, conversation, style, options)
                     add(TextClean.escape(name), style.name, values.playerColour, speakerGap, nil, centreNames)
                     firstGap = 0
                 end
-                -- Still open in game with the game's box replaced: in the window where they're
-                -- picked (liveTarget), in the options' colour, and the lines remembered so the game's
-                -- buttons can be moved over them; elsewhere (the reader, with the current dialogue's own
-                -- window on) dimmed like any other options.
+                -- Options pickable here are coloured and remembered so the game's buttons can sit over them.
                 local open = OptionButtons.isOpen(line)
                 local picked = held or (open and liveHere)
                 local labels, textWidths = picked and {} or nil, picked and {} or nil
-                -- Native +: on the game's option buttons (native_plus.lua), each clicked anywhere on it.
+                -- Native + draws the options on button pictures like the game's, with the number set apart.
                 local native = picked and style.nativeOptions
-                -- (Native +: the number on its own, at the button's left end)
                 local texts = {}
                 for n, option in ipairs(line.options) do
                     texts[n] = native and TextClean.escape(option) or n .. ". " .. TextClean.escape(option)
@@ -335,7 +297,7 @@ local function addLines(flow, conversation, style, options)
                         local label = add(text, style.body, colour, n == 1 and firstGap or 0, nil, false)
                         if labels then
                             labels[n] = label
-                            -- As wide as its longest line, wrapped as the label wraps it.
+                            -- The clickable width matches the option's longest wrapped line.
                             textWidths[n] = Flow.WrappedWidth(text, style.body, label.width) + OPTION_HIT_PAD
                         end
                     end
@@ -361,22 +323,18 @@ local function addLines(flow, conversation, style, options)
     end
 end
 
--- The height of the part of a flow's page in view.
 local function viewHeightOf(flow)
     return State.viewArea(flow.page).height
 end
 
--- The one dialogue box's worth of the current dialogue's own window: line (the newest line of the dialogue in
--- progress) on flow, standing in for the game's box. The window is the box, so it has no frame, names (its title has
--- the speaker), icons or room above and below of its own; its see-through background only takes its clicks (the
--- game's continue button is laid under it). fill: at least as tall as the window's view. style: as addPanel's.
+-- Lays out the newest line of the dialogue in progress in the custom dialogue box window.
+-- The window itself replaces the game's box, so the line gets no frame, name or icons of its own.
 function DialogueTab.addBox(flow, line, style, fill)
     local conversation = { lines = { line } }
     local top = flow.y
     local x, y, width = PAD, flow.top + top, flow:Width()
     local background = flow:Rect(x, y, BARE_PANEL_COLOUR, false)
-    -- The continue arrow (as addPanel's) at the window's right edge, past the room kept for a scrollbar, unless the
-    -- lines are too tall for the window (a scrollbar shows there): then left of that.
+    -- The continue arrow sits at the window's right edge unless a scrollbar is showing there.
     local arrow = ContinueArrow.wanted(flow, conversation, true) and ContinueArrow.add(flow, x, y) or nil
     addLines(flow, conversation, style, { noNames = true, standIn = true })
     local arrowEdge = x + width + SCROLLBAR_RESERVE + PAD
@@ -389,11 +347,8 @@ function DialogueTab.addBox(flow, line, style, fill)
     flow.livePanel = { background = background, arrow = arrow }
 end
 
--- A conversation's panel on the Dialogue tab, below the last. Returns the panel's bottom on the page.
--- style: the render's fonts (State.textStyle), with what every panel of the render shares: query (the
--- search, "" for none), lineHeight (a line of body text) and latest (latestActive()).
--- options: first (the first panel: no gap above it), inProgress (the conversation is still going, so it can't be
--- deleted yet), fill (the panel is at least as tall as the rest of the tab's view: the only one shown).
+-- Adds a conversation's panel below the last one, with its lines or a collapsed preview, its icons and its clicks.
+-- Returns the panel's bottom on the page.
 local function addPanel(flow, conversation, style, options)
     local values = Settings.values
     local inProgress = options.inProgress
@@ -401,26 +356,24 @@ local function addPanel(flow, conversation, style, options)
     local isOpen = locked or isExpanded(conversation, style.latest)
     local top = flow.y + (options.first and 0 or PANEL_GAP)
     local x, y = PAD, flow.top + top
-    -- A separate panel's search glass at the right of its page's first row (flow.corner: its bottom and left
-    -- edge on the page): a panel starting beside it is narrowed to end left of it, its text with it.
+    -- A panel beside a separate window's search button is narrowed to keep clear of it.
     local corner = flow.corner
     if corner ~= nil and y < corner.bottom then
         flow.narrow = math.max(0, x + flow:Width() - (corner.left - ICON_GAP))
     end
     local width = flow:Width()
 
-    -- Standing in for the game's dialogue box (the dialogue in progress, picked here: standsInForBox): in
-    -- the dialogue box's background (fully opaque, or the game's picture), as the custom dialogue box shows it.
+    -- A panel replacing the game's dialogue box uses the dialogue box's background, as the custom box does.
     local panelColour, panelSprite = PANEL_COLOUR, nil
     local outerBackground = flow.background
-    local standIn = false -- (its text in the current dialogue's colour too)
+    local standIn = false
     if locked and flow == State.flows.dialogue then
         standIn = true
         panelColour, panelSprite = State.boxBackground()
-        flow.background = panelColour -- (behind this panel's text, for its shadow; put back after)
+        flow.background = panelColour -- Lets the text decide on its shadow, and is put back afterwards.
     end
     local background = flow:Rect(x, y, panelColour, false)
-    local picture = nil -- (stretched over the panel, under its border and text)
+    local picture = nil -- The background picture, stretched under the panel's border and text.
     if panelSprite ~= nil then
         picture = flow:Sprite(panelSprite, x, y, 0)
         picture.isTiling = false
@@ -429,15 +382,11 @@ local function addPanel(flow, conversation, style, options)
 
     flow.y = top + PANEL_PAD
     local iconsWidth = PANEL_PAD + ICON_SIZE * 2 + ICON_GAP * 2
-    -- Continued from here (the game's box replaced: the game's continue button under it): the continue arrow, made
-    -- before the text so it's drawn behind it, placed once the panel's height is known, by the panel's right edge.
-    -- (The panel has no icons while it's continued here: no X while it's going on, no expand arrow while it can't be
-    -- collapsed.)
+    -- The continue arrow is made before the text so it is drawn behind it.
     local arrow = isOpen and inProgress and ContinueArrow.wanted(flow, conversation, false)
         and ContinueArrow.add(flow, x, y) or nil
     if isOpen then
-        -- Expanded, the lines name every speaker, so the panel starts straight with them; the
-        -- first line leaves room for the icons.
+        -- An expanded panel starts straight with its lines, leaving room for the icons.
         addLines(flow, conversation, style, { firstRight = iconsWidth, standIn = standIn })
     else
         local title, kind = conversationTitle(conversation)
@@ -451,41 +400,38 @@ local function addPanel(flow, conversation, style, options)
             maxLines = PREVIEW_LINES,
         })
     end
-    flow.y = math.max(flow.y, top + PANEL_PAD + ICON_SIZE) + PANEL_PAD -- (never shorter than its icons)
+    flow.y = math.max(flow.y, top + PANEL_PAD + ICON_SIZE) + PANEL_PAD -- Never shorter than its icons.
     if options.fill then flow.y = math.max(flow.y, viewHeightOf(flow) - flow.top - flow.bottom) end
     local height = flow.y - top
     background:SetSize(width, height)
     if picture then picture:SetSize(width, height) end
     border:SetSize(width, height)
     if arrow ~= nil then ContinueArrow.place(flow, arrow, y, height, x + width, style.lineHeight, false) end
-    -- Can't be collapsed: its options are picked here, or it stands in for the dialogue box. (Asked again by
-    -- the mouse hooks, as that can change before the next render.)
+    -- Whether the panel can't be collapsed, checked at click time because it can change before the next render.
     local function fixed() return singleConversation() or standsInForBox(conversation) end
 
     local deleteX = x + width - PANEL_PAD - ICON_SIZE
     local iconY = y + PANEL_PAD
-    local hasDelete = SPRITES.delete ~= nil and not inProgress -- (an X: not while it can still go on)
+    local hasDelete = SPRITES.delete ~= nil and not inProgress -- A conversation still going can't be deleted.
     local arrowID = isOpen and SPRITES.expanded or SPRITES.collapsed
-    -- (none on the dialogue in progress picked here: always expanded, standsInForBox)
     if arrowID and not fixed() then
         flow:Sprite(arrowID, deleteX - ICON_GAP - ICON_SIZE, iconY, ICON_SIZE)
     end
 
-    -- The background takes the panel's clicks; labels and the arrow let them through.
+    -- The background takes the panel's clicks while its labels let them through.
     background.clickthrough = false
     if conversation == History.currentConversation() then
         flow.livePanel = { background = background, arrow = arrow }
     end
-    -- No hover highlight while it can't be collapsed (while its options are picked here, the option
-    -- under the mouse goes bold instead).
+    -- Only panels that can be collapsed light up when hovered.
     background:Subscribe(ui.Hook.ONMOUSEOVER, function()
         if not fixed() then background.rgba = PANEL_HOVER_COLOUR end
     end)
     background:Subscribe(ui.Hook.ONMOUSELEAVE, function()
-        if background.rgba ~= panelColour then background.rgba = panelColour end -- (only if the hover changed it)
+        if background.rgba ~= panelColour then background.rgba = panelColour end
     end)
     background:Subscribe(ui.Hook.ONCLICK, function(_, clickX, clickY)
-        -- A press on the X can reach the background too; that one is the X's (a panel without an X takes it).
+        -- Clicks on the X also reach the background, so they are ignored here.
         local deleteLeft = width - PANEL_PAD - ICON_SIZE
         local onDelete = clickX >= deleteLeft - 2 and clickX <= deleteLeft + ICON_SIZE + 2
         if hasDelete and onDelete and clickY <= PANEL_PAD + ICON_SIZE + 2 then
@@ -513,25 +459,21 @@ local function addPanel(flow, conversation, style, options)
     return flow.top + top + height
 end
 
--- Where new dialogue appears: at the bottom (newest conversations below older ones), or at the top
--- with "newest at the top". The view sticks to that end: if it was there, it stays there as new
--- lines come in; scrolled away to read, it is left alone. It starts there when the window opens.
--- Each flow keeps flow.follow = { toBottom }: a scroll to the new end still to be done (Flow:ApplyFollow).
+-- The view sticks to the end where new dialogue appears while the player is there, and is left alone otherwise.
 
 
--- Whether the view is at the end where new things appear (the top with "newest at the top").
+-- Whether the view is at the end where new dialogue appears.
 local function atNewestEnd(atTop, atBottom)
     if Settings.values.newestOnTop then return atTop end
     return atBottom
 end
 
--- The flow made to follow that end on the next frame.
+-- Scrolls the flow to the end where new dialogue appears on the next frame.
 local function followEnd(flow)
     flow.follow = { toBottom = not Settings.values.newestOnTop }
 end
 
--- The panel shown on an empty Dialogue tab: like a conversation, but its X closes it for good
--- (Settings: welcomeDismissed). Open to start with.
+-- A welcome panel for an empty Dialogue tab, which the player can close for good.
 local WELCOME = {
     title = "Read Later",
     lines = { { role = "narration",
@@ -540,17 +482,12 @@ local WELCOME = {
 }
 manuallyOpen[WELCOME] = true
 
--- Where the Dialogue tab is being read, kept as the reader rebuilds: at the end where new things appear
--- (stick: it follows them), or else the conversation panel at the top of the view and how far down from
--- the view's top it starts (offset, negative if it starts above it), so new conversations above it
--- don't push the text being read away. Panels are known by their saved id (the same across a reload of
--- the history, unlike the tables). savedView keeps it while the window is made again
--- (logout, world hop, a change of the game's dialogue style), for the next one.
-
+-- Panels are identified by their saved id, which stays the same when the history is reloaded.
 local function panelKey(conversation)
     return conversation.id or conversation
 end
 
+-- Records where the player is reading, by the panel at the top of the view, so new conversations don't move it.
 local function captureView(flow)
     if atNewestEnd(Flow.scrollState(flow.page)) then return { stick = true } end
     local scrollY = flow.page._scroll.scrollY
@@ -562,7 +499,7 @@ local function captureView(flow)
     return { scrollY = scrollY }
 end
 
--- After a rebuild: the view back where it was being read (captureView), or at the new end.
+-- Puts the view back where the player was reading after a rebuild.
 local function restoreView(flow, view)
     if view.stick then
         followEnd(flow)
@@ -580,8 +517,7 @@ local function restoreView(flow, view)
     flow.follow = position ~= nil and { position = math.max(0, math.floor(position)) } or nil
 end
 
--- What a conversation is searched by: its title (the panel's header: who it was with, or "Game message"...),
--- every speaker's name, line and option.
+-- The texts a conversation is searched by, which are its title and every name, line and option.
 local function conversationTexts(conversation)
     local texts = { (conversationTitle(conversation)) }
     for _, line in ipairs(conversation.lines) do
@@ -592,14 +528,9 @@ local function conversationTexts(conversation)
     return texts
 end
 
--- Panels kept from one render to the next. Rebuilding every panel for each new line was most of the cost of a
--- render, so a panel whose look can't have changed is moved to its new place instead. Its key holds everything
--- it's drawn from: the conversation and how often it has changed (History.revision), whether it's expanded,
--- the search, the width and fonts, and State.renderGeneration (bumped by any setting that changes how things
--- look). Nil (always made again): the first panel (the search glass's row can narrow it), and anything live
--- (the dialogue going on, its options or continue arrow, a chatbox scene, a panel standing in for the box).
+-- A key describing everything a panel is drawn from, so an unchanged panel can be reused instead of rebuilt.
+-- Panels that are live or placed specially get no key and are always rebuilt.
 local function keepKey(flow, conversation, position, style, inProgress, fill)
-    -- (the first panel starts with no gap above it; one starting beside the search glass is narrowed to clear it)
     local besideGlass = flow.corner ~= nil and flow.top + flow.y + PANEL_GAP < flow.corner.bottom
     if position == 1 or besideGlass or inProgress or fill or conversation.id == nil then return nil end
     return table.concat({ tostring(conversation), History.revision(conversation),
@@ -607,8 +538,7 @@ local function keepKey(flow, conversation, position, style, inProgress, fill)
         style.body.id, style.bold.id, style.name.id, State.renderGeneration }, "\0")
 end
 
--- The last render's panels that can be kept (key -> panel, its components with it); everything else of it
--- destroyed, and the flow started over (Flow:Clear, sparing the kept panels' components).
+-- Clears the flow but keeps the last render's reusable panels, and returns them by key.
 local function takeKeptPanels(flow)
     local kept, keep = {}, {}
     for _, panel in ipairs(flow.panels) do
@@ -621,7 +551,7 @@ local function takeKeptPanels(flow)
     return kept
 end
 
--- A kept panel moved to where the next panel goes, as addPanel would have placed it (PANEL_GAP below the last).
+-- Moves a reused panel to where the next panel goes.
 local function placeKeptPanel(flow, panel)
     local top = flow.y + PANEL_GAP
     local height = panel.bottom - panel.top
@@ -632,38 +562,30 @@ local function placeKeptPanel(flow, panel)
     flow.y = top + height
 end
 
--- (only with its flow made: Reader.tick checks)
+-- Redraws the Dialogue tab, choosing which conversations to show and keeping the player's place.
 local function renderDialogue()
     local values = Settings.values
     local flow = State.flows.dialogue
     local newestOnTop = values.newestOnTop
-    -- Where it's being read: the view it was given (the last window's, when it's just been made again), or the view
-    -- now.
     local carried = flow.view ~= nil
     local view = flow.view or captureView(flow)
     local scrollY = flow.page._scroll.scrollY
     flow.view = nil
-    -- (before the components it changed are destroyed; one in another window is left alone)
     PassThrough.beforeRender(flow)
 
-    -- Which conversations are shown.
     local conversations = History.conversations
     local shown = {}
     local query = SearchText.plain(State.search.dialogue)
     local searching, found = query ~= "", 0
     local style = State.textStyle()
     style.query, style.latest = query, latestActive()
-    -- Nothing saved yet: a panel saying so, until its X closes it for good.
     if #conversations == 0 and not values.welcomeDismissed and not searching then shown[1] = WELCOME end
     local going = Capture.inConversation() and History.currentConversation() or nil
     local goingShown = false
     for step = 1, #conversations do
         local index = newestOnTop and (#conversations - step + 1) or step
         local conversation = conversations[index]
-        -- Searching: only the conversations with a matching line, kinds not normally shown included. The one
-        -- standing in for the game's box (the game's box replaced) is never filtered away, searching or not
-        -- (a game message or narration under "Shown on the Dialogue tab" too): the game's box is under it, so
-        -- hidden, the player couldn't see or continue it. Filtered as usual once its dialogue is over.
+        -- A conversation replacing the game's box is never filtered out, or the player couldn't continue it.
         local show
         if searching then
             local match = SearchText.entryMatches(conversation, query, conversationTexts)
@@ -679,10 +601,8 @@ local function renderDialogue()
             shown[#shown + 1] = conversation
         end
     end
-    -- The dialogue going on always at the newest end (the bottom, or the top with "newest at the top"): a game
-    -- message or chatbox scene meanwhile gets a panel of its own, added after it, which would push it up.
+    -- The dialogue in progress always goes at the newest end, even if other conversations started after it.
     if goingShown then table.insert(shown, newestOnTop and 1 or #shown + 1, going) end
-    -- One conversation at a time ("old conversations to keep" at 0): it fills the tab.
     local fill = singleConversation() and #shown == 1
 
     flow.liveOptions, flow.livePanel = nil, nil
@@ -691,8 +611,7 @@ local function renderDialogue()
     if flow.placeSearch then
         local oldTop = flow.top
         flow.top, flow.corner = flow.placeSearch(PAD + flow:Width())
-        -- The search's row opened or closed: the scroll position kept, not the conversations' place on
-        -- screen, which would scroll the row (and the box just opened) out of view.
+        -- When the search row opens or closes, keep the scroll position so the search box stays in view.
         if flow.top ~= oldTop and not carried then view = { scrollY = scrollY } end
     end
     if searching and found == 0 then State.noMatches(flow, State.search.dialogue, "conversations") end
@@ -710,7 +629,7 @@ local function renderDialogue()
             made.key, made.components = key, table.move(flow.components, first, #flow.components, 1, {})
         end
     end
-    for _, panel in pairs(kept) do -- (panels no longer shown, or changed: made again above)
+    for _, panel in pairs(kept) do -- Panels that weren't reused are destroyed.
         for index = #panel.components, 1, -1 do panel.components[index]:Destroy() end
     end
     flow:Finish()
@@ -718,42 +637,38 @@ local function renderDialogue()
     flow:FollowNow()
 end
 
--- The Dialogue tab built on page (a tab in the reader, or its own panel). search: the panel's search, placed with the
--- conversations (SearchBar.placeDialogue); nil in the reader, whose search is in its tab row.
+-- Builds the Dialogue tab on a page, placing a separate window's search alongside the conversations.
 function DialogueTab.build(page, search)
     local flow = Flow.new(page, State.PAD, true)
     State.flows.dialogue = flow
     if search ~= nil then
         search.place = function()
-            if search.right then SearchBar.placeDialogue(search, search.right) end -- (once drawn)
+            if search.right then SearchBar.placeDialogue(search, search.right) end
         end
         flow.placeSearch = function(right) return SearchBar.placeDialogue(search, right) end
     end
-    -- Its first render back where the last window was being read, if it was made again; else at the newest end.
-    -- (flow.view: the view its next render is given, in place of where it's scrolled to then.)
+    -- The first render opens where the last window was being read, or at the newest end.
     flow.view, State.savedView = State.savedView or { stick = true }, nil
 end
 
--- The tab's page gone: where it was being read kept for the next (State.savedView; the view it was given, if it was
--- never drawn), and its flashes forgotten.
+-- Lets go of the tab's page once it is gone, remembering where the player was reading.
 function DialogueTab.forget()
     local flow = State.flows.dialogue
-    if flow ~= nil then State.savedView = flow.view or captureView(flow) end -- (none if its build failed part way)
+    if flow ~= nil then State.savedView = flow.view or captureView(flow) end
     State.flows.dialogue = nil
     DialogueFlash.forget()
 end
 
--- Its own panel turned off: the game's buttons laid under its lines, and its components let clicks through, put
--- back. (The windows made again do that first themselves: Reader.rebuild.)
+-- Puts the game's buttons back in place when the separate dialogue window is turned off.
 DialogueTab.panelClosed = PassThrough.release
 
--- The tab chosen: drawn, at the newest end if it was chosen while it flashed for the dialogue waiting there.
+-- Draws the tab when it is chosen, jumping to the newest dialogue if the tab was flashing for it.
 function DialogueTab.shown()
     if DialogueFlash.tabFlashing() then State.flows.dialogue.view = { stick = true } end
     State.pending.dialogue = true
 end
 
--- Its next render at the end where the newest things are (a setting moved them: Reader.settingsChanged).
+-- Makes the next render scroll to the newest dialogue.
 function DialogueTab.showNewest()
     local flow = State.flows.dialogue
     if flow ~= nil then flow.view = { stick = true } end

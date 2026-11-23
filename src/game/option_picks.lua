@@ -1,5 +1,5 @@
--- Which option the player picked from an options box: by clicking it (in the game's box, or on one of its buttons
--- moved under the reader), or by a number key.
+-- Works out which option the player picked from an options box, whether by clicking it in the game's box, clicking one
+-- of its buttons moved under the reader, or pressing a number key.
 
 local Dev = require("src/dev")
 local OptionButtons = require("src/game/option_buttons")
@@ -7,11 +7,9 @@ local TextClean = require("src/data/text_clean")
 
 local OptionPicks = {}
 
--- Which option of the open choice (Capture's openChoice: { interfaceID, line, readLabels }) a click picked: its
--- index, or nil.
+-- The number of the option a click picked in the open choice, or nil.
 function OptionPicks.fromClick(entry, openChoice)
     local entryText = TextClean.plain(entry.fullText)
-    -- (the clicked component is the game's: read guarded)
     local ok, clicked, interfaceID, staticID, y, height, text = pcall(function()
         local component = entry.componentData.component
         local content = component.type == ui.ComponentType.LABEL and component.content or nil
@@ -26,12 +24,11 @@ function OptionPicks.fromClick(entry, openChoice)
     end
     text = ok and text and TextClean.plain(text) or nil
 
-    -- 0. One of the game's option buttons moved into the reader (Settings > pick options in the reader).
+    -- First, one of the game's option buttons moved into the reader.
     local moved = ok and OptionButtons.indexOf(clicked) or nil
     if moved then return moved end
 
-    -- 1. The clicked label is the option, or the menu entry's text is (or ends with) it; the
-    -- longest such option wins, so "No" doesn't beat "Not now".
+    -- Next, an option named by the click, preferring the longest so that "No" doesn't beat "Not now".
     local options = openChoice.line.options
     local named, namedLength = nil, 0
     for index, option in ipairs(options) do
@@ -42,10 +39,8 @@ function OptionPicks.fromClick(entry, openChoice)
         end
     end
     if named then return named end
-    -- 2. The one option whose label sits within the clicked component's rows (an option's button).
-    -- Workaround: the list is laid out again after its text arrives, so positions from when it was
-    -- captured can be stale: they are read now. A click spanning several options is left to the
-    -- next-line match.
+    -- Last, the one option whose label lies within the clicked row, using positions read now because the list is
+    -- laid out again after its text arrives.
     if not ok or interfaceID ~= openChoice.interfaceID then return nil end
     local within = nil
     for _, label in ipairs(openChoice.readLabels()) do
@@ -64,20 +59,17 @@ function OptionPicks.fromClick(entry, openChoice)
     return within or nil
 end
 
--- Workaround: the game ignores a number key while the player types in the chatbox or a text field, and that
--- can't be told from the key itself; so in an options box that doesn't show its picked button pressed (the full-screen
--- one: a box that does tells the pick itself, Capture's pickPressed), a number key pressed with options up only counts
--- as their pick once the box goes within KEY_PICK_TICKS server ticks of it (the game answering it). Whichever comes
--- first of that, a click on an option and the player's next line saying one, picks.
+-- The game ignores number keys while the player is typing, so a key press only counts as a pick if the box closes
+-- within a few server ticks of it.
 local KEY_PICK_TICKS = 3
-local keyPick = nil -- { line, index, at (the server tick) }
+local keyPick = nil
 
--- A number key pressed with an options line's box up (tick: the server tick now).
+-- Remembers a number key pressed while an options box was up.
 function OptionPicks.keyPressed(line, index, tick)
     keyPick = { line = line, index = index, at = tick }
 end
 
--- The options box gone: the number key's pick for its line (taken: forgotten), if it was pressed in time; or nil.
+-- When the options box closes, returns and forgets the number key's pick if it was pressed in time, or nil.
 function OptionPicks.takeKey(line, tick)
     local pick = keyPick
     keyPick = nil

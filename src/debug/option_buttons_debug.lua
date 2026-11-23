@@ -1,17 +1,15 @@
--- The option buttons' debug hooks (Dev.optionButtons), debug builds only: how the game's dialogue box
--- and its buttons are found and laid under the reader, logged to the console (ALT + `).
+-- The option buttons' debug hooks, used only in debug builds. They log how the game's dialogue box and its buttons
+-- are found and laid under the reader to the console (ALT + `).
 
 local Dev = require("src/dev")
 
 local OptionButtonsDebug = {}
 
--- True leaves the moved chat area visible under the reader, to see where the game draws it.
+-- Leaves the moved chat area visible under the reader, to see where the game draws it.
 OptionButtonsDebug.showMoved = false
 
--- TEMPORARY (OptionButtons.continuePressed): every read while a continue box shows, its CLICK_CONTINUE_BUTTON_HIT
--- layer's state (pressedID: its static id, or nil; pressed: what continuePressed says), logged when it changes, to
--- see whether the game shows its continue pressed for the space bar as it does for a click:
--- "CONTPRESS|<box> HIT <static> layer shown children 0=hidden pressed=false".
+-- TEMPORARY (OptionButtons.continuePressed): logs the continue button's pressed state whenever it changes, to see
+-- whether the game shows it pressed for the space bar as it does for a click.
 local lastContinueState = nil
 function OptionButtonsDebug.continueState(interfaceID, pressedID, pressed)
     local state

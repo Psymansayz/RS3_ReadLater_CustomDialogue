@@ -1,12 +1,12 @@
--- The reader's debug hooks (Dev.reader), debug builds only: the debug controls on its Settings page (the probe's
--- Watch and Probe buttons, and sliders to tune the chat heads' cameras by eye).
+-- The reader's debug hooks, used only in debug builds. They add debug controls to the Settings page: the probe's
+-- Watch and Probe buttons, and sliders to tune the chat heads' cameras by eye.
 
 local Dev = require("src/dev")
 local Probe = require("src/debug/probe")
 
 local ReaderDebug = {}
 
--- Added at the end of the Settings page's Plugin behaviour section.
+-- Adds the debug controls at the end of the Settings page.
 function ReaderDebug.settings(page)
     page:AddTitle("Debug")
     page:AddText("Watch prints new text from any game interface, and every variable that changes, to the "
@@ -14,8 +14,7 @@ function ReaderDebug.settings(page)
     page:AddSimpleButton("Watch", function(_, active) Probe.watch(active) end, { toggleable = true })
     page:AddSimpleButton("Probe", function() Probe.open(prettyui) end, { inline = true, columnGap = 8 })
 
-    -- The cameras round the chat heads, matched to the game's heads by eye; the numbers are printed to
-    -- be written into src/ui/chat_heads.lua.
+    -- Sliders for matching the chat head cameras to the game's heads, printing the numbers to copy into the code.
     page:AddTitle("Chat head cameras (debug)")
     page:AddText("Match the panels to the dialogue box's heads, then note the numbers (also printed to the "
         .. "console).")
@@ -33,7 +32,7 @@ function ReaderDebug.settings(page)
                 c.shift, c.height)
         end
         Dev.log("chat head cameras: npc = " .. list(cameras.npc) .. ", player = " .. list(cameras.player))
-        require("src/ui/chat_heads").rebuild() -- (the panels made again, their cameras placed from the new numbers)
+        require("src/ui/chat_heads").rebuild() -- remake the panels so their cameras use the new numbers
     end
     for _, side in ipairs({ { "npc", "NPC heads " }, { "player", "Your head " } }) do
         local camera = cameras[side[1]]

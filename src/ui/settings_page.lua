@@ -1,4 +1,5 @@
--- The Settings tab (or page): every setting, in categories that open and close.
+-- The reader's Settings tab, which lists every setting in categories that open and close. Controls that depend on
+-- other settings or on the game keep an update function, and these are rerun whenever something changes.
 
 local Chatbox = require("src/game/chatbox")
 local Dev = require("src/dev")
@@ -17,7 +18,7 @@ local TOOLTIP_WIDTH = State.TOOLTIP_WIDTH
 
 local SettingsPage = {}
 
--- "Text size: 16", and the size it's really shown at if the font doesn't come in that one.
+-- The label above a size slider, which also says when the font is really shown at a different size.
 local function sizeNote(names)
     local label = names and "Names and headings size: " or "Text size: "
     local size = names and Settings.values.nameSize or Settings.values.size
@@ -33,15 +34,14 @@ local function sizeNote(names)
     return note
 end
 
--- A font's sizes, as listed in the font menus: "9-50", or "15" for one size.
+-- The range of sizes a font comes in, as shown in the font menus.
 local function rangeText(family)
     local low, high = Fonts.sizeRange(family)
     return low == high and tostring(low) or (low .. "-" .. high)
 end
 
 
--- Every font's menu entry: its name, then its sizes ("Noto Sans (9-50)"); one with no size the game can draw left
--- out.
+-- The font menu's entries, listing each usable font with its sizes.
 local function menuEntries()
     local list = {}
     for _, family in ipairs(Fonts.FAMILIES) do
@@ -52,10 +52,8 @@ local function menuEntries()
     return list
 end
 
--- A confirmation (PrettyUI's Confirm window) before onConfirm runs; confirmLabel: the confirming button's
--- ("Clear" if nil). Making a PrettyUI window is a boundary: if it can't be made, nothing is done, as
--- what it asks about can't be undone. It sits in the game layer beside our windows, so one still open goes with them
--- (SettingsPage.closeConfirm): PrettyUI doesn't close its dialogs when the plugin unloads.
+-- Asks the player to confirm before doing something that can't be undone, and does nothing if it can't ask.
+-- PrettyUI doesn't close its dialogs when the plugin unloads, so the open one is tracked to close with our windows.
 local openConfirm = nil
 local function confirm(title, body, onConfirm, confirmLabel)
     local ok, err = pcall(function()
@@ -66,13 +64,13 @@ local function confirm(title, body, onConfirm, confirmLabel)
                 openConfirm = nil
                 return onConfirm()
             end,
-            onCancel = function() openConfirm = nil end, -- (its X too)
+            onCancel = function() openConfirm = nil end,
         })
     end)
     if not ok then print("[read_later] could not ask \"" .. title .. "\": " .. tostring(err)) end
 end
 
--- The confirmation still open, if any, destroyed (the windows going: Reader.destroy).
+-- Closes any confirmation still open, for when the reader's windows are destroyed.
 function SettingsPage.closeConfirm()
     local window = openConfirm
     openConfirm = nil
@@ -81,33 +79,28 @@ end
 
 local isSelected = State.isSelected
 
--- Shown under the Dialogue box menu while the game uses full-screen dialogue boxes.
+-- Notes explaining why the Dialogue box menu is unavailable.
 local FULL_SCREEN_NOTE = "Not available while the game's \"Use full screen dialogue boxes\" setting is enabled"
 local NEEDS_BOXES = "Needs Dialogue boxes (Transcribed text) enabled."
--- Added to the "i" of a setting greyed out while the game's dialogue box isn't replaced (it has no effect then).
+-- Added to the explanation of a setting that only works while the game's dialogue box is replaced.
 local NEEDS_REPLACE = "<br>Only available while the game's dialogue box is replaced (Dialogue box, in Plugin "
     .. "behaviour)."
 
--- The Settings tab's categories: which are open, kept while the plugin runs (all closed to start).
+-- Which categories are open, remembered while the plugin runs.
 local sections = { open = {} }
 
--- The grey of a setting that can't apply now. (A text greyed out goes back to the colour PrettyUI gave it.)
+-- The grey used for a setting that can't apply right now.
 local GREY = 0x8B8882FF
 
--- Everything on the page that depends on other settings or on the game (greyed out, ticked, its "i", shown or
--- not) is put as things are now by its update, each kept in State.settingsControls.updates; refresh runs them all,
--- straight after whatever changed. (None destroys a control the player can be clicking: the Dialogue box menu is
--- only made again when something else changed its mode.)
+-- Brings every control that depends on other settings or the game up to date after something changes.
 local function refresh()
     local controls = State.settingsControls
-    if controls == nil then return end -- (the page went with its window)
+    if controls == nil then return end
     for _, update in ipairs(controls.updates) do update() end
 end
 SettingsPage.refresh = refresh
 
--- A dialogue box coming and going locks and frees what can't change while one is up (the Dialogue box mode, and
--- reading the boxes: Reader.setReplaceLocked). That happens with every dialogue, so only those updates run, and only
--- while the Settings tab is shown; opening it runs them (SettingsPage.shown).
+-- Updates only the controls locked while a dialogue box is up, since that happens often, and only while the tab shows.
 local function refreshLocked()
     local controls = State.settingsControls
     if controls == nil then return end
@@ -118,8 +111,7 @@ function SettingsPage.lockChanged()
 end
 SettingsPage.shown = refreshLocked
 
--- An update kept for refresh (and for refreshLocked too if it follows the dialogue lock: locked), and run once now
--- to put its controls as things start.
+-- Registers a control's update function to rerun on changes, and runs it once now.
 local function track(update, locked)
     local controls = State.settingsControls
     controls.updates[#controls.updates + 1] = update
@@ -130,9 +122,7 @@ end
 local placeAfter, removeText = ViewLayout.placeAfter, ViewLayout.removeText
 local replace, relabel = ViewLayout.replace, ViewLayout.relabel
 
--- PrettyUI's slider takes its range when it's made and has no call to change it, but keeps it in its min and max,
--- which it reads as it's drawn: so they're set and it's drawn again. A font in one size gets a slider greyed out
--- (a slider needs some range).
+-- PrettyUI's slider has no way to change its range, so its limits are set directly and it is redrawn.
 local function setSizeRange(slider, family, value)
     local low, high = Fonts.sizeRange(family)
     slider.min, slider.max = low, math.max(high, low + 1)
@@ -141,9 +131,7 @@ local function setSizeRange(slider, family, value)
     slider:Refresh()
 end
 
--- Workaround: PrettyUI makes a category's header 20 high, shorter than the font menus (its combo box, 30)
--- it sits among; so its three pieces of artwork and its label are made 30 high, its settings start below that,
--- and the height the page lays out for it counts it (with a gap below an open one's settings).
+-- PrettyUI's category headers are shorter than the menus around them, so they are made taller here.
 local HEADER_HEIGHT, CONTENT_GAP, SECTION_BOTTOM = 30, 8, 12
 
 local function sizeSectionHeader(header)
@@ -151,8 +139,7 @@ local function sizeSectionHeader(header)
     header.left:SetSize(height, height)
     header.middle:SetPos(height, 0)
     header.middle:SetSize(-height * 2, height, 1.0)
-    -- Tiled (as PrettyUI has it, to repeat across), its picture repeated downwards too, so its bottom edge
-    -- stayed 20 down with a cut-off copy below it; so it is stretched instead.
+    -- A tiled picture also repeats downwards when made taller, so it is stretched instead.
     header.middle.isTiling = false
     header.right:SetPos(-height, 0, 1.0)
     header.right:SetSize(height, height)
@@ -165,7 +152,7 @@ local function sizeSectionHeader(header)
     header:_Resize()
 end
 
--- The accent colour's label: with each NPC's name in a colour of its own, it's only for headings and titles.
+-- The accent colour's label, which leaves out NPC names when they each have their own colour.
 local function accentLabel(npcColours)
     return npcColours and "Headings and book titles" or "NPC names, headings, and book titles"
 end
@@ -174,34 +161,28 @@ local function tooltip(text)
     return { text = text, maxWidth = TOOLTIP_WIDTH }
 end
 
--- Every "i" sits at its category's right edge, level with the first line of what it explains, so they line up
--- whatever the width; the controls they explain stop short of them (beside). owner: the category the control is
--- in.
-local INFO_SIZE, INFO_ROOM = 20, 28 -- (the "i", and it with its gap)
+-- Adds an information icon at the category's right edge so all the icons line up.
+local INFO_SIZE, INFO_ROOM = 20, 28 -- The icon's size, and the room it takes with its gap.
 local function info(owner, text)
     return owner:AddSpriteButton("INFO", nil, { inline = true, size = INFO_SIZE, offsetY = 1,
         x = -(owner._flowLayout.paddingRight + INFO_SIZE), xAnchor = 1.0, tooltip = tooltip(text) })
 end
--- Options for a control as wide as its category, less the room for an "i".
+-- Makes a control as wide as its category while leaving room for an information icon.
 local function beside(owner, options)
     local layout = owner._flowLayout
     options.width = -(layout.paddingLeft + layout.paddingRight + INFO_ROOM)
     options.widthAnchor = 1.0
     return options
 end
--- A checkbox (or group of them), its labels wrapped to the page's width (by PrettyUI, as it resizes) and cut
--- short past Flow.TITLE_LINES lines; with an explanation, an "i" beside it. Returns it and its "i".
+-- Adds one or more checkboxes with an optional information icon, and returns both.
 local function checkbox(owner, items, options, explanation)
     options.maxLines = Flow.TITLE_LINES
     if explanation ~= nil then beside(owner, options) end
     local control = owner:AddCheckboxButton(items, options)
     return control, explanation ~= nil and info(owner, explanation) or nil
 end
--- A group of checkboxes for boolean settings ({ { text, key }... }; what a change calls for: Reader.settingsChanged).
--- how (all optional): info, its "i"'s text, or infoNow, a function giving it as things are now; off, a function true
--- while they can't apply now: greyed out and shown unticked (the settings themselves kept); locked, one true while
--- they can't be changed: greyed out as they are.
--- Returns it and its "i".
+-- Adds checkboxes for on-off settings, greyed out whenever they can't apply or can't be changed right now.
+-- Returns the checkboxes and their information icon.
 local function settingCheckboxes(owner, settings, how)
     local items = {}
     for index, setting in ipairs(settings) do
@@ -225,20 +206,18 @@ end
 local function settingCheckbox(owner, text, key, how)
     return settingCheckboxes(owner, { { text, key } }, how)
 end
--- Text greyed out (greyWith(text)(true)) and back in the colour PrettyUI gave it (false).
+-- Returns a function that greys a text out or gives it back its own colour.
 local function greyWith(text)
     local ownColour = text.rgba
     return function(off) text.rgba = off and GREY or ownColour end
 end
--- An explanation with NEEDS_REPLACE added while the game's dialogue box isn't replaced.
+-- An explanation that adds a note when the setting needs the game's dialogue box to be replaced.
 local function unlessReplacing(text)
     return function() return text .. (Settings.replacing() and "" or NEEDS_REPLACE) end
 end
 local function notReplacing() return not Settings.replacing() end
 
--- Two fonts, each with its own size: the text's, and the names and headings' (by default the game's dialogue
--- box's: Noto Sans, and Cinzel). Each size slider goes from the smallest to the biggest size its font comes in,
--- and each menu lists every font's sizes.
+-- Adds a font menu with a size slider limited to the sizes that font comes in.
 local function fontPicker(owner, label, key, sizeKey, names)
     local family = names and Settings.nameFamily or Settings.family
     local note, slider
@@ -248,8 +227,7 @@ local function fontPicker(owner, label, key, sizeKey, names)
         selectedID = Settings.values[key],
         onChange = function(_, entryID, _, eventType)
             if not isSelected(eventType) or entryID == Settings.values[key] then return end
-            -- Its size kept to one the new font has, and the slider given the new font's range. (The font and its
-            -- size one change: saved and told together, by the size's Settings.set.)
+            -- Snap the size to one the new font has, saving the font and size as a single change.
             Settings.values[key] = entryID
             local current = Settings.values[sizeKey]
             Settings.set(sizeKey, Fonts.snapSize(family(), current, current, true))
@@ -259,14 +237,14 @@ local function fontPicker(owner, label, key, sizeKey, names)
     })
     note = owner:AddText(sizeNote(names))
     slider = owner:AddSlider({
-        min = 0, max = 1, step = 1, -- (its range set below, as a new font sets it)
-        -- Only sizes the font has: + and - go to the next one, a click or drag to the nearest.
+        min = 0, max = 1, step = 1, -- The real range is set below.
+        -- Only sizes the font comes in can be chosen.
         onChange = function(control, value)
             local size = Fonts.snapSize(family(), value, Settings.values[sizeKey], control.dragStart ~= nil)
             if size ~= value then control:SetValue(size, false) end
             if size == Settings.values[sizeKey] then return end
             Settings.set(sizeKey, size)
-            note.content = sizeNote(names) -- (only its number changes)
+            note.content = sizeNote(names)
         end,
     })
     setSizeRange(slider, family(), Settings.values[sizeKey])
@@ -295,18 +273,15 @@ local function buildText(owner)
     owner:AddTitle("Colours")
     local colours = {
         { key = "textColour", label = "Text" },
-        -- (With each NPC's name in a colour of its own, this colour is only for the headings and titles.)
         { key = "accentColour", labelNow = function() return accentLabel(Settings.values.npcNameColours) end },
         { key = "playerColour", label = "Your name" },
         { key = "messageColour", label = "Game message and narration titles" },
-        -- (These only while the game's box is replaced, as they colour what stands in for it: greyed out
-        -- otherwise, their "i" saying so.)
+        -- These colour what replaces the game's dialogue box, so they only apply while it is replaced.
         { key = "optionColour", label = "Options you can pick now", off = notReplacing,
             info = "The options in the dialogue you can click to pick, in the window where you pick them." },
         { key = "searchColour", label = "Search matches" },
         { key = "activeTextColour", label = "Current Dialogue text color", off = notReplacing,
             info = "The dialogue in progress, where it stands in for the game's dialogue box." },
-        -- (also greyed out while the game's picture is used instead: the checkbox after the list)
         { key = "activeBackground", label = "Dialogue box background",
             off = function() return notReplacing() or Settings.values.gameBackground end,
             info = "Behind the dialogue in progress, where it stands in for the game's dialogue box." },
@@ -321,8 +296,7 @@ local function buildText(owner)
                 Settings.set(entry.key, colour)
             end,
         })
-        -- Its label fills the rest of the row, up to the "i"s, wrapped by PrettyUI as the page resizes and cut
-        -- short past Flow.TITLE_LINES lines; greyed out when off.
+        -- The picker's label fills the rest of the row and is greyed out when the colour can't apply.
         local x = picker.root.x + picker.root.width + layout.columnGap
         local text = owner:AddText({ text = label, inline = true, x = x,
             width = -(x + layout.paddingRight + INFO_ROOM), widthAnchor = 1.0, maxLines = Flow.TITLE_LINES })
@@ -348,9 +322,7 @@ local function buildText(owner)
     })
 end
 
--- Not with the game's full-screen dialogue boxes, which show their own chat heads, nor with Native +, which shows
--- them in its box, nor with the boxes not read: greyed out and unticked meanwhile (the setting itself kept), and the
--- rest of the chat head settings with it (they only matter with the heads shown).
+-- Builds the chat head settings, which are greyed out whenever the plugin's chat heads can't be shown.
 local HEADS_OFF = "<br>Only available while chat heads are shown (Show chat heads during dialogue)."
 local function buildHeads(owner)
     local values = Settings.values
@@ -379,7 +351,6 @@ local function buildHeads(owner)
         { "Always show your chat head panel", "chatHeadsAlwaysPlayer" },
     }, { infoNow = function() return ALWAYS .. (headsOff() and HEADS_OFF or "") end, off = headsOff })
     State.settingsControls.headsAlways = always
-    -- (The panels follow it as it's dragged: each step is a setting change, ChatHeads.settingsChanged.)
     local transparencyText = function(value)
         return "Chat head panel transparency: " .. value .. "%"
             .. (value >= 100 and " (only the heads show, unless always shown)" or "")
@@ -393,7 +364,7 @@ local function buildHeads(owner)
         onChange = function(_, value)
             local wasFull = Settings.values.chatHeadTransparency >= 100
             Settings.set("chatHeadTransparency", value)
-            -- (the section laid out again only as the note at 100% comes or goes; otherwise only the number changes)
+            -- Only lay the section out again when the label's extra note comes or goes.
             if (value >= 100) ~= wasFull then
                 relabel(owner, transparency, transparencyText(value))
             else
@@ -412,8 +383,6 @@ local function buildHeads(owner)
 end
 
 local function buildInterfaces(owner)
-    -- (greyed out with the game's box not replaced, when there's no arrow, and with Native +, which shows the
-    -- game's own continue button instead; either way the dialogue in progress is drawn again, with or without it)
     settingCheckbox(owner, "Hide continue arrow", "hideContinueArrow", {
         infoNow = function()
             return "With the game's dialogue box replaced, the arrow beside the dialogue in progress when you can "
@@ -424,7 +393,6 @@ local function buildInterfaces(owner)
         off = function() return Settings.nativePlus() or not Settings.replacing() end,
     })
     owner:AddTitle("Windows")
-    -- (the windows made again on the next frame: Reader.settingsChanged)
     settingCheckboxes(owner, {
         { "Separate dialogue window", "separateDialogue" },
         { "Separate books window", "separateBooks" },
@@ -434,8 +402,7 @@ end
 
 local function buildCaptured(owner)
     local values = Settings.values
-    -- Reading the dialogue boxes is locked while one is up, as replacing them is (Reader.setReplaceLocked); what
-    -- relies on it is turned on or off with it (the windows, and this page's settings that need it).
+    -- Reading dialogue boxes can't be switched while one is open, because other features depend on it.
     settingCheckbox(owner, "Dialogue boxes", "readDialogueBoxes", {
         info = "What NPCs and your character say in the game's dialogue boxes, the options you're offered (and "
             .. "which one you picked), game messages and narration, saved as conversations on the Dialogue tab "
@@ -447,8 +414,7 @@ local function buildCaptured(owner)
     settingCheckbox(owner, "Books", "captureBooks", {
         info = "Books, scrolls, letters and notes you open in game: every page you turn to is saved on the Books tab.",
     })
-    -- Chatbox dialogue can't be read without the chat access permission: greyed out and unticked until it's granted
-    -- (the setting itself kept), its "i" saying how.
+    -- Chatbox dialogue needs the chat access permission, so it stays greyed out until that is granted.
     local CHATBOX = "NPCs talking in the chatbox instead of a dialogue box, and your character's scripted lines there."
     settingCheckbox(owner, "Chatbox dialogue", "captureChatbox", {
         infoNow = function()
@@ -469,10 +435,8 @@ local function buildCaptured(owner)
         info = "Reverses the order of the saved dialogue transcripts: the newest conversations (and lines) at the "
             .. "top instead of the bottom.",
     })
-    -- How many finished conversations are kept: 0 to 200 (as many as the history holds), typed in a text
-    -- field that takes only digits (the game's own input filter); past 200 it's pulled back to 200. Applied
-    -- only once the field is done with (Enter, or clicked away from), so a number half typed ("1" on the way
-    -- to "150") never deletes conversations; Escape puts the saved number back.
+    -- How many finished conversations to keep, applied only once the player finishes typing so that a half-typed
+    -- number never deletes conversations.
     local INPUT = ui.InputFieldActionResult
     owner:AddText("Old conversations to keep")
     owner:AddTextField({
@@ -483,17 +447,17 @@ local function buildCaptured(owner)
             local number = tonumber(text)
             if number ~= nil and number > Settings.KEEP_MAX then
                 number = Settings.KEEP_MAX
-                field:SetText(tostring(number)) -- (SetText doesn't call onChange)
+                field:SetText(tostring(number))
             end
             if reason == INPUT.SUBMIT_ON_ESCAPE or (number == nil and reason ~= INPUT.CONTENT_CHANGE) then
-                field:SetText(tostring(Settings.values.conversationsKept)) -- (left empty, or Escape)
+                field:SetText(tostring(Settings.values.conversationsKept))
                 return
             end
             if reason ~= INPUT.SUBMIT and reason ~= INPUT.SUBMIT_ON_FOCUS_LOSS then return end
             if number == Settings.values.conversationsKept then return end
             local wasSingle = DialogueTab.singleConversation()
             Settings.set("conversationsKept", number)
-            -- (filling the tab or not)
+            -- Redraw the tab if it switches between showing one conversation and several.
             if DialogueTab.singleConversation() ~= wasSingle then State.renderSoon("dialogue") end
         end,
     })
@@ -510,13 +474,13 @@ local function buildCaptured(owner)
         confirm("Clear books", "Delete all saved books for this character?", function()
             History.clearBooks()
             State.selectedBook = nil
-            BooksTab.forgetPlaces() -- (a book read again opens at its top)
+            BooksTab.forgetPlaces()
             State.renderSoon("books")
         end)
     end, { inline = true, columnGap = 8 })
 end
 
--- What stands in for the game's dialogue box: the menu's entries, and the index of the one in use now.
+-- The dialogue box menu's entries, and which one is in use now.
 local function modeEntries()
     local entries, current = {}, nil
     for index, entry in ipairs(Settings.DIALOGUE_MODES) do
@@ -528,10 +492,7 @@ end
 
 local function buildBehaviour(owner)
     owner:AddTitle("Dialogue box")
-    -- What stands in for the game's dialogue box. Only the game's own with its full-screen dialogue boxes (they
-    -- can't be laid under ours) or the boxes not read: showing "Game's own" and greyed out meanwhile (the
-    -- choice itself kept, for when it can again). Also locked while a dialogue box is up
-    -- (Reader.setReplaceLocked).
+    -- Creates the menu choosing what replaces the game's dialogue box.
     local function makeMenu()
         local entries, current = modeEntries()
         return owner:AddComboBox(beside(owner, {
@@ -553,8 +514,7 @@ local function buildBehaviour(owner)
         .. "the game's box, with the chat heads in it.<br>Number keys and the space bar still "
         .. "work.<br>Cannot be changed while a dialogue box is open.")
     track(function()
-        -- A closed combo box doesn't redraw its text after a selection made by code, so one showing another mode
-        -- than the one in use (the boxes no longer read, or read again) is made again.
+        -- A closed menu doesn't show a selection made by code, so it is made again when the mode changes.
         local _, current = modeEntries()
         if menu:GetSelectedID() ~= current then menu = replace(owner, menu, makeMenu) end
         menu:SetDisabled(State.dialogueMenuDisabled())
@@ -562,17 +522,15 @@ local function buildBehaviour(owner)
     settingCheckbox(owner, "Always show dialogue box", "activeWindowAlways", {
         info = "Keeps the dialogue box window up with no dialogue going on, so you can move and resize it. Only with "
             .. "\"Custom dialogue box\" and \"Native +\".",
-        -- (no render: the window follows it each frame, ActiveWindow.tickActive)
         off = function() return not Settings.activeWindowOn() end,
     })
-    -- (greyed out with the game's own box, where Quest Helper draws its highlights itself)
     local _, questHelperInfo = settingCheckbox(owner, "Show Quest Helper highlights", "showQuestHelper", {
         infoNow = unlessReplacing("The option Quest Helper highlights for your quest, highlighted on the options you "
             .. "pick from in place of the game's box, in Quest Helper's colour.<br>Requires the Quest Helper plugin, "
             .. "with its dialogue highlighting on."),
         off = notReplacing,
     })
-    -- Why the menu is greyed out, below these, while it is (added there, and taken off once it isn't).
+    -- A note explaining why the menu is greyed out, shown only while it is.
     local note
     track(function()
         local values = Settings.values
@@ -591,15 +549,14 @@ local function buildBehaviour(owner)
     if Dev.reader then Dev.reader.settings(owner) end
 end
 
-local keptScroll = nil -- where the page was scrolled to, kept while the windows are made again
+local keptScroll = nil -- Where the page was scrolled to, kept while the windows are made again.
 
--- The Settings page built on page (always a tab in the reader: it has no search), back where it was scrolled to if the
--- windows were made again. Its scroll state is State.flows.settings.
+-- Builds the Settings page and scrolls it back to where it was if the windows were made again.
 function SettingsPage.build(page)
     local scroll = { page = page }
     State.flows.settings = scroll
     State.settingsControls = { updates = {}, lockUpdates = {} }
-    -- Each category's settings in its header, made once: opening and closing it shows and hides them.
+    -- Each category's settings are made once and shown or hidden as it opens and closes.
     for _, category in ipairs({
         { "text", "Text", buildText },
         { "heads", "Chat heads", buildHeads },
@@ -616,10 +573,8 @@ function SettingsPage.build(page)
         sizeSectionHeader(header)
         category[3](header)
     end
-    -- Every setting back to how it starts, after asking (as clearing the history does), and the remembered chat
-    -- icon forgotten, saved and in this session (History only has one once the character is loaded); saved dialogue
-    -- and books kept. The windows and the chat head panels are made again from them, on the next frame (not inside
-    -- this click).
+    -- Restores every setting to its default after asking, keeping saved dialogue and books.
+    -- The windows are rebuilt on the next frame rather than inside this click.
     page:AddSimpleButton("Restore default settings", function()
         confirm("Restore default settings", "Put every setting back to its default? Saved dialogue and books are kept.",
             function()
@@ -636,7 +591,7 @@ function SettingsPage.build(page)
     keptScroll = nil
 end
 
--- The page gone: where it was scrolled to kept for the next.
+-- Remembers where the page was scrolled to once it is gone.
 function SettingsPage.forget()
     local scroll = State.flows.settings
     if scroll ~= nil then keptScroll = scroll.page._scroll.scrollY end

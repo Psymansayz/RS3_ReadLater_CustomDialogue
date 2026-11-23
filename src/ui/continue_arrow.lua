@@ -1,6 +1,6 @@
--- The continue arrow: the game's own (its full-screen dialogue box's) beside the dialogue waiting to be continued
--- in one of our windows, where the game's continue button is laid under it (PassThrough.placeContinueButton). Half
--- see-through and drawn behind the text, which takes the panel's whole width.
+-- The continue arrow shown beside dialogue that is waiting to be continued in one of our windows. It uses the
+-- game's own arrow sprite, sits over the game's real continue button so clicks reach it, and is drawn half
+-- see-through behind the text so the text can use the panel's full width.
 
 local Dev = require("src/dev")
 local History = require("src/data/history")
@@ -11,13 +11,12 @@ local State = require("src/ui/reader_state")
 
 local ContinueArrow = {}
 
--- Its size and place: LINES lines of text tall at the most (and as wide: the game's sprite is square), GAP in from
--- the box's edge, SPACE clear of the panel's top and bottom, at ALPHA of full opacity.
+-- The arrow's largest size in lines of text, its gaps from the panel's edges, and its opacity.
 local LINES, GAP, SPACE, ALPHA = 3, 10, 8, 0.5
 local SMALLEST = 8
 
-local spriteID = nil -- (looked up on first use: false if the game doesn't know it)
-local logged = nil -- (dev: the last sprite and size logged)
+local spriteID = nil -- The game's arrow sprite, looked up on first use.
+local logged = nil -- The last sprite and size written to the dev log.
 
 local function largest(lineHeight)
     return math.floor(lineHeight * LINES)
@@ -33,35 +32,28 @@ local function sprite()
     return spriteID
 end
 
--- Whether a conversation's panel on flow gets the arrow (the panel shown expanded, its dialogue going on): while
--- the game shows a box to continue, with its box replaced, there. inBox: the panel is the current dialogue's own
--- window, which has the arrow unless Native + shows the game's own continue button there (native_plus.lua).
+-- Whether a conversation's panel should show the arrow, which is when the game is waiting to continue that dialogue.
 function ContinueArrow.wanted(flow, conversation, inBox)
     return sprite() and Settings.replacing() and not Settings.values.hideContinueArrow
         and not (inBox and Settings.nativePlus()) and OptionButtons.continueShowing()
         and flow == select(2, State.liveTarget()) and (inBox or conversation == History.currentConversation())
 end
 
--- The arrow made on flow (before the panel's text, so it's drawn behind it), to be placed (ContinueArrow.place) once
--- the panel's height is known. Clicks go through it to the game's continue button laid under it. Like the panel's
--- icons, it's cut off where the page scrolls out of view.
+-- Creates the arrow before the panel's text so it is drawn behind it, to be placed once the panel's size is known.
 function ContinueArrow.add(flow, x, y)
     local arrow = flow:Sprite(sprite(), x, y, 0)
     arrow.alpha = ALPHA
     return arrow
 end
 
--- The arrow placed in a panel from top, height high on flow: its right side GAP in from edge, as tall as LINES lines
--- of text or the panel leaves with SPACE above and below; at the panel's bottom (its top with "newest at the top"),
--- or centred down it. It keeps to the page's right edge (Flow:KeepRight), so it moves with it as the window is
--- resized, before the page is laid out again.
+-- Sizes the arrow to fit its panel and pins it to the panel's right edge so it follows the window as it is resized.
 function ContinueArrow.place(flow, arrow, top, height, edge, lineHeight, centred)
     local size = math.max(SMALLEST, math.min(largest(lineHeight), height - SPACE * 2))
     local y = Settings.values.newestOnTop and top + SPACE or top + height - SPACE - size
     if centred then y = math.floor(top + (height - size) / 2) end
     arrow:SetSize(size, size)
     flow:KeepRight(arrow, edge - GAP - size, y)
-    if Dev.log and logged ~= spriteID .. "x" .. size then -- TEMPORARY (ARROWSPRITE): the sprite found, its size
+    if Dev.log and logged ~= spriteID .. "x" .. size then -- TEMPORARY (ARROWSPRITE): logs the sprite and its size.
         logged = spriteID .. "x" .. size
         Dev.log(("ARROWSPRITE|BUTTON_ARROW_DIALOGUE_NEXT=%s|size %dx%d|alpha %s"):format(
             tostring(spriteID), size, size, tostring(arrow.alpha)))

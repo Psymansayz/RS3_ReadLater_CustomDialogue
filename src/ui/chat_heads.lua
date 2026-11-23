@@ -1,10 +1,10 @@
--- Chat head panels: two small floating panels (PrettyUI.Panel: a thin frame, moved with Alt held down,
--- resized by its edges, with a small X of ours), the NPC's and yours, each shown only while that side is
--- talking. Each copies the dialogue box's own chat heads (Capture.heads): the same
--- heads (a box can show several, side by side), their animations as they change, and the box's
--- camera distance.
--- The heads are drawn by src/ui/head_view.lua. Capture reads the heads into plain numbers as it reads the box, and on
--- the next frame the panels are built and updated from those.
+-- Chat head panels: two small floating panels, one for the NPC and one for the player, each shown while that side is
+-- talking. Each copies the chat heads from the dialogue box, including their animations and camera distance, and a
+-- box can show several heads side by side. The panels are thin PrettyUI frames that move with Alt held down, resize
+-- by their edges and have a small close button of ours.
+--
+-- Capture reads the heads into plain values as it reads the box, and on the next frame the panels are built and
+-- updated from them. The heads themselves are drawn by src/ui/head_view.lua.
 
 local BoxState = require("src/game/box_state")
 local Cutscene = require("src/game/cutscene")
@@ -15,51 +15,44 @@ local WindowStyle = require("src/ui/window_style")
 
 local ChatHeads = {}
 
-ChatHeads.onClosed = nil -- function(kind): a panel closed with its X
+ChatHeads.onClosed = nil -- called with the panel's kind when the player closes it
 
--- title: what the panel is, in messages; label: written in the panel while it holds no heads; setting: where it
--- was left (Settings.headRect); always: the setting that shows it even when nobody is talking.
+-- Each panel's name, its placeholder text, the setting that remembers its place and the setting that keeps it shown.
 local KINDS = {
     npc = { title = "NPC chat head", label = "NPC Chathead", setting = "npcHeadWindow", always = "chatHeadsAlwaysNpc" },
     player = { title = "Your chat head", label = "Your Chathead", setting = "playerHeadWindow",
         always = "chatHeadsAlwaysPlayer" },
 }
 local PLAYER_HEAD = ui.ModelType.PLAYER_HEAD
--- PrettyUI's panel border (4 wide); the smallest a panel is made: its border round MIN_CONTENT of heads.
+-- PrettyUI's panel border, and the smallest size a panel can be.
 local PANEL_BORDER = 4
 local PANEL_MIN = PANEL_BORDER * 2 + WindowStyle.MIN_CONTENT
--- The X: its size, and how far it is from the panel's top and right edges (inside the border).
+-- The close button's size and its distance from the panel's top right corner.
 local CLOSE_SIZE, CLOSE_INSET = 14, 4
--- The empty panel's text: what it is, and how to move it (PrettyUI's panels move with Alt held down).
+-- The empty panel's hint on how to move it.
 local LABEL_HINT = "<br>Alt + drag to move"
 local LABEL_COLOUR = 0xFFFFFFFF
 
 local PrettyUI = nil
--- kind -> { window, label, parent, slots = { slot... }, shown, visible, dismissed, talking, transparency, keepFrame,
--- invisible, layoutCount, layoutWidth, layoutHeight }. A slot is one head (HeadView.newSlot). window is the PrettyUI
--- panel; label, its text while it holds no heads.
+-- Each kind's panel, with its window, placeholder text, head slots and the state last applied to it.
 local panels = {}
 
 
--- A panel shows while it's wanted (panel.shown: its side talking, or kept up with nobody talking), but during a
--- cutscene only while its side is talking in a dialogue box (the heads it copies): kept up with nobody talking
--- ("always show"), it's hidden till the cutscene ends, and back after. panel.visible: what's applied.
+-- Shows or hides a panel to match whether it is wanted, hiding panels whose side isn't talking during a cutscene.
 local function refreshVisible(panel)
-    -- (a cutscene playing: a panel stays only while its side talks in a dialogue box)
     local visible = panel.shown and not (Cutscene.playing and not panel.talking)
     if visible == panel.visible then return end
     panel.visible = visible
     if visible then panel.window:Show() else panel.window:Hide() end
 end
 
--- Hidden when that side stops talking; shown again when it starts.
+-- Records whether a panel is wanted, then applies it.
 local function setShown(panel, shown)
     panel.shown = shown
     refreshVisible(panel)
 end
 
--- PrettyUI's panels have no close button: a small X in the top right corner, inside the border, closes the
--- panel (Panel:Close, so its onClose runs). Hidden with the frame while the panel is fully transparent.
+-- PrettyUI's panels have no close button, so this adds a small one in the top right corner.
 local function addClose(window)
     local button = PrettyUI.NewComponent(ui.Sprite, window.root)
     button:SetPos(-CLOSE_SIZE - CLOSE_INSET, CLOSE_INSET, 1.0)
@@ -75,7 +68,7 @@ local function addClose(window)
     window.closeButton = button
 end
 
--- The panel's name and how to move it, centred in it, over its contents (in the panel's root, inside the border).
+-- The panel's name and a hint on moving it, centred over its contents.
 local function addLabel(window, text)
     local label = PrettyUI.NewComponent(ui.Text, window.root)
     label:SetPos(PANEL_BORDER, PANEL_BORDER)
@@ -91,17 +84,13 @@ local function addLabel(window, text)
     return label
 end
 
--- The text shows while the panel holds no heads, unless the panel is invisible (only the heads show then,
--- and it can't be moved anyway).
+-- Shows the placeholder text only while the panel is empty and not fully transparent.
 local function refreshLabel(panel)
     local hidden = #panel.slots > 0 or panel.invisible
     if panel.label.hidden ~= hidden then panel.label.hidden = hidden end
 end
 
--- The panels' own transparency (Settings.chatHeadTransparency, 0 to 100, as 0 to 1; not the game's setting).
--- Fully transparent, a panel is invisible but for its heads, unless it's always shown: then its frame, X and
--- text stay, so it can still be found and moved. Applied when a panel is made and when the settings change
--- (ChatHeads.settingsChanged: every step of the slider is one), only if it or "always show" changed.
+-- Applies the panels' own transparency setting, keeping the frame visible on always-shown panels so they can be found.
 local function applyTransparency(panel)
     local transparency = Settings.values.chatHeadTransparency / 100
     local keepFrame = Settings.values[KINDS[panel.kind].always]
@@ -111,13 +100,13 @@ local function applyTransparency(panel)
     refreshLabel(panel)
 end
 
-local watchPlace -- (below)
+local watchPlace -- defined below
 
 local function create(kind)
-    -- Always the game area (no key): never above the game's own interfaces.
+    -- The panels always go in the game area, never above the game's own interfaces.
     local parent = WindowStyle.parentLayer()
     local info = KINDS[kind]
-    -- Where it was left, or beside the reader (Settings.headRect).
+    -- Use where it was left last time, or a spot beside the reader.
     local x, y, width, height = Settings.headRect(info.setting, parent.width, parent.height)
     local panel = { kind = kind, shown = true, visible = true, parent = parent, slots = {} }
     local ok, err = pcall(function()
@@ -127,7 +116,7 @@ local function create(kind)
             minWidth = PANEL_MIN, minHeight = PANEL_MIN,
             resizable = true,
             scrollable = false,
-            -- Closed: hidden until this side stops talking and starts again (and no longer always shown).
+            -- A closed panel stays hidden until this side starts talking again.
             onClose = function()
                 panel.dismissed, panel.shown, panel.visible = true, false, false
                 if ChatHeads.onClosed then ChatHeads.onClosed(kind) end
@@ -141,26 +130,25 @@ local function create(kind)
         return nil
     end
     WindowStyle.attachPlainPanel(panel.window)
-    -- Clicks always go through it to the game (the dialogue's buttons under it among them); its X and
-    -- resize edges still take them.
+    -- Clicks pass through to the game, while the close button and resize edges still take them.
     WindowStyle.setClickThrough(panel.window)
     applyTransparency(panel)
     watchPlace(panel)
     return panel
 end
 
--- (from the sizes PrettyUI keeps in Lua: the content itself takes its size a moment after a resize)
+-- The panel's content size, read from PrettyUI's own numbers because the content lags behind a resize.
 local function contentSize(panel)
     local window = panel.window
     return window.contentWidth, window.height - PANEL_BORDER * 2
 end
 
--- Makes the panel hold `count` heads, side by side across its content.
+-- Gives the panel the right number of head slots, side by side across its content.
 local function layoutModels(panel, count)
     local slots = panel.slots
     while #slots < count do slots[#slots + 1] = HeadView.newSlot(PrettyUI, panel.window.content) end
     while #slots > count do
-        slots[#slots].group:Destroy() -- (the group's Destroy takes its model)
+        slots[#slots].group:Destroy() -- destroying the group also destroys its model
         slots[#slots] = nil
     end
     refreshLabel(panel)
@@ -173,15 +161,14 @@ local function layoutModels(panel, count)
     end
 end
 
-local followScreen -- (below)
+local followScreen -- defined below
 
--- Applies the heads to the panel's models, turned by the panel's place on screen (followScreen).
+-- Shows the given heads in the panel and turns them to suit its place on screen.
 local function mirror(panel, heads)
     local kind = panel.kind
     layoutModels(panel, #heads)
     for index, values in ipairs(heads) do
         local slot = panel.slots[index]
-        -- Its camera, for this kind of head in this panel.
         if HeadView.show(slot, values, kind) and Dev.log then
             Dev.log(("chat heads: camera for %s %s: the game's view distance %s, ours %d"):format(
                 values.modelType == PLAYER_HEAD and "player" or "NPC",
@@ -191,21 +178,20 @@ local function mirror(panel, heads)
     followScreen(panel)
 end
 
--- How far a panel's heads turn when they follow its place on screen, towards the screen's middle:
--- its middle at the screen's middle faces the screen; further left turns them more to the right,
--- further right more to the left; higher up they look down, lower down up. FOLLOW_RATE times their
--- yaw at the screen's edges, but looking down only DOWN_SHARE of that (it soon looks too much).
--- In steps of a hundredth, so the cameras move only when it changes.
+-- How strongly a panel's heads turn towards the middle of the screen, with looking down toned down.
 local FOLLOW_RATE = 1.25
 local DOWN_SHARE = 0.7
 
+-- How far from the middle of the screen a panel is, as a turn amount.
 local function towards(start, size, whole)
     local half = whole / 2
     return math.max(-1, math.min(1, (start + size / 2 - half) / math.max(1, half))) * FOLLOW_RATE
 end
 
+-- Rounds a turn to a hundredth so the cameras move only when it really changes.
 local function stepped(t) return math.floor(t * 100 + 0.5) / 100 end
 
+-- How far a panel's heads should turn and tilt for where it is on screen.
 local function screenTurn(panel)
     local root, screen = panel.window.root, panel.parent
     local tilt = -towards(root.y, root.height, screen.height)
@@ -213,7 +199,7 @@ local function screenTurn(panel)
     return stepped(towards(root.x, root.width, screen.width)), stepped(tilt)
 end
 
--- Turns a panel's heads by where it is (or back to their panel's way when not following).
+-- Turns a panel's heads to suit its place on screen, or straight ahead when that setting is off.
 followScreen = function(panel)
     local turn, tilt
     if Settings.values.chatHeadsFollow then turn, tilt = screenTurn(panel) end
@@ -225,25 +211,23 @@ followScreen = function(panel)
     end
 end
 
-local current = {} -- kind -> the heads last applied (applied again as the panel is resized)
+local current = {} -- the heads last shown in each kind's panel
 
--- A panel moved or resized: its place saved, its heads fitted to a new size and turned by the new place.
+-- Saves a panel's new place and refits or turns its heads after it is moved or resized.
 local function placeChanged(panel)
     local kind = panel.kind
-    if panels[kind] ~= panel then return end -- (one being destroyed: ChatHeads.destroy has let go of it)
+    if panels[kind] ~= panel then return end -- the panel is being destroyed
     Settings.trackWindow(KINDS[kind].setting, panel.window.root)
     local heads = current[kind]
     local width, height = contentSize(panel)
     if heads ~= nil and (width ~= panel.layoutWidth or height ~= panel.layoutHeight) then
-        mirror(panel, heads) -- (turns them too)
+        mirror(panel, heads)
     else
         followScreen(panel)
     end
 end
 
--- PrettyUI tells a panel's drag bounds of every move (RememberPosition: each drag step, and each resize step through
--- Panel:SetSize) and of the game window's size moving it (onResize): the panel's place is followed then, not
--- read every frame.
+-- Hooks into PrettyUI's drag and resize callbacks so a panel's place is followed without checking every frame.
 watchPlace = function(panel)
     local bounds = panel.window.dockBounds
     local remember, onResize = bounds.RememberPosition, bounds.onResize
@@ -261,11 +245,9 @@ function ChatHeads.init(prettyui)
     PrettyUI = prettyui
 end
 
-local pending = nil  -- kind -> { values... } or false, from the last read that changed them, for the next frame
+local pending = nil  -- the heads waiting to be applied on the next frame
 
--- Called when the heads (Capture.heads: per kind, a list of plain values) or whether dialogue shows changed,
--- for the next frame. dialogueShowing: some dialogue box is up (the dialogue goes on, maybe without this side's
--- heads). Turned off with no panel made, there's nothing to do.
+-- Stores new heads, and whether any dialogue box is up, to be applied on the next frame.
 local lastHeads, lastShowing = {}, false
 function ChatHeads.update(heads, dialogueShowing)
     lastHeads, lastShowing = heads, dialogueShowing
@@ -276,46 +258,42 @@ function ChatHeads.update(heads, dialogueShowing)
     end
     pending = { dialogueShowing = dialogueShowing }
     for kind in pairs(KINDS) do
-        pending[kind] = enabled and heads[kind] or false -- (capture makes a list only with a head in it)
+        pending[kind] = enabled and heads[kind] or false
     end
 end
 
--- The settings changed (main's syncModules): each panel's transparency, and the heads applied again (the panels
--- turned on or off with a box up).
+-- Applies changed settings to the panels and reapplies the heads.
 function ChatHeads.settingsChanged()
     for _, panel in pairs(panels) do
         applyTransparency(panel)
-        followScreen(panel) -- ("turn the heads by their place on screen" turned on or off)
+        followScreen(panel)
     end
     ChatHeads.update(lastHeads, lastShowing)
 end
 
--- Empties a panel kept up with nobody talking.
+-- Empties a panel that stays up while nobody is talking.
 local function clearHeads(panel)
     layoutModels(panel, 0)
     current[panel.kind] = nil
 end
 
--- The kind's panel, made if there isn't one yet; nil if it can't be made.
+-- The kind's panel, made if needed, or nil if it can't be made.
 local function panelFor(kind)
     panels[kind] = panels[kind] or create(kind)
     return panels[kind]
 end
 
-local followedCutscene = false -- (Cutscene.playing as the panels were last shown or hidden for it)
+local followedCutscene = false -- whether a cutscene was playing when the panels were last updated for it
 
--- Called every frame: opens, shows, hides and updates the panels from the last tick's reading (only when there is
--- one, or once the box has gone for BoxState.HIDE_DELAY: nothing is read from the game otherwise). The box's going
--- is followed by the frame (BoxState.recentlyUp), so the heads go as soon as the box does. A cutscene starting or
--- ending keeps each panel down to the heads talking in a dialogue box, or brings it back (refreshVisible).
+-- Runs every frame to open, show, hide and update the panels from the latest reading.
+-- It also clears the heads soon after the dialogue box goes and hides panels during cutscenes.
 function ChatHeads.tick()
     if Cutscene.playing ~= followedCutscene then
         followedCutscene = Cutscene.playing
         for _, panel in pairs(panels) do refreshVisible(panel) end
     end
     local boxGone = not BoxState.recentlyUp()
-    -- The dialogue box gone a moment: nobody talking from now (no read tells it once the box is gone).
-    -- Each kind's current heads are cleared when it applies, so this fires once.
+    -- Once the box has been gone a moment nobody is talking, and no read will say so.
     if boxGone and pending == nil and next(current) ~= nil then
         pending = { dialogueShowing = false, npc = false, player = false }
     end
@@ -328,8 +306,7 @@ function ChatHeads.tick()
             local heads = now[kind]
             local panel = panels[kind]
             if not heads and always then
-                -- Nobody talking, but kept up (to arrange): the last heads stay until the box has been gone a
-                -- moment, or go at once if the dialogue carries on in a box without this side's heads.
+                -- The panel is kept up while nobody talks, so its last heads stay until the dialogue moves on.
                 panel = panelFor(kind)
                 if panel ~= nil then
                     if current[kind] ~= nil and (now.dialogueShowing or boxGone) then
@@ -340,23 +317,21 @@ function ChatHeads.tick()
                 end
             elseif not heads then
                 current[kind] = nil
-                -- (only once: nobody talking on every tick after that leaves an empty, hidden panel alone)
+                -- Only act once, so an empty hidden panel is left alone on later ticks.
                 local inUse = panel ~= nil
                     and (panel.shown or panel.talking or panel.dismissed or (panel.layoutCount or 0) > 0)
                 if inUse then
                     panel.dismissed, panel.talking = false, false
                     setShown(panel, false)
-                    -- Emptied, so the last heads aren't there when it's next shown with nobody talking
-                    -- ("always show" turned on): a fresh start.
+                    -- Empty it so old heads don't reappear if it is later shown with nobody talking.
                     clearHeads(panel)
                 end
             else
                 panel = panelFor(kind)
-                -- A panel that couldn't be made keeps no heads, so it's tried again only when the heads next change
-                -- (not on every frame, through the box check above).
+                -- A panel that couldn't be made is retried only when the heads next change.
                 current[kind] = panel ~= nil and heads or nil
                 if panel ~= nil then
-                    -- Closed with its X: back when this side next starts talking.
+                    -- A panel closed with its button comes back when this side next starts talking.
                     if not panel.talking then panel.dismissed = false end
                     panel.talking = true
                     setShown(panel, panel.shown or not panel.dismissed)
@@ -367,7 +342,7 @@ function ChatHeads.tick()
     end
 end
 
--- The panels made again (in the layer WindowStyle.parentLayer gives now), with the heads they had.
+-- Remakes the panels in the current parent layer, keeping the heads they had.
 function ChatHeads.rebuild()
     local heads = current
     ChatHeads.destroy()
@@ -375,9 +350,9 @@ function ChatHeads.rebuild()
     for kind in pairs(KINDS) do pending[kind] = heads[kind] or false end
 end
 
--- Logout or shutdown. The panel's Destroy takes its models and its X with it.
+-- Destroys the panels on logout or shutdown.
 function ChatHeads.destroy()
-    -- Forgotten first, so a Destroy that fails can't leave a dead panel in use.
+    -- Forget the panels first so a failed Destroy can't leave a dead panel in use.
     local old = panels
     pending, current, panels = nil, {}, {}
     for _, panel in pairs(old) do WindowStyle.destroy(panel.window) end

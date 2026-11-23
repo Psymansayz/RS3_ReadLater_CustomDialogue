@@ -1,7 +1,7 @@
--- Documents: books, scrolls and the like, read from the game's windows once per server tick (Documents.poll).
--- BOOK_BIG has a known layout. Every other document window is read generically: all visible
--- labels, minus the frame title and buttons, split into pages by x and sorted into lines by y.
--- The frame title of these windows sits in dynamic child 0.14 (seen on BOOK_BIG and MESSAGESCROLL).
+-- Reads books, scrolls, letters and other documents from the game's windows once per server tick. A few windows have
+-- a known layout and are read part by part. Every other document window is read generically by collecting its
+-- visible labels, leaving out the title and buttons, splitting them into left and right pages and sorting them into
+-- lines from top to bottom.
 
 local Dev = require("src/dev")
 local DocumentArrows = require("src/data/document_arrows")
@@ -13,12 +13,9 @@ local TextClean = require("src/data/text_clean")
 local Documents = {}
 
 Documents.enabled = true
--- Set by main.lua: function(title, pageNumber, paragraphs, more, source): more = the book goes on past this view (its
--- next page arrow showing), nil if that can't be told; source = what it was opened from ("obj:<id>", "loc:<id>"),
--- nil if not known.
+-- Called with each newly read page of a book.
 Documents.onBookPage = nil
--- Set by main.lua: function(oldTitle, newTitle, source): the book saved under a stand-in title (oldTitle: the item's
--- name, as documentTitle gives it) while its window's own title wasn't there yet, moved under that title.
+-- Called when a book saved under a stand-in title turns out to have a title of its own.
 Documents.onRetitle = nil
 local PLACEHOLDERS = InterfaceText.PLACEHOLDERS
 local partID, get, visibleLabel, findLabel = InterfaceText.partID, InterfaceText.get, InterfaceText.visibleLabel,
@@ -26,21 +23,18 @@ local partID, get, visibleLabel, findLabel = InterfaceText.partID, InterfaceText
 local plainOf, labelText, isLoaded = InterfaceText.plainOf, InterfaceText.labelText, InterfaceText.isLoaded
 local scanParts, dynamicChildren = InterfaceText.scanParts, InterfaceText.dynamicChildren
 
-local ticks = 0 -- server ticks (Documents.poll calls)
+local ticks = 0 -- Server ticks counted so far.
 
 local ENTRY_INTERFACE, ENTRY_OBJ, ENTRY_LOC = MiniMenuEntryType.INTERFACE, MiniMenuEntryType.OBJ,
     MiniMenuEntryType.LOC
 
--- What the player last acted on (an item read from the inventory or the floor, a bookcase searched...),
--- for a document it opens to be named after it: { name, source, at = ticks then }, nil after an action
--- on nothing named. A document opening more than SUBJECT_TICKS server ticks (about 10 s) after it
--- wasn't opened by it. (Counted in ticks: the game's Lua has no os library, so no clock.)
+-- What the player last acted on, such as an item or a bookcase, so a document it opens can be named after it.
+-- Time is counted in server ticks because the game's Lua has no clock.
 local lastSubject = nil
 local SUBJECT_TICKS = 17
-local lastActionAt = -SUBJECT_TICKS - 1 -- (ticks then: the player's last action, named or not)
+local lastActionAt = -SUBJECT_TICKS - 1 -- The tick of the player's last action.
 
--- Its name, and which thing it is ("obj:<id>" for an item, "loc:<id>" for a thing in the world, nil
--- if not known): two different items can share a name ("Notes"), and their documents are kept apart.
+-- Returns the name of what the player acted on and which thing it was, so items sharing a name stay apart.
 local function subjectOf(entry, entryType)
     local name, source = nil, nil
     local function from(kind, read)
@@ -51,9 +45,9 @@ local function subjectOf(entry, entryType)
             if config.id ~= nil then source = kind .. ":" .. tostring(config.id) end
         end)
     end
-    from("obj", function() return entry.componentData.objConfig end) -- an item in an interface (the inventory)
-    from("obj", function() return entry.objData.config end)           -- on the floor
-    from("loc", function() return entry.locData.config end)           -- in the world
+    from("obj", function() return entry.componentData.objConfig end) -- An item in an interface.
+    from("obj", function() return entry.objData.config end)           -- An item on the floor.
+    from("loc", function() return entry.locData.config end)           -- A thing in the world.
     local namedEntry = entryType == ENTRY_INTERFACE or entryType == ENTRY_OBJ or entryType == ENTRY_LOC
     if (name == nil or name == "") and namedEntry then
         pcall(function() name = TextClean.plain(entry.subjectText) end)
@@ -63,8 +57,7 @@ local function subjectOf(entry, entryType)
     return name, source
 end
 
--- The player did something in the game other than continue a dialogue (main.lua, as Capture.onMiniMenuEntrySelected
--- tells): what they acted on remembered, for a document it opens.
+-- Remembers what the player just acted on, in case it opens a document.
 function Documents.acted(entry)
     local name, source = subjectOf(entry, entry.actionEntryType)
     lastSubject = name and { name = name, source = source, at = ticks } or nil
@@ -72,23 +65,18 @@ function Documents.acted(entry)
 end
 
 local KNOWN_DOCUMENTS = {
-    -- (by its parts' names, their static ids found once: titleID, pageNumberIDs, firstLine to lastLine (its
-    -- lines are the parts in between), nextPageIDs. RIGHT_ARROW: its next page arrow, bottom right: shown
-    -- while there are more pages, not on the last ones. Seen in its layout at pages 1-2, 3-4 and 5-6 of two
-    -- books.)
+    -- The big book layout, described by the names of its parts.
     { name = "BOOK_BIG", parts = { title = "MAINMODAL_WINDOW_BORDER",
         pageNumbers = { "PAGENUM_RIGHT", "PAGENUM_LEFT" }, firstLine = "LINE2A", lastLine = "LINE1F",
         nextPage = "RIGHT_ARROW" } },
-    -- (the same, its title in a label of its own; seen in game with Behemoth Notes)
+    -- The same layout with its title in a label of its own.
     { name = "RAND_BOOK", parts = { title = "BOOK_TITLE", pageNumbers = { "PAGENUM_RIGHT", "PAGENUM_LEFT" },
         firstLine = "LINE1A", lastLine = "LINE1V", nextPage = "RIGHT_ARROW" } },
-    -- (pages without numbers, flipped with its next and back buttons: numbered as they're first seen, countPages.
-    -- Each sheet is one page, its right side first, rightFirst: its heading, then the left side's text about it;
-    -- seen in game)
+    -- A dossier whose pages have no numbers, so they are numbered as they're first seen.
     { name = "FT3_DOSSIER", countPages = true, rightFirst = true },
 }
 
--- A known document's parts' static ids, from their names; all of them known, or it's read generically.
+-- Looks up a known document's part ids by name, leaving it to be read generically if any are missing.
 local function resolveDocument(spec)
     local parts = spec.parts
     if parts == nil then return end
@@ -102,8 +90,7 @@ local function resolveDocument(spec)
     spec.pageNumberIDs = pageNumberIDs
 end
 
--- The other document windows (src/data/document_windows.lua) are read generically. A generic read only counts once
--- it holds MIN_DOCUMENT_CHARS of text, so menus that merely share a word with books are ignored.
+-- A generic read needs this much text to count, so menus that merely share a word with books are ignored.
 local MIN_DOCUMENT_CHARS = 40
 local MAX_DOCUMENT_SCAN_ID = 200
 local MAX_DOCUMENT_GAP = 60
@@ -115,18 +102,9 @@ local BUTTON_TEXT = {
 }
 local SHORT_TITLE_LENGTH = 40
 
-local documents = nil -- specs being watched, built on the first poll
+local documents = nil -- The document windows being watched, built on the first poll.
 
--- The document window open now, nil while none is (the game shows one at a time). Forgotten when it closes:
---   spec;
---   subject: what it was opened from, { name, source }, or false if not known; every page it shows goes under it;
---   signature: of the last view reported, so a book left open isn't reported again every tick;
---   counted: a document whose pages have no numbers but are flipped through (spec.countPages) has each page
---     numbered in the order it's first seen, a page seen again keeping its number (it opens at its first page, so
---     the numbers follow the book): { count, [page text] = number };
---   savedTitle, ownTitle: the title its pages were last saved under, and whether that was its window's own;
---   parts: the static ids its window has, looked up once (readGenericDocument), not on every tick it stays open;
---   empty: its last read found nothing (Documents.poll looks for another window then).
+-- The document window that is open now, with what it was opened from and what has been read from it so far.
 local open = nil
 
 local function countedPage(entries)
@@ -145,8 +123,7 @@ local function countedPage(entries)
     return counted[key]
 end
 
--- The known documents and the listed ones, by the ids the game gives their names now (a name it no longer knows
--- left out).
+-- Builds the list of document windows to watch, using the ids the game currently gives their names.
 local function buildDocuments()
     documents = GameIDs.withInterfaces(KNOWN_DOCUMENTS)
     for _, spec in ipairs(documents) do resolveDocument(spec) end
@@ -154,7 +131,7 @@ local function buildDocuments()
     for index, name in ipairs(DocumentWindows) do listed[index] = { name = name } end
     for _, spec in ipairs(GameIDs.withInterfaces(listed)) do documents[#documents + 1] = spec end
     table.sort(documents, function(a, b) return a.interfaceID < b.interfaceID end)
-    -- Their next page arrows, where known (src/data/document_arrows.lua), as static ids.
+    -- Adds the next page arrows where they are known.
     for _, spec in ipairs(documents) do
         local arrows = DocumentArrows[spec.name]
         if arrows ~= nil then
@@ -172,10 +149,7 @@ function Documents.names()
     return names
 end
 
--- Joins wrapped lines into paragraphs. Blank lines end a paragraph; "-- Heading --" lines
--- (possibly wrapped over several lines) become their own heading paragraph. Each line is
--- { text, markup } (labelLines): a "\n" in it, a line break the game made, is kept, and markup (the game's
--- colours) is joined alongside, kept on the paragraph if any of its lines had colour.
+-- Joins wrapped lines into paragraphs, treating blank lines as breaks and "-- Heading --" lines as headings.
 local function paragraphs(lines)
     local result = {}
     local current, currentMarkup, coloured = nil, nil, false
@@ -208,7 +182,7 @@ local function paragraphs(lines)
             if current == nil then
                 current, currentMarkup = line, markup
             elseif current:match("%a%-$") and not current:match("%-%-$") then
-                current, currentMarkup = current .. line, currentMarkup .. markup -- word hyphenated across lines
+                current, currentMarkup = current .. line, currentMarkup .. markup -- A word hyphenated across lines.
             else
                 current, currentMarkup = current .. " " .. line, currentMarkup .. " " .. markup
             end
@@ -219,8 +193,7 @@ local function paragraphs(lines)
     return result
 end
 
--- A label's text as lines for paragraphs: the game's line breaks (<br>) kept as "\n" within a line, a blank
--- line (<br><br>) ending a paragraph; each line { text, markup } (markup: the game's colours, nil without).
+-- Splits a label's text into lines for paragraphs, keeping the game's line breaks and colours.
 local function labelLines(raw)
     local result = {}
     local texts, markups, coloured = {}, {}, false
@@ -246,15 +219,12 @@ local function labelLines(raw)
     return result
 end
 
--- Workaround: a document window shows its labels' own names as their text until it's filled ("Book Title",
--- "line15" in RAND_BOOK, "lj63" in LETTER_LJ, seen in game), and stays loaded with them; such text means
--- it's still loading (or holds no book).
+-- Document windows show their labels' own names until they're filled, so such text means nothing is loaded yet.
 local function isDocumentPlaceholder(text)
     return text == "Book Title" or text:match("^%l+%d+$") ~= nil
 end
 
--- More pages after these: one of its next page arrows (spec.nextPageIDs: a known document's own, or from
--- src/data/document_arrows.lua) showing, or nil if none is known for it (can't be told).
+-- Whether the document shows a next page arrow, or nil if its arrows aren't known.
 local function moreShown(spec)
     local arrows = spec.nextPageIDs
     if arrows == nil then return nil end
@@ -264,7 +234,7 @@ local function moreShown(spec)
     return false
 end
 
--- Known layout. Returns title, lines { text, x, y }, numbers { number, x }, more (moreShown); nil while loading.
+-- Reads a document with a known layout, returning its title, lines, page numbers and whether more pages follow.
 local function readKnownDocument(spec)
     local title = labelText(spec.interfaceID, spec.titleID)
     if title == nil or isDocumentPlaceholder(title) then return nil end
@@ -292,8 +262,7 @@ local function readKnownDocument(spec)
     return title, lines, numbers, moreShown(spec)
 end
 
--- Unknown layout. Same results as readKnownDocument (`more` from its known arrows: moreShown), or nil while
--- loading or too short to be a document.
+-- Reads any other document window by collecting its visible labels, or returns nil if it isn't ready or too short.
 local function readGenericDocument(spec)
     local title = nil
     local lines, numbers = {}, {}
@@ -302,8 +271,7 @@ local function readGenericDocument(spec)
         local raw, x, y = visibleLabel(component)
         if raw == nil then return true end
         local text = plainOf(raw)
-        -- Workaround: an "X" label in a document window is its close button, not the placeholder a dialogue
-        -- box shows; so it is skipped, not taken as "still loading".
+        -- An "X" here is the close button rather than a loading placeholder, so it is just skipped.
         if text == "X" then return true end
         if PLACEHOLDERS[text] or isDocumentPlaceholder(text) then return false end
         if isTitle then
@@ -337,17 +305,14 @@ local function readGenericDocument(spec)
     return title, lines, numbers, moreShown(spec)
 end
 
--- A generic title ("Scroll") would merge every scroll into one, so a document with one (or none) is
--- named after the item it was opened from (subject), if that's known and not generic itself; failing
--- that, a single-page one is named after its first line as well. One with neither a title nor a subject
--- isn't a document (an interface that only shares a word with books, opened by nothing read): nil.
--- Returns the title, and whether it's the window's own (not generic).
+-- Chooses a document's title, using the item it came from or its first line when the window's title is generic.
+-- Returns the title and whether it is the window's own.
 local function documentTitle(title, lines, hasNumbers, subject)
     if title == nil and subject == nil then return nil end
     local generic = title == nil or GENERIC_TITLES[title]
     if generic and subject ~= nil and not GENERIC_TITLES[subject] then return subject, false end
     if title ~= nil and (not generic or hasNumbers) then return title, not generic end
-    local first, firstY = nil, math.huge -- the top line with text
+    local first, firstY = nil, math.huge -- The top line with text.
     for _, line in ipairs(lines) do
         if line.text ~= "" and line.y < firstY then first, firstY = line.text, line.y end
     end
@@ -358,9 +323,8 @@ local function documentTitle(title, lines, hasNumbers, subject)
     return (title or "Untitled") .. ": " .. first
 end
 
--- Splits lines into one or two pages by x (left and right page of an open book), each sorted by y,
--- and reports every page with text. Skips views already reported, before the title and paragraphs
--- are worked out (the subject is left out of the comparison: it stays the same while the document is open).
+-- Splits a document's lines into left and right pages and reports each page with text.
+-- Views that were already reported are skipped early, so a book left open costs little.
 local function emitDocument(spec, title, lines, numbers, subject, more, source)
     if #lines == 0 then return end
     table.sort(numbers, function(a, b) return a.x < b.x end)
@@ -379,7 +343,7 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
     end
     if twoPages and spec.rightFirst then columns[1], columns[2] = columns[2], columns[1] end
 
-    -- Compared by the raw text first (colours and breaks too), so a book left open isn't parsed again every tick.
+    -- The raw text is compared first so a book left open isn't parsed again every tick.
     local signatureParts = { tostring(title) }
     for index, column in ipairs(columns) do
         table.sort(column, function(a, b) return a.y < b.y end)
@@ -388,7 +352,7 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
         local number = numbers[index] and numbers[index].number or nil
         signatureParts[#signatureParts + 1] = tostring(number) .. ":" .. table.concat(texts, "\n")
     end
-    -- The next page arrow too: it can show a tick after the text, and the book then isn't complete.
+    -- The next page arrow can appear a tick after the text, so it is part of the comparison too.
     signatureParts[#signatureParts + 1] = tostring(more)
     local signature = table.concat(signatureParts, "\n\n")
     if signature == open.signature then return end
@@ -406,9 +370,7 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
     local ownTitle
     title, ownTitle = documentTitle(title, lines, #numbers > 0, subject)
     if title == nil then return end
-    -- Workaround: a generic window's own title can show a tick after its text (seen in the saved books: the first
-    -- pages of Captain Dulcin's Journal and the Construction guide saved again under the item's name). So the book
-    -- saved under the item's name meanwhile is moved under the window's title once that shows.
+    -- A window's own title can appear a tick after its text, so a book saved under the item's name is then moved.
     if open.savedTitle ~= nil and open.savedTitle ~= title and not open.ownTitle and ownTitle then
         if Dev.log then -- TEMPORARY (DOCTITLE): confirms in game the window's title coming after its text
             Dev.log("DOCTITLE|" .. spec.name .. ": '" .. open.savedTitle .. "' moved under its own title '" .. title
@@ -416,12 +378,10 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
         end
         if Documents.onRetitle then Documents.onRetitle(open.savedTitle, title, source) end
     end
-    -- Two sides with no page numbers are one sheet (seen in game: the clockwork book, and each sheet of the Fairy
-    -- dossier), so one page: left side, then right (or right first: spec.rightFirst). As two unnumbered pages, the
-    -- right would replace the left (both page 0).
+    -- Two sides without page numbers are one sheet, so they are saved as a single page.
     if #pageTexts == 2 and #numbers == 0 then
         local both = pageTexts[1]
-        both[#both + 1] = { text = "" } -- (a paragraph break between the sides)
+        both[#both + 1] = { text = "" } -- A paragraph break between the sides.
         for _, entry in ipairs(pageTexts[2]) do both[#both + 1] = entry end
         pageTexts = { both }
     end
@@ -440,25 +400,20 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
     end
 end
 
--- A document window just opened, named after what the player last acted on if that was recent.
+-- Starts tracking a document window that just opened, naming it after what the player recently acted on.
 local function opened(spec)
     local recent = lastSubject ~= nil and ticks - lastSubject.at <= SUBJECT_TICKS
     local subject = recent and { name = lastSubject.name, source = lastSubject.source } or false
     if Dev.log then
         Dev.log("document " .. spec.name .. " opened from: "
             .. (subject and (subject.name .. " (" .. tostring(subject.source) .. ")") or "false"))
-        if Dev.capture then Dev.capture.documentParts(spec) end -- (its parts' names, to find its arrow)
+        if Dev.capture then Dev.capture.documentParts(spec) end -- Lists its parts to help find its arrow.
     end
     return { spec = spec, subject = subject, fresh = true }
 end
 
--- Every server tick: the open document window read, a page reported (Documents.onBookPage) when it shows one not
--- reported yet. While none is open, the windows are checked for one that opened (there's no event for that).
--- Workaround: some document windows stay loaded after use, showing only their placeholders (isDocumentPlaceholder),
--- so the one found open may hold nothing while another opens. A document opens after something the player does (and
--- a click outside one closes it), so while the open window shows nothing, the others are checked again for
--- SUBJECT_TICKS after each action, from the one after it in turn (so two such windows don't keep handing over to
--- each other, never reaching a third).
+-- Finds a loaded document window other than the open one, searching onward from it so every window gets a turn.
+-- Some document windows stay loaded but empty after use, so an empty open window doesn't stop the search.
 local function otherOpen()
     local count, start = #documents, 0
     if open ~= nil then
@@ -473,6 +428,7 @@ local function otherOpen()
     return nil
 end
 
+-- Runs every server tick to read the open document window and report any page not seen yet.
 function Documents.poll()
     ticks = ticks + 1
     if not Documents.enabled then return end
@@ -483,8 +439,7 @@ function Documents.poll()
         if spec ~= nil then open = opened(spec) end
         if open == nil then return end
     end
-    -- A document window still shows the page it was left on when it opens, until the game fills it a tick later
-    -- (seen with FT3_DOSSIER: its last sheet, then its first with no click between), so its first view is skipped.
+    -- A document window briefly shows the page it was left on before the game fills it, so its first view is skipped.
     if open.fresh then
         open.fresh = false
         return
@@ -499,6 +454,6 @@ function Documents.poll()
     end
 end
 
-Documents.paragraphs = paragraphs -- (for the offline tests)
+Documents.paragraphs = paragraphs -- Exposed for the offline tests.
 
 return Documents

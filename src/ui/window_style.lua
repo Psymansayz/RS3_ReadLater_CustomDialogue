@@ -1,63 +1,39 @@
--- How the plugin's PrettyUI windows behave, shared: the reader and the current dialogue's window (Windows),
--- the separate Dialogue and Books windows (NIS panels, attachPanel) and the chat head panels (plain
--- PrettyUI panels, attachPlainPanel):
---   * in the game area, under the game's own interfaces (its dialogue box takes its own clicks), but
---     for the one the dialogue is picked in (WindowStyle.onTop), in the top plugin layer above them;
---   * background opacity follows the game's interface transparency setting (PrettyUI's own), except
---     while a window is kept opaque (WindowStyle.setOpaque), and for plain panels, which have their own
---     (WindowStyle.setPanelTransparency);
---   * a plain panel optionally click-through, all but its contents and controls, and more transparent, up
---     to invisible (the chat head panels);
---   * the reader and the current dialogue's window made the same way (newWindow), and every window's place and size
---     followed as PrettyUI lays it out (follow).
--- PrettyUI 1.4.0 does the rest itself: the game's "lock interface" setting, showing and hiding, and raising
--- the title drag area and resize handles with the window. NIS panels also keep their own places, docking
--- and whether they're enabled (by id), and have a ribbon button each.
--- The plugin is written against PrettyUI 1.4.0, so its windows' parts (root, titleDrag, resize, _scroll,
--- a NIS panel's surface and header...) are used as they are, without guards. Every Window attached here
--- is titled and resizable.
+-- The behaviour shared by all of the plugin's PrettyUI windows: the reader, the current dialogue's window, the
+-- separate Dialogue and Books panels, and the chat head panels. It decides which layer each window sits in, how its
+-- background follows or overrides the game's transparency setting, and how a chat head panel can become see-through
+-- or let clicks through. It also makes the reader-style windows and tells callers when a window moves or resizes.
+-- PrettyUI 1.4.0 handles the rest, such as the interface lock and showing and hiding windows. The plugin is written
+-- against that version, so it uses PrettyUI's internal window parts directly.
 
 local Settings = require("src/data/settings")
 
 local WindowStyle = {}
 
-local windows = setmetatable({}, { __mode = "k" }) -- window -> { opaque, closeHidden, ghost... }
+local windows = setmetatable({}, { __mode = "k" }) -- The extra state kept for each attached window.
 
--- PrettyUI's window frame, in one place for every module that lays things out by it: the title bar's height,
--- the side and bottom borders' thickness, a bottom corner's size, and the title bar's pieces: its left end, the
--- pieces beside each end, its right end (which holds the close button's frame), and the stretch it puts before
--- the left end flipped on a window without an X.
+-- The sizes of PrettyUI's window frame and title bar pieces, kept here for every module that lays things out by them.
 WindowStyle.TITLE_BAR, WindowStyle.BORDER, WindowStyle.CORNER = 32, 8, 16
 WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER, WindowStyle.TITLE_RIGHT = 28, 64, 64
 WindowStyle.TITLE_CLOSED_INNER = 100
 
--- The smallest a window can be made: its frame: its two corners across, its title bar and bottom border down,
--- and at least MIN_CONTENT of contents. (Left out, PrettyUI would use 220 by 140.)
--- Workaround: the game's dialogue box laid under a window shrunk to none (or nearly) would be too small,
--- and the game keeps making it again; so the contents never go below MIN_CONTENT.
+-- The smallest a window can be made, which keeps some content room because the game keeps rebuilding a dialogue box
+-- squeezed into almost nothing.
 WindowStyle.MIN_CONTENT = 30
 WindowStyle.MIN_WIDTH = WindowStyle.CORNER * 2
 WindowStyle.MIN_HEIGHT = WindowStyle.TITLE_BAR + WindowStyle.BORDER + WindowStyle.MIN_CONTENT
 
--- A PrettyUI window's border sprites leave a 2-unit transparent strip outside the visible border on every side but a
--- title bar's top, so PrettyUI (1.4.0) lets a titled window go that far past its parent's edges, to sit flush against
--- them. A titled window's place kept on the screen allows the same (Settings.fitToScreen); PrettyUI keeps these
--- values to itself (window.lua's TITLED_EDGE_OFFSETS).
+-- How far a titled window may go past the screen's edges, since its border sprites have a transparent strip outside.
 WindowStyle.TITLED_EDGES = { left = 2, top = 0, right = 2, bottom = 2 }
 
--- function(key) -> true for the window kept above the game's interfaces (main.lua: the one the dialogue
--- is picked in while the game's box is replaced, the box laid under it), by the key it's made with. (None while the
--- game uses its full-screen dialogue boxes, which aren't replaced: every window then sits below them.)
+-- Set by main.lua to say whether the window with a given key should sit above the game's interfaces.
 WindowStyle.onTop = nil
 
--- Whether the window made with this key goes in the top plugin layer (parentLayer).
+-- Whether the window with this key goes in the top plugin layer.
 function WindowStyle.onTopLayer(key)
     return key ~= nil and WindowStyle.onTop ~= nil and WindowStyle.onTop(key)
 end
 
--- The layer a window is made in: the top plugin layer, above the game's own interfaces (the chatbox and
--- its dialogue included), for the window kept on top (WindowStyle.onTop, by key); else the game area, below them
--- (also the fallback).
+-- The layer a window is made in, which is above the game's interfaces for the window kept on top and below otherwise.
 function WindowStyle.parentLayer(key)
     if WindowStyle.onTopLayer(key) then
         local layer = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP)
@@ -66,15 +42,11 @@ function WindowStyle.parentLayer(key)
     return ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
 end
 
--- Plain panels (PrettyUI.Panel: the chat head panels): a thin frame, moved with Alt held down and resized
--- by its edges (all PrettyUI's own). Its background's transparency is its own (setPanelTransparency), not
--- the game's setting. Fully transparent, it's invisible (unless asked to keep its frame): its frame and its
--- close button (panel.closeButton, if it has one) hidden, so only its contents show, and kept from moving and
--- resizing, as there's nothing to take hold of: locked, whatever the game's lock setting, until it's visible
--- again.
+-- The frame parts of a plain panel, which are hidden when the panel is fully transparent.
 local PLAIN_FRAME = { "background", "top", "bottom", "left", "right", "topLeft", "topRight", "bottomLeft",
     "bottomRight" }
 
+-- Hides or shows a plain panel's frame and locks it while hidden, since there is nothing left to take hold of.
 local function applyPlainGhost(panel, state, on)
     if state.ghost == on then return end
     state.ghost = on
@@ -84,17 +56,13 @@ local function applyPlainGhost(panel, state, on)
         panel:SetRespectInterfaceLock(false)
         panel:_SetLocked(true)
     else
-        panel:_SetLocked(false) -- (if the game's lock setting can't be read, it isn't called back with it)
+        panel:_SetLocked(false) -- Unlocks first in case PrettyUI never reports the game's lock setting.
         panel:SetRespectInterfaceLock(true)
     end
 end
 
--- PrettyUI lays a window's overlays out (Window:_SyncOverlays, NisPanel:_SyncOverlays) whenever it's shown or
--- resized, at the end of a move, and when the game window's size moves it: fn() runs then (while it shows), so
--- what follows a window's place and size runs at those moments rather than reading them every frame.
--- PrettyUI also lays a window out as it's destroyed (stopping any drag), after the plugin has let go of it: so fn
--- must return at once for a window that's no longer the current one (an error there stops the Destroy, and the
--- window's components are never deleted).
+-- Runs fn whenever PrettyUI lays a visible window out, so its place and size needn't be read every frame.
+-- PrettyUI also does this while destroying a window, so fn must return at once for a window no longer in use.
 function WindowStyle.onLaidOut(window, fn)
     local sync = window._SyncOverlays
     window._SyncOverlays = function(self, hidden, ...)
@@ -103,11 +71,7 @@ function WindowStyle.onLaidOut(window, fn)
     end
 end
 
--- What follows a window's place and size as PrettyUI lays it out (onLaidOut). Options: isCurrent() says whether the
--- window is still the one in use (nothing is done for one being destroyed or replaced); save is the setting its place
--- is kept in (Settings.trackWindow), if any; laidOut() runs on every layout; resized(widthChanged, heightChanged) runs
--- when its size differs from the last one seen (the first layout counts as new). Returns the layout function, for a
--- caller that lays its new window out once itself.
+-- Saves a window's place and calls back when it is laid out or resized, returning the function that does so.
 function WindowStyle.follow(window, options)
     local lastWidth, lastHeight = nil, nil
     local function laidOut()
@@ -118,8 +82,7 @@ function WindowStyle.follow(window, options)
         local width, height = root.width, root.height
         if width == lastWidth and height == lastHeight then return end
         local widthChanged, heightChanged = width ~= lastWidth, height ~= lastHeight
-        -- The new size is noted before resized runs: refreshing a page's scroll lays the window's overlays out again
-        -- (PrettyUI's SetScrollPosition), which comes back here, and must find the size already handled.
+        -- The size is noted first because the resize handler can cause another layout that comes back here.
         lastWidth, lastHeight = width, height
         options.resized(widthChanged, heightChanged)
     end
@@ -127,10 +90,7 @@ function WindowStyle.follow(window, options)
     return laidOut
 end
 
--- A titled, resizable PrettyUI window (the reader, the current dialogue's window), made in the layer for key
--- (parentLayer) at rect(parentWidth, parentHeight) kept on the screen, with the shared behaviour attached. options
--- are added to PrettyUI's (title, onClose...) and can replace the smallest size. Returns nil while there's no layer
--- to make it in. Making it is a boundary: the caller makes it through State.openWhenPossible, which catches errors.
+-- Makes a titled, resizable window on screen in the right layer, or returns nil while that layer doesn't exist yet.
 function WindowStyle.newWindow(prettyui, key, rect, options)
     local parent = WindowStyle.parentLayer(key)
     if parent == nil then return nil end
@@ -150,7 +110,7 @@ function WindowStyle.newWindow(prettyui, key, rect, options)
     return window
 end
 
--- Fully opaque whatever the game's transparency setting (on), or following it again (off).
+-- Makes a window fully opaque, or lets it follow the game's transparency setting again.
 function WindowStyle.setOpaque(window, on)
     local state = windows[window]
     if state.opaque == on then return end
@@ -162,44 +122,39 @@ function WindowStyle.setOpaque(window, on)
     end
 end
 
--- An attached plain panel's transparency, from 0 (opaque) to 1: its background's, whatever the game's
--- transparency setting. At 1 the panel is invisible, all but its contents, unless keepFrame (its frame and
--- close button then stay, with no background). Returns whether it's invisible.
+-- Sets a plain panel's own transparency, hiding everything but its contents when fully transparent, and returns
+-- whether it is now invisible.
 function WindowStyle.setPanelTransparency(panel, amount, keepFrame)
     local state = windows[panel]
     if state.transparency ~= amount then
         state.transparency = amount
         panel.backgroundAlpha = 1 - amount
-        panel:_SetBackgroundTransparency(0) -- (PrettyUI sets its background's alpha from backgroundAlpha)
+        panel:_SetBackgroundTransparency(0) -- Makes PrettyUI apply the new backgroundAlpha.
     end
     local invisible = amount >= 1 and not keepFrame
     applyPlainGhost(panel, state, invisible)
     return invisible
 end
 
--- A newly created window (made with useNativeTransparency) takes on the shared behaviour.
+-- Starts keeping the shared state for a newly made window.
 function WindowStyle.attach(window)
     windows[window] = { opaque = false, closeHidden = false }
 end
 
--- A newly created NIS panel likewise (it follows the game's transparency itself: the separate Dialogue and
--- Books windows). PrettyUI sets its frame's parts again whenever it lays the panel out (resized, the interface
--- locked or unlocked, the game's transparency changed), so what's asked here (the X hidden, kept opaque) is
--- applied again after each of those, by wrapping those methods on the panel. Turned off, PrettyUI lays the panel
--- out again itself.
+-- Starts keeping the shared state for a newly made NIS panel. PrettyUI resets a panel's frame whenever it lays it
+-- out, so the panel's methods are wrapped to apply the hidden close button and opacity again afterwards.
 function WindowStyle.attachPanel(panel)
     local state = { nis = true, opaque = false, closeHidden = false, transparency = 1 - panel.transparencyScale }
     windows[panel] = state
-    -- (only PrettyUI's _SyncChrome touches the close button, so only it is followed)
     local syncChrome = panel._SyncChrome
     panel._SyncChrome = function(self, ...)
         syncChrome(self, ...)
-        if self.root ~= nil and state.closeHidden then -- (root nil: destroyed)
+        if self.root ~= nil and state.closeHidden then -- A destroyed panel has no root.
             self.closeButton.hidden = true
             self.closeButton.enabled = false
         end
     end
-    -- Kept opaque (setOpaque): the game's transparency remembered, but not used meanwhile.
+    -- The game's transparency is remembered while the panel is kept opaque.
     local setTransparency = panel._SetBackgroundTransparency
     panel._SetBackgroundTransparency = function(self, transparency)
         state.transparency = transparency
@@ -207,17 +162,15 @@ function WindowStyle.attachPanel(panel)
     end
 end
 
--- A newly created plain panel likewise, but for the game's transparency setting: a plain panel doesn't follow
--- it (PrettyUI's default for panels); its own transparency decides (setPanelTransparency).
+-- Starts keeping the shared state for a newly made plain panel, which uses its own transparency.
 function WindowStyle.attachPlainPanel(panel)
-    windows[panel] = { plain = true, opaque = false, ghost = false } -- (transparency: set first)
+    windows[panel] = { plain = true, opaque = false, ghost = false }
 end
 
 local TITLE_LEFT_WIDTH, TITLE_INNER_WIDTH = WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER
 local TITLE_RIGHT_WIDTH, TITLE_CLOSED_INNER = WindowStyle.TITLE_RIGHT, WindowStyle.TITLE_CLOSED_INNER
 
--- The title bar's right end with the close button's frame (closeHidden false), or without it, the left end
--- flipped as PrettyUI builds a window without a close button.
+-- Swaps the title bar's right end between the close button's frame and the plain end PrettyUI uses without one.
 local function setTitleEnd(window, state, closeHidden)
     local right, beside = window.titleRight, window.titleCentreRight
     local height = right.height
@@ -241,32 +194,29 @@ local function setTitleEnd(window, state, closeHidden)
     end
 end
 
--- The close button and its frame hidden (on) or shown again. A window made without one (the current dialogue's)
--- or already destroyed (detached) is left alone.
+-- Hides or shows a window's close button and its frame.
 function WindowStyle.setCloseHidden(window, on)
     local state = windows[window]
     if state == nil or window.closeButton == nil or state.closeHidden == on then return end
     state.closeHidden = on
-    -- (a NIS panel's X sits in its header, shown only while the interface is unlocked: no frame to swap)
-    if state.nis then return window:_SyncChrome() end -- (PrettyUI sets it again, and then what's asked here)
+    -- A NIS panel's close button has no frame to swap, so its wrapped layout hides it.
+    if state.nis then return window:_SyncChrome() end
     window.closeButton.hidden = on
     setTitleEnd(window, state, on)
 end
 
--- Before the window is destroyed: forgotten.
+-- Forgets a window that is about to be destroyed.
 function WindowStyle.detach(window)
     windows[window] = nil
 end
 
--- A window forgotten, then destroyed (its Destroy takes everything inside it).
+-- Forgets a window and destroys it along with everything inside it.
 function WindowStyle.destroy(window)
     windows[window] = nil
     window:Destroy()
 end
 
--- A plain panel's own parts letting clicks through to the game: its background, its contents' area and its scroll
--- area (a switch of its own). Its frame lets clicks through already; its controls (resize edges, close button) and
--- whatever is in it keep their own.
+-- The parts of a plain panel that let clicks through to the game, leaving its controls and contents clickable.
 local PLAIN_CLICK_THROUGH = { "root", "background", "container" }
 
 function WindowStyle.setClickThrough(panel)
@@ -274,7 +224,7 @@ function WindowStyle.setClickThrough(panel)
     for _, name in ipairs(PLAIN_CLICK_THROUGH) do panel.dock[name].clickthrough = true end
 end
 
--- A sprite of ours showing hover while the mouse is over it.
+-- Shows a sprite's hover image while the mouse is over it.
 function WindowStyle.hoverSprite(sprite, normal, hover)
     sprite:Subscribe(ui.Hook.ONMOUSEOVER, "read_later_hover", function() sprite.spriteID = hover end)
     sprite:Subscribe(ui.Hook.ONMOUSELEAVE, "read_later_hover", function() sprite.spriteID = normal end)

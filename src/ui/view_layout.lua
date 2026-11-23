@@ -1,13 +1,12 @@
--- Changes to what a PrettyUI page (or a Settings category) lays out, after it's made: a control moved, made again
--- or taken off, and a text's words changed. owner: the page or category the control was added to.
+-- Helpers that change a PrettyUI page or settings category after it has been built, such as moving, replacing or
+-- removing a control and changing a text's words. Each takes the page or category the control belongs to.
 
 local ViewLayout = {}
 
--- PrettyUI adds a control only at the end of the flow it's in, so a control added later is moved to follow
--- `after` in its list of what it lays out, and the flow is laid out again.
+-- PrettyUI only adds controls at the end of a page, so this moves the control just added to follow another one.
 function ViewLayout.placeAfter(owner, after)
     local entries = owner._managedFlowEntries
-    local entry = table.remove(entries) -- (the one just added)
+    local entry = table.remove(entries)
     for index, other in ipairs(entries) do
         if other.component == after then
             table.insert(entries, index + 1, entry)
@@ -17,8 +16,7 @@ function ViewLayout.placeAfter(owner, after)
     owner:RefreshLayout()
 end
 
--- A text taken off the page. PrettyUI takes only its own controls out of its flow as they're destroyed, not a text
--- (a game component), so its entry goes first and the flow is laid out again.
+-- PrettyUI doesn't forget a text when it is destroyed, so this removes it from the page's layout first.
 function ViewLayout.removeText(owner, text)
     local entries = owner._managedFlowEntries
     for index = #entries, 1, -1 do
@@ -28,15 +26,15 @@ function ViewLayout.removeText(owner, text)
     owner:RefreshLayout()
 end
 
--- A control made again (by make) where the old one was, the old one destroyed.
+-- Replaces a control with a new one made in the same place.
 function ViewLayout.replace(owner, old, make)
     local new = make()
     ViewLayout.placeAfter(owner, old)
-    old:Destroy() -- (taken out of the flow, which is laid out again)
+    old:Destroy()
     return new
 end
 
--- A text's words changed in place: PrettyUI re-wraps it and moves what's below to fit.
+-- Changes a text's words and lays the page out again to fit them.
 function ViewLayout.relabel(owner, text, words)
     if text.content == words then return end
     text.content = words

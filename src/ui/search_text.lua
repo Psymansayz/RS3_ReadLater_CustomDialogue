@@ -1,5 +1,5 @@
--- Searching the reader's pages: text as it's matched, matches shown in the search colour, and each entry's
--- searchable text kept while searches go on.
+-- Text matching for the reader's search. It turns text into the form searches compare against, colours the
+-- matches in the search colour, and keeps each entry's searchable text cached while the player is searching.
 
 local History = require("src/data/history")
 local Settings = require("src/data/settings")
@@ -8,17 +8,14 @@ local Later = require("src/later")
 
 local SearchText = {}
 
--- Text as it's matched (plain, lower case).
+-- Turns text into the plain lower-case form that searches compare against.
 function SearchText.plain(text)
     return TextClean.plain(text):lower()
 end
 
--- Search matches in text ready to show (escaped, or the game's markup) in the search colour, ignoring
--- case. Tags are stepped over (<lt> and <gt> are a character each); the game's colour a match cuts
--- through is left out of the match and put back after it. query: lower case, as SearchText.plain makes it.
+-- Colours every match of the query in the search colour while leaving the game's markup intact.
 function SearchText.highlight(text, query)
     if query == nil or query == "" then return text end
-    -- (no tags, and the query not in it: nothing to do)
     if not text:find("<", 1, true) and not text:lower():find(query, 1, true) then return text end
     local shown, starts, ends = {}, {}, {}
     local i = 1
@@ -40,14 +37,14 @@ function SearchText.highlight(text, query)
     local plain = table.concat(shown)
     local colour = ("<col=%06x>"):format(Settings.values.searchColour >> 8)
     local out, copied, from = {}, 0, 1
-    local current = nil -- the colour the text is in where the last match ended (carried forward, match by match)
+    local current = nil -- The text's own colour where the last match ended.
     while true do
         local first, last = plain:find(query, from, true)
         if first == nil then break end
         local a, b = starts[first], ends[last]
         out[#out + 1] = text:sub(copied + 1, a - 1)
         out[#out + 1] = colour .. text:sub(a, b):gsub("</?[cC][oO][lL]=?%x*>", "") .. "</col>"
-        -- The colour the text was in where the match ends, back on.
+        -- Restore the text's own colour after the match.
         for closing, hex in text:sub(copied + 1, b):gmatch("<(/?)[cC][oO][lL]=?(%x*)>") do
             current = closing == "" and hex or nil
         end
@@ -59,15 +56,12 @@ function SearchText.highlight(text, query)
     return table.concat(out)
 end
 
--- Each conversation's or book's searchable text, lower-cased once rather than on every render of every search:
--- entry -> { revision, text }, its parts joined by line breaks (a search can't match across two). Made on its first
--- search, made again when the entry changes (History.revision), and all dropped after SEARCH_CACHE_IDLE seconds
--- without a search (Later), so it takes no memory while nobody searches.
+-- Each entry's lower-cased searchable text, cached between searches and cleared once searching stops.
 local SEARCH_CACHE_IDLE = 300
 local searchCache = setmetatable({}, { __mode = "k" })
 local function dropSearchCache() searchCache = setmetatable({}, { __mode = "k" }) end
 
--- Whether the entry's searchable text holds query (lower case). parts(entry): a list of its texts.
+-- Whether an entry's text contains the query, where parts lists the entry's pieces of text.
 function SearchText.entryMatches(entry, query, parts)
     local revision = History.revision(entry)
     local cached = searchCache[entry]

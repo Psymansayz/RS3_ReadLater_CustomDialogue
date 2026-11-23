@@ -1,9 +1,7 @@
--- The document windows read generically (src/game/documents.lua: books, scrolls, letters, notes), by the game's
--- interface names; those with a layout of their own (BOOK_BIG, RAND_BOOK, FT3_DOSSIER) are listed there.
--- Generated from the game's interface names holding a document word (BOOK, SCROLL, LETTER...), with those found in
--- game added. After a game update, a debug build lists the names with such a word missing here (DOCSCAN:
--- src/debug/capture_debug.lua). A read with too little text (MIN_DOCUMENT_CHARS) is never saved, so a menu listed
--- for its name alone does no harm.
+-- The game interfaces for books, scrolls, letters and notes that src/game/documents.lua reads in the generic way.
+-- Documents with a layout of their own are handled in that file instead. The list was built from interface names
+-- containing document words, and a debug build reports new candidates after a game update. Listing a window that
+-- isn't really a document is harmless, because reads with too little text are never saved.
 return {
     "BLAST_FURNACE_PLAN_SCROLL",
     "CHAMPIONS_SCROLL",

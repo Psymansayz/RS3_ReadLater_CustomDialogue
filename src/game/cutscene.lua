@@ -7,16 +7,10 @@ local Dev = require("src/dev")
 local Cutscene = {}
 
 Cutscene.playing = false
-Cutscene.onChanged = nil -- function(playing): a cutscene started or ended (set by main.lua)
+Cutscene.onChanged = nil -- called when a cutscene starts or ends
 
--- A cutscene plays while the game holds one of these flags in CUTSCENE_VAR: CUTSCENE_STATUS (set by full cutscenes) or
--- CUTSCENE_HIDETOPLEVELFEATURES (the game hiding its own interfaces: seen in every cutscene so far, and alone with
--- CUTSCENE_AID_OLD in one told in dialogue boxes that left STATUS unset), unless CUTSCENE_KEEP_UI asks for the
--- interface to stay (not seen set yet). The game transmits the whole CUTSCENE_VAR, so a change of it is when the flags
--- are read (Cutscene.onVarTransmit).
--- Cutscenes that don't set CUTSCENE_VAR: one told in still pictures (IMAGE_SEQUENCE, seen in game replaying
--- "Opening cutscene"). One counts while its interface is open, checked once per server tick (Cutscene.poll).
--- (Both looked up when first needed, so the windows can read Cutscene.playing without it.)
+-- Most cutscenes set flags in one player variable, which is read again whenever it changes. Cutscenes told in still
+-- pictures don't, so they count while their interface is open; both ids are looked up only when first needed.
 local CUTSCENE_VAR, IMAGE_SEQUENCE, resolved = nil, nil, false
 local function resolve()
     if resolved then return end
@@ -33,7 +27,7 @@ local function update()
     if Cutscene.onChanged then Cutscene.onChanged(playing) end
 end
 
--- Whether a cutscene is playing now, read from the game's flags (unknown counts as none).
+-- Reads the game's cutscene flags to tell whether a cutscene is playing now.
 function Cutscene.read()
     local status = GameIDs.playerValue("CUTSCENE_STATUS")
     local hidesInterface = GameIDs.playerValue("CUTSCENE_HIDETOPLEVELFEATURES")
@@ -46,13 +40,13 @@ function Cutscene.read()
     update()
 end
 
--- Event.VarTransmit's variable id: the flags read again when they changed.
+-- Reads the flags again when the game reports that their variable changed.
 function Cutscene.onVarTransmit(variableID)
     resolve()
     if variableID == CUTSCENE_VAR then Cutscene.read() end
 end
 
--- Once per server tick: whether a cutscene told in pictures is open.
+-- Checks once per server tick whether a cutscene told in pictures is open.
 function Cutscene.poll()
     resolve()
     local open = IMAGE_SEQUENCE ~= nil and InterfaceText.isLoaded(IMAGE_SEQUENCE)

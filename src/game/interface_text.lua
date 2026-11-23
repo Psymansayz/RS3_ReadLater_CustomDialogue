@@ -1,18 +1,16 @@
--- Reading text from the game's interfaces, shared by the dialogue boxes (src/game/capture.lua) and the documents
--- (src/game/documents.lua). The game's components are read directly: a part that's missing, or of an interface that
--- isn't loaded, reads nil.
+-- Helpers for reading text from the game's interfaces, shared by dialogue capture (src/game/capture.lua) and document
+-- reading (src/game/documents.lua). Parts that are missing, or belong to an interface that isn't loaded, read as nil.
 
 local GameIDs = require("src/game/game_ids")
 local TextClean = require("src/data/text_clean")
 
 local InterfaceText = {}
 
--- What a label shows before its text arrives: such reads are skipped.
+-- Text a label shows before its real text arrives, which is ignored.
 local PLACEHOLDERS = { ["Name"] = true, ["(Text)"] = true, ["X"] = true }
 InterfaceText.PLACEHOLDERS = PLACEHOLDERS
 
--- A part's static id within a box's interface, from its name ("CHAT_V2_LEFT" and "TITLE_TEXT": the game's
--- CHAT_V2_LEFT__TITLE_TEXT), or nil if the game doesn't know it.
+-- Looks up a part's id in a box's interface by its name, or nil if the game doesn't know it.
 local function partID(spec, part)
     return part ~= nil and GameIDs.staticID(spec.name .. "__" .. part) or nil
 end
@@ -27,14 +25,14 @@ local function isVisibleLabel(component)
     return component.type == ui.ComponentType.LABEL and component.visibleGlobal == true
 end
 
--- A visible label's raw content, position and height, read at once; nil if it isn't a visible label.
+-- Returns a visible label's text, position and height, or nil if it isn't a visible label.
 local function visibleLabel(component)
     if not isVisibleLabel(component) then return nil end
     local position = component.xyGlobal
     return component.content, position.x, position.y, component.height
 end
 
-local collected = nil -- the dynamic children collectChild has found, made only once there is one
+local collected = nil -- The dynamic children found so far.
 local function collectChild(child)
     collected = collected or {}
     collected[#collected + 1] = child
@@ -45,9 +43,8 @@ local function iterateChildren(component)
     component:IterateDynamicComponents(collectChild)
 end
 
--- A component's dynamic children, or nil if it has none.
--- Some of the game's components have no IterateDynamicComponents at all (seen in game on the dialogue boxes'
--- parts as a box changes), so the call is guarded: such a component has no children.
+-- Returns a component's dynamic children, or nil if it has none.
+-- Some components can't list their children at all, so the call is guarded.
 local function dynamicChildren(component)
     collected = nil
     pcall(iterateChildren, component)
@@ -56,14 +53,14 @@ local function dynamicChildren(component)
     return children
 end
 
--- The part at staticID if it shows (visibleGlobal), or nil.
+-- Returns the part if it is visible, or nil.
 local function shows(interface, staticID)
     local component = get(interface, staticID)
     if component ~= nil and component.visibleGlobal == true then return component end
     return nil
 end
 
--- Whether one of a layer's dynamic children shows (an option's or continue button's HIT layer: its pressed sprite).
+-- Whether any of a layer's dynamic children is visible, such as a button's pressed look.
 local function childShown(layer)
     for _, child in ipairs(dynamicChildren(layer) or {}) do
         if child.visibleGlobal == true then return true end
@@ -71,7 +68,7 @@ local function childShown(layer)
     return false
 end
 
--- The visible label at staticID, or the first visible label among its dynamic children.
+-- Finds the visible label at a part or among its dynamic children.
 local function findLabel(interface, staticID)
     local component = get(interface, staticID)
     if component == nil then return nil end
@@ -84,8 +81,7 @@ local function findLabel(interface, staticID)
     return nil
 end
 
--- A label's text cleaned (TextClean.plain), each raw text once: a box's labels are read again on every poll, mostly
--- unchanged, so cleaning them again each time was wasted. Started over past PLAIN_MEMO_SIZE texts.
+-- Cleans label text, remembering recent results because the same labels are read again and again.
 local PLAIN_MEMO_SIZE = 500
 local plainMemo, plainMemoCount = {}, 0
 local function plainOf(raw)
@@ -98,7 +94,7 @@ local function plainOf(raw)
     return text
 end
 
--- Clean text of a visible label and its raw content, or nil if missing, hidden or a placeholder.
+-- Returns a visible label's cleaned and raw text, or nil if there is nothing real to read.
 local function labelText(interface, staticID)
     local label = findLabel(interface, staticID)
     if label == nil then return nil end
@@ -112,8 +108,7 @@ local function isLoaded(interface)
     return ui.Interfaces:GetInterface(interface) ~= nil
 end
 
--- The static ids that exist in a loaded interface, of 0..last (MAX_SCAN_ID if nil), stopping after maxGap missing
--- in a row (never if nil).
+-- Lists the part ids that exist in a loaded interface.
 local function scanParts(interface, last, maxGap)
     local parts = {}
     local handle = ui.Interfaces:GetInterface(interface)
@@ -130,8 +125,7 @@ local function scanParts(interface, last, maxGap)
     return parts
 end
 
--- A dialogue box's parts (scanParts), looked up once per opening rather than on every read: interfaceID ->
--- { staticID... }. Forgotten when the box is closed (forgetParts), so one opened again is looked at afresh.
+-- Each open dialogue box's parts, found once per opening rather than on every read.
 local existingParts = {}
 
 function InterfaceText.partsKnown(interface)
@@ -151,7 +145,7 @@ local function partsOf(interface)
     return parts
 end
 
--- A visible label's { staticID, text (cleaned), raw, x, y, height }, or nil if it isn't one or shows nothing.
+-- Describes a visible label's text and position, or returns nil if it shows nothing.
 local function labelEntry(component, staticID)
     local raw, x, y, height = visibleLabel(component)
     if raw == nil then return nil end
@@ -160,8 +154,7 @@ local function labelEntry(component, staticID)
     return { staticID = staticID, text = text, raw = raw, x = x, y = y, height = height }
 end
 
--- Every visible label in an interface (its existing static ids, partsOf, and their dynamic children),
--- skipping the static ids in `skip`, as labelEntry gives them, in reading order.
+-- Collects every visible label in an interface in reading order, apart from the parts to skip.
 local function visibleLabels(interface, skip)
     local labels = {}
     local function add(component, staticID)

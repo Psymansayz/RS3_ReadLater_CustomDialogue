@@ -1,10 +1,10 @@
--- Read Later: saves the text of dialogue and books as you play, and shows it in a reader window
--- with adjustable font, size, colours and spacing.
+-- Read Later saves the text of dialogue and books as you play, and shows it in a reader window with adjustable
+-- font, size, colours and spacing. This file is the entry point: it loads the character's data, connects the
+-- modules to each other and subscribes to the game's events.
 
--- Debug builds install the tools in src/debug (logging, the discovery probe, debug settings). The release
--- (the main branch) has neither this flag nor src/debug.
+-- Whether this is a debug build, which installs the extra tools in src/debug; the release has neither.
 local DEBUG = true
--- (debug builds list the names the game doesn't know, from the first module that looks one up)
+-- Debug builds collect the names the game doesn't recognise.
 if DEBUG then require("src/game/game_ids").unknown = {} end
 
 local Settings = require("src/data/settings")
@@ -26,15 +26,12 @@ local GamePlayer = require("src/game/player")
 local Dev = require("src/dev")
 local Debug = DEBUG and require("src/debug/debug") or nil
 
--- An error escaping an event handler is printed once per distinct message: a failing frame handler would
--- otherwise fill the console (about 1000 lines are kept) before its first line could be read. The modules let
--- errors through, but where they make a PrettyUI window (a boundary: the reader, the current dialogue window, the
--- chat head panels, a confirmation), which they report and go on without.
+-- Wraps an event handler so its errors are printed once per distinct message instead of flooding the console.
 local reported = {}
 local function guarded(tag, handler)
     return function(...)
         local ok, err = pcall(handler, ...)
-        if ok then return err end -- (the handler's result: nil if it failed)
+        if ok then return err end
         local message = tag .. ": " .. tostring(err)
         if reported[message] then return end
         reported[message] = true
@@ -45,16 +42,14 @@ end
 local PrettyUI = prettyui
 local launcher = nil
 
--- History and settings are kept per character. The character is chosen at login, before plugins load, and the
--- lobby and a world hop restart the plugin, so its name is read once, here, and its settings and history loaded
--- before anything is made.
+-- The character whose settings and history are loaded, which can't change while the plugin runs.
 local character = GamePlayer.name()
--- TEMPORARY (dev): confirms the name is always known when the plugin loads. Remove once never seen.
+-- TEMPORARY (CHARNAME): confirms the name is always known when the plugin loads.
 if character == "" then print("[read_later] CHARNAME|the character's name was empty when the plugin loaded") end
 Settings.load(character)
 History.load(character)
 if History.chatIcon then Chatbox.knowChatIcon() end
-local inGame = false -- set by Event.GameStateChanged: the chat head panels wait for it, as the reader does
+local inGame = false -- Whether the game screen is up, so the windows have somewhere to show.
 
 Capture.onLine = function(line, startNew)
     if Dev.log then
@@ -65,10 +60,9 @@ Capture.onLine = function(line, startNew)
     Reader.dialogueChanged()
 end
 
-Capture.onConversationChanged = function() Reader.conversationChanged() end -- shows or hides its X
+Capture.onConversationChanged = function() Reader.conversationChanged() end
 Chatbox.onSceneChanged = function() Reader.conversationChanged() end
--- A cutscene started or ended: the conversation in progress over, in the boxes and the chatbox. (The windows follow
--- Cutscene.playing themselves: Reader.tick, ChatHeads.tick.)
+-- A cutscene starting or ending ends the conversation in progress.
 Cutscene.onChanged = function(playing)
     Capture.cutsceneChanged(playing)
     Chatbox.endScene()
@@ -85,14 +79,10 @@ Chatbox.onChatLine = function(line, group)
     return conversation
 end
 
--- The window kept above the game's interfaces (WindowStyle.onTop): the one the dialogue is picked in,
--- while the game's box is replaced (laid under it); none otherwise. The reader's
--- windows are made again when that changes (Reader.targetChanged, from the settings it depends on).
+-- Whether a window should sit above the game's interfaces, which is true for the one the player picks dialogue in.
 WindowStyle.onTop = function(key) return key == Reader.replaceTarget() end
 
--- The game's dialogue style (full-screen boxes or legacy), as the game reports it (on entering the game, and
--- whenever its variable is transmitted): the Dialogue box mode back to the game's own, and locked, with
--- full-screen boxes (the windows made again if the one kept on top changes: Reader.settingsChanged).
+-- Copies the game's full-screen dialogue setting into the plugin's settings when it changes.
 local function checkFullScreenSetting()
     local fullScreen = DialogueStyle.fullScreen()
     if fullScreen == nil or Settings.fullScreenDialogue == fullScreen then return end
@@ -113,37 +103,33 @@ Documents.onRetitle = History.retitleBook
 
 Reader.init(PrettyUI)
 ChatHeads.init(PrettyUI)
--- A chat head panel closed with its X: no longer always shown (that panel's setting off).
+-- Closing a chat head panel turns off its "always show" setting.
 ChatHeads.onClosed = function(kind)
     local key = kind == "npc" and "chatHeadsAlwaysNpc" or "chatHeadsAlwaysPlayer"
-    if Settings.values[key] then Settings.set(key, false) end -- (its checkbox follows: Reader.settingsChanged)
+    if Settings.values[key] then Settings.set(key, false) end
 end
 
 if Debug then Debug.install() end
 if Dev.log then Dev.log("history for '" .. character .. "': " .. #History.conversations .. " conversations") end
 
--- The optional chat access permission, as last reported (Event.OptionalPermissionChanged keeps it current).
+-- Whether the player has granted the optional chat access permission.
 Chatbox.hasAccess = Plugin.HasPermission(PluginPermissions.chatAccess) == true
 
--- The settings other modules keep a copy of, given to them at load and whenever a setting or the chat access
--- permission changes (Settings.onChanged), not polled. The Dialogue box mode before any window is made
--- (which one is kept on top depends on it).
--- key: the setting changed (Settings.set), or nil when any may have.
+-- Passes the current settings on to the modules that keep their own copy, given the changed setting's key or nil.
 local function syncModules(key)
     local values = Settings.values
     Capture.enabled = values.readDialogueBoxes
     Documents.enabled = values.captureBooks
-    -- Chatbox dialogue: as chosen, while the chat access permission is granted (the choice itself kept, so
-    -- it applies again once it's granted again).
+    -- The player's choice is kept, so chatbox capture resumes if the permission is granted again.
     Chatbox.enabled = values.captureChatbox and Chatbox.hasAccess
-    ChatHeads.settingsChanged() -- (transparency, "always show"; and the heads again if the panels were turned on)
+    ChatHeads.settingsChanged()
     OptionButtons.enabled = Settings.replacing()
-    Reader.settingsChanged(key) -- (the windows' smallest sizes depend on some settings)
+    Reader.settingsChanged(key)
 end
 Settings.onChanged = syncModules
 syncModules()
 
--- Everything saved and the windows closed: on leaving the game and on unloading.
+-- Saves everything and closes the windows.
 local function saveAndClose()
     History.flush()
     Settings.flush()
@@ -151,8 +137,7 @@ local function saveAndClose()
     ChatHeads.destroy()
 end
 
--- In the game (on entering it, or loading while in it): the game's dialogue style and whether a cutscene plays
--- read, and the reader opened again if it was open.
+-- Reads the game's state and reopens the reader when the game screen comes up.
 local function enterGame()
     inGame = true
     checkFullScreenSetting()
@@ -160,9 +145,7 @@ local function enterGame()
     Reader.restore()
 end
 
--- Leaving the game without the plugin stopping (reconnecting, loading) saves everything and closes the windows,
--- which have no game screen to sit on; they reopen when the game screen is back. (The lobby and a world hop stop
--- the plugin: PluginShutdown.)
+-- Closes the windows while the game screen is away and brings them back when it returns.
 Event.GameStateChanged.Subscribe("read_later_state", guarded("game state", function(event)
     if event.newState == GameState.GAME then
         enterGame()
@@ -172,32 +155,28 @@ Event.GameStateChanged.Subscribe("read_later_state", guarded("game state", funct
     end
 end))
 
--- Once per server tick: the dialogue's timing (the boxes themselves are read per frame, below), a cutscene told in
--- pictures, books and chatbox scenes, as the settings allow. Dialogue and books only exist in game, so capture needs
--- no login check. Each step is guarded on its own, so one module's error doesn't stop the others.
+-- The work done once per server tick, each step guarded separately so one module's error doesn't stop the others.
 local captureStep = guarded("capture", Capture.poll)
-local cutsceneStep = guarded("cutscene", Cutscene.poll) -- (one told in pictures: its interface open)
+local cutsceneStep = guarded("cutscene", Cutscene.poll)
 local chatboxStep = guarded("chatbox", Chatbox.tick)
 local documentsStep = guarded("documents", Documents.poll)
 
--- Old conversations past the number kept are deleted (Settings > History), except one that can still go on
--- (ReaderState.stillGoing); at the most, the history itself drops the oldest past its 200.
+-- Deletes the oldest conversations beyond the number the player chose to keep.
 local pruneStep = guarded("prune", function()
     local keep = Settings.values.conversationsKept
-    if keep >= Settings.KEEP_MAX or #History.conversations <= keep then return end -- (nothing past it to delete)
+    if keep >= Settings.KEEP_MAX or #History.conversations <= keep then return end
     if History.prune(keep, ReaderState.stillGoing) then Reader.dialogueChanged() end
 end)
 
--- The chat head panels and Native + told about the heads only when they or whether dialogue shows changed (after a
--- frame's read).
+-- Tells the windows that show chat heads when the heads on screen change.
 Capture.onHeadsChanged = function(heads, dialogueShowing)
     ChatHeads.update(heads, dialogueShowing)
     Reader.headsChanged(heads)
 end
 
 Event.ServerLogic.Subscribe("read_later_capture", function()
-    if not inGame then return end -- (no dialogue, books or chat heads in the lobby)
-    BoxState.serverTick() -- (the boxes looked for in the frames after it)
+    if not inGame then return end
+    BoxState.serverTick()
     captureStep()
     cutsceneStep()
     chatboxStep()
@@ -205,13 +184,8 @@ Event.ServerLogic.Subscribe("read_later_capture", function()
     pruneStep()
 end)
 
--- Every frame. What runs here, and why it can't wait for a server tick:
---   * the dialogue boxes are looked for in the frames just after a server tick, and a box on screen is looked at
---     and read every frame (Capture.frame), kept in BoxState for everything that follows the box;
---   * the reader and the chat head panels follow the mouse (drags, resizes, hovers) and the game's box
---     under them is kept in place (Reader.tick, ChatHeads.tick);
---   * work put off a moment (Later): the delayed saves, windows made again outside a click; nothing while none waits.
--- Each step is guarded on its own, as on the server tick.
+-- The work done every frame, which reads the dialogue box on screen and keeps the windows following the mouse.
+-- Each step is guarded separately, as on the server tick.
 local laterStep = guarded("draw: later", Later.tick)
 local boxStep = guarded("draw: dialogue box", Capture.frame)
 local readerStep = guarded("draw: reader", Reader.tick)
@@ -219,14 +193,13 @@ local chatHeadsTickStep = guarded("draw: chat heads", ChatHeads.tick)
 
 Event.Draw.Subscribe("read_later_draw", function(event)
     local deltaSeconds = event.timeDeltaSecs
-    laterStep(deltaSeconds) -- (first: what's asked for during this frame waits for the next)
+    laterStep(deltaSeconds) -- Runs first, so work asked for during this frame waits for the next one.
     boxStep(deltaSeconds, inGame)
     readerStep(deltaSeconds, inGame)
     if inGame then chatHeadsTickStep() end
 end)
 
--- Which dialogue option was picked: by click or by number key. Anything else done in the game: what was acted on, for a
--- document it opens.
+-- Notes which dialogue option was picked, or what was acted on in case it opens a book.
 Event.MiniMenuEntrySelected.Subscribe("read_later_choice", guarded("choice", function(event)
     if Capture.onMiniMenuEntrySelected(event.entry) then Documents.acted(event.entry) end
 end))
@@ -236,8 +209,7 @@ Event.KeyDown.Subscribe("read_later_keys", guarded("key", function(event)
     Capture.onKeyDown(event.gameKey)
 end))
 
--- Chatbox dialogue (only received with the optional chatAccess permission). Read, never changed.
--- Subscribed again whenever the permission is granted, so granting it needs no reload.
+-- Listens for chatbox messages, again each time the permission is granted so no reload is needed.
 local function subscribeChat()
     Event.ChatMessage.Subscribe("read_later_chat", guarded("chat", function(event)
         Chatbox.onChatMessage(event)
@@ -253,18 +225,17 @@ Event.OptionalPermissionChanged.Subscribe("read_later_permissions", guarded("per
     syncModules()
     if Dev.log then Dev.log("chat access " .. (Chatbox.hasAccess and "granted" or "revoked")) end
     if Chatbox.hasAccess then subscribeChat() end
-    Reader.chatAccessChanged() -- the setting greyed out, or back as it was
+    Reader.chatAccessChanged()
 end))
 
--- The game's variables as they change: the cutscene flags, the full-screen dialogue setting. (PrettyUI follows the
--- interface lock and transparency itself.)
+-- Follows the game variables for cutscenes and the full-screen dialogue setting.
 Event.VarTransmit.Subscribe("read_later_vars", guarded("vars", function(event)
     local variable = event.var.id
     Cutscene.onVarTransmit(variable)
     if variable == DialogueStyle.VARIABLE then checkFullScreenSetting() end
 end))
 
--- Ribbon icon page in the client's Plugins window: a way back to the reader after closing it.
+-- The plugin's page in the client's Plugins window, which offers a way back to the reader after closing it.
 Event.ContentLayerReady.Subscribe("read_later_content", guarded("ribbon page", function(event)
     if launcher ~= nil then launcher:Destroy() end
     local parent = event.component
@@ -277,7 +248,7 @@ Event.ContentLayerReady.Subscribe("read_later_content", guarded("ribbon page", f
     launcher:AddSimpleButton("Open reader", function() Reader.show() end)
 end))
 
-if character ~= "" then enterGame() end -- (loaded in the game: a player only exists there)
+if character ~= "" then enterGame() end -- A player name means the plugin loaded in the game.
 
 function PluginShutdown()
     Event.GameStateChanged.Unsubscribe("read_later_state")
@@ -290,7 +261,7 @@ function PluginShutdown()
     Event.VarTransmit.Unsubscribe("read_later_vars")
     Event.ContentLayerReady.Unsubscribe("read_later_content")
     saveAndClose()
-    OptionButtons.finish(true) -- every moved game button, and the dialogue box, back in place
+    OptionButtons.finish(true) -- Puts the game's moved buttons and dialogue box back.
     if launcher ~= nil then
         launcher:Destroy()
         launcher = nil

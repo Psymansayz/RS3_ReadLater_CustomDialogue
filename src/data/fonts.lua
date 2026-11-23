@@ -1,4 +1,5 @@
--- The font families offered for the text and the names, and the game's fonts found for them at each size.
+-- The font families the player can choose for dialogue text and speaker names, and the game fonts that provide each
+-- family at each size.
 
 local Fonts = {}
 
@@ -8,10 +9,8 @@ local function range(first, last)
     return sizes
 end
 
--- The font families offered. Each maps a point size to an id.Font name: `regular` and `bold` are a
--- pattern for its sizes ("%d" the size) or a table of size -> name. Families of fonts with no size in their
--- names list them in `named` (and `namedBold`); their sizes are worked out in game (resolveNamed).
--- `sizes` are listed smallest first. Ids are saved in the settings: never reuse or renumber one.
+-- The font families on offer, each mapping its sizes to the game's font names.
+-- Ids are saved in the settings, so never reuse or renumber one.
 Fonts.FAMILIES = {
     { id = 1, label = "Noto Sans", regular = "NOTOSANS_%d", bold = "NOTOSANS_BOLD_%d", sizes = range(9, 50) },
     { id = 2, label = "Noto Sans Semibold", regular = "NOTOSANS_SEMIBOLD_%d", bold = "NOTOSANS_BOLD_%d",
@@ -47,20 +46,18 @@ Fonts.FAMILIES = {
     { id = 22, label = "Scratched", named = { "LUC2_FONT_SCRATCH", "LUC2_FONT_SCRATCH_LARGE" } },
 }
 
--- Each family by its id (as saved in the settings).
+-- Each family by its saved id.
 Fonts.familyByID = {}
 for _, family in ipairs(Fonts.FAMILIES) do Fonts.familyByID[family.id] = family end
 
--- The game's font by its id.Font name: { id, config }, or nil if the game has no such font. Looked up in the
--- game once per name (the fonts don't change) as a font is asked for on every render and whenever the dialogue
--- window's minimum width is worked out. The same table is returned each time: don't change it.
-local fontsByName = {} -- name -> { id, config }, or false for a name the game doesn't have
+-- The game's fonts by name, looked up once each because fonts are asked for on every render.
+local fontsByName = {}
 
 local function fontByName(name)
     local known = fontsByName[name]
     if known == nil then
         known = false
-        -- An unknown name reads -1 in the game (nil only in the tests' plain tables).
+        -- The game gives -1 for an unknown name, while the tests give nil.
         local fontID = id.Font[name]
         if fontID ~= nil and fontID >= 0 then
             local ok, fontConfig = pcall(function() return config.Font.FromID(fontID) end)
@@ -71,7 +68,7 @@ local function fontByName(name)
     return known or nil
 end
 
--- The height of a line of text in a font (fontByName's), or nil.
+-- The height of a line of text in a font, or nil.
 local function lineHeight(font)
     if font == nil then return nil end
     local ok, height = pcall(function()
@@ -80,10 +77,8 @@ local function lineHeight(font)
     return ok and type(height) == "number" and height > 0 and height or nil
 end
 
--- Workaround: some of the game's fonts have no size in their names. A family of them gets sizes once, from
--- each font's line height against Noto Sans 16's (the size Noto would have at that height, so the size
--- slider means the same in every family). (Every named font could be measured, seen in game.) A font the game
--- doesn't have (a game update renamed it) is left out; with none left, the family has no sizes (Fonts.usable).
+-- Some game fonts have no size in their names, so their sizes are worked out by comparing line heights with Noto Sans.
+-- This keeps the size slider meaning the same thing in every family.
 local REFERENCE_SIZE = 16
 local function resolveNamed(family)
     if family.sizes ~= nil then return end
@@ -94,7 +89,7 @@ local function resolveNamed(family)
             local height = reference and lineHeight(fontByName(name))
             if height ~= nil then
                 local size = math.max(1, math.floor(REFERENCE_SIZE * height / reference + 0.5))
-                while into[size] do size = size + 1 end -- (two the same height: still two sizes)
+                while into[size] do size = size + 1 end
                 into[size], sizes[size] = name, true
             end
         end
@@ -106,19 +101,17 @@ local function resolveNamed(family)
     table.sort(family.sizes)
 end
 
--- A font's name at a size: spec is a { size -> name } table, a name pattern with the size in it, or nil.
+-- The game font name for a size, from either a table of names or a name pattern.
 local function fontName(spec, size)
     if type(spec) == "table" then return spec[size] end
     return spec and spec:format(size)
 end
 
--- { id, config, size }: a font of the family at the size nearest `wanted`. At each size, from the nearest
--- out, the weight asked for, else the other one; failing all, Museo Sans 15.
+-- Finds the family's font closest to the wanted size and weight, falling back to the game's default font.
 local function findFont(family, bold, wanted)
     resolveNamed(family)
     local first, second = family.regular, family.bold
     if bold then first, second = family.bold, family.regular end
-    -- (its sizes, nearest the wanted size first)
     local sizes = {}
     for _, size in ipairs(family.sizes) do sizes[#sizes + 1] = size end
     table.sort(sizes, function(a, b)
@@ -127,21 +120,20 @@ local function findFont(family, bold, wanted)
         return a < b
     end)
     for _, size in ipairs(sizes) do
-        for weight = 1, 2 do -- (either may be missing, so not ipairs)
+        for weight = 1, 2 do -- Either weight may be missing, so ipairs can't be used.
             local name = fontName(weight == 1 and first or second, size)
             local font = name and fontByName(name)
             if font then return { id = font.id, config = font.config, size = size } end
         end
     end
-    local museo = fontByName("MUSEO_SANS_15PT_REGULAR") -- (the game's own default, always there)
+    local museo = fontByName("MUSEO_SANS_15PT_REGULAR") -- The game's own default font, which always exists.
     return { id = museo.id, config = museo.config, size = 15 }
 end
 
--- findFont's answers, as it's asked several times per render: family -> { [bold] = { [wanted] = font } }.
--- Shared tables: don't change them.
+-- Remembered font choices, since fonts are asked for several times per render.
 local fontsFound = {}
 
--- A font of the family ({ id, config, size }) at the size nearest `wanted`, bold or not.
+-- Returns the family's font closest to the wanted size, in regular or bold.
 function Fonts.inFamily(family, bold, wanted)
     bold = bold == true
     local byWeight = fontsFound[family]
@@ -157,7 +149,7 @@ function Fonts.inFamily(family, bold, wanted)
     return font
 end
 
--- Whether a family has any size the game can draw (a family of named fonts may have none left: resolveNamed).
+-- Whether the game can draw a family at any size.
 function Fonts.usable(family)
     resolveNamed(family)
     return #family.sizes > 0
@@ -166,16 +158,14 @@ end
 -- The smallest and biggest sizes a family comes in.
 function Fonts.sizeRange(family)
     resolveNamed(family)
-    local sizes = family.sizes -- (smallest first)
+    local sizes = family.sizes
     return sizes[1], sizes[#sizes]
 end
 
--- The size a size slider lands on (one the family has). A step of one from `old` (its + and - buttons)
--- goes to the next size that way; anything else (a click, a drag) goes to the nearest size, a tie going the
--- way it moved.
+-- Moves a size slider's value onto a size the family actually has.
 function Fonts.snapSize(family, value, old, dragging)
     resolveNamed(family)
-    local sizes = family.sizes -- (smallest first)
+    local sizes = family.sizes
     local up = value > old
     if not dragging and math.abs(value - old) == 1 then
         if up then

@@ -1,15 +1,13 @@
--- Capture's debug hooks (Dev.capture: capture's and documents'), debug builds only: what they read from the game's
--- interfaces, logged to the console (ALT + `).
+-- Capture's debug hooks, used only in debug builds. They log what capture and the document readers find in the game's
+-- interfaces to the console (ALT + `).
 
 local Dev = require("src/dev")
 
 local CaptureDebug = {}
 
--- The game's interface names that look like documents': holding one of these words and none of the excluded ones
--- (DOCSCAN, to bring src/data/document_windows.lua up to date after a game update). A name taken off that list on
--- purpose goes in DOCUMENT_EXCLUDE, so it isn't reported again.
+-- Words that make an interface name look like a document, used to spot new books after a game update.
 local DOCUMENT_WORDS = { "BOOK", "SCROLL", "PARCHMENT", "LETTER", "JOURNAL", "DIARY", "TOME" }
--- (ARCH_JOURNAL, the archaeology journal, and FMC_JOURNAL_..., are game menus rather than books)
+-- Names that contain those words but aren't books, so they aren't reported.
 local DOCUMENT_EXCLUDE = { "ABILITY_BOOK", "SPELLBOOK", "TOPLEVEL", "DROPDOWN", "TOOLTIP", "BOOKCASE", "SCROLLBAR",
     "ARCH_JOURNAL", "FMC_JOURNAL" }
 
@@ -20,8 +18,7 @@ local function containsAny(name, words)
     return false
 end
 
--- Those not watched (watched: name -> true), as "NAME (id)", sorted. (The game's id table is the boundary: iterating
--- id.Interface yields number -> name, though indexing it by name gives the number.)
+-- The interfaces named like documents that the plugin doesn't watch yet, sorted by name.
 function CaptureDebug.unlistedDocuments(watched)
     local found = {}
     pcall(function()
@@ -36,8 +33,8 @@ function CaptureDebug.unlistedDocuments(watched)
     return found
 end
 
--- Where each label of a layout not yet verified sits, once per distinct view, to pin the layout down.
-local layouts = {} -- interfaceID -> signature last logged
+-- Logs where each label of an unverified layout sits, once for each distinct view.
+local layouts = {} -- the last signature logged for each interface
 function CaptureDebug.layout(spec, labels)
     if #labels == 0 then return end
     local parts = {}
@@ -48,11 +45,9 @@ function CaptureDebug.layout(spec, labels)
     Dev.log(spec.name .. " (" .. spec.interfaceID .. ") layout: " .. signature)
 end
 
--- A document window's parts by the game's names, once per window per session, so the next page arrow of one
--- read generically can be found and added to src/data/document_arrows.lua. (Development only: the release
--- never looks names up.)
+-- Logs a document window's parts by the game's names, once per session, to help find its next page arrow.
 local MAX_PART_ID = 200
-local listedParts = {} -- interfaceID -> true
+local listedParts = {} -- the interfaces already listed
 function CaptureDebug.documentParts(spec)
     if listedParts[spec.interfaceID] then return end
     listedParts[spec.interfaceID] = true
@@ -64,13 +59,10 @@ function CaptureDebug.documentParts(spec)
     Dev.log("document " .. spec.name .. " parts: " .. (#names > 0 and table.concat(names, ", ") or "none"))
 end
 
--- TEMPORARY: every component of a dialogue box (Capture.debugBoxLayouts), the second time it's looked at while loaded,
--- once per session, for layouts not yet known: "DOCLAYOUT|<box> <static> <name> <type> <shown or hidden> x,y wxh
--- '<raw text>'", dynamic children as "<static>.<dynamic>".
+-- TEMPORARY: logs every component of a dialogue box once per session, to learn layouts not yet known.
 local TEXT_SHOWN = 120
-local layoutPolls = {} -- interfaceID -> times looked at while loaded
--- TEMPORARY (Native +): each part's sprite, font, colour and head camera, read where the part has them, with the
--- game's name for the sprite or font if it has one: " sprite 8124=NAME font 494=NAME rgba E3D7CFFF head 2150".
+local layoutPolls = {} -- how many times each interface has been looked at while loaded
+-- TEMPORARY (Native +): describes each part's sprite, font, colour and head camera, with the game's names for them.
 local function named(constants, value)
     local ok, name = pcall(function() return constants.FromID(value) end)
     return value .. "=" .. ((ok and name ~= nil) and tostring(name) or "?")
@@ -128,12 +120,10 @@ function CaptureDebug.documentLayout(spec)
     for _, text in ipairs(out) do print(text) end
 end
 
--- TEMPORARY: each static part of an options box as its options are first read (once per box per session), by the
--- game's name, with its type, size and whether it shows: "CHOICENAMES|<box> <static> <name> type <type> <w>x<h>
--- <shown or hidden>", to see whether the game names each option's button (so OptionButtons' matchButtons could look
--- it up by name). The parts are walked from 0 until MAX_PART_GAP static ids in a row are missing.
+-- TEMPORARY: logs each static part of an options box once per session, to see whether the game names each option's
+-- button.
 local MAX_PART_GAP = 10
-local namesLogged = {} -- interfaceID -> true
+local namesLogged = {} -- the interfaces already logged
 function CaptureDebug.choiceNames(spec)
     if namesLogged[spec.interfaceID] then return end
     namesLogged[spec.interfaceID] = true

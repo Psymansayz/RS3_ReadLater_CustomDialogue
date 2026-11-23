@@ -1,17 +1,13 @@
--- Artwork drawn taller than it is without stretching its edges: in three bands, each keeping the artwork's edges as
--- thick as they are: its top half (its top edge) at the top, its bottom half (its bottom edge) at the bottom, and
--- between them a few of its middle rows stretched to fill. Each band is a layer showing part of full-size copies of
--- the artwork's pieces (a layer clips what's inside it). Used for the current dialogue window's title bar and Native
--- +'s option buttons, both taller than their artwork when their text takes more lines.
+-- Draws artwork taller than it really is without stretching its edges. The artwork is split into three bands: its top
+-- half at the top, its bottom half at the bottom, and a few middle rows stretched to fill the gap between them. It is
+-- used for the current dialogue window's title bar and Native +'s option buttons when their text takes more lines.
 
 local BandedSprite = {}
 
-local MIDDLE_ROWS = 2 -- how many of the artwork's middle rows the middle band stretches
+local MIDDLE_ROWS = 2 -- how many middle rows of the artwork get stretched
 local BANDS = { "top", "middle", "bottom" }
 
--- The artwork's pieces side by side across parent, each { spriteID, flipped, tiling, x, xAnchor, width, widthAnchor }
--- (placed as SetPos and SetSize place them across their band, which is as wide as parent), artHeight high.
--- Returns { pieces, artHeight, top, middle, bottom }, each band { layer, sprites }.
+-- Makes the three bands, each holding a full-size copy of the artwork's pieces laid side by side across the parent.
 function BandedSprite.new(prettyui, parent, pieces, artHeight)
     local banded = { pieces = pieces, artHeight = artHeight }
     for _, name in ipairs(BANDS) do
@@ -22,7 +18,7 @@ function BandedSprite.new(prettyui, parent, pieces, artHeight)
             local sprite = prettyui.NewComponent(ui.Sprite, layer)
             if piece.spriteID ~= nil then sprite.spriteID = piece.spriteID end
             sprite.isFlippedHorizontally = piece.flipped == true
-            -- The middle band's copies of the tiled pieces are stretched (tiling would repeat their rows).
+            -- Tiling would repeat the middle band's rows, so its copies are stretched instead.
             sprite.isTiling = piece.tiling == true and name ~= "middle"
             sprite.clickthrough = true
             band.sprites[index] = sprite
@@ -32,7 +28,7 @@ function BandedSprite.new(prettyui, parent, pieces, artHeight)
     return banded
 end
 
--- Laid down its parent from the top, height high.
+-- Lays the bands out down the parent to fill the given height.
 function BandedSprite.place(banded, height)
     local art = banded.artHeight
     local edge = art / 2
@@ -57,8 +53,7 @@ function BandedSprite.place(banded, height)
     end
 end
 
--- Each piece's sprite changed (spriteIDs: piece index -> sprite id, nil to leave it), in every band; only those that
--- differ are written.
+-- Changes the pieces' sprites in every band, writing only those that differ.
 function BandedSprite.setSprites(banded, spriteIDs)
     for _, name in ipairs(BANDS) do
         for index, sprite in ipairs(banded[name].sprites) do

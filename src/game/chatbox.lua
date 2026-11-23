@@ -1,14 +1,10 @@
--- Chatbox dialogue: NPC lines the game prints into the chatbox instead of a dialogue box, from
--- Event.ChatMessage (only sent with the optional chatAccess permission). Read-only: the message is
--- never changed. The game sends these as plain game messages (type 0, no sender) reading
--- "Name: text"; plenty of other game messages are type 0 too ("You find a chicken!", "News: ..."),
--- so a line only counts when Name is an NPC near the player (or already speaking in the
--- conversation). The player's own lines in such a scene come as their public chat (type 2), and
--- are taken only while NPCs are talking in the chatbox; nobody else's chat is ever taken.
--- A line from someone in the conversation in progress joins it; others are grouped into a panel of
--- their own while they keep coming: a chatbox scene, which ends after CHAT_GROUP_TICKS server ticks (~30 s) without
--- an NPC line. (Such scenes often play like cutscenes, with long gaps between lines, and carry on around the
--- dialogue boxes they open.) Counted in ticks: plugins have no clock to check between messages.
+-- Captures dialogue that the game prints into the chatbox instead of showing in a dialogue box. These lines arrive
+-- through chat message events, which need the optional chat access permission, and are only read, never changed.
+-- NPC lines look like ordinary game messages of the form "Name: text", so a line only counts when the name belongs to
+-- a nearby NPC or someone already speaking. The player's own scripted lines are taken only during such a scene, and
+-- nobody else's chat is ever taken.
+-- Lines that keep coming are grouped into a chatbox scene, which ends after about 30 seconds without an NPC line.
+-- The wait is counted in server ticks because plugins have no clock to check between messages.
 
 local Capture = require("src/game/capture")
 local Dev = require("src/dev")
@@ -19,22 +15,19 @@ local TextClean = require("src/data/text_clean")
 local Chatbox = {}
 
 Chatbox.enabled = true
--- Whether the optional chat access permission is granted (main.lua keeps it current; the Settings page greys out
--- chatbox dialogue without it).
+-- Whether the optional chat access permission has been granted.
 Chatbox.hasAccess = false
--- Set by main.lua: function(line, group): a chatbox dialogue line, group the saved conversation of the scene in
--- progress to add it to (or nil: a new one); returns the conversation it went to.
+-- Called with each chatbox line and the current scene's conversation, returning the conversation the line joined.
 Chatbox.onChatLine = nil
--- Set by main.lua: function(): a scene started or ended (Chatbox.conversation changed).
+-- Called when a chatbox scene starts or ends.
 Chatbox.onSceneChanged = nil
 local playerName = GamePlayer.name
 
 local CHAT_GAME_MESSAGE, CHAT_PUBLIC, CHAT_NPC = ChatType.GENERAL, ChatType.PUBLIC, ChatType.NPC_CHAT
 local CHAT_GROUP_TICKS = 50
-local chatGroup = nil -- the scene in progress: { conversation, quiet = server ticks since its last NPC line }
+local chatGroup = nil -- The scene in progress and how many ticks it has been quiet.
 
--- The NPC speaking in a "Name: text" game message (one in the conversation, or nearby), and the text; nil if it
--- isn't one.
+-- Splits a game message into an NPC's name and text, or returns nil if it isn't an NPC's line.
 local function npcLine(text)
     local name, rest = text:match("^([^:]+):%s+(.+)$")
     if name == nil or #name > Capture.MAX_SPEAKER_LENGTH then return nil end
@@ -44,40 +37,30 @@ local function npcLine(text)
     return nil
 end
 
--- Whether the player's own typed chat has been seen with an icon (then icon-less lines are scripted). Saved per
--- character by main.lua (onChatIconSeen), and given back when the character's history loads (Chatbox.knowChatIcon),
--- so it is known from the first line of a session.
-Chatbox.onChatIconSeen = nil -- function(): this character's typed chat was just seen with an icon
+-- Whether the player's typed chat carries an icon, which means their lines without one are scripted by the game.
+Chatbox.onChatIconSeen = nil -- Called when the player's typed chat is first seen with an icon.
 local playerHasIcon = false
 
--- The character's typed chat known to carry an icon (saved from an earlier session).
+-- Remembers that the character's typed chat carries an icon, as saved from an earlier session.
 function Chatbox.knowChatIcon()
     playerHasIcon = true
 end
 
--- A chat icon in a tagged name (a chat line's filtered sender name, or the chat input's): a sprite or image tag before
--- the player's own name (plain, as GamePlayer.name gives it). Seen in game: the player's typed chat carries their
--- icon ("<sprite=..." or "<img=..."), while the game's scripted lines for them never do; icons always come before
--- titles and the name (titles, before or after the name, are on both kinds of line). Nil when the name isn't in it.
+-- Whether a tagged name has a chat icon before the player's name, or nil if the name isn't in it.
 local function hasIcon(tagged, name)
-    local spaced = tagged:gsub("\194?\160", " ") -- (the name's non-breaking space, as in the plain name)
+    local spaced = tagged:gsub("\194?\160", " ")
     local at = name ~= "" and spaced:find(name, 1, true) or nil
     if at == nil then return nil end
     local before = spaced:sub(1, at - 1):lower()
     return before:find("<sprite=", 1, true) ~= nil or before:find("<img=", 1, true) ~= nil
 end
 
--- The chatbox's input line shows the player's name as their typed chat will carry it, so a chat icon shown there is
--- known before they send anything. Read once per character, on the first server tick its label shows their name (it
--- may be blank or a placeholder before that: read again on the next tick). Seen in
--- game: "<img=11>Psyman Plays <col=...>the Totally Quackers</col><img=3>:" (the "<img=3>" after the name is on every
--- account, with no icon too: hasIcon only looks before the name). Some icons don't show there (an account whose typed
--- chat starts with a "<sprite=" showed none): those are learned from the first typed line instead.
+-- The chat input line shows the player's name as their chat will carry it, so an icon there is known before they type.
+-- Some icons don't show there, and those are learned from the first typed line instead.
 local CHAT_INPUT_NAME = GameIDs.component("CHATDEFAULT__PLAYER_NAME")
-local chatIconCheckedFor = nil -- the player whose input line was read
+local chatIconCheckedFor = nil -- The player whose chat input has already been checked.
 
--- The chat icon forgotten ("Restore default settings", which clears the saved flag too): the chat input read again on
--- the next server tick, and typed lines watched for one again.
+-- Forgets the chat icon so it is looked for again, used when the settings are restored to defaults.
 function Chatbox.forgetChatIcon()
     playerHasIcon, chatIconCheckedFor = false, nil
 end
@@ -87,7 +70,7 @@ local function checkChatInputIcon()
     local label = ui.Interfaces:GetComponent(CHAT_INPUT_NAME)
     if label == nil or type(label.content) ~= "string" then return end
     local icon = hasIcon(label.content, me)
-    if icon == nil then return end -- (not showing their name yet)
+    if icon == nil then return end -- The input line isn't showing their name yet.
     chatIconCheckedFor = me
     if icon then
         if Chatbox.onChatIconSeen then Chatbox.onChatIconSeen() end
@@ -96,7 +79,7 @@ local function checkChatInputIcon()
     end
 end
 
-local lastChatConversation = nil -- the latest scene's conversation, kept after it ends
+local lastChatConversation = nil -- The latest scene's conversation, kept after it ends.
 
 -- The saved conversation of the chatbox scene in progress, if any.
 function Chatbox.conversation()
@@ -108,8 +91,7 @@ function Chatbox.lastConversation()
     return lastChatConversation
 end
 
--- Every server tick: the chat input's icon read (once per character), and a scene with no NPC line for a while
--- over.
+-- Runs every server tick to check the chat input for an icon and to end a scene that has gone quiet.
 function Chatbox.tick()
     checkChatInputIcon()
     if chatGroup == nil then return end
@@ -120,12 +102,12 @@ function Chatbox.tick()
     end
 end
 
--- The event's fields are plain values (strings, and the ChatType number), so they are read directly.
+-- Turns a chat message into a dialogue line when it belongs to a chatbox scene.
 function Chatbox.onChatMessage(event)
     local chatType, raw = event.chatType, event.chatMessage
     local sender, filtered = TextClean.plain(event.senderNameSimple), event.senderNameFiltered
     if Dev.log then
-        -- (tags shown with { for <: the console hides anything in <...>, the chat icon's sprite and title colours too)
+        -- The console hides anything in angle brackets, so tags are shown with { instead.
         local function shown(text) return (tostring(text):gsub("<", "{")) end
         Dev.log(("chat message type %s from '%s' (unfiltered '%s', filtered '%s'): %s"):format(
             tostring(chatType), sender, shown(event.senderNameUnfiltered), shown(filtered), shown(raw)))
@@ -142,37 +124,31 @@ function Chatbox.onChatMessage(event)
     elseif chatType == CHAT_NPC then
         line = { role = "npc", speaker = sender, text = text, source = "chat" }
     elseif chatType == CHAT_PUBLIC and sender ~= "" and sender == playerName() then
-        -- Workaround: the event doesn't say whether the player typed it or the game scripted it for them; only the
-        -- chat icon tells (hasIcon). With an icon, it's typed: never taken.
+        -- The event doesn't say whether the player typed a line, so a chat icon is taken to mean it was typed.
         if hasIcon(filtered, sender) then
             if not playerHasIcon and Chatbox.onChatIconSeen then Chatbox.onChatIconSeen() end
             playerHasIcon = true
             return
         end
-        -- Without an icon: scripted, if this character's typed chat is known to carry one (seen in the chat input or
-        -- on a typed line, and saved: icons hardly ever change), so it's taken and can start a chatbox scene. If no
-        -- icon has been seen (maybe the account has none, and then typed and scripted lines look the same), it's only
-        -- taken inside a chatbox scene an NPC's line started.
+        -- Without a known icon, typed and scripted lines look the same, so they are only taken during a scene.
         if not (playerHasIcon or chatGroup ~= nil) then return end
         line = { role = "player", speaker = sender, text = text, source = "chat" }
     else
         return
     end
-    -- The game's colouring, without the "Name: " in front.
-    local markup = TextClean.markup(raw)
+    -- Keeps the game's colouring, without the name in front; chat can come from players, so only safe tags stay.
+    local markup = TextClean.safeMarkup(raw)
     if markup ~= nil then
         markup = markup:gsub("^" .. line.speaker:gsub("%p", "%%%0") .. ":%s*", "", 1)
         line.markup = markup
     end
 
-    -- Where it goes: chatbox lines are only ever grouped with other chatbox lines, never with a dialogue box's: the
-    -- chatbox scene in progress, which nothing the player does interrupts, or a new one (a scripted line of the
-    -- player's can be its first line).
+    -- Chatbox lines are only grouped with other chatbox lines, joining the scene in progress or starting a new one.
     local group = chatGroup and chatGroup.conversation or nil
     if Chatbox.onChatLine then
         local conversation = Chatbox.onChatLine(line, group)
         local started = chatGroup == nil or chatGroup.conversation ~= conversation
-        -- (a scene ends CHAT_GROUP_TICKS after its last NPC line: the player's lines don't keep it going)
+        -- Only NPC lines keep a scene going.
         local quiet = (not started and line.role ~= "npc") and chatGroup.quiet or 0
         chatGroup = conversation and { conversation = conversation, quiet = quiet } or nil
         if conversation then lastChatConversation = conversation end
@@ -180,7 +156,7 @@ function Chatbox.onChatMessage(event)
     end
 end
 
--- A cutscene started or ended: the scene in progress ends there (as the dialogue boxes' conversation does).
+-- Ends the scene in progress when a cutscene starts or ends.
 function Chatbox.endScene()
     chatGroup = nil
 end

@@ -17,4 +17,15 @@ assert(m == "<str>Crossed out</str> and <shad=000000>shadowed</shad>", m)
 assert(T.plain("<u>Ork teeth:</u> rest") == "Ork teeth: rest")
 assert(T.plain("Bring me <col=ff0000>three</col> bones.") == "Bring me three bones.")
 assert(T.plain("x <lt>3 y") == "x <3 y", T.plain("x <lt>3 y"))
+
+-- Chat may come from players: only look-changing tags survive, everything else goes or is escaped.
+m = T.safeMarkup("<col=ff0000>Red</col> <u>u</u> <str>s</str> <shad=000000>sh</shad>")
+assert(m == "<col=ff0000>Red</col> <u>u</u> <str>s</str> <shad=000000>sh</shad>", m)
+m = T.safeMarkup("<img=3>Hi <col=ff0000>there</col> <size=99>big</size> <col=red>x</col>")
+assert(m == "Hi <col=ff0000>there</col> big x</col>", m) -- A stray closing tag only ends a colour.
+m = T.safeMarkup("a < b <col=00ff00>c</col> > d")
+assert(m == "a <lt> b <col=00ff00>c</col> <gt> d", m)
+m = T.safeMarkup("<<col=ff0000>>x\6img=1\7")
+assert(m == "<lt><col=ff0000><gt>ximg=1", m)
+assert(T.safeMarkup("<img=3>Only an icon") == nil, "no safe tags: nil")
 print("ok")

@@ -8,8 +8,7 @@ local function readName()
     return Player.GetEntity().displayName
 end
 
--- The player's display name as plain text, or "" while there's no player (the login screen). Read from the game
--- once and kept: it only changes through the lobby, which restarts the plugin.
+-- The player's display name as plain text, read once and kept because it can't change while the plugin runs.
 local known = nil
 function GamePlayer.name()
     if known ~= nil then return known end

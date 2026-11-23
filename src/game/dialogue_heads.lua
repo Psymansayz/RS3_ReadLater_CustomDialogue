@@ -1,5 +1,5 @@
--- The chat heads a dialogue box shows, read from its head models for the chat head panels and Native + (as plain
--- values), and the names of a box that names its speakers only by its heads.
+-- Reads the chat heads a dialogue box shows, so the chat head panels can draw them. It also works out the speakers'
+-- names for boxes that only identify who is talking by their heads.
 
 local GamePlayer = require("src/game/player")
 local TextClean = require("src/data/text_clean")
@@ -12,11 +12,8 @@ local get = InterfaceText.get
 local playerName = GamePlayer.name
 local NPC_HEAD, PLAYER_HEAD = ui.ModelType.NPC_HEAD, ui.ModelType.PLAYER_HEAD
 
--- The heads shown in a speech box (counting those hidden under the reader, OptionButtons.hidesHead), as
--- { kind = "npc" / "player", values, npcID }: each model's plain values, as the chat head panels take them (the
--- player's own head's id -1, the local player: the box's id is an index into the box's players), and an NPC's id.
--- Workaround: copying the game's engine objects onto the plugin's models crashed the game; so only plain values
--- are passed on, never the game's own objects.
+-- Returns the heads shown in a speech box as plain values for the chat head panels.
+-- Copying the game's own objects onto the plugin's models crashed the game, so only plain values are passed on.
 function DialogueHeads.read(spec)
     local heads = {}
     for _, staticID in ipairs(spec.headIDs) do
@@ -36,10 +33,7 @@ function DialogueHeads.read(spec)
     return heads
 end
 
--- Every head in the box (DialogueHeads.read) added to panels, by the chat head panel it goes to ({ npc, player }:
--- lists of the models' plain values). Which panel each head goes to: by its type, except that in a box of NPCs only
--- (two talking at once, CHAT_V2_PAIR) the second goes to the player's panel, so the two face each other; any more
--- stay with the first.
+-- Splits the heads between the NPC panel and the player panel, so two NPCs talking together face each other.
 function DialogueHeads.sortForPanels(heads, panels)
     local hasPlayer = false
     for _, head in ipairs(heads) do
@@ -54,7 +48,7 @@ function DialogueHeads.sortForPanels(heads, panels)
         end
         local list = panels[panel] or {}
         panels[panel] = list
-        list[#list + 1] = head.values -- (made by this read: not copied)
+        list[#list + 1] = head.values
     end
 end
 
@@ -62,9 +56,8 @@ local function readNpcName(npcID)
     return config.NPC.FromID(npcID).name
 end
 
--- An NPC's display name from the game's data, or nil. Kept by NPC id once looked up (a display name doesn't change
--- during a session): id -> name, or false for none.
--- Workaround: NPCs without a real name (some quest stand-ins) carry the placeholder "null": no name.
+-- An NPC's display name, looked up once per NPC, or nil.
+-- Some NPCs have the placeholder name "null", so that is treated as having no name.
 local npcNames = {}
 local function npcName(npcID)
     local known = npcNames[npcID]
@@ -76,8 +69,7 @@ local function npcName(npcID)
     return name or nil
 end
 
--- The speakers of a box that never shows a name (spec.namedByHeads): its heads' names, joined ("Scrambles and
--- Snotgut"), the role (the player only if theirs is the only head) and the names; nil if none has a name.
+-- Works out who is speaking in a box that shows no name, from the names of its heads.
 function DialogueHeads.speaker(heads)
     local names, onlyPlayer = {}, #heads > 0
     for _, head in ipairs(heads) do
@@ -91,9 +83,7 @@ function DialogueHeads.speaker(heads)
     return speaker, onlyPlayer and "player" or "npc", names
 end
 
--- Whether the heads for the panels (sortForPanels) or whether dialogue shows changed since this was last asked
--- (after each read: Capture.onHeadsChanged is fired only then, not on every read). (Until the first read the panels
--- have nothing to show, as they start.)
+-- Tells whether the heads for the panels have changed since the last check, so the panels only update on a change.
 local headsSignature = nil
 local function headsPart(parts, list)
     for _, head in ipairs(list or {}) do

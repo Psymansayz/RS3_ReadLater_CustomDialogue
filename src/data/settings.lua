@@ -1,83 +1,79 @@
--- The plugin's settings (fonts, colours, spacing, what's captured, window places and sizes), saved in
--- PersistentDB for each character. Until a character is known they're the defaults, and nothing is saved.
+-- The plugin's settings, such as fonts, colours, what is captured and where windows sit, saved for each character.
+-- Until the character is known the defaults are used and nothing is saved.
 
 local DelayedSave = require("src/data/delayed_save")
 local Fonts = require("src/data/fonts")
 
 local Settings = {}
 
--- The most conversations kept: the history holds no more, and the "conversations kept" setting offers no
--- more. (Set here only; src/data/history.lua reads it.)
+-- The most conversations the history can keep.
 Settings.KEEP_MAX = 200
 
 local KEY_PREFIX = "settings:"
-local key = nil -- the current character's (KEY_PREFIX .. name), or nil while none is known
-local SAVE_DELAY = 3.0 -- seconds after the last change
+local key = nil -- The current character's save key, or nil while no character is known.
+local SAVE_DELAY = 3.0 -- Seconds to wait after the last change before saving.
 
--- What stands in for the game's dialogue box ("Dialogue box" on the Settings page), in the menu's order. The menu
--- picks by position (its entry ids are numbers); the setting keeps the mode's name.
+-- The ways the game's dialogue box can be shown or replaced, in the order the Settings menu lists them.
 Settings.DIALOGUE_MODES = {
-    { mode = "native", label = "Game's own" },      -- the game's box, left as it is
-    { mode = "reader", label = "In the reader" },   -- picked and continued in the reader
-    { mode = "window", label = "Custom dialogue box" }, -- ... in a window of its own (the current dialogue window)
-    { mode = "nativePlus", label = "Native +" },    -- ... that window laid out as the game's box is (native_plus.lua)
+    { mode = "native", label = "Game's own" },      -- The game's box, left as it is.
+    { mode = "reader", label = "In the reader" },   -- Dialogue is picked and continued in the reader.
+    { mode = "window", label = "Custom dialogue box" }, -- Dialogue gets a window of its own.
+    { mode = "nativePlus", label = "Native +" },    -- That window, laid out like the game's box.
 }
--- The overall colour of the game's dialogue box background (its sprite, RS3_UI_DIALOGUE_BACKGROUND): the
--- background colour's default, and what text on that sprite is shadowed against.
+-- The overall colour of the game's dialogue box background, used as the default background colour.
 Settings.GAME_BACKGROUND_TONE = 0xCCBA9AFF
 
 local DEFAULTS = {
-    family = 1,                 -- the text's font: Noto Sans (the game's dialogue box text)
-    nameFamily = 7,             -- names' and headings' font: Cinzel (the game's dialogue box speaker)
-    size = 20,                  -- the text's size
-    nameSize = 18,              -- names' and headings' size
+    family = 1,                 -- The dialogue text's font, Noto Sans.
+    nameFamily = 7,             -- The font for names and headings, Cinzel.
+    size = 20,                  -- The dialogue text's size.
+    nameSize = 18,              -- The size of names and headings.
     paragraphGap = 3,
-    chatHeadPanels = true,      -- panels showing the heads of who is talking (src/ui/chat_heads.lua)
-    chatHeadsAlwaysNpc = true,  -- ... the NPC's shown even with nobody talking (off once its X closes it)
-    chatHeadsAlwaysPlayer = true, -- ... and the player's
-    chatHeadTransparency = 0,   -- ... the panels' own transparency, 0 to 100 (100: invisible, only the heads show)
-    chatHeadsFollow = true,     -- ... the heads turned by where their panel is on screen
-    gameColours = true,         -- text the game colours keeps its colours
-    welcomeDismissed = false,   -- the "nothing here yet" panel closed for good
-    hideContinueArrow = false,  -- no continue arrow beside the dialogue waiting to be continued
-    newestOnTop = false,        -- newest conversations (and lines) at the top
-    centreNamesReader = false,  -- speakers' names centred on the Dialogue tab
-    -- (no x, y until moved: they start beside the reader, Settings.headRect)
+    chatHeadPanels = true,      -- Whether panels show the heads of whoever is talking.
+    chatHeadsAlwaysNpc = true,  -- Whether the NPC's panel stays up when nobody is talking.
+    chatHeadsAlwaysPlayer = true, -- Whether the player's panel stays up when nobody is talking.
+    chatHeadTransparency = 0,   -- How transparent the head panels are, from 0 to 100.
+    chatHeadsFollow = true,     -- Whether the heads turn according to where their panel is on screen.
+    gameColours = true,         -- Whether text keeps the colours the game gave it.
+    welcomeDismissed = false,   -- Whether the "nothing here yet" panel has been closed for good.
+    hideContinueArrow = false,  -- Whether to hide the arrow beside dialogue waiting to be continued.
+    newestOnTop = false,        -- Whether the newest conversations and lines go at the top.
+    centreNamesReader = false,  -- Whether speakers' names are centred on the Dialogue tab.
+    -- The head panels have no position until moved, so they start beside the reader.
     npcHeadWindow = { width = 180, height = 200 },
     playerHeadWindow = { width = 180, height = 200 },
     textColour = 0xFFFF00FF,
-    accentColour = 0xFF00FFFF,  -- NPC names, headings, book titles
-    playerColour = 0xCC66FFFF,  -- the player's name
-    -- "Game message" and "Narration" panel titles, and options boxes' questions: the gold of the game's box titles
+    accentColour = 0xFF00FFFF,  -- The colour of NPC names, headings and book titles.
+    playerColour = 0xCC66FFFF,  -- The colour of the player's name.
+    -- The colour of message and narration titles and of options boxes' questions, matching the game's gold titles.
     messageColour = 0xF0BE79FF,
-    optionColour = 0xFFFFFFFF,  -- options that can be picked now (white)
-    searchColour = 0xFF3333FF,  -- search matches
-    activeBackground = Settings.GAME_BACKGROUND_TONE, -- the dialogue box's background colour
-    gameBackground = true,      -- ... the game's own background picture instead (its sprite), where it's shown
-    activeTextColour = 0x000000FF, -- the current dialogue's text, there and in the reader (black, as the game's box)
-    npcNameColours = true,      -- each NPC's name in a colour of its own
-    readDialogueBoxes = true,   -- the game's dialogue boxes read (what replace, the current dialogue window and the
-                                -- chat head panels need)
+    optionColour = 0xFFFFFFFF,  -- The colour of options that can be picked now.
+    searchColour = 0xFF3333FF,  -- The colour of search matches.
+    activeBackground = Settings.GAME_BACKGROUND_TONE, -- The dialogue box's background colour.
+    gameBackground = true,      -- Whether to use the game's own background picture instead of a plain colour.
+    activeTextColour = 0x000000FF, -- The colour of the current dialogue's text.
+    npcNameColours = true,      -- Whether each NPC's name gets a colour of its own.
+    readDialogueBoxes = true,   -- Whether the game's dialogue boxes are read, which most dialogue features need.
     captureBooks = true,
-    captureChatbox = true,      -- NPC dialogue in the chatbox (needs the chatAccess permission)
-    showMessages = true,        -- game messages shown on the Dialogue tab (hidden ones still saved and searched)
-    showNarration = true,       -- ... narration
-    showChatbox = true,         -- ... chatbox scenes
-    conversationsKept = Settings.KEEP_MAX, -- finished conversations kept (0 to KEEP_MAX)
-    dialogueMode = "nativePlus", -- what stands in for the game's dialogue box (Settings.DIALOGUE_MODES)
-    activeWindowAlways = false, -- "Always show dialogue box": the current dialogue window up even with no dialogue
-    showQuestHelper = true,     -- Quest Helper's highlighted options shown on ours (src/game/quest_helper.lua)
+    captureChatbox = true,      -- Whether NPC dialogue in the chatbox is captured.
+    showMessages = true,        -- Whether game messages are shown on the Dialogue tab.
+    showNarration = true,       -- Whether narration is shown on the Dialogue tab.
+    showChatbox = true,         -- Whether chatbox scenes are shown on the Dialogue tab.
+    conversationsKept = Settings.KEEP_MAX, -- How many finished conversations to keep.
+    dialogueMode = "nativePlus", -- How the game's dialogue box is shown or replaced.
+    activeWindowAlways = false, -- Whether the dialogue window stays up even when there is no dialogue.
+    showQuestHelper = true,     -- Whether Quest Helper's highlighted options are shown on ours.
     activeWindow = { x = 300, y = 560, width = 520, height = 200 },
     windowOpen = true,
-    window = { width = 440, height = 520 }, -- (no x, y until moved: it starts in the middle of the screen)
-    separateDialogue = false,   -- the Dialogue tab in a window of its own
-    separateBooks = false,      -- the Books tab in a window of its own
-    -- The separate Dialogue and Books panels' first places (PrettyUI keeps them from then on).
+    window = { width = 440, height = 520 }, -- The reader has no position until moved, so it starts centred.
+    separateDialogue = false,   -- Whether the Dialogue tab has a window of its own.
+    separateBooks = false,      -- Whether the Books tab has a window of its own.
+    -- Where the separate Dialogue and Books windows first appear.
     dialogueWindow = { x = 540, y = 80, width = 440, height = 520 },
     booksWindow = { x = 1000, y = 80, width = 440, height = 520 },
 }
 
--- Not settings, so kept by Settings.restoreDefaults: whether the reader is open, the "nothing here yet" panel closed.
+-- Values that aren't really settings, so restoring the defaults leaves them alone.
 local KEPT_ON_RESTORE = { windowOpen = true, welcomeDismissed = true }
 
 local COLOUR_KEYS = { "textColour", "accentColour", "playerColour", "messageColour", "optionColour", "searchColour",
@@ -94,9 +90,7 @@ end
 
 -- Workarounds
 
--- Workaround: PersistentDB keeps numbers as 32-bit floats, which hold only 24 bits exactly, so a stored
--- 0xE7D7B0FF comes back as 0xE7D7B100: its alpha lost, and it draws transparent. Colours are saved as
--- "RRGGBBAA" strings.
+-- Saved numbers lose precision and colours come back transparent, so colours are saved as hex strings.
 local function storedColour(value)
     return type(value) == "string" and tonumber(value, 16) or nil
 end
@@ -115,11 +109,9 @@ local function save()
     if not ok then print("[read_later] could not save settings: " .. tostring(err)) end
 end
 
--- The features that rely on reading the game's dialogue boxes, as the settings allow: off while the boxes aren't
--- read ("Dialogue boxes"), and with the game's full-screen boxes too (they can't be laid under ours, and show
--- their own big heads). The settings themselves are kept, so each comes back as it was once what it relies on does.
+-- Features that depend on reading the game's dialogue boxes, which switch off while the boxes can't be replaced.
 
--- The dialogue box mode in effect: the one chosen, or "native" while it can't be.
+-- The dialogue box mode in effect, which falls back to the game's own box when the chosen one can't be used.
 function Settings.dialogueMode()
     local values = Settings.values
     if not values.readDialogueBoxes or Settings.fullScreenDialogue then return "native" end
@@ -135,24 +127,22 @@ function Settings.activeWindowOn()
     return mode == "window" or mode == "nativePlus"
 end
 
--- The current dialogue window laid out as the game's box is, its chat heads inside it.
+-- Whether the dialogue window is laid out like the game's box, with the chat heads inside it.
 function Settings.nativePlus()
     return Settings.dialogueMode() == "nativePlus"
 end
 
 function Settings.chatHeadsOn()
     local values = Settings.values
-    -- (not with Native +, which shows the heads in the box)
+    -- Native + shows the heads inside the box instead.
     return values.readDialogueBoxes and values.chatHeadPanels and not Settings.fullScreenDialogue
         and not Settings.nativePlus()
 end
 
--- Called after any setting changes (Settings.set, restoring the defaults), for whatever copies settings into
--- other modules (main.lua): function(key), key being the setting changed, or nil when they all may have.
+-- Called after a setting changes, with its key, or with nil when they all may have changed.
 Settings.onChanged = nil
 
--- The game's own "use full screen dialogue boxes", as the game reports it (main.lua: on entering the game and
--- whenever its variable changes). Not a setting of ours, so not saved: the game is asked again each session.
+-- Whether the game's own full-screen dialogue option is on, which is read from the game rather than saved.
 Settings.fullScreenDialogue = false
 
 function Settings.setFullScreenDialogue(on)
@@ -160,8 +150,7 @@ function Settings.setFullScreenDialogue(on)
     if Settings.onChanged then Settings.onChanged("fullScreenDialogue") end
 end
 
--- A character's settings (what's saved for them, over the defaults; a saved value of the wrong type ignored).
--- characterName: nil for the defaults alone, before a character is known.
+-- Loads a character's saved settings on top of the defaults, or just the defaults when no character is given.
 function Settings.load(characterName)
     key = characterName and KEY_PREFIX .. characterName or nil
     local stored = nil
@@ -178,14 +167,14 @@ function Settings.load(characterName)
             values[key] = storedColour(stored[key]) or DEFAULTS[key]
         end
     end
-    -- A font no longer offered goes back to the default.
+    -- A font that is no longer offered goes back to the default.
     local function offered(familyID)
         local family = Fonts.familyByID[familyID]
         return family ~= nil and Fonts.usable(family)
     end
     if not offered(values.family) then values.family = DEFAULTS.family end
     if not offered(values.nameFamily) then values.nameFamily = DEFAULTS.nameFamily end
-    -- Each size one its font comes in (the nearest), once here rather than wherever it's shown.
+    -- Each size is moved to one its font actually has, once here rather than wherever it is shown.
     values.size = Fonts.snapSize(Settings.family(), values.size, values.size, true)
     values.nameSize = Fonts.snapSize(Settings.nameFamily(), values.nameSize, values.nameSize, true)
 end
@@ -193,9 +182,7 @@ end
 local saver = DelayedSave.new("settings save", save, SAVE_DELAY)
 Settings.flush = saver.flush
 
--- Every setting back to its default (windows' places and sizes too), saved at once.
--- keepReplace: the dialogue box mode, and reading the boxes it relies on, kept as they are (a dialogue box is up,
--- so they can't change now).
+-- Puts every setting back to its default and saves at once, optionally keeping the dialogue box mode.
 function Settings.restoreDefaults(keepReplace)
     local kept = {}
     for key in pairs(KEPT_ON_RESTORE) do kept[key] = Settings.values[key] end
@@ -210,7 +197,7 @@ function Settings.restoreDefaults(keepReplace)
     if Settings.onChanged then Settings.onChanged() end
 end
 
--- A change, saved a moment later (DelayedSave), and given to whatever copies settings (Settings.onChanged).
+-- Changes a setting, saves it a moment later and tells whoever is listening.
 function Settings.set(key, value)
     Settings.values[key] = value
     saver.mark()
@@ -219,9 +206,7 @@ end
 
 -- Where windows start, and where they are left
 
--- A window's place and size kept on a screenWidth x screenHeight screen: no bigger than it, and inside it. edges: how
--- far the window may go past each edge ({ left, top, right, bottom }; none if nil), as a PrettyUI window can, its
--- border's transparent strip outside the screen (WindowStyle.TITLED_EDGES). Returns x, y, width, height.
+-- Keeps a window's position and size on the screen, allowing it to go past each edge by a given amount.
 local NO_EDGES = { left = 0, top = 0, right = 0, bottom = 0 }
 function Settings.fitToScreen(x, y, width, height, screenWidth, screenHeight, edges)
     edges = edges or NO_EDGES
@@ -232,20 +217,18 @@ function Settings.fitToScreen(x, y, width, height, screenWidth, screenHeight, ed
     return x, y, width, height
 end
 
--- Remembers where a window (its root component) was moved or resized to, in the setting `key` (a
--- { x, y, width, height } table), when that differs from what's saved.
+-- Remembers where a window was moved or resized to.
 function Settings.trackWindow(key, root)
     local saved = Settings.values[key]
     if root.x == saved.x and root.y == saved.y and root.width == saved.width and root.height == saved.height then
         return
     end
-    -- (saved, but not given to the other modules: none of them copies a window's place)
+    -- No other module copies window positions, so listeners aren't told.
     Settings.values[key] = { x = root.x, y = root.y, width = root.width, height = root.height }
     saver.mark()
 end
 
--- The reader: where it was left, or (never moved) in the middle of a screenWidth x screenHeight screen.
--- Returns x, y, width, height.
+-- Where the reader goes, which is where it was left or else the middle of the screen.
 function Settings.readerRect(screenWidth, screenHeight)
     local saved = Settings.values.window
     local width, height = saved.width, saved.height
@@ -254,9 +237,7 @@ function Settings.readerRect(screenWidth, screenHeight)
     return x, y, width, height
 end
 
--- A chat head panel (setting: npcHeadWindow or playerHeadWindow): where it was left, or (never moved)
--- beside the reader, half way down it: the NPC's on its left, the player's on its right. Either way kept
--- on the screen. Returns x, y, width, height.
+-- Where a chat head panel goes, which is where it was left or else beside the reader.
 local HEAD_GAP = 8
 function Settings.headRect(setting, screenWidth, screenHeight)
     local saved = Settings.values[setting]
@@ -271,22 +252,22 @@ end
 
 -- Fonts
 
--- The text's font family.
+-- The dialogue text's font family.
 function Settings.family()
     return Fonts.familyByID[Settings.values.family]
 end
 
--- The names' and headings' font family.
+-- The font family for names and headings.
 function Settings.nameFamily()
     return Fonts.familyByID[Settings.values.nameFamily]
 end
 
--- The text's font (bold: for an option under the mouse).
+-- The dialogue text's font, in bold for an option under the mouse.
 function Settings.font(bold)
     return Fonts.inFamily(Settings.family(), bold, Settings.values.size)
 end
 
--- The names' and headings' font: bold where the family has one, at their size.
+-- The font for names and headings, in bold where the family has one.
 function Settings.nameFont()
     return Fonts.inFamily(Settings.nameFamily(), true, Settings.values.nameSize)
 end

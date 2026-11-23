@@ -1,16 +1,14 @@
--- Each NPC's name in a colour of its own ("Give each NPC's name a unique colour").
+-- Gives each NPC's name a colour of its own when the player turns that setting on.
 
 local Settings = require("src/data/settings")
 
 local NameColours = {}
 
--- An NPC's own colour ("colour NPC names" on), from a hash of its name (FNV-1a), so the same NPC always has the
--- same colour: its hue (one of NAME_HUES), then, from the rest of the hash, a saturation and a brightness anywhere
--- in their ranges, kept to a band that reads well on the dark panels. Off: the accent colour.
+-- The ranges a name's hue, saturation and brightness are picked from, kept to colours that read well on dark panels.
 local NAME_HUES = 360
 local NAME_SATURATION_MIN, NAME_SATURATION_MAX = 0.45, 1.00
 local NAME_VALUE_MIN, NAME_VALUE_MAX = 0.80, 1.00
-local NAME_STEPS = 2048 -- (each of saturation and brightness: 11 bits of the hash's rest)
+local NAME_STEPS = 2048 -- how many saturation and brightness levels there are
 -- Dark blues are too dark to read on the panels when strongly saturated, so they are held to this saturation.
 local DARK_BLUE_FIRST, DARK_BLUE_LAST = 220, 260
 local DARK_BLUE_SATURATION = 0.75
@@ -34,7 +32,7 @@ local function hueChannels(hue)
     return 1, 0, x
 end
 
--- The colour (RRGGBBAA) of an HSV hue, saturation and brightness, a dark blue's saturation held back.
+-- Turns a hue, saturation and brightness into a colour, toning down saturated dark blues.
 local function nameColour(hue, saturation, value)
     local r, g, b = hueChannels(hue)
     if hue >= DARK_BLUE_FIRST and hue <= DARK_BLUE_LAST then
@@ -44,6 +42,7 @@ local function nameColour(hue, saturation, value)
     return (byte(r) << 24) | (byte(g) << 16) | (byte(b) << 8) | 0xFF
 end
 
+-- An NPC's own colour, picked from a hash of its name so it never changes, or the accent colour if the setting is off.
 function NameColours.npcColour(name)
     local values = Settings.values
     if not values.npcNameColours or name == nil or name == "" then return values.accentColour end

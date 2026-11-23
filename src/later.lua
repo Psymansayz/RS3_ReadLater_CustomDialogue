@@ -1,13 +1,12 @@
--- Work put off to a later frame: run once so many seconds have passed (0: on the next frame), counted on main.lua's
--- Draw (Later.tick). The delayed saves, the windows and the Settings page made again outside a click, the search boxes
--- closing a moment after they're emptied and the search cache dropped when unused all wait here, so a frame with
--- nothing waiting checks nothing else.
+-- Runs work a number of seconds later, counted down every frame from main.lua's Draw. Delayed saves, window rebuilds
+-- outside a click, search boxes closing and cache clean-up all wait here, so a frame with nothing waiting does no
+-- other checks.
 
 local Later = {}
 
-local jobs = {} -- key -> { left (seconds), run }
+local jobs = {} -- Waiting jobs by key, each with its seconds left and the function to run.
 
--- run(), once seconds have passed. Asked again under the same key before then, the wait starts over (with this run).
+-- Schedules a function to run after a delay, restarting the wait if the same key is already waiting.
 function Later.run(key, seconds, run)
     local job = jobs[key]
     if job == nil then
@@ -32,7 +31,7 @@ function Later.tick(dt)
         end
     end
     if due == nil then return end
-    -- (each forgotten before it runs, so one that fails isn't run again, and one can ask for itself again)
+    -- Each job is removed before it runs, so a failing job doesn't repeat and a job can schedule itself again.
     for _, key in ipairs(due) do
         local job = jobs[key]
         if job ~= nil and job.left <= 0 then

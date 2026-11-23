@@ -1,42 +1,61 @@
--- Game label text to plain text for storage, and plain text escaped for display.
+-- Turns the game's label text into plain text for storage, and escapes plain text so it can be displayed.
 
 local TextClean = {}
 
--- Non-breaking spaces: the player's name comes with the UTF-8 pair, other text with the single Latin-1 byte (one
--- pattern for both: the pair's first byte optional).
+-- Matches a non-breaking space in either its UTF-8 or its Latin-1 form.
 local NBSP = "\194?\160"
 
--- The cleaning plain and markup share: non-breaking spaces and line breaks made spaces (<br> too, so the
--- text can rewrap), runs of spaces collapsed and ends trimmed, and every other tag dropped unless keepTags. The
--- game's <lt> and <gt> escapes are left as the bytes 4 and 5.
-local function clean(text, keepTags)
+-- The formatting tags that are safe to keep in text a player may have written: they only change how words look.
+local SAFE_TAGS = { col = true, u = true, str = true, shad = true }
+
+-- Whether a tag is one of the safe ones, with at most a colour for its value.
+local function isSafeTag(tag)
+    local name, value = tag:match("^/?(%a+)=?(%x*)$")
+    return name ~= nil and SAFE_TAGS[name:lower()] and (value == "" or #value == 6)
+end
+
+-- Tidies spaces and line breaks so the text can rewrap, and keeps all tags, only the safe ones, or none.
+local function clean(text, keep)
+    text = text:gsub("[\4-\7]", "")
     text = text:gsub(NBSP, " ")
     text = text:gsub("<[bB][rR] */?>", " ")
     text = text:gsub("<[lL][tT]>", "\4"):gsub("<[gG][tT]>", "\5")
-    if not keepTags then text = text:gsub("<[^>]*>", "") end
+    if keep == "safe" then
+        -- Safe tags are set aside while every other tag and stray bracket is removed or escaped.
+        text = text:gsub("<([^<>]*)>", function(tag) return isSafeTag(tag) and "\6" .. tag .. "\7" or "" end)
+        text = text:gsub("<", "\4"):gsub(">", "\5"):gsub("\6", "<"):gsub("\7", ">")
+    elseif keep ~= "all" then
+        text = text:gsub("<[^>]*>", "")
+    end
     -- On some locales %s also matches Latin-1 letters, so the whitespace is spelt out.
     text = text:gsub("[ \t\r\n]+", " ")
-    return (text:match("^ ?(.-) ?$")) -- (one space at most at each end, after the collapse)
+    return (text:match("^ ?(.-) ?$"))
 end
 
--- Tags removed, the game's <lt> and <gt> escapes made < and >.
+-- Returns the text with all tags removed.
 function TextClean.plain(text)
     if type(text) ~= "string" then return "" end
-    return (clean(text, false):gsub("\4", "<"):gsub("\5", ">"))
+    return (clean(text, "none"):gsub("\4", "<"):gsub("\5", ">"))
 end
 
--- As plain, but keeping the game's formatting tags (colours, underlines, strikethroughs, shadows, icons: whatever
--- it drew the text with, so ours draws it the same) and its <lt>/<gt> escapes; only line breaks go, so the text can
--- rewrap. nil if the text has no such tags.
-function TextClean.markup(text)
+local function keepTags(text, keep)
     if type(text) ~= "string" then return nil end
-    local formatting = text:gsub("<[bB][rR] */?>", ""):gsub("<[lL][tT]>", ""):gsub("<[gG][tT]>", "")
-    if not formatting:find("<[^>]+>") then return nil end
-    text = clean(text, true)
+    text = clean(text, keep)
+    if not text:find("<[^>]+>") then return nil end
     return (text:gsub("\4", "<lt>"):gsub("\5", "<gt>"))
 end
 
--- Plain text made safe to draw: a lone "<" would start a tag.
+-- Returns the text with the game's formatting tags kept so it can be drawn the same way, or nil if it has none.
+function TextClean.markup(text)
+    return keepTags(text, "all")
+end
+
+-- Like markup, but for text a player may have written, so only tags that change how words look are kept.
+function TextClean.safeMarkup(text)
+    return keepTags(text, "safe")
+end
+
+-- Makes plain text safe to draw, since a lone "<" would start a tag.
 function TextClean.escape(text)
     return (text:gsub("<", "<lt>"))
 end

@@ -1,8 +1,8 @@
--- Debug-only tools. main.lua installs them when DEBUG is on; nothing outside src/debug depends on this
--- folder, so a release build deletes it (and main.lua's few DEBUG lines).
+-- Debug-only tools, which main.lua installs when DEBUG is on. Nothing outside src/debug depends on this folder, so a
+-- release build can delete it along with main.lua's few DEBUG lines.
 --
--- Install fills the debug hooks the plugin's modules look up (src/dev.lua, empty otherwise), which also makes the
--- discovery probe (src/debug/probe.lua) available from the reader's Settings page.
+-- Installing fills in the debug hooks the other modules look up in src/dev.lua, and makes the discovery probe
+-- (src/debug/probe.lua) available from the reader's Settings page.
 
 local Dev = require("src/dev")
 local Probe = require("src/debug/probe")
@@ -27,7 +27,7 @@ function Debug.install()
         Debug.log("DOCSCAN|named like documents, not in src/data/document_windows.lua: "
             .. table.concat(unlisted, ", "))
     end
-    -- (interfaces and parts the game no longer knows by these names: left out, or read generically)
+    -- Report names the game no longer knows, since those parts are skipped or read generically.
     local unknown = require("src/game/game_ids").unknown or {}
     if #unknown > 0 then Debug.log("names the game doesn't know: " .. table.concat(unknown, ", ")) end
 end

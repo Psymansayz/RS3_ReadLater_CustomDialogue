@@ -1,7 +1,6 @@
--- A save made a moment after the last change rather than on every one (so dragging a slider or a window doesn't
--- write every frame), shared by the history and the settings: DelayedSave.new(key, save, delay) gives
--- { mark() (something changed: saved once delay seconds go by without another change), flush() (saved now if
--- anything changed) }. The wait is Later's (key names it there).
+-- Saves a moment after the last change instead of on every change, so dragging a slider or a window doesn't write
+-- to disk every frame. The history and the settings both use it: mark() says something changed and flush() saves
+-- straight away if anything is waiting.
 
 local Later = require("src/later")
 
