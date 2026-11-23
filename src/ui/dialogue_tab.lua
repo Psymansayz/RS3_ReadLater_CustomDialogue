@@ -1,5 +1,5 @@
--- The Dialogue tab: the conversations as panels of lines, kept where they're being read as they change,
--- searched; and what draws the eye to the dialogue waiting to be continued out of sight.
+-- The Dialogue tab: the conversations as panels of lines, kept where they're being read as they change, and searched.
+-- (What draws the eye to the dialogue waiting to be continued out of sight: src/ui/dialogue_flash.lua.)
 
 local GamePlayer = require("src/game/player")
 local History = require("src/data/history")
@@ -12,6 +12,7 @@ local SearchText = require("src/ui/search_text")
 local NameColours = require("src/ui/name_colours")
 local WindowStyle = require("src/ui/window_style")
 local Flow = require("src/ui/flow")
+local SearchBar = require("src/ui/search_bar")
 local PassThrough = require("src/ui/pass_through")
 local NativePlus = require("src/ui/native_plus")
 local Reader = State.Reader
@@ -730,6 +731,30 @@ local function renderDialogue()
     end
     flow:Finish()
     restoreView(flow, view)
+end
+
+-- The Dialogue tab built on page (a tab in the reader, or its own panel). search: the panel's search, placed with the
+-- conversations (SearchBar.placeDialogue); nil in the reader, whose search is in its tab row.
+function DialogueTab.build(page, search)
+    local flow = Flow.new(page, State.PAD, true)
+    State.dialogueFlow = flow
+    if search ~= nil then
+        search.place = function()
+            if search.right then SearchBar.placeDialogue(search, search.right) end -- (once drawn)
+        end
+        flow.placeSearch = function(right) return SearchBar.placeDialogue(search, right) end
+    end
+    -- Back where the last window was being read, if it was made again; else at the newest end.
+    State.pendingView, State.savedView = State.savedView or { stick = true }, nil
+end
+
+-- The tab's page gone: where it was being read kept for the next (State.savedView; the view it was given, if it was
+-- never drawn).
+function DialogueTab.forget()
+    if State.dialogueFlow ~= nil then -- (none if its build failed part way)
+        State.savedView = State.pendingView or captureView(State.dialogueFlow)
+    end
+    State.dialogueFlow, State.pendingView = nil, nil
 end
 
 DialogueTab.addPanel = addPanel

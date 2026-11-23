@@ -7,17 +7,17 @@
 -- the only signal; without Quest Helper there are none.
 
 local GameIDs = require("src/game/game_ids")
+local OptionPrompts = require("src/data/option_prompts")
 
 local QuestHelper = {}
 
 local HIGHLIGHT_CATEGORY = 224
-local OPTION_COUNT = 5 -- (CHOICE_V2__OPTION_TEXT_1 to _5)
 
 local optionTexts = nil -- the options box's interface and its option texts' static ids, looked up on first use
 local function options()
     if optionTexts == nil then
         optionTexts = { interfaceID = GameIDs.interface("CHOICE_V2"), statics = {} }
-        for index = 1, OPTION_COUNT do
+        for index = 1, OptionPrompts.MAX_OPTIONS do
             optionTexts.statics[index] = GameIDs.staticID("CHOICE_V2__OPTION_TEXT_" .. index)
         end
     end
@@ -47,10 +47,12 @@ function QuestHelper.highlights(interfaceID)
     if interfaceID == nil then return nil end
     local known = options()
     if interfaceID ~= known.interfaceID then return nil end
+    local handle = ui.Interfaces:GetInterface(interfaceID)
+    if handle == nil then return nil end
     local found = nil
     for index, staticID in pairs(known.statics) do
         local ok, colour = pcall(function()
-            local text = ui.Interfaces:GetComponent(interfaceID, staticID)
+            local text = handle:GetComponent(staticID)
             return text ~= nil and highlightOn(text) or nil
         end)
         if ok and colour ~= nil then

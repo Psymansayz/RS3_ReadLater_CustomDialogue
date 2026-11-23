@@ -52,6 +52,20 @@ v.npcHeadWindow = { x = 300, y = 400, width = 180, height = 200 }
 x, y = Settings.headRect("npcHeadWindow", 1920, 1080)
 assert(x == 300 and y == 400, "a panel where it was left")
 
+-- A titled window left flush against the screen's edges (PrettyUI lets its border's transparent strip go past them):
+-- kept there, not moved in by the strip. Past that, kept on the screen as before.
+local EDGES = require("src/ui/window_style").TITLED_EDGES
+x, y, w, h = Settings.fitToScreen(-2, 0, 440, 520, 1920, 1080, EDGES)
+assert(x == -2 and y == 0, ("flush left and top: %d,%d"):format(x, y))
+x, y = Settings.fitToScreen(1920 - 440 + 2, 1080 - 520 + 2, 440, 520, 1920, 1080, EDGES)
+assert(x == 1482 and y == 562, ("flush right and bottom: %d,%d"):format(x, y))
+x, y = Settings.fitToScreen(-50, -50, 440, 520, 1920, 1080, EDGES)
+assert(x == -2 and y == 0, ("further out: brought back to the edge: %d,%d"):format(x, y))
+x, y, w, h = Settings.fitToScreen(0, 0, 1930, 1090, 1920, 1080, EDGES)
+assert(w == 1924 and h == 1082, ("as wide as the screen and its strips: %dx%d"):format(w, h))
+x = Settings.fitToScreen(-2, 0, 180, 200, 1920, 1080)
+assert(x == 0, "a window without the strips: on the screen")
+
 -- A panel left where a bigger screen had room: brought back onto a smaller one.
 v.npcHeadWindow = { x = 1800, y = 1000, width = 180, height = 200 }
 x, y = Settings.headRect("npcHeadWindow", 1280, 720)

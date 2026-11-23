@@ -1,6 +1,6 @@
 var = { VarPlayer = setmetatable({}, { __index = function() return { value = 0 } end }) } -- unlocked, opaque
 config = { Cursor = setmetatable({}, { __index = function() return { id = 1 } end }) }
-ui = { Interfaces = { GetComponent = function() return {} end, GetInterface = function() return {} end } }
+ui = { Interfaces = { GetComponent = function() return {} end, GetInterface = function() return { GetComponent = function() return {} end } end } }
 id = { Component = {}, VarPlayer = { TOPLEVEL_V2_SKINS_VARP = 3, TOPLEVEL_V2_CUSTOMIZATION_LOCK = -4,
   TOPLEVEL_V2_TRANSPARENCY = 5 } }
 local W = require("src/ui/window_style")

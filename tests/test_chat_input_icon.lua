@@ -22,9 +22,8 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
-local function poll() C.pollFast(true) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.pollFast(C.boxOnScreen()) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 local saved = false
-Chatbox.chatIconKnown = function() return saved end
 Chatbox.onChatIconSeen = function() saved = true end
 local chat = {}
 Chatbox.onChatLine = function(line, group) chat[#chat + 1] = line return group or {} end
@@ -74,7 +73,6 @@ package.loaded["src/game/capture"], package.loaded["src/game/chatbox"] = nil, ni
 package.loaded["src/game/player"] = nil
 C, Chatbox = require("src/game/capture"), require("src/game/chatbox")
 saved = false
-Chatbox.chatIconKnown = function() return saved end
 Chatbox.onChatIconSeen = function() saved = true end
 me = "Magelady1000"
 inputText = "Magelady1000<img=3>:"

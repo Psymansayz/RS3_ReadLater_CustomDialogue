@@ -33,8 +33,9 @@ State.replaceLocked = false  -- a dialogue box is up, so the Dialogue box mode c
 
 -- Tabs (and the current dialogue's window) waiting to be drawn again, and how long since the last time.
 State.pending = { dialogue = false, books = false, active = false }
--- The reader's tabs not shown as it was resized: drawn for the new size once they're opened (key -> true).
-State.resizedHidden = {}
+-- The Dialogue and Books pages that changed while not on screen (another tab shown, the reader closed with its X or
+-- hidden for a cutscene, or resized meanwhile): drawn once they're shown (key -> true), not while nobody sees them.
+State.drawWhenShown = {}
 State.sinceRender = State.RENDER_INTERVAL
 
 -- The Dialogue tab's view: savedView, where it was being read, kept while the windows are made again;
@@ -73,6 +74,12 @@ local TABS_TOP = 4 -- the tabs' top, below the title bar
 
 
 -- Colours and fonts
+
+-- A colour's (0xRRGGBBAA) brightness as the eye sees it, 0 to 255.
+function State.brightness(colour)
+    local r, g, b = (colour >> 24) & 0xFF, (colour >> 16) & 0xFF, (colour >> 8) & 0xFF
+    return (r * 299 + g * 587 + b * 114) / 1000
+end
 
 local function dimmed(colour)
     return (colour & 0xFFFFFF00) | 0xA0
@@ -213,7 +220,19 @@ State.TOOLTIP_WIDTH = TOOLTIP_WIDTH
 State.bindWheel = bindWheel
 State.dimmed = dimmed
 State.liveTarget = liveTarget
-State.separateShown = separateShown
+
+-- Whether a combo box's change event is a selection.
+function State.isSelected(eventType)
+    return eventType == ui.SelectionChangeEvent.SELECTED
+end
+
+-- Whether a tab's page is on screen: in its own panel while that shows, or in the reader while it shows that tab. (The
+-- windows being made again count too: drawn before they're shown, State.swapping.)
+function State.tabOnScreen(key)
+    if State.swapping then return true end
+    if State.separate[key] ~= nil then return separateShown(key) end
+    return State.window ~= nil and State.window.root.hidden ~= true and State.openTabKey == key
+end
 State.noMatches = noMatches
 State.refreshScroll = refreshScroll
 State.targetKey = targetKey

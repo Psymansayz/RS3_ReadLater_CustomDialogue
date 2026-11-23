@@ -43,7 +43,7 @@ for i, text in ipairs(options) do
 end
 id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
 ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave", ONCLICK = "click", ONRELEASE = "release" }
-function ui.Interfaces:GetInterface() return {} end -- (every box still loaded when put back)
+function ui.Interfaces:GetInterface(i) return { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end } end -- (every box still loaded when put back)
 function ui.Interfaces:GetComponent(i, s)
   if i == "game area" then return screen end
   if i == 137 and s == 3 then return chatArea end
@@ -122,6 +122,10 @@ for i = 1, 3 do
 end
 assert(oldButton.xyGlobal.y == 424, "the old handle still reads where it was put")
 assert(B.rebuilt(line), "told as rebuilt (capture reads its labels as a new box's)")
+-- The game rebuilds a box only on a server tick: between ticks, the old buttons aren't looked at again.
+assert(place(rects, moved) and B.rebuilt(line), "between server ticks: not looked at")
+require("src/game/box_state").serverTick()
+require("src/game/box_state").newFrame()
 assert(place(rects, moved), "laid out again")
 assert(not B.rebuilt(line), "laid out: no longer")
 assert(statics[13].xyGlobal.y == 424 and statics[13].width == 230 and B.indexOf(statics[13]) == 2,

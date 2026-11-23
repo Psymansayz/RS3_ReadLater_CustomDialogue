@@ -7,9 +7,9 @@ game's plugin API, measurements, and problems that are still open.
 
 | Folder | What it holds | Review |
 |---|---|---|
-| `src/game/` | Reads from the game: dialogue and books (`capture`), the game's dialogue buttons moved under the reader (`option_buttons`), chat heads (`heads`), the player (`player`). Every read of the game's components is guarded: they can change under us. | Depends on the game's interface ids and behaviour (fixed ids, seen in game). |
-| `src/data/` | Saved state: `history`, `settings`, and text cleaning (`text_clean`). | |
-| `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab`, `books_tab`, `settings_page`, `active_window` (the current dialogue's own window) and `pass_through` (clicks let through to the game's buttons). There are also `chat_heads`, `window_style` (shared window behaviour: the layer, opaque windows, invisible panels, click-through; PrettyUI 1.4.0 does the lock, transparency, showing and hiding) and `number_field`. | |
+| `src/game/` | Reads from the game: the dialogue boxes (`capture`, with `interface_text` for reading interfaces, `dialogue_heads` for their chat heads, `option_picks` for which option was picked, `box_state` for whether a box is on screen), books (`documents`), chatbox dialogue (`chatbox`), cutscenes (`cutscene`), the game's dialogue style (`dialogue_style`), the game's dialogue buttons moved under our windows (`option_buttons`, with `rects`), Quest Helper's highlights (`quest_helper`), the player (`player`), and the game's constants by name (`game_ids`). The game's components are read directly where they're known to exist; `pcall` guards only what can fail. | Depends on the game's interface ids and behaviour (by the game's names, seen in game). |
+| `src/data/` | Saved state and fixed data: `history`, `settings` (with `fonts`, the font families), `delayed_save`, text cleaning (`text_clean`), the options boxes' prompts (`option_prompts`), and the document windows and their arrows (`document_windows`, `document_arrows`). | |
+| `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab`, `books_tab`, `settings_page`, `search_bar`, `search_text`, `name_colours`, `dialogue_flash`, `window_sizes` (the windows' smallest sizes), `active_window` (the current dialogue's own window, with `native_plus` and `banded_sprite`) and `pass_through` (the game's box laid under a window, and clicks let through to its buttons). There are also `chat_heads` (with `head_view`) and `window_style` (shared window behaviour: the layer, opaque windows, invisible panels, click-through; PrettyUI 1.4.0 does the lock, transparency, showing and hiding). | |
 | `src/debug/` | Debug-only tools: logging, the interface probe, and debug settings. | Never on `main`. |
 
 ### Style
@@ -22,11 +22,14 @@ document interfaces and continue buttons, run once over a few hundred names and 
 updates, so they stay at runtime); dev-only code stays on `dev`. `main.lua` catches an error once per
 event handler and prints each distinct message once.
 
-What runs every frame (`Event.Draw` in `main.lua`): the dialogue boxes' reads while one is up (and for a moment
-after; the server tick only counts the dialogue's quiet time), one scan for the dialogue box on screen (shared by the
-option buttons, the chat heads, the current dialogue window and the tab flash), the reader's tick (window
-geometry, search box, number field repeats, the active window, minimum sizes, the dialogue flash, chevron
-clipping, the game's box and buttons under the window, pending renders) and the chat heads' tick.
+What runs every frame (`Event.Draw` in `main.lua`): the look for the dialogue box on screen, only in the 8 frames
+after a server tick (the game shows and changes its boxes on a tick, seen in game) and while a box is up (it can go
+at any frame); it's kept in `BoxState`, shared by the option buttons, the chat heads, the current dialogue window and
+the tab flash. The read of that one box while it's up (the options box by its option parts, where the game names
+them), and once more as it goes; the server tick only counts the dialogue's quiet time. The reader's
+tick (the replace lock, the current dialogue window, the dialogue flash and chevron clipping while there's something
+to do, the game's box and buttons under the window while a box is up, pending renders of what's on screen, and the
+cutscene hiding when what it depends on changes); delayed jobs (`Later`), and the chat heads' tick.
 
 ### Debug builds
 
@@ -77,7 +80,8 @@ ids resolved once from `id.VarPlayer`):
   - bit value 2 is the interface lock (25 unlocked, 27 locked);
   - bit value 16 is "click-through chatbox" (9 <-> 25).
 - `TOPLEVEL_V2_TRANSPARENCY`: 0 to 255.
-- `CHAT_V3_UPDATE_INTERFACE` (id 8180): set as a dialogue box changes, which triggers fast polls.
+- `CHAT_V3_UPDATE_INTERFACE` (id 8180): set as a dialogue box changes (not read now: the per-frame scan finds the
+  boxes).
 
 ## The game's dialogue box style
 

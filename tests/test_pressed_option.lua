@@ -17,11 +17,14 @@ local function pressedLayer()
             for _, piece in ipairs(self.pieces) do if fn(piece) then break end end
         end }
 end
-function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
+function ui.Interfaces:GetInterface(i)
+    return interfaces[i] and { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end } or nil
+end
 function ui.Interfaces:GetComponent(i, s)
+    if s == nil then return { width = 1920, height = 1080 } end -- the game area (by its combined id)
     local control = interfaces[i] and interfaces[i][s] or nil
     if control == nil and s == 0 and interfaces[i] then
-        control = { interfaceID = i, parent = { interfaceID = 1477 } }
+        control = { interfaceID = i, parent = { interfaceID = 1477 }, visibleGlobal = true, width = 506, height = 130 }
     end
     if control ~= nil and control.IterateDynamicComponents == nil then
         control.IterateDynamicComponents = function() end
@@ -43,7 +46,7 @@ local C = require("src/game/capture")
 local lines, changed = {}, 0
 C.onLine = function(line) lines[#lines + 1] = line end
 C.onLineChanged = function() changed = changed + 1 end
-local function read() C.pollFast(true) C.poll() end
+local function read() C.pollFast(C.boxOnScreen()) C.poll() end
 
 local function choice(options)
     local box = { [3] = label("Select an Option", 0) }
@@ -81,9 +84,28 @@ interfaces[1188] = nil
 read()
 assert(lines[2].chosen == nil, "nothing shown pressed: the key isn't the pick")
 
+-- The game filling the same box again straight after a pick, the picked button still pressed: not this box's pick
+-- until it has shown unpressed.
+box = choice({ "Yes", "No" })
+press(box, 2)
+read()
+local pickedBefore = lines[#lines]
+box[100 + 1].content, box[100 + 2].content = "Left", "Right" -- (new options in the same box, button 2 still down)
+read()
+local refilled = lines[#lines]
+assert(refilled ~= pickedBefore and refilled.options[1] == "Left", "a new options box read")
+assert(refilled.chosen == nil, "the last pick's pressed button: not this box's pick")
+box[HIT[2]].pieces[1].visibleGlobal = false
+read()
+press(box, 2)
+read()
+assert(refilled.chosen == 2, "pressed again: picked")
+interfaces[1188] = nil
+read()
+
 -- A click: the same, from the pressed button.
 box = choice({ "Yes", "No", "Maybe" })
 press(box, 3)
 read()
-assert(lines[3].chosen == 3, "a click's pressed button: picked")
+assert(lines[#lines].chosen == 3, "a click's pressed button: picked")
 print("ok")

@@ -82,7 +82,8 @@ end
 
 -- Workaround: some of the game's fonts have no size in their names. A family of them gets sizes once, from
 -- each font's line height against Noto Sans 16's (the size Noto would have at that height, so the size
--- slider means the same in every family). (Every named font could be measured, seen in game.)
+-- slider means the same in every family). (Every named font could be measured, seen in game.) A font the game
+-- doesn't have (a game update renamed it) is left out; with none left, the family has no sizes (Fonts.usable).
 local REFERENCE_SIZE = 16
 local function resolveNamed(family)
     if family.sizes ~= nil then return end
@@ -90,9 +91,12 @@ local function resolveNamed(family)
     local regular, bold, sizes = {}, {}, {}
     local function place(names, into)
         for _, name in ipairs(names or {}) do
-            local size = math.max(1, math.floor(REFERENCE_SIZE * lineHeight(fontByName(name)) / reference + 0.5))
-            while into[size] do size = size + 1 end -- (two the same height: still two sizes)
-            into[size], sizes[size] = name, true
+            local height = reference and lineHeight(fontByName(name))
+            if height ~= nil then
+                local size = math.max(1, math.floor(REFERENCE_SIZE * height / reference + 0.5))
+                while into[size] do size = size + 1 end -- (two the same height: still two sizes)
+                into[size], sizes[size] = name, true
+            end
         end
     end
     place(family.named, regular)
@@ -151,6 +155,12 @@ function Fonts.inFamily(family, bold, wanted)
         byWeight[bold][wanted] = font
     end
     return font
+end
+
+-- Whether a family has any size the game can draw (a family of named fonts may have none left: resolveNamed).
+function Fonts.usable(family)
+    resolveNamed(family)
+    return #family.sizes > 0
 end
 
 -- The smallest and biggest sizes a family comes in.

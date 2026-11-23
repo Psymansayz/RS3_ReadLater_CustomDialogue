@@ -6,6 +6,7 @@ local TextClean = require("src/data/text_clean")
 local Flow = require("src/ui/flow")
 local State = require("src/ui/reader_state")
 local SearchText = require("src/ui/search_text")
+local SearchBar = require("src/ui/search_bar")
 local ICON_SIZE = State.ICON_SIZE
 local PAD = State.PAD
 local SPRITES = State.SPRITES
@@ -329,8 +330,49 @@ local function renderBooks()
     end
 end
 
-BooksTab.bookKeys = bookKeys
 BooksTab.renderBooks = renderBooks
 BooksTab.titleCover = titleCover
+
+local PRETTYUI_PADDING = 14 -- PrettyUI's page padding at the sides (its layout's default)
+
+-- The Books tab built on page (a tab in the reader, or its own panel): the dropdown, and the book's flow under it.
+-- search: the panel's search, placed at the right of the page level with the dropdown (the dropdown leaving room for
+-- its glass: from PrettyUI's left padding to the glass, with a gap each side of it); nil in the reader, whose search
+-- is in its tab row.
+function BooksTab.build(page, search)
+    local comboWidth = search and -(PRETTYUI_PADDING + SearchBar.BUTTON + SearchBar.GAP * 2) or nil
+    local combo = page:AddComboBox({
+        width = comboWidth, widthAnchor = comboWidth and 1.0 or nil,
+        entries = {},
+        onChange = function(_, entryID, _, eventType)
+            if BooksTab.suppressCombo or not State.isSelected(eventType) then return end
+            local bookKey = bookKeys[entryID]
+            if bookKey ~= nil and bookKey ~= State.selectedBook then
+                State.selectedBook = bookKey
+                State.pending.books = true
+            end
+        end,
+    })
+    BooksTab.combo = combo
+    -- A new dropdown: a new cover over it, if one's wanted. The player opening it: the cover off.
+    titleCover.forget()
+    combo.root:Subscribe(ui.Hook.ONCLICK, function()
+        titleCover.wanted = false
+        titleCover.hide()
+        return false
+    end)
+    BooksTab.flow = Flow.new(page, combo.root.y + combo.root.height + 12, true)
+    if search ~= nil then
+        search.bar:SetPos(-(SearchBar.WIDTH + SearchBar.GAP),
+            combo.root.y + math.floor((combo.root.height - SearchBar.BUTTON) / 2), 1.0)
+    end
+end
+
+-- The tab's page gone: the book's place kept for the next (BooksTab.keepPlace), its flow, dropdown and cover let go.
+function BooksTab.forget()
+    if BooksTab.flow ~= nil then BooksTab.keepPlace(BooksTab.flow) end
+    BooksTab.flow, BooksTab.combo = nil, nil
+    titleCover.forget()
+end
 
 return BooksTab

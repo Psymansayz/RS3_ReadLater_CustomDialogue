@@ -6,7 +6,7 @@ local InterfaceText = require("src/game/interface_text")
 local Cutscene = {}
 
 Cutscene.playing = false
-Cutscene.onChanged = nil -- function(playing): a cutscene started or ended (set by Capture)
+Cutscene.onChanged = nil -- function(playing): a cutscene started or ended (set by main.lua)
 Cutscene.log = nil -- function(message): debug builds' log (set by src/debug/debug.lua)
 
 -- A cutscene plays while the game holds one of these flags in CUTSCENE_VAR: CUTSCENE_STATUS (set by full cutscenes) or
@@ -14,11 +14,16 @@ Cutscene.log = nil -- function(message): debug builds' log (set by src/debug/deb
 -- CUTSCENE_AID_OLD in one told in dialogue boxes that left STATUS unset), unless CUTSCENE_KEEP_UI asks for the
 -- interface to stay (not seen set yet). The game transmits the whole CUTSCENE_VAR, so a change of it is when the flags
 -- are read (Cutscene.onVarTransmit).
-local CUTSCENE_VAR = GameIDs.variable("CUTSCENE_VAR")
-
 -- Cutscenes that don't set CUTSCENE_VAR: one told in still pictures (IMAGE_SEQUENCE, seen in game replaying
 -- "Opening cutscene"). One counts while its interface is open, checked once per server tick (Cutscene.poll).
-local IMAGE_SEQUENCE = GameIDs.interface("IMAGE_SEQUENCE")
+-- (Both looked up when first needed, so the windows can read Cutscene.playing without it.)
+local CUTSCENE_VAR, IMAGE_SEQUENCE, resolved = nil, nil, false
+local function resolve()
+    if resolved then return end
+    resolved = true
+    CUTSCENE_VAR, IMAGE_SEQUENCE = GameIDs.variable("CUTSCENE_VAR"), GameIDs.interface("IMAGE_SEQUENCE")
+end
+
 local varSet, interfaceOpen = false, false
 
 local function update()
@@ -43,11 +48,13 @@ end
 
 -- Event.VarTransmit's variable id: the flags read again when they changed.
 function Cutscene.onVarTransmit(variableID)
+    resolve()
     if variableID == CUTSCENE_VAR then Cutscene.read() end
 end
 
 -- Once per server tick: whether a cutscene told in pictures is open.
 function Cutscene.poll()
+    resolve()
     local open = IMAGE_SEQUENCE ~= nil and InterfaceText.isLoaded(IMAGE_SEQUENCE)
     if open == interfaceOpen then return end
     interfaceOpen = open

@@ -35,22 +35,25 @@ WindowStyle.MIN_CONTENT = 30
 WindowStyle.MIN_WIDTH = WindowStyle.CORNER * 2
 WindowStyle.MIN_HEIGHT = WindowStyle.TITLE_BAR + WindowStyle.BORDER + WindowStyle.MIN_CONTENT
 
--- Set while the game uses its full-screen dialogue boxes: windows are made in the game area, below the
--- game's own interfaces (so behind those boxes), not in the top plugin layer above them all.
-WindowStyle.behindGame = false
+-- A PrettyUI window's border sprites leave a 2-unit transparent strip outside the visible border on every side but a
+-- title bar's top, so PrettyUI (1.4.0) lets a titled window go that far past its parent's edges, to sit flush against
+-- them. A titled window's place kept on the screen allows the same (Settings.fitToScreen); PrettyUI keeps these
+-- values to itself (window.lua's TITLED_EDGE_OFFSETS).
+WindowStyle.TITLED_EDGES = { left = 2, top = 0, right = 2, bottom = 2 }
 
 -- function(key) -> true for the window kept above the game's interfaces (main.lua: the one the dialogue
--- is picked in while the game's box is replaced, the box laid under it), by the key it's made with.
+-- is picked in while the game's box is replaced, the box laid under it), by the key it's made with. (None while the
+-- game uses its full-screen dialogue boxes, which aren't replaced: every window then sits below them.)
 WindowStyle.onTop = nil
 
 -- Whether the window made with this key goes in the top plugin layer (parentLayer).
 function WindowStyle.onTopLayer(key)
-    return not WindowStyle.behindGame and key ~= nil and WindowStyle.onTop ~= nil and WindowStyle.onTop(key)
+    return key ~= nil and WindowStyle.onTop ~= nil and WindowStyle.onTop(key)
 end
 
 -- The layer a window is made in: the top plugin layer, above the game's own interfaces (the chatbox and
--- its dialogue included), for the window kept on top (WindowStyle.onTop, by key), unless
--- WindowStyle.behindGame; else the game area, below them (also the fallback).
+-- its dialogue included), for the window kept on top (WindowStyle.onTop, by key); else the game area, below them
+-- (also the fallback).
 function WindowStyle.parentLayer(key)
     if WindowStyle.onTopLayer(key) then
         local layer = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP)

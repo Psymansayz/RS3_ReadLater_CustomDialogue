@@ -35,7 +35,7 @@ local function createActive()
     if parent == nil then return false end
     local saved = Settings.values.activeWindow
     local x, y, width, height = Settings.fitToScreen(saved.x, saved.y, saved.width, saved.height,
-        parent.width, parent.height)
+        parent.width, parent.height, WindowStyle.TITLED_EDGES)
     -- Moved by its title bar, which names the speaker; no close button (it comes and goes with
     -- the dialogue box, or stays with "always show").
     local ok, window = pcall(State.PrettyUI.Window.new, parent, {
@@ -259,10 +259,11 @@ local function setActiveTitle(title, colour, markup)
     -- room for the text), is cut short, ending in "...", to the most of it that fits; in a window so narrow a
     -- line holds only a few characters, to one line (the "..." left off if it doesn't fit).
     -- (worked out again only when the title, the font or the window's size changes, not on every render)
+    -- (Native +'s text leaves room for its continue button too, which can show with any box)
     local room = headerHeight(title, font, Flow.TITLE_LINES)
     if WindowSizes.minHeightFor("active", 0) > 0 then
-        room = math.min(room,
-            math.max(TITLE_BAR, State.active.window.root.height - WINDOW_BORDER - WindowStyle.MIN_CONTENT))
+        local textRoom = WindowStyle.MIN_CONTENT + (Settings.nativePlus() and NativePlus.CONTINUE_ROOM or 0)
+        room = math.min(room, math.max(TITLE_BAR, State.active.window.root.height - WINDOW_BORDER - textRoom))
     end
     local cutKey = table.concat({ title, font.id, room, State.active.window.root.width }, "\0")
     if cutKey == State.active.cutKey then

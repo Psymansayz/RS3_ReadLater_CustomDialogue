@@ -446,9 +446,17 @@ end
 -- Workaround: some document windows stay loaded after use, showing only their placeholders (isDocumentPlaceholder),
 -- so the one found open may hold nothing while another opens. A document opens after something the player does (and
 -- a click outside one closes it), so while the open window shows nothing, the others are checked again for
--- SUBJECT_TICKS after each action.
+-- SUBJECT_TICKS after each action, from the one after it in turn (so two such windows don't keep handing over to
+-- each other, never reaching a third).
 local function otherOpen()
-    for _, spec in ipairs(documents) do
+    local count, start = #documents, 0
+    if open ~= nil then
+        for index, spec in ipairs(documents) do
+            if spec == open.spec then start = index end
+        end
+    end
+    for step = 1, count do
+        local spec = documents[(start + step - 1) % count + 1]
         if spec ~= (open and open.spec) and isLoaded(spec.interfaceID) then return spec end
     end
     return nil

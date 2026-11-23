@@ -95,9 +95,8 @@ function DialogueFlash.tick(dt, boxUp)
     end
     local thing, kind = nil, nil
     local target, own = State.targetKey(), State.separate.dialogue
-    local open = State.wantOpen
-        and ((target == "reader" and not State.readerClosed)
-            or (target == "separate:dialogue" and State.separateShown("dialogue")))
+    local _, _, shown = State.liveTarget()
+    local open = target ~= "active" and shown
     if open and OptionButtons.enabled and State.dialogueFlow ~= nil and boxUp then
         if target == "reader" and State.openTabKey ~= "dialogue" then
             local index = State.dialogueTabIndex()

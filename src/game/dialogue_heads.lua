@@ -93,8 +93,9 @@ function DialogueHeads.speaker(heads)
 end
 
 -- Whether the heads for the panels (sortForPanels) or whether dialogue shows changed since the chat head panels were
--- last told (DialogueHeads.takeChange): they're told only then, not on every frame's read.
-local headsSignature, headsChanged = nil, true
+-- last told (DialogueHeads.takeChange, after each frame's read): they're told only then, not on every read. (Until
+-- the first read they have nothing to show, as they start.)
+local headsSignature, headsChanged = nil, false
 local function headsPart(parts, list)
     for _, head in ipairs(list or {}) do
         parts[#parts + 1] = ("%s,%s,%s,%s,%s"):format(tostring(head.modelType), tostring(head.id),

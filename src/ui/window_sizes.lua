@@ -57,6 +57,11 @@ function WindowSizes.dialogueMinWidth()
         + SCROLLBAR_RESERVE + PAD * 2 + PANEL_PAD * 2 + WINDOW_BORDER * 2)
 end
 
+-- The narrowest the window made with this key can be: dialogueMinWidth for the one the game's box is laid under.
+function WindowSizes.minWidthFor(key)
+    return key == State.replaceTarget() and WindowSizes.dialogueMinWidth() or WindowStyle.MIN_WIDTH
+end
+
 -- A window's smallest size set (width, height; nil: left as it is), and it made at least that big if
 -- it's smaller (as when the setting calling for it was just turned on).
 function WindowSizes.keep(window, minimumWidth, minimumHeight)
@@ -76,7 +81,7 @@ function WindowSizes.keep(window, minimumWidth, minimumHeight)
 end
 
 -- The settings they depend on.
-WindowSizes.KEYS = { family = true, size = true, hideContinueArrow = true, dialogueMode = true,
+WindowSizes.KEYS = { size = true, hideContinueArrow = true, dialogueMode = true,
     fullScreenDialogue = true, separateDialogue = true, readDialogueBoxes = true }
 
 -- Every window's smallest size set for the settings now.
@@ -84,11 +89,11 @@ function WindowSizes.apply()
     local own = State.separate.dialogue
     local ownWindow = own and own.window or nil
     local target = State.replaceTarget()
-    WindowSizes.keep(State.window, target == "reader" and WindowSizes.dialogueMinWidth() or WindowStyle.MIN_WIDTH,
+    WindowSizes.keep(State.window, WindowSizes.minWidthFor("reader"),
         WindowSizes.minHeightFor("reader", WindowSizes.READER_MIN_HEIGHT))
     if ownWindow ~= nil then
         WindowSizes.keep(ownWindow,
-            target == "separate:dialogue" and WindowSizes.dialogueMinWidth() or WindowStyle.MIN_WIDTH,
+            WindowSizes.minWidthFor("separate:dialogue"),
             WindowSizes.minHeightFor("separate:dialogue", WindowStyle.MIN_HEIGHT))
     end
 end

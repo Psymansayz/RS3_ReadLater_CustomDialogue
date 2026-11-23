@@ -47,11 +47,16 @@ local function npcLine(text)
     return nil
 end
 
--- Whether the player's own typed chat has been seen with an icon (then icon-less lines are scripted).
--- Saved per character by main.lua, so it is known from the first line of a session.
-Chatbox.chatIconKnown = nil -- function(): true if this character's typed chat is known to carry an icon
+-- Whether the player's own typed chat has been seen with an icon (then icon-less lines are scripted). Saved per
+-- character by main.lua (onChatIconSeen), and given back when the character's history loads (Chatbox.knowChatIcon),
+-- so it is known from the first line of a session.
 Chatbox.onChatIconSeen = nil -- function(): this character's typed chat was just seen with an icon
 local playerHasIcon = false
+
+-- The character's typed chat known to carry an icon (saved from an earlier session).
+function Chatbox.knowChatIcon()
+    playerHasIcon = true
+end
 
 -- A chat icon in a tagged name (a chat line's filtered sender name, or the chat input's): a sprite or image tag before
 -- the player's own name (plain, as GamePlayer.name gives it). Seen in game: the player's typed chat carries their
@@ -151,8 +156,7 @@ function Chatbox.onChatMessage(event)
         -- on a typed line, and saved: icons hardly ever change), so it's taken and can start a chatbox scene. If no
         -- icon has been seen (maybe the account has none, and then typed and scripted lines look the same), it's only
         -- taken inside a chatbox scene an NPC's line started.
-        local iconKnown = playerHasIcon or Chatbox.chatIconKnown() == true
-        if not (iconKnown or chatGroup ~= nil) then return end
+        if not (playerHasIcon or chatGroup ~= nil) then return end
         line = { role = "player", speaker = sender, text = text, source = "chat" }
     else
         return

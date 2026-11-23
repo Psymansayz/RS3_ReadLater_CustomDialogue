@@ -45,10 +45,9 @@ function Flow:Move(components, dy)
     end
 end
 
--- Whether a colour (0xRRGGBBAA) is light: its brightness as the eye sees it, over half.
+-- Whether a colour (0xRRGGBBAA) is light: its brightness over half.
 local function isLight(colour)
-    local r, g, b = (colour >> 24) & 0xFF, (colour >> 16) & 0xFF, (colour >> 8) & 0xFF
-    return (r * 299 + g * 587 + b * 114) / 1000 > 127
+    return State.brightness(colour) > 127
 end
 
 -- Text gets a shadow only when it's light on a light background (where it needs one to stand out).

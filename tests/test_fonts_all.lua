@@ -82,4 +82,12 @@ S.values.family = 5
 assert(S.font(true).id == id.Font.VERDANA_15PT_REGULAR, "Verdana 15 has no bold: the regular at 15, not bold at 13")
 S.values.size = 13
 assert(S.font(true).id == id.Font.VERDANA_13PT_BOLD, "Verdana bold at 13")
+-- A named font the game no longer has (a game update renamed it): left out, not an error; a family with none left
+-- has no sizes, and its fonts fall back to Museo Sans 15.
+local Fonts = require("src/data/fonts")
+local gone = { id = 99, label = "Gone", named = { "NO_SUCH_FONT" } }
+assert(Fonts.usable(gone) == false, "no font left: not usable")
+assert(Fonts.inFamily(gone, false, 20).id == id.Font.MUSEO_SANS_15PT_REGULAR, "its text in the game's default")
+local partly = { id = 98, label = "Partly", named = { "NO_SUCH_FONT", "P12_FULL" } }
+assert(Fonts.usable(partly) and #partly.sizes == 1, "the font it still has kept")
 print("ok", #require("src/data/fonts").FAMILIES .. " families")

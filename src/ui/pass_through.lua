@@ -16,14 +16,14 @@ local PassThrough = {}
 --   flow.liveOptions: the option lines of the options box open in game, while the game's dialogue box is
 --     replaced: { line, labels = { option index -> label } }; Native +'s also have buttons (option
 --     index -> its button's pieces, lit on hover) and areas (option index -> what the game's button goes under);
---   flow.livePanel: the panel of the conversation in progress, { background, arrow }; a
---     continue box's button is laid under all of it, and its continue arrow (out past the panel in the
---     current dialogue's window).
+--   flow.livePanel: the panel of the conversation in progress, { background, arrow }: a continue box's button is
+--     laid under it (placeContinueButton).
+
 -- A colour changed enough to tell apart: a light one darkened by a third, a dark one taken halfway
 -- to white (the alpha kept).
 local function shifted(colour)
     local r, g, b = (colour >> 24) & 0xFF, (colour >> 16) & 0xFF, (colour >> 8) & 0xFF
-    local light = (r * 299 + g * 587 + b * 114) / 1000 > 140
+    local light = State.brightness(colour) > 140
     local function channel(c)
         return math.floor(light and c * 2 / 3 or c + (255 - c) / 2)
     end
@@ -249,10 +249,10 @@ local function placeOptionButtons(target, flow, bounds)
     return false
 end
 
--- A continue box shown (no options): the game's continue button laid under the whole of the
--- conversation's panel (the part in view) and its continue arrow, so a click anywhere on them carries
--- on; in the current dialogue's own window (nothing else in it), under all of its inside (bounds: the
--- room round the panel too; its title bar still moves it). True if in place.
+-- A continue box shown (no options): the game's continue button laid under the conversation's panel (the part in
+-- view) and its continue arrow in the reader, so a click anywhere on them carries on; in the custom dialogue box,
+-- under all of its inside but a scrollbar showing (bounds; its title bar still moves it); in Native +, under its own
+-- continue button only. True if in place.
 local continueRows = {} -- { rect } for startPassThrough, reused (it keeps copies)
 local function placeContinueButton(target, flow, bounds)
     local livePanel = flow and flow.livePanel or nil
@@ -262,23 +262,24 @@ local function placeContinueButton(target, flow, bounds)
     end
     local page = flow.page
     local shift = scrollShift(page)
-    local area, panel = State.viewArea(page), livePanel.background
-    local position = panel.xyGlobal
-    local top = math.max(position.y - shift, area.xyGlobal.y)
-    local bottom = math.min(position.y - shift + panel.height, area.xyGlobal.y + area.height)
-    if panel.visibleGlobal ~= true or bottom - top < MIN_OPTION_HEIGHT then
-        OptionButtons.placeContinue(nil)
-        return false
-    end
     local rect
     if target == State.active.window and Settings.nativePlus() then
-        -- Native +: only its continue button continues, as the game's box. Before it's drawn (a box shown a moment
-        -- before its text can be read) nothing does, rather than the whole window.
+        -- Native +: only its continue button continues, as the game's box, whatever of the text is in view. Before
+        -- it's drawn (a box shown a moment before its text can be read) nothing does, rather than the whole window.
         rect = NativePlus.continueRect()
         if rect == nil then
             OptionButtons.placeContinue(nil)
             return false
         end
+    end
+    local area, panel = State.viewArea(page), livePanel.background
+    local position = panel.xyGlobal
+    local top = math.max(position.y - shift, area.xyGlobal.y)
+    local bottom = math.min(position.y - shift + panel.height, area.xyGlobal.y + area.height)
+    if rect ~= nil then -- (Native +'s button, above)
+    elseif panel.visibleGlobal ~= true or bottom - top < MIN_OPTION_HEIGHT then
+        OptionButtons.placeContinue(nil)
+        return false
     elseif target == State.active.window then
         -- (all of it but a scrollbar showing, whose arrows must still scroll)
         local scroll = target._scroll
@@ -368,7 +369,8 @@ function PassThrough.placeBox(target, flow, shown)
     end
     -- The wheel over a laid-out game button scrolls that window's text.
     OptionButtons.onWheel = flow and flow.page._onScrollWheel or nil
-    local placed = bounds ~= nil and (placeOptionButtons(target, flow, bounds) or placeContinueButton(target, flow, bounds))
+    local placed = bounds ~= nil
+        and (placeOptionButtons(target, flow, bounds) or placeContinueButton(target, flow, bounds))
     if not placed then PassThrough.release() end
 end
 

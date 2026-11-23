@@ -101,9 +101,11 @@ end
 -- in a row (never if nil).
 local function scanParts(interface, last, maxGap)
     local parts = {}
+    local handle = ui.Interfaces:GetInterface(interface)
+    if handle == nil then return parts end
     local gap = 0
     for staticID = 0, last or MAX_SCAN_ID do
-        if get(interface, staticID) ~= nil then
+        if handle:GetComponent(staticID) ~= nil then
             parts[#parts + 1], gap = staticID, 0
         else
             gap = gap + 1
@@ -134,20 +136,27 @@ local function partsOf(interface)
     return parts
 end
 
+-- A visible label's { staticID, text (cleaned), raw, x, y, height }, or nil if it isn't one or shows nothing.
+local function labelEntry(component, staticID)
+    local raw, x, y, height = visibleLabel(component)
+    if raw == nil then return nil end
+    local text = plainOf(raw)
+    if text == "" then return nil end
+    return { staticID = staticID, text = text, raw = raw, x = x, y = y, height = height }
+end
+
 -- Every visible label in an interface (its existing static ids, partsOf, and their dynamic children),
--- skipping the static ids in `skip`, as { staticID, text, raw, x, y, height } in reading order.
+-- skipping the static ids in `skip`, as labelEntry gives them, in reading order.
 local function visibleLabels(interface, skip)
     local labels = {}
     local function add(component, staticID)
-        local raw, x, y, height = visibleLabel(component)
-        if raw == nil then return end
-        local text = plainOf(raw)
-        if text == "" then return end
-        labels[#labels + 1] = { staticID = staticID, text = text, raw = raw, x = x, y = y, height = height }
+        labels[#labels + 1] = labelEntry(component, staticID)
     end
+    local handle = ui.Interfaces:GetInterface(interface)
+    if handle == nil then return labels end
     for _, staticID in ipairs(partsOf(interface)) do
         if not (skip and skip[staticID]) then
-            local component = get(interface, staticID)
+            local component = handle:GetComponent(staticID)
             if component ~= nil then
                 add(component, staticID)
                 local children = dynamicChildren(component)
@@ -175,5 +184,6 @@ InterfaceText.isLoaded = isLoaded
 InterfaceText.scanParts = scanParts
 InterfaceText.partsOf = partsOf
 InterfaceText.visibleLabels = visibleLabels
+InterfaceText.labelEntry = labelEntry
 
 return InterfaceText

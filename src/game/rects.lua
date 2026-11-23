@@ -8,6 +8,10 @@ function Rects.same(a, b)
     return a.x == b.x and a.y == b.y and a.width == b.width and a.height == b.height
 end
 
+function Rects.copyOne(rect)
+    return { x = rect.x, y = rect.y, width = rect.width, height = rect.height }
+end
+
 -- A copy of a keyed set of rectangles (callers may reuse theirs), with its count, to compare with later.
 function Rects.copy(rects)
     local copy, count = {}, 0

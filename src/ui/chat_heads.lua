@@ -3,10 +3,11 @@
 -- talking. Each copies the dialogue box's own chat heads (Capture.heads): the same
 -- heads (a box can show several, side by side), their animations as they change, and the box's
 -- camera distance.
--- The heads are drawn by src/ui/head_view.lua. Capture reads the heads into plain numbers, and on the next frame the
--- panels are built and updated from those.
+-- The heads are drawn by src/ui/head_view.lua. Capture reads the heads into plain numbers as it reads the box, and on
+-- the next frame the panels are built and updated from those.
 
 local BoxState = require("src/game/box_state")
+local Cutscene = require("src/game/cutscene")
 local Settings = require("src/data/settings")
 local HeadView = require("src/ui/head_view")
 local WindowStyle = require("src/ui/window_style")
@@ -17,7 +18,6 @@ ChatHeads.enabled = true
 ChatHeads.alwaysVisible = { npc = false, player = false } -- kind -> shown even when nobody is talking
 ChatHeads.onClosed = nil -- function(kind): a panel closed with its X
 ChatHeads.followScreen = false -- the heads turned by where their panel is on screen, not by the game's angle
-ChatHeads.inCutscene = false -- a cutscene playing: a panel stays only while its side talks in a dialogue box
 -- Debug hooks (set only in debug builds by src/debug/debug.lua): log(message).
 ChatHeads.debug = nil
 
@@ -53,7 +53,8 @@ end
 -- cutscene only while its side is talking in a dialogue box (the heads it copies): kept up with nobody talking
 -- ("always show"), it's hidden till the cutscene ends, and back after. panel.visible: what's applied.
 local function refreshVisible(panel)
-    local visible = panel.shown and not (ChatHeads.inCutscene and not panel.talking)
+    -- (a cutscene playing: a panel stays only while its side talks in a dialogue box)
+    local visible = panel.shown and not (Cutscene.playing and not panel.talking)
     if visible == panel.visible then return end
     panel.visible = visible
     if visible then panel.window:Show() else panel.window:Hide() end
@@ -268,7 +269,7 @@ function ChatHeads.init(prettyui)
     PrettyUI = prettyui
 end
 
-local pending = nil  -- kind -> { values... } or false, from the last server tick, for the next frame
+local pending = nil  -- kind -> { values... } or false, from the last read that changed them, for the next frame
 
 -- Called when the heads (Capture.heads: per kind, a list of plain values) or whether dialogue shows changed,
 -- for the next frame. dialogueShowing: some dialogue box is up (the dialogue goes on, maybe without this side's
@@ -296,9 +297,8 @@ function ChatHeads.settingsChanged()
     ChatHeads.update(lastHeads, lastShowing)
 end
 
--- A cutscene started or ended: each panel kept down to the heads talking in a dialogue box, or back.
-function ChatHeads.cutsceneChanged(playing)
-    ChatHeads.inCutscene = playing
+-- A cutscene started or ended (Cutscene.playing): each panel kept down to the heads talking in a dialogue box, or back.
+function ChatHeads.cutsceneChanged()
     for _, panel in pairs(panels) do refreshVisible(panel) end
 end
 
@@ -316,10 +316,10 @@ end
 
 -- Called every frame: opens, shows, hides and updates the panels from the last tick's reading (only when there is
 -- one, or once the box has gone for HIDE_DELAY: nothing is read from the game otherwise). The box's going is
--- followed by the frame (BoxState.goneFor), so the heads go as soon as the box does, not on the next server tick.
+-- followed by the frame (BoxState.goneFor), so the heads go as soon as the box does.
 function ChatHeads.tick()
     local boxGoneFor = BoxState.goneFor
-    -- The dialogue box gone for HIDE_DELAY: nobody talking from now, without waiting for the server tick.
+    -- The dialogue box gone for HIDE_DELAY: nobody talking from now (no read tells it once the box is gone).
     -- Each kind's current heads are cleared when it applies, so this fires once.
     if boxGoneFor >= HIDE_DELAY and pending == nil and next(current) ~= nil then
         pending = { dialogueShowing = false, npc = false, player = false }
@@ -356,7 +356,7 @@ function ChatHeads.tick()
                 end
             else
                 panel = panelFor(kind)
-                -- A panel that couldn't be made keeps no heads, so it's tried again only on the next server tick
+                -- A panel that couldn't be made keeps no heads, so it's tried again only when the heads next change
                 -- (not on every frame, through the box check above).
                 current[kind] = panel ~= nil and heads or nil
                 if panel ~= nil then

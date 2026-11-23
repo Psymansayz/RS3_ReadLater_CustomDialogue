@@ -5,8 +5,8 @@
 -- While a dialogue box shows, the chat area holding it takes the reader window's place and size,
 -- invisible (alpha 0) under it (OptionButtons.cover). Every container inside it down to the buttons
 -- keeps its offset from its parent and stretches to its parent's far edges; each option's button is
--- fitted to its line (OptionButtons.placeAll). A continue box's button is laid under the whole of the
--- conversation's panel instead (OptionButtons.placeContinue). Everything is put back when the box
+-- fitted to its line (OptionButtons.placeAll). A continue box's button is laid under what continues it instead
+-- (OptionButtons.placeContinue, given that place by src/ui/pass_through.lua). Everything is put back when the box
 -- closes, the reader stops showing it, or the setting is turned off.
 --
 -- Limitations: a component only shows and takes clicks inside its containers, so buttons can't go
@@ -16,6 +16,7 @@
 local Rects = require("src/game/rects")
 local TextClean = require("src/data/text_clean")
 local InterfaceText = require("src/game/interface_text")
+local BoxState = require("src/game/box_state")
 
 local OptionButtons = {}
 
@@ -396,7 +397,7 @@ local function uncover()
     cover = nil
 end
 
--- Called every frame with the dialogue box on screen (Capture.boxOnScreen), or nil.
+-- Called every frame, with the dialogue box on screen in BoxState.
 -- Workaround: some boxes show their frame a moment before their text, and change without text for a
 -- moment, so a box is laid under the reader at once, before capture has read it. Only for a while after
 -- capture last read one: a box that stays up without readable text is left alone.
@@ -405,7 +406,8 @@ local EARLY_FRAMES = 300
 -- The box on screen changed since capture last read one: a new box capture hasn't read yet.
 local seenSinceShowing = false
 
-function OptionButtons.seen(interfaceID)
+function OptionButtons.seen()
+    local interfaceID = BoxState.onScreen
     if interfaceID ~= seenInterface then
         seenFrames = 0
         seenSinceShowing = true
@@ -503,8 +505,7 @@ function OptionButtons.cover(bounds)
     hideHeads(interfaceID)
     -- set: the reader's bounds the box was last laid at, and the offset that gave the box.
     local host, set = cover.host, cover.set
-    local sameBounds = set ~= nil and set.boundsX == bounds.x and set.boundsY == bounds.y
-        and set.width == bounds.width and set.height == bounds.height
+    local sameBounds = set ~= nil and Rects.same(set.bounds, bounds)
     local okNow, inPlace = pcall(function()
         return sameBounds and host.x == set.x and host.y == set.y
             and host.width == set.width and host.height == set.height
@@ -515,8 +516,8 @@ function OptionButtons.cover(bounds)
         local parent = host.parent.xyGlobal
         place(host, bounds.x - parent.x, bounds.y - parent.y, bounds.width, bounds.height)
         if not showMoved() then host.alpha = 0 end
-        cover.set = { boundsX = bounds.x, boundsY = bounds.y, width = bounds.width, height = bounds.height,
-            x = host.x, y = host.y }
+        cover.set = { bounds = Rects.copyOne(bounds), x = host.x, y = host.y, width = bounds.width,
+            height = bounds.height }
     end)
     if not ok then
         log("could not lay the dialogue box under the reader: " .. tostring(err))
@@ -586,11 +587,16 @@ end
 -- Whether the game has replaced one of the laid-out components with a new one: a fresh read of the same part
 -- disagrees with the one held. Seen in game: talking to the NPC again while its options box is up rebuilds the
 -- box, still open, with new components in the game's own layout, while the old ones keep reading where they were
--- put. (Static parts only: they're read again by their ids.)
+-- put. (Static parts only: they're read again by their ids, through each interface looked up once.)
 local function anyReplaced(set)
+    local handles = {}
     for control in pairs(set) do
         if dynamicOf(control) < 0 then
-            local now = component(control.interfaceID, control.staticID)
+            local interfaceID = control.interfaceID
+            local handle = handles[interfaceID] or ui.Interfaces:GetInterface(interfaceID)
+            if handle == nil then return true end
+            handles[interfaceID] = handle
+            local now = handle:GetComponent(control.staticID)
             if now == nil or now.x ~= control.x or now.y ~= control.y or now.width ~= control.width
                 or now.height ~= control.height then
                 return true
@@ -645,10 +651,16 @@ function OptionButtons.placeAll(rects, bounds)
     -- was put (seen in game: the game can put a container back to its own size while the chat area stays where the
     -- cover laid it, and lay the box out again just after it opens). Compared by the offset and size set on each,
     -- which (unlike screen positions) are current at once.
+    -- The game rebuilds a box only as the server tells it to, so whether it did (anyReplaced) is looked at in the
+    -- frames after a server tick (BoxState.nearTick), once more after them, and on the first frame that can if one of
+    -- them couldn't (session.recheck).
+    local nearTick = BoxState.nearTick()
     local sameRects = Rects.sameSet(rects, session.placedRects)
     if sameRects and session.placedBounds ~= nil and Rects.same(session.placedBounds, bounds) then
         local ok, inPlace = pcall(allInPlace, session.set) -- (the game's components are the boundary)
         if ok and inPlace then
+            if not (nearTick or session.recheck) then return true end
+            session.recheck = nearTick
             local okFresh, replaced = pcall(anyReplaced, session.set)
             if not (okFresh and replaced) then return true end
             -- The box rebuilt under us: the old components let go of, and the new ones found and laid out. (A
@@ -663,6 +675,7 @@ function OptionButtons.placeAll(rects, bounds)
         end
     end
 
+    if nearTick then session.recheck = true end
     -- The chat area is the reader window. Each container inside: its old offset from its parent, out to the
     -- parent's far edges.
     -- (keyed by the chain's own top: the cover's chat area, by its ids, but another object)
@@ -690,7 +703,7 @@ function OptionButtons.placeAll(rects, bounds)
             session.set[container] = { x = container.x, y = container.y, width = container.width,
                 height = container.height }
         end
-        session.placedBounds = { x = bounds.x, y = bounds.y, width = bounds.width, height = bounds.height }
+        session.placedBounds = Rects.copyOne(bounds)
         local holder = target[chain[1]]
         for index, button in pairs(session.buttons) do
             local rect = rects[index]

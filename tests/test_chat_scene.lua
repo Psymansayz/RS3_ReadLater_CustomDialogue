@@ -2,11 +2,24 @@ local LABEL = 4
 ui = { ComponentType = { LABEL = LABEL, MODEL = 5 }, Interfaces = {} }
 local interfaces = {}
 local function label(text, y) return { type = LABEL, visibleGlobal = true, content = text, xyGlobal = { x = 0, y = y }, IterateDynamicComponents = function() end } end
-function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
+function ui.Interfaces:GetInterface(i)
+    return interfaces[i] and { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end } or nil
+end
 -- A box's outer component (0) sits in the game's chat area (interface 1477), as boxes on screen do.
+-- (a box shows while any of its parts does)
+local function anyShown(parts)
+    for _, part in pairs(parts) do
+        if part.visibleGlobal == true then return true end
+    end
+    return false
+end
 function ui.Interfaces:GetComponent(i, s)
+    if s == nil then return { width = 1920, height = 1080 } end -- the game area (by its combined id)
     local control = interfaces[i] and interfaces[i][s] or nil
-    if control == nil and s == 0 and interfaces[i] then control = { interfaceID = i, parent = { interfaceID = 1477 } } end
+    if control == nil and s == 0 and interfaces[i] then
+        control = { interfaceID = i, parent = { interfaceID = 1477 }, visibleGlobal = anyShown(interfaces[i]),
+            width = 506, height = 130 }
+    end
     return control
 end
 id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
@@ -19,8 +32,7 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
-local function poll() C.pollFast(true) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
-Chatbox.chatIconKnown = function() return false end -- (main.lua always sets it)
+local function poll() C.pollFast(C.boxOnScreen()) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 local dialogue, chat = {}, {}
 C.onLine = function(line, startNew, separate) dialogue[#dialogue + 1] = { line = line, startNew = startNew } end
 local scene = { name = "scene" }

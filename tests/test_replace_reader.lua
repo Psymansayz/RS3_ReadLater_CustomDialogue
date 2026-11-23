@@ -311,6 +311,7 @@ inProgress = true
 Reader.tick(0.1)
 assert(tabsOptions.shown == nil, "no tab change with the dialogue's own window")
 
+tabsOptions.onChange(nil, 1) -- (the Dialogue tab shown again: only a page on screen is drawn)
 -- The dialogue in progress's panel, standing in for the game's box: in the current dialogue window's
 -- background (fully opaque); the others as usual.
 local function fills()
@@ -633,7 +634,7 @@ DialogueFlash.tick = flashWas
 local boxWas = Reader.boxOnScreen
 Reader.boxOnScreen = function() return nil end
 tabsMade[#tabsMade].onChange(nil, 1) -- (on the Dialogue tab, where the dialogue is picked)
-Reader.cutsceneChanged(true)
+require("src/game/cutscene").playing = true Reader.cutsceneChanged()
 for _ = 1, 10 do Reader.tick(0.02) end
 assert(reader.root.hidden == true, "hidden for the cutscene")
 Reader.boxOnScreen = function() return 1184 end
@@ -644,14 +645,14 @@ Reader.tick(0.02)
 assert(reader.root.hidden == false, "between one box and the next: kept up a moment (no blink)")
 for _ = 1, 10 do Reader.tick(0.02) end
 assert(reader.root.hidden == true, "the box gone: hidden again")
-Reader.cutsceneChanged(false)
+require("src/game/cutscene").playing = false Reader.cutsceneChanged()
 Reader.tick(0.02)
 assert(reader.root.hidden == false, "the cutscene over: shown again")
 -- On another tab, the Dialogue tab still in the reader: kept up for the box, as on the Dialogue tab.
 local flashing = DialogueFlash.tick
 DialogueFlash.tick = function() end -- (the Dialogue tab's flash: not what's tested here)
 tabsMade[#tabsMade].onChange(nil, 2)
-Reader.cutsceneChanged(true)
+require("src/game/cutscene").playing = true Reader.cutsceneChanged()
 Reader.boxOnScreen = function() return 1188 end
 Reader.tick(0.02)
 assert(reader.root.hidden == false, "another tab, the Dialogue tab open: kept up")
@@ -659,12 +660,25 @@ assert(reader.root.hidden == false, "another tab, the Dialogue tab open: kept up
 local ReaderState = require("src/ui/reader_state")
 local tabKeys = ReaderState.tabKeys
 ReaderState.tabKeys = { "books", "settings" }
+require("src/game/cutscene").playing = true Reader.cutsceneChanged() -- (as the reader made again without it does: the windows looked at again)
 Reader.tick(0.02)
 assert(reader.root.hidden == true, "the Dialogue tab closed: hidden")
-Reader.cutsceneChanged(false)
+require("src/game/cutscene").playing = false Reader.cutsceneChanged()
 Reader.tick(0.02)
 assert(reader.root.hidden == false, "shown again after")
 ReaderState.tabKeys = tabKeys
+-- "Open reader" during a cutscene: the reader it hides stays hidden, and comes back when the cutscene ends.
+Reader.boxOnScreen = function() return nil end
+for _ = 1, 10 do Reader.tick(0.02) end
+require("src/game/cutscene").playing = true Reader.cutsceneChanged()
+for _ = 1, 10 do Reader.tick(0.02) end
+assert(reader.root.hidden == true, "hidden for the cutscene")
+Reader.show()
+Reader.tick(0.02)
+assert(reader.root.hidden == true, "opened during it: still hidden")
+require("src/game/cutscene").playing = false Reader.cutsceneChanged()
+Reader.tick(0.02)
+assert(reader.root.hidden == false, "shown when it ends")
 DialogueFlash.tick = flashing
 Reader.boxOnScreen = boxWas
 print("ok")

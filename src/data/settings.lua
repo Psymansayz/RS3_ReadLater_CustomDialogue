@@ -186,8 +186,12 @@ function Settings.load(characterName)
     end
     if not modeKnown[values.dialogueMode] then values.dialogueMode = DEFAULTS.dialogueMode end
     -- A font no longer offered goes back to the default.
-    if Fonts.familyByID[values.family] == nil then values.family = DEFAULTS.family end
-    if Fonts.familyByID[values.nameFamily] == nil then values.nameFamily = DEFAULTS.nameFamily end
+    local function offered(familyID)
+        local family = Fonts.familyByID[familyID]
+        return family ~= nil and Fonts.usable(family)
+    end
+    if not offered(values.family) then values.family = DEFAULTS.family end
+    if not offered(values.nameFamily) then values.nameFamily = DEFAULTS.nameFamily end
     -- Each size one its font comes in (the nearest), once here rather than wherever it's shown.
     values.size = Fonts.snapSize(Settings.family(), values.size, values.size, true)
     values.nameSize = Fonts.snapSize(Settings.nameFamily(), values.nameSize, values.nameSize, true)
@@ -222,12 +226,16 @@ end
 
 -- Where windows start, and where they are left
 
--- A window's place and size kept on a screenWidth x screenHeight screen: no bigger than it, and inside it.
--- Returns x, y, width, height.
-function Settings.fitToScreen(x, y, width, height, screenWidth, screenHeight)
-    width, height = math.min(width, screenWidth), math.min(height, screenHeight)
-    x = math.max(0, math.min(x, screenWidth - width))
-    y = math.max(0, math.min(y, screenHeight - height))
+-- A window's place and size kept on a screenWidth x screenHeight screen: no bigger than it, and inside it. edges: how
+-- far the window may go past each edge ({ left, top, right, bottom }; none if nil), as a PrettyUI window can, its
+-- border's transparent strip outside the screen (WindowStyle.TITLED_EDGES). Returns x, y, width, height.
+local NO_EDGES = { left = 0, top = 0, right = 0, bottom = 0 }
+function Settings.fitToScreen(x, y, width, height, screenWidth, screenHeight, edges)
+    edges = edges or NO_EDGES
+    width = math.min(width, screenWidth + edges.left + edges.right)
+    height = math.min(height, screenHeight + edges.top + edges.bottom)
+    x = math.max(-edges.left, math.min(x, screenWidth - width + edges.right))
+    y = math.max(-edges.top, math.min(y, screenHeight - height + edges.bottom))
     return x, y, width, height
 end
 

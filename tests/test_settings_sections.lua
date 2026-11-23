@@ -642,12 +642,12 @@ Reader.tick(0.3)
 State.pending.books = false
 reader:SetSize(reader.root.width + 200, reader.root.height)
 assert(State.openTabKey == "dialogue" and State.pending.dialogue == true, "the tab shown drawn again")
-assert(State.pending.books == false and State.resizedHidden.books == true, "the Books tab not yet")
+assert(State.pending.books == false and State.drawWhenShown.books == true, "the Books tab not yet")
 Reader.tick(0.3)
 Reader.tick(0.3)
 assert(#checkboxes == before, "not made again")
 for index, key in ipairs(State.tabKeys) do if key == "books" then tabs.onChange(nil, index) end end
-assert(State.pending.books == true and State.resizedHidden.books == nil, "the Books tab drawn once opened")
+assert(State.pending.books == true and State.drawWhenShown.books == nil, "the Books tab drawn once opened")
 Reader.tick(0.3)
 -- The windows made again twice from the Settings tab: the Settings page back where it was scrolled to, and the
 -- Dialogue tab (never drawn in between) still given the view it was being read at.

@@ -45,6 +45,10 @@ function ui.Interfaces:GetComponent(i, s)
   return boxes[i] and boxes[i][s] or nil
 end
 require("tests/interface_names") -- (the game's interface ids by name)
+-- (the interface's parts read through it, as the game's are)
+function ui.Interfaces:GetInterface(i)
+    return { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end }
+end
 local B = require("src/game/option_buttons")
 B.setContinuePart(1191, 15) B.setContinuePart(1184, 15) -- (as capture tells it)
 local continueBox = require("tests/locals")(B, "continueBox")
@@ -52,12 +56,12 @@ B.enabled = true
 local window = { x = 1200, y = 300, width = 280, height = 500 }
 local panel = { x = 1210, y = 330, width = 260, height = 300 }
 -- The player's box, read.
-B.seen(1191)
+require("src/game/box_state").update(1191, 0) B.seen()
 B.showing(1191, true, "Me\nHello there.")
 B.cover(window)
 assert(B.placeContinue(panel, window) and boxes[1191][15].xyGlobal.x == 1210, "1191's button under the panel")
 -- Continued: the NPC's box comes up; capture hasn't read it yet (still says 1191).
-B.seen(1184)
+require("src/game/box_state").update(1184, 0) B.seen()
 B.cover(window)
 assert(continueBox() == 1184, "the new box, unread")
 assert(B.placeContinue(panel, window), "laid out at once")
@@ -66,14 +70,14 @@ assert(boxes[1184][15].xyGlobal.x == 1210 and boxes[1184][15].height == 300, "11
 B.showing(1184, true, "Bob\nDo you still have it?")
 assert(B.placeContinue(panel, window) and boxes[1184][15].xyGlobal.x == 1210, "still there once read")
 -- Seen again as the same box: nothing unread.
-B.seen(1184)
+require("src/game/box_state").update(1184, 0) B.seen()
 assert(continueBox() == 1184, "the read box")
 -- A box with no continue button come up (an overlay, OBJBOX_OVERLAY_V2): waits for capture as before.
-B.seen(1190)
+require("src/game/box_state").update(1190, 0) B.seen()
 assert(continueBox() == 1184, "no button: the read one stays")
 -- No box: nothing.
 B.showing(nil)
-B.seen(nil)
+require("src/game/box_state").update(nil, 0) B.seen()
 assert(continueBox() == nil and not B.placeContinue(panel, window), "no box")
 B.finish(true)
 print("ok")

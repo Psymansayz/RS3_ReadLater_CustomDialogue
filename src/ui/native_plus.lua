@@ -39,6 +39,8 @@ local MAX_SHARE = 0.25
 -- The game's continue button: always its own size (not scaled), centred across the box, BOTTOM above its foot.
 -- The text stops GAP above it.
 local CONTINUE = { width = 80, height = 19, bottom = 2, gap = 2 }
+-- The room the text leaves at the foot of the box for it.
+NativePlus.CONTINUE_ROOM = CONTINUE.height + CONTINUE.bottom + CONTINUE.gap
 
 local SIDES = { "npc", "player" } -- the NPC's on the left, the player's on the right
 
@@ -220,7 +222,7 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
             setShown(part, false)
         end
     end
-    return room.npc, room.player, continueShown and CONTINUE.height + CONTINUE.bottom + CONTINUE.gap or 0
+    return room.npc, room.player, continueShown and NativePlus.CONTINUE_ROOM or 0
 end
 
 -- Options

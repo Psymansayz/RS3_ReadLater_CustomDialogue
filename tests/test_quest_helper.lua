@@ -14,6 +14,10 @@ function ui.Interfaces:GetComponent(interfaceID, staticID)
 end
 id = { Interface = { CHOICE_V2 = 1188 }, Component = {} }
 for index = 1, 5 do id.Component["CHOICE_V2__OPTION_TEXT_" .. index] = (1188 << 16) | (1 + index * 5) end
+-- (the interface's parts read through it, as the game's are)
+function ui.Interfaces:GetInterface(i)
+    return { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end }
+end
 local QuestHelper = require("src/game/quest_helper")
 
 -- Three options in one container (each text's parent), 27 apart.

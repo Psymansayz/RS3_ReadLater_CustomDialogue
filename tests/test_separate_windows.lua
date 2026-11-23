@@ -308,11 +308,11 @@ target, _, shown = State.liveTarget()
 assert(target == live("Dialogue") and shown == true, "still picked in the Dialogue window")
 -- A cutscene meanwhile: the panels hidden (PrettyUI turns them off to hide them), but the reader not closed for good
 -- (it would be with no panel open), and the panels back after.
-Reader.cutsceneChanged(true)
+require("src/game/cutscene").playing = true Reader.cutsceneChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(live("Dialogue"):IsActive() == false and live("Books"):IsActive() == false, "hidden for the cutscene")
 assert(Settings.values.windowOpen == true and State.wantOpen == true, "the reader not closed by it")
-Reader.cutsceneChanged(false)
+require("src/game/cutscene").playing = false Reader.cutsceneChanged()
 Reader.tick(0.5)
 assert(live("Dialogue"):IsActive() == true and live("Books"):IsActive() == true, "back after it")
 target, _, shown = State.liveTarget()
@@ -339,13 +339,13 @@ assert(select(3, State.liveTarget()) == false, "nothing shown to pick the dialog
 Reader.show()
 assert(live("Dialogue").root.hidden ~= true, "back when the reader's opened")
 -- Destroyed while hidden for a cutscene (a reload or logout): turned back on first, so it isn't left off.
-Reader.cutsceneChanged(true)
+require("src/game/cutscene").playing = true Reader.cutsceneChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 local hiddenPanel = live("Dialogue")
 assert(hiddenPanel:IsActive() == false, "hidden for the cutscene")
 Reader.destroy()
 assert(hiddenPanel.destroyed and hiddenPanel:IsActive() == true, "on again before it went")
-Reader.cutsceneChanged(false)
+require("src/game/cutscene").playing = false Reader.cutsceneChanged()
 Reader.show()
 for _ = 1, 3 do Reader.tick(0.5) end
 -- Both off: tabs again.

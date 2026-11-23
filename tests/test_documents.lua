@@ -27,7 +27,9 @@ book[78] = label("1", 120, 400); book[77] = label("2", 360, 400)
 book[79] = label("", 0, 0); book[79].type = 99; book[79].children = { label("The Toolonomicon", 200, 5, 0, 14) }
 book[75] = label("", 500, 400); book[75].type = 5 -- its next page arrow (a sprite), shown: more pages
 
-function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
+function ui.Interfaces:GetInterface(i)
+    return interfaces[i] and { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end } or nil
+end
 function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
 -- (the windows listed in src/data/document_windows.lua found by name; the ability book isn't one)
 id = { Interface = setmetatable({}, { __index = function(_, k)
@@ -46,7 +48,7 @@ id.Component.PARCHMENT_SCROLL__NEXT_PAGE = (637 << 16) | 12
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
-local function poll() C.pollFast(true) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.pollFast(C.boxOnScreen()) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 -- (a click, as main.lua passes it on)
 local function act(entry) if C.onMiniMenuEntrySelected(entry) then Documents.acted(entry) end end
 local got = {}
@@ -82,6 +84,18 @@ assert(#got == 0, "no action since: the empty window still the one watched")
 act({ actionEntryType = 0, actionType = 23, subjectText = "" })
 poll()
 assert(#got == 2 and got[1].title == "The Toolonomicon", "after a click: the book found")
+-- Two such windows left loaded: looked at in turn, so a book after both is still found.
+local stale2 = {}
+for i = 0, 5 do stale2[i] = label("lj" .. (70 + i), 100, 50 + i * 16) end
+interfaces[960] = nil
+poll()
+interfaces[503] = stale2 -- (PENG_CLOCKWORK_BOOK_INTERFACE, between them in id order)
+interfaces[960] = book
+got = {}
+act({ actionEntryType = 0, actionType = 23, subjectText = "" })
+for _ = 1, 4 do poll() end
+assert(#got == 2 and got[1].title == "The Toolonomicon", "past two empty windows: the book found")
+interfaces[503] = nil
 interfaces[637], interfaces[960] = nil, nil
 poll()
 interfaces[220] = scroll

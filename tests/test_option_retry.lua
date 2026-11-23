@@ -34,6 +34,10 @@ statics[13].visibleGlobal = false
 id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
 function ui.Interfaces:GetComponent(i, s) if i == "game area" then return screen end return i == 1188 and statics[s] or nil end
 require("tests/interface_names") -- (the game's interface ids by name)
+-- (the interface's parts read through it, as the game's are)
+function ui.Interfaces:GetInterface(i)
+    return { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end }
+end
 local B = require("src/game/option_buttons")
 B.enabled = true
 local line = { options = { "Yes", "No" } }

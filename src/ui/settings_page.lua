@@ -36,32 +36,46 @@ local function rangeText(family)
 end
 
 
--- Every font's menu entry: its name, then its sizes ("Noto Sans (9-50)").
+-- Every font's menu entry: its name, then its sizes ("Noto Sans (9-50)"); one with no size the game can draw left
+-- out.
 local function menuEntries()
     local list = {}
     for _, family in ipairs(Fonts.FAMILIES) do
-        list[#list + 1] = { label = family.label .. " (" .. rangeText(family) .. ")", id = family.id }
+        if Fonts.usable(family) then
+            list[#list + 1] = { label = family.label .. " (" .. rangeText(family) .. ")", id = family.id }
+        end
     end
     return list
 end
 
 -- A confirmation (PrettyUI's Confirm window) before onConfirm runs; confirmLabel: the confirming button's
 -- ("Clear" if nil). Making a PrettyUI window is a boundary: if it can't be made, nothing is done, as
--- what it asks about can't be undone.
+-- what it asks about can't be undone. It sits in the game layer beside our windows, so one still open goes with them
+-- (SettingsPage.closeConfirm): PrettyUI doesn't close its dialogs when the plugin unloads.
+local openConfirm = nil
 local function confirm(title, body, onConfirm, confirmLabel)
     local ok, err = pcall(function()
-        State.PrettyUI.Confirm.new(State.window.parent, {
+        openConfirm = State.PrettyUI.Confirm.new(State.window.parent, {
             categoryID = "auto",
-            title = title, body = body, confirmLabel = confirmLabel or "Clear", onConfirm = onConfirm,
+            title = title, body = body, confirmLabel = confirmLabel or "Clear",
+            onConfirm = function()
+                openConfirm = nil
+                return onConfirm()
+            end,
+            onCancel = function() openConfirm = nil end, -- (its X too)
         })
     end)
     if not ok then print("[read_later] could not ask \"" .. title .. "\": " .. tostring(err)) end
 end
 
--- Whether a combo box's change event is a selection.
-local function isSelected(eventType)
-    return eventType == ui.SelectionChangeEvent.SELECTED
+-- The confirmation still open, if any, destroyed (the windows going: Reader.destroy).
+function SettingsPage.closeConfirm()
+    local window = openConfirm
+    openConfirm = nil
+    if window ~= nil then window:Destroy() end
 end
+
+local isSelected = State.isSelected
 
 -- Shown under the Dialogue box menu while the game uses full-screen dialogue boxes.
 local FULL_SCREEN_NOTE = "Not available while the game's \"Use full screen dialogue boxes\" setting is enabled"
@@ -409,8 +423,14 @@ local function buildHeads(owner)
         step = 5,
         value = values.chatHeadTransparency,
         onChange = function(_, value)
+            local wasFull = Settings.values.chatHeadTransparency >= 100
             Settings.set("chatHeadTransparency", value)
-            relabel(owner, transparency, transparencyText(value))
+            -- (the section laid out again only as the note at 100% comes or goes; otherwise only the number changes)
+            if (value >= 100) ~= wasFull then
+                relabel(owner, transparency, transparencyText(value))
+            else
+                transparency.content = transparencyText(value)
+            end
         end,
     })
     local ownColour = transparency.rgba
@@ -643,6 +663,5 @@ local function buildSettings(page)
 end
 
 SettingsPage.buildSettings = buildSettings
-SettingsPage.isSelected = isSelected
 
 return SettingsPage

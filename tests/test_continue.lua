@@ -40,7 +40,7 @@ statics[0] = comp({ interfaceID = 1184, staticID = 0, type = 0, x = 0, y = 0, wi
 statics[10] = comp({ interfaceID = 1184, staticID = 10, type = LABEL, content = "Hello there.", x = 20, y = 40, width = 400, height = 40 }, statics[0])
 statics[15] = comp({ interfaceID = 1184, staticID = 15, type = 20, x = 150, y = 170, width = 200, height = 20 }, statics[0])
 statics[16] = comp({ interfaceID = 1184, staticID = 16, type = LABEL, content = "Click here to continue", x = 0, y = 2, width = 200, height = 16 }, statics[15])
-function ui.Interfaces:GetInterface() return {} end -- (every box still loaded when put back)
+function ui.Interfaces:GetInterface(i) return { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end } end -- (every box still loaded when put back)
 function ui.Interfaces:GetComponent(i, s)
   if i == "game area" then return screen end
   if i == 137 and s == 3 then return chatArea end

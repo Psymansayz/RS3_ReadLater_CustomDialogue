@@ -11,7 +11,9 @@ end
 local chatArea = { interfaceID = 1477 }
 local root = { interfaceID = 1184 }
 local outer = { interfaceID = 1184, visibleGlobal = true, width = 506, height = 130 }
-function ui.Interfaces:GetInterface(i) return interfaces[i] and {} or nil end
+function ui.Interfaces:GetInterface(i)
+    return interfaces[i] and { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end } or nil
+end
 function ui.Interfaces:GetComponent(i, s)
     if s == nil then return { width = 1920, height = 1080 } end -- the game area (by its combined id)
     if interfaces[i] == nil then return nil end
@@ -30,15 +32,15 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 
 interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Hi.", 20) }
-C.pollFast(true) C.poll()
+C.pollFast(C.boxOnScreen()) C.poll()
 assert(C.boxOnScreen() == 1184, "attached: on screen")
 assert(C.dialogueShowing == true, "attached: read")
 
 attached = false -- closed, left loaded and detached
-C.pollFast(true) C.poll()
+C.pollFast(C.boxOnScreen()) C.poll()
 assert(C.boxOnScreen() == nil, "detached: not on screen")
 assert(C.dialogueShowing == false, "detached: not read")
-C.pollFast(true) C.poll()
+C.pollFast(C.boxOnScreen()) C.poll()
 assert(C.inConversation() == false, "detached: the conversation ends")
 
 -- As big as the screen: a box the game opened without showing doesn't count, but a full-screen box (CHAT_V3) does.

@@ -49,7 +49,7 @@ spareHead.hidden = true
 statics[40], statics[41] = head, spareHead
 id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
 ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave" }
-function ui.Interfaces:GetInterface() return {} end -- (every box still loaded when put back)
+function ui.Interfaces:GetInterface(i) return { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end } end -- (every box still loaded when put back)
 function ui.Interfaces:GetComponent(i, s)
   if i == "game area" then return screen end
   if i == 137 and s == 3 then return chatArea end
@@ -131,16 +131,16 @@ print("ok")
 -- A box on screen before capture reads it: covered at once; for a while only.
 B.enabled = true
 B.showing(nil)
-B.seen(1188)
+require("src/game/box_state").update(1188, 0) B.seen()
 B.cover(window)
 assert(chatArea.xyGlobal.x == 1200 and chatArea.alpha == 0, "covered before its text")
-for i = 1, 400 do B.seen(1188) end
+for i = 1, 400 do require("src/game/box_state").update(1188, 0) B.seen() end
 B.cover(window)
 assert(chatArea.position.x == 100, "not for ever without capture")
 B.showing(1188, false, "k")
 B.cover(window)
 assert(chatArea.xyGlobal.x == 1200, "capture confirms")
-B.seen(nil) B.showing(nil) B.cover(window)
+require("src/game/box_state").update(nil, 0) B.seen() B.showing(nil) B.cover(window)
 assert(chatArea.position.x == 100, "gone")
 print("ok2")
 -- The game shows the box again (alpha back to 1) without moving it: hidden again.
@@ -148,7 +148,7 @@ B.showing(1188, false, "a") B.cover(window)
 chatArea.alpha = 1
 B.cover(window)
 assert(chatArea.alpha == 0, "hidden again")
-B.showing(nil) B.seen(nil) B.cover(window)
+B.showing(nil) require("src/game/box_state").update(nil, 0) B.seen() B.cover(window)
 print("ok3")
 -- A phantom box (its own top has no parent) appears while a real one is covered: the real one stays covered.
 local phantom = comp({ interfaceID = 1186, staticID = 2, x = 0, y = 0, width = 0, height = 0 }, nil)
@@ -160,10 +160,10 @@ function ui.Interfaces:GetComponent(i, s)
 end
 B.showing(1188, false, "real") B.cover(window)
 assert(chatArea.xyGlobal.x == 1200)
-B.showing(nil) B.seen(1186) B.cover(window)
+B.showing(nil) require("src/game/box_state").update(1186, 0) B.seen() B.cover(window)
 assert(chatArea.xyGlobal.x == 1200 and chatArea.alpha == 0, "still covered under a phantom")
-B.seen(1188) B.showing(1188, false, "next") B.cover(window)
+require("src/game/box_state").update(1188, 0) B.seen() B.showing(1188, false, "next") B.cover(window)
 assert(chatArea.xyGlobal.x == 1200, "and the next real box")
-B.showing(nil) B.seen(nil) B.cover(window)
+B.showing(nil) require("src/game/box_state").update(nil, 0) B.seen() B.cover(window)
 assert(chatArea.position.x == 100, "released at the end")
 print("ok4")

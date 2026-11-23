@@ -268,6 +268,7 @@ assert(second.pages[1].paragraphs[1].text:find("treasure", 1, true), "the second
 History.setBookPage("Atlas", 1, { { text = "Maps of the world." } })
 
 Reader.show()
+require("src/ui/reader_state").openTabKey = "books" -- (the Books tab shown: only a page on screen is drawn)
 Reader.bookChanged(other)
 for _ = 1, 3 do Reader.tick(0.5) end
 local combo
@@ -329,4 +330,19 @@ assert(#History.books == before - 1 and first.source == "obj:101", "one book del
 for _, book in ipairs(History.books) do assert(book ~= first, "the one shown deleted") end
 for _, e in ipairs(combo.entries) do assert(e.label ~= "Notes (Remember to feed the...)", "gone from the dropdown") end
 assert(not shown():find("feed the cat", 1, true), "no longer shown: " .. shown())
+-- Another tab shown: a book page saved meanwhile isn't drawn, only noted, and is drawn once the Books tab shows.
+local ReaderState = require("src/ui/reader_state")
+local BooksTab = require("src/ui/books_tab")
+local renders, renderBooks = 0, BooksTab.renderBooks
+BooksTab.renderBooks = function(...) renders = renders + 1 return renderBooks(...) end
+ReaderState.openTabKey = "dialogue"
+History.setBookPage("Atlas", 2, { { text = "More maps." } })
+Reader.bookChanged("Atlas")
+for _ = 1, 3 do Reader.tick(0.5) end
+assert(renders == 0 and ReaderState.drawWhenShown.books == true, "not on screen: not drawn")
+ReaderState.openTabKey = "books"
+ReaderState.drawWhenShown.books, ReaderState.pending.books = nil, true -- (as choosing the tab does)
+for _ = 1, 2 do Reader.tick(0.5) end
+assert(renders == 1, "drawn once shown")
+BooksTab.renderBooks = renderBooks
 print("ok")
