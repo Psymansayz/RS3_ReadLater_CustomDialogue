@@ -1,10 +1,14 @@
 -- The Settings tab (or page): every setting, in categories that open and close.
 
+local Chatbox = require("src/game/chatbox")
+local Dev = require("src/dev")
 local History = require("src/data/history")
 local Settings = require("src/data/settings")
 local Fonts = require("src/data/fonts")
 local State = require("src/ui/reader_state")
+local ChatHeads = require("src/ui/chat_heads")
 local Flow = require("src/ui/flow")
+local ViewLayout = require("src/ui/view_layout")
 local DialogueTab = require("src/ui/dialogue_tab")
 local BooksTab = require("src/ui/books_tab")
 local Later = require("src/later")
@@ -55,7 +59,7 @@ end
 local openConfirm = nil
 local function confirm(title, body, onConfirm, confirmLabel)
     local ok, err = pcall(function()
-        openConfirm = State.PrettyUI.Confirm.new(State.window.parent, {
+        openConfirm = State.PrettyUI.Confirm.new(State.windowOf("reader").parent, {
             categoryID = "auto",
             title = title, body = body, confirmLabel = confirmLabel or "Clear",
             onConfirm = function()
@@ -123,45 +127,8 @@ local function track(update, locked)
     update()
 end
 
--- PrettyUI adds a control only at the end of the flow it's in, so a control added later is moved to follow
--- `after` in its list of what it lays out, and the flow is laid out again.
-local function placeAfter(owner, after)
-    local entries = owner._managedFlowEntries
-    local entry = table.remove(entries) -- (the one just added)
-    for index, other in ipairs(entries) do
-        if other.component == after then
-            table.insert(entries, index + 1, entry)
-            break
-        end
-    end
-    owner:RefreshLayout()
-end
-
--- A text taken off the page. PrettyUI takes only its own controls out of its flow as they're destroyed, not a text
--- (a game component), so its entry goes first and the flow is laid out again.
-local function removeText(owner, text)
-    local entries = owner._managedFlowEntries
-    for index = #entries, 1, -1 do
-        if entries[index].component == text then table.remove(entries, index) end
-    end
-    text:Destroy()
-    owner:RefreshLayout()
-end
-
--- A control made again (by make) where the old one was, the old one destroyed.
-local function replace(owner, old, make)
-    local new = make()
-    placeAfter(owner, old)
-    old:Destroy() -- (taken out of the flow, which is laid out again)
-    return new
-end
-
--- A text's words changed in place: PrettyUI re-wraps it and moves what's below to fit.
-local function relabel(owner, text, words)
-    if text.content == words then return end
-    text.content = words
-    owner:RefreshLayout()
-end
+local placeAfter, removeText = ViewLayout.placeAfter, ViewLayout.removeText
+local replace, relabel = ViewLayout.replace, ViewLayout.relabel
 
 -- PrettyUI's slider takes its range when it's made and has no call to change it, but keeps it in its min and max,
 -- which it reads as it's drawn: so they're set and it's drawn again. A font in one size gets a slider greyed out
@@ -203,11 +170,6 @@ local function accentLabel(npcColours)
     return npcColours and "Headings and book titles" or "NPC names, headings, and book titles"
 end
 
--- A group of checkboxes' change: the setting it names set (what that calls for: Reader.settingsChanged).
-local function setChecked(_, _, changedValue, on)
-    Settings.set(changedValue, on)
-end
-
 local function tooltip(text)
     return { text = text, maxWidth = TOOLTIP_WIDTH }
 end
@@ -235,24 +197,38 @@ local function checkbox(owner, items, options, explanation)
     local control = owner:AddCheckboxButton(items, options)
     return control, explanation ~= nil and info(owner, explanation) or nil
 end
--- A checkbox for one boolean setting (what its change calls for: Reader.settingsChanged). how (all optional): info,
--- its "i"'s text, or infoNow, a function giving it as things are now; off, a function true while it can't apply now:
--- greyed out and shown unticked (the setting itself kept); locked, one true while it can't be changed: greyed out as
--- it is.
+-- A group of checkboxes for boolean settings ({ { text, key }... }; what a change calls for: Reader.settingsChanged).
+-- how (all optional): info, its "i"'s text, or infoNow, a function giving it as things are now; off, a function true
+-- while they can't apply now: greyed out and shown unticked (the settings themselves kept); locked, one true while
+-- they can't be changed: greyed out as they are.
 -- Returns it and its "i".
-local function settingCheckbox(owner, text, key, how)
-    local control, icon = checkbox(owner, { { text = text, value = key, selected = Settings.values[key] } }, {
-        onChange = function(_, _, _, on) Settings.set(key, on) end,
+local function settingCheckboxes(owner, settings, how)
+    local items = {}
+    for index, setting in ipairs(settings) do
+        items[index] = { text = setting[1], value = setting[2], selected = Settings.values[setting[2]] }
+    end
+    local control, icon = checkbox(owner, items, {
+        onChange = function(_, _, key, on) Settings.set(key, on) end,
     }, how.info or (how.infoNow and how.infoNow()))
     if how.off or how.locked then
         track(function()
             local off = how.off ~= nil and how.off()
             control:SetDisabled(off or (how.locked ~= nil and how.locked()))
-            control:SetSelected(key, Settings.values[key] and not off, false)
+            for _, setting in ipairs(settings) do
+                control:SetSelected(setting[2], Settings.values[setting[2]] and not off, false)
+            end
             if how.infoNow then icon:SetTooltip(tooltip(how.infoNow())) end
         end, how.locked ~= nil)
     end
     return control, icon
+end
+local function settingCheckbox(owner, text, key, how)
+    return settingCheckboxes(owner, { { text, key } }, how)
+end
+-- Text greyed out (greyWith(text)(true)) and back in the colour PrettyUI gave it (false).
+local function greyWith(text)
+    local ownColour = text.rgba
+    return function(off) text.rgba = off and GREY or ownColour end
 end
 -- An explanation with NEEDS_REPLACE added while the game's dialogue box isn't replaced.
 local function unlessReplacing(text)
@@ -312,32 +288,35 @@ local function buildText(owner)
         end,
     })
     settingCheckbox(owner, "Centre names in the reader", "centreNamesReader", {})
-    settingCheckbox(owner, "Keep the game's colours on specially coloured words", "gameColours", {
+    settingCheckbox(owner, "Keep the game's text formatting", "gameColours", {
         info = "Text the game displays in a unique colour retains that colour (usually warnings or important "
-            .. "phrases).",
+            .. "phrases), and its underlines, strikethroughs and other formatting are kept.",
     })
     owner:AddTitle("Colours")
     local colours = {
         { key = "textColour", label = "Text" },
         -- (With each NPC's name in a colour of its own, this colour is only for the headings and titles.)
-        { key = "accentColour", label = accentLabel(values.npcNameColours) },
+        { key = "accentColour", labelNow = function() return accentLabel(Settings.values.npcNameColours) end },
         { key = "playerColour", label = "Your name" },
         { key = "messageColour", label = "Game message and narration titles" },
         -- (These only while the game's box is replaced, as they colour what stands in for it: greyed out
         -- otherwise, their "i" saying so.)
-        { key = "optionColour", label = "Options you can pick now", needsReplace = true,
+        { key = "optionColour", label = "Options you can pick now", off = notReplacing,
             info = "The options in the dialogue you can click to pick, in the window where you pick them." },
         { key = "searchColour", label = "Search matches" },
-        { key = "activeTextColour", label = "Current Dialogue text color", needsReplace = true,
+        { key = "activeTextColour", label = "Current Dialogue text color", off = notReplacing,
             info = "The dialogue in progress, where it stands in for the game's dialogue box." },
-        { key = "activeBackground", label = "Dialogue box background", needsReplace = true,
+        -- (also greyed out while the game's picture is used instead: the checkbox after the list)
+        { key = "activeBackground", label = "Dialogue box background",
+            off = function() return notReplacing() or Settings.values.gameBackground end,
             info = "Behind the dialogue in progress, where it stands in for the game's dialogue box." },
     }
     local layout = owner._flowLayout
     for _, entry in ipairs(colours) do
+        local label = entry.labelNow and entry.labelNow() or entry.label
         local picker = owner:AddColourPicker({
             value = values[entry.key],
-            windowTitle = entry.label,
+            windowTitle = label,
             onChange = function(_, colour)
                 Settings.set(entry.key, colour)
             end,
@@ -345,32 +324,25 @@ local function buildText(owner)
         -- Its label fills the rest of the row, up to the "i"s, wrapped by PrettyUI as the page resizes and cut
         -- short past Flow.TITLE_LINES lines; greyed out when off.
         local x = picker.root.x + picker.root.width + layout.columnGap
-        local text = owner:AddText({ text = entry.label, inline = true, x = x,
+        local text = owner:AddText({ text = label, inline = true, x = x,
             width = -(x + layout.paddingRight + INFO_ROOM), widthAnchor = 1.0, maxLines = Flow.TITLE_LINES })
-        local icon = entry.info ~= nil and info(owner, entry.info) or nil
-        local ownColour = text.rgba
-        if entry.needsReplace or entry.key == "accentColour" then
+        if entry.off then
+            local icon, grey, infoNow = info(owner, entry.info), greyWith(text), unlessReplacing(entry.info)
             track(function()
-                local replacing = Settings.replacing()
-                -- (the background colour greyed out while the game's picture is used instead)
-                local off = (entry.needsReplace and not replacing)
-                    or (entry.key == "activeBackground" and Settings.values.gameBackground)
+                local off = entry.off()
                 picker:SetDisabled(off)
-                text.rgba = off and GREY or ownColour
-                if icon then icon:SetTooltip(tooltip(entry.info .. (replacing and "" or NEEDS_REPLACE))) end
-                if entry.key == "accentColour" then
-                    relabel(owner, text, accentLabel(Settings.values.npcNameColours))
-                end
+                grey(off)
+                icon:SetTooltip(tooltip(infoNow()))
             end)
-        end
-        if entry.key == "activeBackground" then
-            settingCheckbox(owner, "Use the game's dialogue background", "gameBackground", {
-                infoNow = unlessReplacing("The game's own dialogue box background picture behind the dialogue, in "
-                    .. "place of the colour above, wherever the game's dialogue box is replaced."),
-                off = notReplacing,
-            })
+        elseif entry.labelNow then
+            track(function() relabel(owner, text, entry.labelNow()) end)
         end
     end
+    settingCheckbox(owner, "Use the game's dialogue background", "gameBackground", {
+        infoNow = unlessReplacing("The game's own dialogue box background picture behind the dialogue, in "
+            .. "place of the colour above, wherever the game's dialogue box is replaced."),
+        off = notReplacing,
+    })
     settingCheckbox(owner, "Give each NPC's name a unique colour", "npcNameColours", {
         info = "Derived from the NPC's name, so the same NPC always has the same colour.",
     })
@@ -402,14 +374,10 @@ local function buildHeads(owner)
     local headsOff = function() return not Settings.chatHeadsOn() end
     local ALWAYS = "Shown even with nobody talking, so you can move and resize the panels where you want them. "
         .. "Closing a panel with its X disables this setting."
-    local always, icon = checkbox(owner, {
-        { text = "Always show the NPC chat head panel", value = "chatHeadsAlwaysNpc" },
-        { text = "Always show your chat head panel", value = "chatHeadsAlwaysPlayer" },
-    }, {
-        onChange = function(_, _, changedValue, selected)
-            Settings.set(changedValue, selected)
-        end,
-    }, ALWAYS)
+    local always = settingCheckboxes(owner, {
+        { "Always show the NPC chat head panel", "chatHeadsAlwaysNpc" },
+        { "Always show your chat head panel", "chatHeadsAlwaysPlayer" },
+    }, { infoNow = function() return ALWAYS .. (headsOff() and HEADS_OFF or "") end, off = headsOff })
     State.settingsControls.headsAlways = always
     -- (The panels follow it as it's dragged: each step is a setting change, ChatHeads.settingsChanged.)
     local transparencyText = function(value)
@@ -433,14 +401,10 @@ local function buildHeads(owner)
             end
         end,
     })
-    local ownColour = transparency.rgba
+    local grey = greyWith(transparency)
     track(function()
         local off = headsOff()
-        always:SetDisabled(off)
-        always:SetSelected("chatHeadsAlwaysNpc", values.chatHeadsAlwaysNpc and not off, false)
-        always:SetSelected("chatHeadsAlwaysPlayer", values.chatHeadsAlwaysPlayer and not off, false)
-        icon:SetTooltip(tooltip(ALWAYS .. (off and HEADS_OFF or "")))
-        transparency.rgba = off and GREY or ownColour
+        grey(off)
         slider:SetDisabled(off)
     end)
     settingCheckbox(owner, "Chat heads always look towards the centre of the screen", "chatHeadsFollow",
@@ -460,13 +424,12 @@ local function buildInterfaces(owner)
         off = function() return Settings.nativePlus() or not Settings.replacing() end,
     })
     owner:AddTitle("Windows")
-    checkbox(owner, {
-        { text = "Separate dialogue window", value = "separateDialogue", selected = Settings.values.separateDialogue },
-        { text = "Separate books window", value = "separateBooks", selected = Settings.values.separateBooks },
-    }, {
-        onChange = setChecked, -- (the windows made again on the next frame: Reader.settingsChanged)
-    }, "Each a window of its own instead of a tab here. Closing one closes it until the reader is opened again "
-        .. "(\"Open reader\" in the Plugins window).")
+    -- (the windows made again on the next frame: Reader.settingsChanged)
+    settingCheckboxes(owner, {
+        { "Separate dialogue window", "separateDialogue" },
+        { "Separate books window", "separateBooks" },
+    }, { info = "Each a window of its own instead of a tab here. Closing one closes it until the reader is opened "
+        .. "again (\"Open reader\" in the Plugins window)." })
 end
 
 local function buildCaptured(owner)
@@ -489,20 +452,18 @@ local function buildCaptured(owner)
     local CHATBOX = "NPCs talking in the chatbox instead of a dialogue box, and your character's scripted lines there."
     settingCheckbox(owner, "Chatbox dialogue", "captureChatbox", {
         infoNow = function()
-            return CHATBOX .. (Reader.hasChatAccess() and "" or "<br>Requires the optional chat access permission: "
+            return CHATBOX .. (Chatbox.hasAccess and "" or "<br>Requires the optional chat access permission: "
                 .. "to enable it, open the client's plugin list, select Read Later and grant it chat access.")
         end,
-        off = function() return not Reader.hasChatAccess() end,
+        off = function() return not Chatbox.hasAccess end,
     })
     owner:AddTitle("Shown on the Dialogue tab")
-    checkbox(owner, {
-        { text = "Game messages", value = "showMessages", selected = values.showMessages },
-        { text = "Narration", value = "showNarration", selected = values.showNarration },
-        { text = "Chatbox dialogue", value = "showChatbox", selected = values.showChatbox },
-    }, {
-        onChange = setChecked,
-    }, "Which kinds of saved conversation the Dialogue tab shows. Hidden ones are still saved, and searching "
-        .. "finds them.")
+    settingCheckboxes(owner, {
+        { "Game messages", "showMessages" },
+        { "Narration", "showNarration" },
+        { "Chatbox dialogue", "showChatbox" },
+    }, { info = "Which kinds of saved conversation the Dialogue tab shows. Hidden ones are still saved, and "
+        .. "searching finds them." })
     owner:AddTitle("History")
     settingCheckbox(owner, "Newest at the top", "newestOnTop", {
         info = "Reverses the order of the saved dialogue transcripts: the newest conversations (and lines) at the "
@@ -541,7 +502,7 @@ local function buildCaptured(owner)
     owner:AddSimpleButton("Clear dialogue", function()
         confirm("Clear dialogue", "Delete all saved dialogue for this character? (Any conversation still going "
             .. "on is kept.)", function()
-            History.clearDialogue(Reader.stillGoing)
+            History.clearDialogue(State.stillGoing)
             State.renderSoon("dialogue")
         end)
     end)
@@ -627,10 +588,16 @@ local function buildBehaviour(owner)
             note = nil
         end
     end)
-    if Reader.debug then Reader.debug.settings(owner) end
+    if Dev.reader then Dev.reader.settings(owner) end
 end
 
-local function buildSettings(page)
+local keptScroll = nil -- where the page was scrolled to, kept while the windows are made again
+
+-- The Settings page built on page (always a tab in the reader: it has no search), back where it was scrolled to if the
+-- windows were made again. Its scroll state is State.flows.settings.
+function SettingsPage.build(page)
+    local scroll = { page = page }
+    State.flows.settings = scroll
     State.settingsControls = { updates = {}, lockUpdates = {} }
     -- Each category's settings in its header, made once: opening and closing it shows and hides them.
     for _, category in ipairs({
@@ -650,18 +617,30 @@ local function buildSettings(page)
         category[3](header)
     end
     -- Every setting back to how it starts, after asking (as clearing the history does), and the remembered chat
-    -- icon forgotten; saved dialogue and books kept. The windows are made again from them, on the next frame (not
-    -- inside this click).
+    -- icon forgotten, saved and in this session (History only has one once the character is loaded); saved dialogue
+    -- and books kept. The windows and the chat head panels are made again from them, on the next frame (not inside
+    -- this click).
     page:AddSimpleButton("Restore default settings", function()
         confirm("Restore default settings", "Put every setting back to its default? Saved dialogue and books are kept.",
             function()
                 Settings.restoreDefaults(State.replaceLocked)
-                Reader.onDefaultsRestored()
-                Later.run("rebuild all", 0, Reader.onRebuildAll)
+                History.clearChatIcon()
+                Chatbox.forgetChatIcon()
+                Later.run("rebuild all", 0, function()
+                    Reader.rebuild()
+                    ChatHeads.rebuild()
+                end)
             end, "Restore")
     end)
+    if keptScroll ~= nil and keptScroll > 0 then Flow.scrollNextFrame(scroll, keptScroll) end
+    keptScroll = nil
 end
 
-SettingsPage.buildSettings = buildSettings
+-- The page gone: where it was scrolled to kept for the next.
+function SettingsPage.forget()
+    local scroll = State.flows.settings
+    if scroll ~= nil then keptScroll = scroll.page._scroll.scrollY end
+    State.flows.settings = nil
+end
 
 return SettingsPage

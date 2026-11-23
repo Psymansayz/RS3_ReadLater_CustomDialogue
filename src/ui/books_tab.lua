@@ -1,5 +1,6 @@
 -- The Books tab: the books read in game, chosen from a dropdown, and their pages.
 
+local Dev = require("src/dev")
 local History = require("src/data/history")
 local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
@@ -7,6 +8,8 @@ local Flow = require("src/ui/flow")
 local State = require("src/ui/reader_state")
 local SearchText = require("src/ui/search_text")
 local SearchBar = require("src/ui/search_bar")
+local ViewLayout = require("src/ui/view_layout")
+local Reader = State.Reader
 local ICON_SIZE = State.ICON_SIZE
 local PAD = State.PAD
 local SPRITES = State.SPRITES
@@ -26,63 +29,6 @@ local function bookEntryID(key)
         bookIDs[key], bookKeys[entryID] = entryID, key
     end
     return entryID
-end
-
--- The books dropdown's closed box, made to show the title of the book opened in game.
--- Workaround: selecting that book in the dropdown by code never took reliably (docs/NOTES.md lists what
--- was tried); so while the cover is on, the box's own text is made invisible and a label of ours is laid
--- over it with the open book's title. The player clicking the dropdown open puts it back as it was, so its
--- list is as usual. (Not on its change events: it can send those on its own after its list is given.)
-local titleCover = { wanted = false, label = nil, saved = nil }
-
--- Its dropdown gone with the page it was on (the label with it): a new dropdown gets a new cover.
-function titleCover.forget()
-    titleCover.label, titleCover.saved, titleCover.shown = nil, nil, nil
-end
-
-function titleCover.hide()
-    local saved = titleCover.saved
-    titleCover.saved, titleCover.shown = nil, nil
-    if titleCover.label ~= nil then titleCover.label.hidden = true end
-    if saved ~= nil then
-        local root = BooksTab.combo.root
-        root.entryText.rgba, root.selectedForegroundRGBA, root.mouseoverForegroundRGBA = saved[1], saved[2], saved[3]
-        root.entryText.alpha, root.entryText.isShadowed = saved.alpha, saved.isShadowed
-    end
-end
-
-function titleCover.show(title)
-    local root = BooksTab.combo.root
-    if titleCover.saved == nil then
-        -- Invisible: its colours, and its own alpha and shadow too (seen: with only the colours
-        -- cleared, the old title still showed, in black).
-        titleCover.saved = { root.entryText.rgba, root.selectedForegroundRGBA, root.mouseoverForegroundRGBA,
-            alpha = root.entryText.alpha, isShadowed = root.entryText.isShadowed }
-        root.entryText.rgba, root.selectedForegroundRGBA, root.mouseoverForegroundRGBA = 0, 0, 0
-        root.entryText.alpha, root.entryText.isShadowed = 0, false
-    end
-    local label = titleCover.label
-    if label == nil then
-        label = State.PrettyUI.NewComponent(ui.Text, root.parent)
-        label.clickthrough = true
-        label.maxLines = 1
-        label.alignHorizontal = ui.AlignMode.TOPLEFT
-        label.alignVertical = ui.AlignMode.CENTRE
-        titleCover.label = label
-    end
-    -- Where the box's own text goes: its 8 inset at the left, clear of its arrow button (as wide
-    -- as the box is high) at the right; in its font and colour. Written only when that or the title changed.
-    label:MoveToFront()
-    local shown = table.concat({ title, root.x, root.y, root.width, root.height, root.entryText.font }, "\0")
-    if shown == titleCover.shown then return end
-    titleCover.shown = shown
-    label:SetPos(root.x + 8, root.y)
-    label:SetSize(math.max(1, root.width - 8 - root.height), root.height)
-    label.font = root.entryText.font
-    label.rgba = titleCover.saved[1]
-    label.isShadowed = titleCover.saved.isShadowed
-    label.content = TextClean.escape(title)
-    label.hidden = false
 end
 
 -- A book the player can finish reading: a page read with its next page arrow showing (page.more) whose next
@@ -160,18 +106,18 @@ local function bookTexts(book)
 end
 
 -- How far down each book's page was scrolled (by History.bookKey), for this session: a book picked again
--- opens where it was left. The Dialogue tab's follow (flow.follow) does the scrolling.
+-- opens where it was left (Flow.scrollNextFrame).
 local places = {}
 
--- Forgotten with the history they belong to (another character's).
+-- Forgotten with the books they belong to ("Clear books").
 function BooksTab.forgetPlaces()
     places = {}
-    if BooksTab.flow ~= nil then BooksTab.flow.shownBook = nil end
+    if State.flows.books ~= nil then State.flows.books.shownBook = nil end
 end
 
--- The book shown kept where it's scrolled to, as its page goes (the windows made again): the new page opens it
--- there. (Nothing if the page was never drawn: what was kept stays.)
-function BooksTab.keepPlace(flow)
+-- The book shown kept where it's scrolled to, as another is shown or its page goes (the windows made again): it opens
+-- there next. (Nothing if the page was never drawn: what was kept stays.)
+local function keepPlace(flow)
     if flow.shownBook ~= nil then places[flow.shownBook] = flow.page._scroll.scrollY end
 end
 
@@ -185,6 +131,15 @@ local function layOut(flow, book, blank, shownKey, query)
     local headingFont = Settings.nameFont()
     local gap = values.paragraphGap
     local sectionGap = gap * 2 + 10 -- (before a page's number, a part's title, an arrow and the button)
+    -- A heading (the book's title, a part's), and a dimmed note (a page's number, the parts not read yet), centred.
+    local function heading(text, headingGap)
+        flow:Add(SearchText.highlight(TextClean.escape(text), query), { font = headingFont,
+            colour = values.accentColour, gap = headingGap, align = ui.AlignMode.CENTRE, maxLines = Flow.TITLE_LINES })
+    end
+    local function note(text)
+        flow:Add(text, { font = body, colour = State.dimmed(values.textColour), gap = sectionGap,
+            align = ui.AlignMode.CENTRE })
+    end
     if blank then
         -- (the blank page: nothing)
     elseif book == nil and #History.books > 0 then
@@ -193,9 +148,7 @@ local function layOut(flow, book, blank, shownKey, query)
         flow:Add("No books yet. Open a book in game and turn its pages; every page you see is saved here.",
             { font = body, colour = State.dimmed(values.textColour) })
     else
-        flow:Add(SearchText.highlight(TextClean.escape(book.title), query),
-            { font = headingFont, colour = values.accentColour, align = ui.AlignMode.CENTRE,
-                maxLines = Flow.TITLE_LINES })
+        heading(book.title, 0)
         -- Each page whose next page can still be read: an arrow just after it (as many as there are), its hover
         -- saying how to get the rest.
         local incomplete = SPRITES.expanded ~= nil and incompletePages(book) or {}
@@ -203,14 +156,8 @@ local function layOut(flow, book, blank, shownKey, query)
         for _, page in ipairs(book.pages) do
             -- A book in parts: each part's title over its pages, and the parts not read yet before it.
             if page.part ~= nil and page.part ~= part then
-                if page.part > (part or 0) + 1 then
-                    flow:Add(missingParts(book, (part or 0) + 1, page.part - 1), { font = body,
-                        colour = State.dimmed(values.textColour), gap = sectionGap, align = ui.AlignMode.CENTRE })
-                end
-                flow:Add(SearchText.highlight(TextClean.escape(book.partFormat:format(page.part)), query), {
-                    font = headingFont, colour = values.accentColour, gap = sectionGap, align = ui.AlignMode.CENTRE,
-                    maxLines = Flow.TITLE_LINES,
-                })
+                if page.part > (part or 0) + 1 then note(missingParts(book, (part or 0) + 1, page.part - 1)) end
+                heading(book.partFormat:format(page.part), sectionGap)
                 part, previous = page.part, nil
             end
             if page.number > 0 then
@@ -218,8 +165,7 @@ local function layOut(flow, book, blank, shownKey, query)
                 if previous ~= nil and previous > 0 and page.number > previous + 1 then
                     label = "Pages " .. (previous + 1) .. "-" .. (page.number - 1) .. " not read yet  |  " .. label
                 end
-                flow:Add(label, { font = body, colour = State.dimmed(values.textColour), gap = sectionGap,
-                    align = ui.AlignMode.CENTRE })
+                note(label)
             end
             previous = page.number
             for _, paragraph in ipairs(page.paragraphs) do
@@ -251,7 +197,6 @@ local function layOut(flow, book, blank, shownKey, query)
             History.removeBook(book)
             places[shownKey] = nil
             if State.selectedBook == shownKey then State.selectedBook = nil end
-            titleCover.wanted = true -- (the dropdown's box shows the book shown next: titleCover)
             State.renderSoon("books")
         end)
     end
@@ -283,10 +228,9 @@ local function renderBooks()
     end
     -- The dropdown: the blank page first, then the books A to Z by how they're listed (ignoring case).
     local counts = titleCounts()
-    local sorted, shownLabel = {}, nil
+    local sorted = {}
     for index, listedBook in ipairs(listed) do
         local label = bookLabel(listedBook, counts)
-        if keys[index] == shownKey then shownLabel = label end
         sorted[index] = { label = label, order = label:lower(), key = keys[index] }
     end
     table.sort(sorted, function(a, b)
@@ -301,37 +245,44 @@ local function renderBooks()
         if item.key == shownKey then selectedID = entryID end
     end
 
-    local flow = BooksTab.flow
+    -- The dropdown, made again when what it should show changed (but for the player's own pick, which it shows
+    -- already).
+    -- Workaround: a dropdown's closed box doesn't show a selection made by code (docs/NOTES.md lists what was tried
+    -- to make it), and its entries can only be given again with one. So the dropdown is made again, with its entries
+    -- and the shown book selected as it's made, only to update the title it shows.
+    -- Made before the book's text is laid out: PrettyUI lays the page's own controls out again as it's placed, and
+    -- that sets the page's content height to theirs (only the dropdown's), which would leave the book with no scroll
+    -- (no scrollbar, and its place lost at the top). The flow's own height is set after it (Flow:Finish), and the
+    -- book put back where it was scrolled to (that height cut its scroll to the top).
+    local combo = BooksTab.combo -- (made with the flow, BooksTab.build)
+    local keptY = nil
+    local parts = {}
+    for _, entry in ipairs(entries) do parts[#parts + 1] = entry.id .. "=" .. entry.label end
+    local signature = table.concat(parts, "\n")
+    if signature ~= combo.readLaterEntries or combo:GetSelectedID() ~= selectedID then
+        if Dev.log then -- TEMPORARY (BOOKCOMBO): how often it's made again, and why
+            Dev.log(("BOOKCOMBO|made again|entries changed=%s|selected %s, wanted %s"):format(
+                tostring(signature ~= combo.readLaterEntries), tostring(combo:GetSelectedID()), tostring(selectedID)))
+        end
+        keptY = BooksTab.page._scroll.scrollY
+        combo = ViewLayout.replace(BooksTab.page, combo, function() return BooksTab.makeCombo(entries, selectedID) end)
+        combo.readLaterEntries = signature
+        BooksTab.combo = combo
+    end
+    local flow = State.flows.books
     -- Another book shown: where the last one was left remembered, and this one opened where it was left.
     if shownKey ~= flow.shownBook then
-        if flow.shownBook ~= nil then places[flow.shownBook] = flow.page._scroll.scrollY end
+        keepPlace(flow)
         flow.shownBook = shownKey
-        flow.follow = { position = shownKey ~= nil and places[shownKey] or 0 }
+        Flow.scrollNextFrame(flow, shownKey ~= nil and places[shownKey] or 0)
     end
     flow:Clear()
     layOut(flow, book, blank, shownKey, query)
     flow:Finish()
-    -- The dropdown.
-    local combo = BooksTab.combo -- (made with the flow, buildTab)
-    -- (its list given again only when it changed: PrettyUI makes the whole list again each time)
-    local parts = { tostring(selectedID) }
-    for _, entry in ipairs(entries) do parts[#parts + 1] = entry.id .. "=" .. entry.label end
-    local signature = table.concat(parts, "\n")
-    if signature ~= combo.readLaterEntries then
-        combo.readLaterEntries = signature
-        BooksTab.suppressCombo = true
-        combo:SetEntries(entries, selectedID)
-        BooksTab.suppressCombo = false
-    end
-    if titleCover.wanted and book ~= nil then
-        titleCover.show(shownLabel)
-    else
-        titleCover.hide()
-    end
+    if keptY ~= nil and flow.follow == nil then flow.page:SetScrollPosition(keptY) end
 end
 
-BooksTab.renderBooks = renderBooks
-BooksTab.titleCover = titleCover
+BooksTab.render = renderBooks
 
 local PRETTYUI_PADDING = 14 -- PrettyUI's page padding at the sides (its layout's default)
 
@@ -341,38 +292,34 @@ local PRETTYUI_PADDING = 14 -- PrettyUI's page padding at the sides (its layout'
 -- is in its tab row.
 function BooksTab.build(page, search)
     local comboWidth = search and -(PRETTYUI_PADDING + SearchBar.BUTTON + SearchBar.GAP * 2) or nil
-    local combo = page:AddComboBox({
-        width = comboWidth, widthAnchor = comboWidth and 1.0 or nil,
-        entries = {},
-        onChange = function(_, entryID, _, eventType)
-            if BooksTab.suppressCombo or not State.isSelected(eventType) then return end
-            local bookKey = bookKeys[entryID]
-            if bookKey ~= nil and bookKey ~= State.selectedBook then
-                State.selectedBook = bookKey
-                State.pending.books = true
-            end
-        end,
-    })
-    BooksTab.combo = combo
-    -- A new dropdown: a new cover over it, if one's wanted. The player opening it: the cover off.
-    titleCover.forget()
-    combo.root:Subscribe(ui.Hook.ONCLICK, function()
-        titleCover.wanted = false
-        titleCover.hide()
-        return false
-    end)
-    BooksTab.flow = Flow.new(page, combo.root.y + combo.root.height + 12, true)
+    -- The dropdown with these entries, and one selected (or none: nil).
+    function BooksTab.makeCombo(entries, selectedID)
+        return page:AddComboBox({
+            width = comboWidth, widthAnchor = comboWidth and 1.0 or nil,
+            entries = entries, selectedID = selectedID,
+            onChange = function(_, entryID, _, eventType)
+                if not State.isSelected(eventType) then return end
+                local bookKey = bookKeys[entryID]
+                if bookKey ~= nil and bookKey ~= State.selectedBook then
+                    State.selectedBook = bookKey
+                    State.pending.books = true
+                end
+            end,
+        })
+    end
+    local combo = BooksTab.makeCombo({}, nil)
+    BooksTab.page, BooksTab.combo = page, combo
+    State.flows.books = Flow.new(page, combo.root.y + combo.root.height + 12, true)
     if search ~= nil then
         search.bar:SetPos(-(SearchBar.WIDTH + SearchBar.GAP),
             combo.root.y + math.floor((combo.root.height - SearchBar.BUTTON) / 2), 1.0)
     end
 end
 
--- The tab's page gone: the book's place kept for the next (BooksTab.keepPlace), its flow, dropdown and cover let go.
+-- The tab's page gone: the book's place kept for the next (keepPlace), its flow and dropdown let go.
 function BooksTab.forget()
-    if BooksTab.flow ~= nil then BooksTab.keepPlace(BooksTab.flow) end
-    BooksTab.flow, BooksTab.combo = nil, nil
-    titleCover.forget()
+    if State.flows.books ~= nil then keepPlace(State.flows.books) end
+    State.flows.books, BooksTab.combo, BooksTab.page, BooksTab.makeCombo = nil, nil, nil, nil
 end
 
 return BooksTab

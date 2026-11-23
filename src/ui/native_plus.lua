@@ -13,6 +13,7 @@
 -- tools/make_head_ring.py) behind the head.
 
 local GameIDs = require("src/game/game_ids")
+local OptionButtons = require("src/game/option_buttons")
 local Settings = require("src/data/settings")
 local HeadView = require("src/ui/head_view")
 local State = require("src/ui/reader_state")
@@ -44,16 +45,25 @@ NativePlus.CONTINUE_ROOM = CONTINUE.height + CONTINUE.bottom + CONTINUE.gap
 
 local SIDES = { "npc", "player" } -- the NPC's on the left, the player's on the right
 
--- The game's continue button's sprites (by their id.Sprite names), looked up on first use: as shown, with the mouse
--- over it, and pressed.
+-- Which look a button of the game's shows ("normal", "over" or "pressed"): pressed while it's held down (or pressed
+-- is given), lit while the mouse is over it, as the game's buttons laid under ours tell (NativePlus.setButton).
+local function buttonState(button, pressed)
+    return (pressed or button.pressed) and "pressed" or button.over and "over" or "normal"
+end
+
+-- The game's continue button's sprites (by their id.Sprite names), looked up on first use: look -> sprite.
 local continueSprites = nil
-local function continueSprite(part)
+
+-- The continue button in the look the game's has: pressed also while the game shows its own pressed (the player
+-- continuing with the keyboard: OptionButtons.continuePressed).
+local function showContinue(part)
     if continueSprites == nil then
         continueSprites = { normal = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_0"),
             over = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_1"),
             pressed = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_2") }
     end
-    return part.pressed and continueSprites.pressed or part.over and continueSprites.over or continueSprites.normal
+    local spriteID = continueSprites[buttonState(part, OptionButtons.continuePressed())]
+    if spriteID ~= nil and part.sprite.spriteID ~= spriteID then part.sprite.spriteID = spriteID end
 end
 
 -- The ring's image (Plugin.resources.head_ring), loaded on first use; false if it can't be (reported once).
@@ -134,37 +144,41 @@ local function placeContinue(native, window, x, y, width, height, continueShown)
     end
     if part == nil then
         local layer = newLayer(window)
-        part = { layer = layer, sprite = newSprite(layer) }
+        part = { layer = layer, sprite = newSprite(layer), show = showContinue }
         part.sprite:SetSize(CONTINUE.width, CONTINUE.height)
         native.continue = part
     end
-    -- (as the game's button shows: lit while the mouse is over it, pressed: NativePlus.hoverContinue, pressContinue)
-    local spriteID = continueSprite(part)
-    if spriteID ~= nil and part.sprite.spriteID ~= spriteID then part.sprite.spriteID = spriteID end
+    showContinue(part)
     local left = x + math.floor((width - CONTINUE.width) / 2)
     local top = y + height - CONTINUE.bottom - CONTINUE.height
     if part.sprite.x ~= left or part.sprite.y ~= top then part.sprite:SetPos(left, top) end
     setShown(part, true)
 end
 
--- The mouse moved onto or off the game's continue button laid under ours, or pressed or let go of it
--- (OptionButtons.onHover, onPress, as "continue"): ours shown to match, as the game's own is.
-local function setContinue(key, value)
+-- The continue button, or nil before it's made.
+function NativePlus.continueButton()
     local native = State.active.native
-    local part = native and native.continue
-    if part == nil then return end
-    part[key] = value
-    local spriteID = continueSprite(part)
-    if spriteID ~= nil and part.sprite.spriteID ~= spriteID then part.sprite.spriteID = spriteID end
+    return native and native.continue
 end
-function NativePlus.hoverContinue(over) setContinue("over", over) end
-function NativePlus.pressContinue(pressed) setContinue("pressed", pressed) end
+
+-- The mouse moved onto or off the game's button laid under one of ours (the continue button, or an option's), or
+-- pressed or let go of it (key: "over" or "pressed"): ours shown to match, as the game's own is.
+function NativePlus.setButton(button, key, value)
+    button[key] = value
+    button.show(button)
+end
+
+-- Every frame while the window is up: the continue button shown pressed while the game shows its own pressed,
+-- which the player can do with the keyboard (no event tells it).
+function NativePlus.followContinuePress()
+    local part = NativePlus.continueButton()
+    if part ~= nil and not part.layer.hidden then showContinue(part) end
+end
 
 -- Where the game's continue button is drawn on screen ({ x, y, width, height }), or nil while it isn't shown: the
 -- game's own continue button is laid under it (src/ui/pass_through.lua: placeContinueButton).
 function NativePlus.continueRect()
-    local native = State.active.native
-    local part = native and native.continue
+    local part = NativePlus.continueButton()
     if part == nil or part.layer.hidden then return nil end
     local sprite = part.sprite
     local at = sprite.xyGlobal
@@ -233,8 +247,8 @@ end
 -- game's, its end pieces as wide, only its middle rows stretched.
 local OPTION = { width = 253, height = 20, cap = 35, gap = 7, pad = 3 }
 
--- The game's option button pieces (by their id.Sprite names), looked up on first use: state -> { left, middle,
--- right }, as shown ("normal"), with the mouse over it ("over") and pressed ("pressed").
+-- The game's option button pieces (by their id.Sprite names), looked up on first use: look (buttonState) -> { left,
+-- middle, right }.
 local optionPieces = nil
 local function optionSprites(state)
     if optionPieces == nil then
@@ -243,6 +257,10 @@ local function optionSprites(state)
             pressed = { piece(6), piece(7), piece(8) } }
     end
     return optionPieces[state]
+end
+
+local function showOption(button)
+    BandedSprite.setSprites(button, optionSprites(buttonState(button)))
 end
 -- The option's number: centred NUMBER_CENTRE from the button's left end (matched by eye to the game's), and down the
 -- button; but never starting nearer than NUMBER_LEFT to that end, so a bigger font's number stays clear of the end
@@ -276,8 +294,8 @@ end
 -- An option on the game's button, width across (ends kept free at each end: NativePlus.optionWidth), centred on
 -- flow's page, gap below what's above it (nil: the game's gap); its number ("1.") at the button's left end and its
 -- text centred on it (both centred down it), in font and colour. Returns the text's label, the button (banded: lit on
--- hover and pressed, NativePlus.hoverOption, pressOption; button.number its number's label) and the area the game's
--- button is laid under (all of it).
+-- hover and pressed, NativePlus.setButton; button.number its number's label) and the area the game's button is laid
+-- under (all of it).
 function NativePlus.addOption(flow, number, text, font, colour, width, ends, gap)
     gap = gap or OPTION.gap
     local indent = math.floor((flow:Width() - width) / 2)
@@ -303,22 +321,8 @@ function NativePlus.addOption(flow, number, text, font, colour, width, ends, gap
     flow.y = y - flow.top + height
     row:SetSize(width, height)
     BandedSprite.place(button, height)
-    button.number = numberLabel
+    button.number, button.show = numberLabel, showOption
     return label, button, row
-end
-
--- The mouse moved onto or off an option's button, or pressed or let go of it (as the game's button laid under it
--- tells): shown to match.
-local function showOption(button)
-    BandedSprite.setSprites(button, optionSprites(button.pressed and "pressed" or button.over and "over" or "normal"))
-end
-function NativePlus.hoverOption(button, over)
-    button.over = over
-    showOption(button)
-end
-function NativePlus.pressOption(button, pressed)
-    button.pressed = pressed
-    showOption(button)
 end
 
 return NativePlus

@@ -1,20 +1,23 @@
 -- The reader's state shared by its modules (src/ui/reader.lua and the ones it's split into): its windows
 -- and tabs, the flows drawn on them, what's waiting to be drawn again, and the Reader table itself (its
--- public functions and the hooks main.lua sets on it).
+-- public functions).
 
 local State = {}
 
--- The public module: what main.lua and the tests use, and the hooks they set on it.
+-- The public module: what main.lua and the tests use.
 State.Reader = {}
 
 State.RENDER_INTERVAL = 0.15 -- at most one rebuild of a tab per this many seconds (e.g. while dragging a slider)
-State.OPEN_RETRY = 1.0       -- seconds between attempts to make the reader while it can't be made yet
+State.OPEN_RETRY = 1.0       -- seconds between attempts to make a window while it can't be made yet
 
 State.PrettyUI = nil
-State.window = nil           -- the reader's window
-State.tabs = nil             -- its tabs
+-- The windows, by the key they're made with ("reader", "separate:dialogue", "separate:books", "active"): a record
+-- each, { window, kind, ... }. kind is "reader" (the reader), "panel" (a tab in a NIS panel of its own: reader.lua's
+-- createSeparate) or "active" (the current dialogue's window: its record is State.active). A window hidden for a
+-- cutscene has cutsceneHidden on its record (reader.lua).
+State.windows = {}
+State.tabs = nil             -- the reader's tabs
 State.tabKeys = {}           -- the reader's tab index -> key
-State.separate = {}          -- key -> { window (its NIS panel), tab, top, width, height }: a tab in a panel of its own
 State.closeLocked = nil     -- the window whose X is hidden while the game's dialogue box is under it
 State.openTabKey = "dialogue" -- the reader's tab shown (kept when it's made again)
 State.wantOpen = false       -- the reader should be open (made again when it can be)
@@ -24,7 +27,10 @@ State.swapping = false       -- windows made again replacing old ones: the new o
 -- What each page is filtered by ("": not filtered), kept when the windows are made again.
 State.search = { dialogue = "", books = "" }
 
-State.dialogueFlow = nil     -- the Dialogue tab's flow
+-- Each tab's flow while its page is made, by key: the Dialogue and Books tabs' (src/ui/flow.lua), and the Settings
+-- page's scroll state ({ page, follow }: it isn't laid out by a flow). Each tab module makes and forgets its own.
+State.flows = {}
+State.frame = 0              -- frames counted by Reader.tick (a scroll asked for in one is done on the next)
 State.selectedBook = nil     -- key of the book shown on the Books tab (History.bookKey, or BooksTab.BLANK_BOOK)
 -- The Settings page's: updates (what SettingsPage.refresh runs), and controls changed from elsewhere
 State.settingsControls = nil
@@ -38,25 +44,40 @@ State.pending = { dialogue = false, books = false, active = false }
 State.drawWhenShown = {}
 State.sinceRender = State.RENDER_INTERVAL
 
--- The Dialogue tab's view: savedView, where it was being read, kept while the windows are made again;
--- pendingView, the view for the next render (that view in a new window, or the newest end: { stick = true }).
+-- The Dialogue tab's view, where it was being read, kept while the windows are made again (the view for its next
+-- page's first render is that page's flow.view: dialogue_tab.lua).
 State.savedView = nil
-State.pendingView = nil
 
--- "Custom dialogue box" (Dialogue box): that window's state. { window, flow, shown, size, title,
--- bands, backdrop, ... }
+-- "Custom dialogue box" (Dialogue box): that window's state, and its record in State.windows while it's made.
+-- { window, kind, top, flow, shown, title, bands, backdrop, ... }
 State.active = {}
+
+-- The window made with this key (State.windows), or nil.
+function State.windowOf(key)
+    local record = State.windows[key]
+    return record and record.window
+end
 
 -- Clicks let through the windows to the game's dialogue buttons laid under them (src/ui/pass_through.lua).
 State.passThrough = nil
 
+local Capture = require("src/game/capture")
+local Chatbox = require("src/game/chatbox")
 local GameIDs = require("src/game/game_ids")
+local History = require("src/data/history")
 local OptionButtons = require("src/game/option_buttons")
 local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
 local WindowStyle = require("src/ui/window_style")
 
 local RENDER_INTERVAL = State.RENDER_INTERVAL
+
+-- Whether a conversation can still go on (a few seconds, or until the player does something else): the dialogue
+-- or chatbox scene in progress. Such a conversation is not pruned (main.lua), nor deleted by "Clear dialogue".
+function State.stillGoing(conversation)
+    return (conversation == History.currentConversation() and Capture.conversationGoing())
+        or conversation == Chatbox.conversation()
+end
 
 -- Layout
 
@@ -97,8 +118,8 @@ local activeWindowOn = Settings.activeWindowOn
 -- Whether a separate tab's panel is up with its page made: enabled, and its tab the one picked if it's in
 -- a group (PrettyUI makes the content of the picked one only).
 local function separateShown(key)
-    local own = State.separate[key]
-    return own ~= nil and own.window.content ~= nil and own.window.root.hidden ~= true
+    local panel = State.windowOf("separate:" .. key)
+    return panel ~= nil and panel.content ~= nil and panel.root.hidden ~= true
 end
 
 -- The key of the window the dialogue is picked and continued in (liveTarget), as the windows are made
@@ -112,7 +133,7 @@ end
 
 -- That window's key while the game's dialogue box is replaced (laid under it), or nil.
 local function replaceTarget()
-    return OptionButtons.enabled and targetKey() or nil
+    return Settings.replacing() and targetKey() or nil
 end
 
 -- Where the dialogue in progress is picked and continued, and the game's dialogue box laid under:
@@ -120,11 +141,12 @@ end
 -- Returns its window, its flow and whether it's on screen.
 local function liveTarget()
     if activeWindowOn() then return State.active.window, State.active.flow, State.active.shown == true end
-    local own = State.separate.dialogue
-    if own ~= nil then return own.window, State.dialogueFlow, State.wantOpen and separateShown("dialogue") end
+    local panel = State.windowOf("separate:dialogue")
+    local flow = State.flows.dialogue
+    if panel ~= nil then return panel, flow, State.wantOpen and separateShown("dialogue") end
     -- (the Dialogue tab closed with the reader's X: not shown; the game's box comes back)
-    return State.window, State.dialogueFlow,
-        State.wantOpen and not State.readerClosed and State.window ~= nil and State.dialogueFlow ~= nil
+    local reader = State.windowOf("reader")
+    return reader, flow, State.wantOpen and not State.readerClosed and reader ~= nil and flow ~= nil
 end
 
 -- The page's scroll wheel handler bound to one of our components on it (PrettyUI's own forwarding id), so
@@ -162,6 +184,27 @@ function State.pageOver(owner)
         rawset(self, key, bound)
         return bound
     end })
+end
+
+-- A window made once it can be (the reader, the current dialogue's window): make() returns whether it was, false
+-- while the layer it goes in isn't there yet, and it's tried again every OPEN_RETRY seconds meanwhile, not every
+-- frame. opening: { wait = seconds till the next try }, set to 0 to try at once. Making a window and building its
+-- pages is a boundary: an error is reported and returns failed (true) as well, and nothing is tried again until the
+-- caller sets opening.wait back, rather than failing every second. Returns made, failed.
+function State.openWhenPossible(opening, dt, what, make)
+    if opening.wait > 0 then
+        opening.wait = opening.wait - dt
+        return false, false
+    end
+    local ok, made = pcall(make)
+    if ok and made then return true, false end
+    if ok then
+        opening.wait = State.OPEN_RETRY
+        return false, false
+    end
+    print("[read_later] could not open the " .. what .. ": " .. tostring(made))
+    opening.wait = math.huge
+    return false, true
 end
 
 -- The Dialogue tab's place among the reader's tabs, or nil if it isn't one of them.
@@ -227,11 +270,11 @@ function State.isSelected(eventType)
 end
 
 -- Whether a tab's page is on screen: in its own panel while that shows, or in the reader while it shows that tab. (The
--- windows being made again count too: drawn before they're shown, State.swapping.)
+-- windows being made again count as showing: drawn before they're shown, State.swapping.)
 function State.tabOnScreen(key)
-    if State.swapping then return true end
-    if State.separate[key] ~= nil then return separateShown(key) end
-    return State.window ~= nil and State.window.root.hidden ~= true and State.openTabKey == key
+    if State.windows["separate:" .. key] ~= nil then return State.swapping or separateShown(key) end
+    local reader = State.windowOf("reader")
+    return reader ~= nil and (State.swapping or reader.root.hidden ~= true) and State.openTabKey == key
 end
 State.noMatches = noMatches
 State.refreshScroll = refreshScroll

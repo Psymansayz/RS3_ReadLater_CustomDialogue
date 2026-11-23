@@ -2,8 +2,6 @@
 -- that option is picked as soon as it shows, for a number key or a click alike, without waiting for the box to go;
 -- a number key the game ignores (typed in the chatbox) shows nothing and picks nothing.
 local LABEL = 4
-ui = { ComponentType = { LABEL = LABEL }, Interfaces = {} }
-local interfaces = {}
 local function label(text, y)
     return { type = LABEL, visibleGlobal = true, content = text, xyGlobal = { x = 0, y = y }, height = 20,
         interfaceID = 1188 }
@@ -17,31 +15,16 @@ local function pressedLayer()
             for _, piece in ipairs(self.pieces) do if fn(piece) then break end end
         end }
 end
-function ui.Interfaces:GetInterface(i)
-    return interfaces[i] and { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end } or nil
-end
-function ui.Interfaces:GetComponent(i, s)
-    if s == nil then return { width = 1920, height = 1080 } end -- the game area (by its combined id)
-    local control = interfaces[i] and interfaces[i][s] or nil
-    if control == nil and s == 0 and interfaces[i] then
-        control = { interfaceID = i, parent = { interfaceID = 1477 }, visibleGlobal = true, width = 506, height = 130 }
-    end
-    if control ~= nil and control.IterateDynamicComponents == nil then
-        control.IterateDynamicComponents = function() end
-    end
-    return control
-end
+local interfaces = {}
+-- (a box's outer part always shown)
+require("tests/box_fixture")({ boxes = function() return interfaces end, player = "Mage Lady", outer = function(i)
+    return { interfaceID = i, parent = { interfaceID = 1477 }, visibleGlobal = true, width = 506, height = 130 }
+end })
 -- (the box's OPTION_<n>_HIT layers by the game's names: statics 11, 16, 21, 26, 31, as seen in game)
 local HIT = { 11, 16, 21, 26, 31 }
-id = { Interface = setmetatable({}, { __index = function() return nil end,
-    __pairs = function() return next, {}, nil end }) }
-id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1477 << 16 | 2 }
 for index, staticID in ipairs(HIT) do
     id.Component["CHOICE_V2__OPTION_" .. index .. "_HIT"] = (1188 << 16) | staticID
 end
-id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
-Player = { GetEntity = function() return { displayName = "Mage Lady" } end }
-require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local lines, changed = {}, 0
 C.onLine = function(line) lines[#lines + 1] = line end

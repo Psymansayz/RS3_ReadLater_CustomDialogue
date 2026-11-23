@@ -2,7 +2,7 @@
 -- game's box and the option picking from the reader, and shows only the dialogue in progress.
 local CompMT = {}
 local methods = {
-    SetPos = function(s, x, y) s.x, s.y = x, y end,
+    SetPos = function(s, x, y, parentX) s.x, s.y, s.parentX = x, y, parentX end, -- (x as given: from parentX across)
     SetSize = function(s, w, h, wa, ha)
         if not wa or wa == 0 then s.width = w end
         if not ha or ha == 0 then s.height = h end
@@ -40,7 +40,7 @@ Vector3 = { new = function(x, y, z) return { x = x, y = y, z = z } end }
 Vector4 = Vector4 or { new = function(x, y, z, w) return { x = x, y = y, z = z, w = w } end }
 -- Fonts: an id per name; a font's line is its size + 4 high.
 local fontSize, nextFont = {}, 1000
-id = { Font = {}, Sprite = {} }
+id = { Font = {}, Sprite = { BUTTON_ARROW_DIALOGUE_NEXT = 14966 } }
 local function addFont(name, size) nextFont = nextFont + 1 id.Font[name] = nextFont fontSize[nextFont] = size end
 for size = 10, 50 do addFont("NOTOSANS_" .. size, size) addFont("NOTOSANS_BOLD_" .. size, size) end
 addFont("MUSEO_SANS_15PT_REGULAR", 15) -- (the fallback font, always in the game)
@@ -62,6 +62,7 @@ local placed = 0
 package.loaded["src/game/option_buttons"] = {
     -- (as if capture read the box every frame: the game's box laid under the window every frame)
     continueShowing = function() return CONTINUE_SHOWING == true end,
+    continuePressed = function() return CONTINUE_PRESSED == true end, -- (the game's own continue button pressed)
     enabled = true,
     isOpen = function() return true end, isLive = function() return true end,
     liveInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
@@ -74,7 +75,7 @@ package.loaded["src/game/option_buttons"] = {
 }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
-package.loaded["src/ui/window_style"] = { hoverSprite = function() end,
+package.loaded["src/ui/window_style"] = require("tests/window_style_mock")({ hoverSprite = function() end,
     onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
     -- (as WindowStyle: fn run as PrettyUI lays the window out, shown, moved or resized)
     onLaidOut = function(window, fn)
@@ -89,7 +90,7 @@ package.loaded["src/ui/window_style"] = { hoverSprite = function() end,
     setClickThrough = function(w, on) w.clickThroughOn = on end,
     TITLE_BAR = 32, BORDER = 8, CORNER = 16, TITLE_LEFT = 28, TITLE_INNER = 64, TITLE_RIGHT = 64, TITLE_CLOSED_INNER = 100,
     MIN_WIDTH = 32, MIN_HEIGHT = 70, MIN_CONTENT = 30, HIDE_DELAY = 0.15, setOpaque = function(w, on) w.opaqueOn = on end, addMoveGrip = function() end,
-}
+})
 
 local windows = {}
 local function window(parent, o)
@@ -114,8 +115,9 @@ local function window(parent, o)
     if o.hideCloseButton then w.titleCentreRight.isTiling, w.titleRight.isFlippedHorizontally = true, true end
     w.titleDrag = comp(parent)
     w.titleDrag:SetSize(o.width - 34, 32)
-    w._scroll = { root = scrollRoot, viewport = comp(w.root), content = w.content, scrollY = 0, scrollHeight = 0, height = 100,
-        Refresh = function() end, SetSize = function(self, ...) self.root:SetSize(...) end }
+    w._scroll = setmetatable({ root = scrollRoot, viewport = comp(w.root), content = w.content, scrollY = 0,
+        scrollHeight = 0, height = 100, Refresh = function() end, SetSize = function(self, ...) self.root:SetSize(...) end },
+        { __index = function(self, key) if key == "contentWidth" then return self.content.width end end })
     w._scroll.root.width, w._scroll.root.height = o.width - 16, o.height - 16
     -- (as PrettyUI: its overlays laid out whenever it's shown, moved or resized)
     w.overlays = {}
@@ -146,6 +148,12 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
       return b end },
     SpriteButton = { new = function(parent, name, action, o) return { root = comp(parent), name = name } end } }
 
+-- The game modules the reader reads (the dialogue in progress, the chatbox scene), as stand-ins.
+package.loaded["src/game/capture"] = { inConversation = function() return false end,
+    conversationGoing = function() return false end }
+package.loaded["src/game/chatbox"] = { hasAccess = false, conversation = function() end,
+    lastConversation = function() end, forgetChatIcon = function() end }
+package.loaded["src/ui/chat_heads"] = { rebuild = function() end } -- (made again with the settings restored)
 local Settings = require("src/data/settings")
 Settings.load()
 Settings.values.gameBackground = false -- (the colour behind the dialogue, as these checks start from)
@@ -174,9 +182,9 @@ Reader.init(PrettyUI)
 require("src/data/settings").onChanged = Reader.settingsChanged -- (as main.lua passes changes on: syncModules)
 local box = nil
 Reader.boxOnScreen = function() return box end
-Reader.conversationInProgress = function() return true end
-Reader.chatConversation = function() return nil end
-Reader.lastChatConversation = function() return nil end
+require("src/game/capture").inConversation = function() return true end
+require("src/game/chatbox").conversation = function() return nil end
+require("src/game/chatbox").lastConversation = function() return nil end
 
 local function texts(w)
     local list = {}
@@ -220,23 +228,16 @@ ask.chosen = 1
 assert(promptHeading(ask) == nil, "an option picked: not shown")
 -- With the dialogue picked in it, never shorter than the game's dialogue box laid under it needs.
 assert(w.minHeight == 121, "room for the game's box: " .. tostring(w.minHeight))
--- Never narrower than a character of its text and the continue arrow at its widest (5 lines of text tall,
--- 0.4 across, and its 10 gap) beside the room for a scrollbar, inside its borders and padding (22 + 12 * 2
--- + 8 * 2 + 8 * 2 = 78), following the text size.
+-- Never narrower than a character of its text beside the room for a scrollbar, inside its borders and padding
+-- (22 + 12 * 2 + 8 * 2 + 8 * 2 = 78), following the text size. The continue arrow takes no room: it's behind the
+-- text.
 local sizeWas = Settings.values.size
-local arrowRoom = w.minWidth - sizeWas - 78
-assert(arrowRoom >= 18 and arrowRoom % 1 == 0, "room for the arrow too: " .. tostring(w.minWidth))
+assert(w.minWidth == sizeWas + 78, "a character and a scrollbar wide: " .. tostring(w.minWidth))
 Settings.set("size", sizeWas + 10)
 Reader.dialogueChanged()
 tick(0.3)
-assert(w.minWidth > sizeWas + 10 + 78 + arrowRoom, "follows the text size (the arrow with it): " .. tostring(w.minWidth))
+assert(w.minWidth == sizeWas + 10 + 78, "follows the text size: " .. tostring(w.minWidth))
 Settings.set("size", sizeWas)
--- The continue arrow hidden: a character and a scrollbar.
-Settings.set("hideContinueArrow", true)
-Reader.dialogueChanged()
-tick(0.3)
-assert(w.minWidth == sizeWas + 78, "a character and a scrollbar wide: " .. tostring(w.minWidth))
-Settings.set("hideContinueArrow", false)
 Reader.dialogueChanged()
 tick(0.3)
 -- The title bar in three bands of copies of its pieces; PrettyUI's own hidden.
@@ -392,44 +393,30 @@ assert(w.title == "Grand Exchange Tutor of the Western Kingdoms", "long name")
 assert(barHeight() == 78, "two lines: 34 * 2 + 2, and 8 = 78, got " .. tostring(barHeight()))
 assert(edgesFixed() and bands.middle.layer.height == 78 - 32, "two lines: edges still their own thickness")
 assert(w._scroll.root.y == 78, "text below the taller bar")
--- A name too long for the window as it is (with the game's box under it, the window can be as short as the
--- box needs, 121): cut short to what fits, ending in "...", the bar no taller than leaves room for the text.
+-- A name longer than two lines: the title given whole, the text component cutting it at two lines (maxLines), the
+-- bar two lines high. With the game's box under it the window can be as short as the box needs (121), and two lines
+-- still leave room for the text there.
 local longName = "Grand Exchange Tutor of the Western Kingdoms and of All Their Many Allies"
 History.addLine({ role = "npc", speaker = longName, text = "Welcome again." }, false)
 w.root.height = 121 w:_SyncOverlays(false)
 Reader.dialogueChanged()
 tick(0.3)
 assert(w.minHeight == 121, "no taller than the box needs: " .. tostring(w.minHeight))
-assert(w.title ~= longName and w.title:sub(-3) == "..." and longName:find(w.title:sub(1, -4), 1, true) == 1,
-    "cut short: " .. tostring(w.title))
-assert(barHeight() <= 121 - 8 - 30, "leaves room for the text: " .. tostring(barHeight()))
--- A name with Latin-1 letters.
-History.addLine({ role = "npc", speaker = longName .. " \xE9t\xE9", text = "Bienvenue." }, false)
+assert(w.title == longName and w.titleText.maxLines == 2, "cut at two lines: " .. tostring(w.titleText.maxLines))
+assert(barHeight() == 78 and barHeight() <= 121 - 8 - 30, "leaves room for the text: " .. tostring(barHeight()))
+-- A bigger name size, where two lines would leave no room for the text: one line.
+Settings.set("nameSize", 40)
 Reader.dialogueChanged()
 tick(0.3)
-assert(w.title:sub(-3) == "..." and longName:find(w.title:sub(1, -4), 1, true) == 1, "cut short: " .. tostring(w.title))
-History.addLine({ role = "npc", speaker = longName, text = "Welcome again." }, false)
+assert(w.titleText.maxLines == 1 and barHeight() == 54, "one line (44 + 2, and 8): " .. tostring(barHeight()))
+Settings.set("nameSize", 30)
 Reader.dialogueChanged()
 tick(0.3)
--- So narrow a line holds only a few characters: one line, the "..." left off when it doesn't fit.
-local widthWas = w.root.width
-Settings.set("hideContinueArrow", true) -- (no room kept for it: as narrow as 98)
-w.root.width = 98 -- (98 - 48 = 50 across: 3 characters at 15 each) w:_SyncOverlays(false)
-Reader.dialogueChanged()
-tick(0.3)
-assert(barHeight() == 44, "one line (44 at this name size): " .. tostring(barHeight()))
-assert(#w.title <= 3 and longName:find(w.title, 1, true) == 1, "as many characters as fit, no '...': " .. tostring(w.title))
-Settings.set("hideContinueArrow", false)
-w.root.width = widthWas w:_SyncOverlays(false)
-Reader.dialogueChanged()
-tick(0.3)
--- Made taller: still no more than two lines of it, cut short.
-local twoLines = w.title
+-- Made taller: still no more than two lines of it.
 w.root.height = 300 w:_SyncOverlays(false)
 Reader.dialogueChanged()
 tick(0.3)
-assert(w.title:sub(-3) == "..." and longName:find(w.title:sub(1, -4), 1, true) == 1, "cut at two lines: " .. tostring(w.title))
-assert(#w.title >= #twoLines, "at least as much as before: " .. tostring(w.title))
+assert(w.titleText.maxLines == 2 and barHeight() == 78, "two lines at most: " .. tostring(barHeight()))
 w.root.height = 200 w:_SyncOverlays(false)
 History.addLine({ role = "npc", speaker = "Grand Exchange Tutor of the Western Kingdoms", text = "Welcome." }, false)
 Reader.dialogueChanged()
@@ -452,7 +439,7 @@ assert(w.root.hidden == true and covered == nil, "hidden once no box is up")
 
 -- Always shown: even with no box, and with no dialogue going it says so.
 Settings.set("activeWindowAlways", true)
-Reader.conversationInProgress = function() return false end
+require("src/game/capture").inConversation = function() return false end
 Reader.dialogueChanged()
 tick(0.3)
 assert(w.root.hidden ~= true, "always shown")
@@ -461,10 +448,10 @@ assert(w.title == "Dialogue" and w.titleText.rgba == 0xF4E4B8FF, "nobody speakin
 assert(#windows == 1, "the same window again")
 
 -- A chatbox scene isn't shown in it.
-Reader.conversationInProgress = function() return true end
+require("src/game/capture").inConversation = function() return true end
 -- (added as main.lua adds it: a panel of its own, never the current conversation)
 local chat = History.addLine({ role = "npc", speaker = "Guard", text = "Move along." }, false, true)
-Reader.chatConversation = function() return chat end
+require("src/game/chatbox").conversation = function() return chat end
 Reader.dialogueChanged()
 tick(0.3)
 assert(not texts(w):find("Move along.", 1, true), "no chatbox dialogue: " .. texts(w))
@@ -490,9 +477,16 @@ Settings.set("dialogueMode", "window")
 Settings.set("activeWindowAlways", true)
 tick(0.2)
 local before = #windows
+-- (made again in the same layer and place: kept, as the separate panels are)
+windows[before]:_SyncOverlays(false) -- (its place saved, as PrettyUI lays it out once shown)
+Reader.rebuild()
+for _ = 1, 10 do tick(0.05) end
+assert(#windows == before and not windows[before].destroyed and windows[before].root.hidden ~= true,
+    "the same layer: the window kept")
 local behind = comp(nil)
 behind.width, behind.height = 1920, 1080
 package.loaded["src/ui/window_style"].parentLayer = function() return behind end
+package.loaded["src/ui/window_style"].onTopLayer = function(key) return key == "active" end -- (a layer change)
 Reader.rebuild()
 tick(0.05)
 -- The old window kept on screen while the new one is made hidden and drawn; then swapped in one frame.
@@ -502,6 +496,7 @@ for _ = 1, 10 do tick(0.05) end
 assert(windows[before].destroyed and windows[#windows].parent == behind, "rebuilt in the layer behind the dialogue")
 assert(windows[#windows].root.hidden ~= true, "and shown there")
 package.loaded["src/ui/window_style"].parentLayer = function() return screen end
+package.loaded["src/ui/window_style"].onTopLayer = function() return false end
 Reader.rebuild()
 for _ = 1, 10 do tick(0.05) end
 assert(windows[#windows].parent == screen, "and back on top after")
@@ -514,21 +509,15 @@ package.loaded["src/ui/window_style"].parentLayer = function() return small end
 Reader.rebuild()
 for _ = 1, 10 do tick(0.05) end
 local fitted = windows[#windows].root
-assert(fitted.x == 400 and fitted.y == 400, ("on the screen: %s,%s"):format(tostring(fitted.x), tostring(fitted.y)))
+-- (a titled window may sit 2 past the right and bottom edges: WindowStyle.TITLED_EDGES)
+assert(fitted.x == 402 and fitted.y == 402, ("on the screen: %s,%s"):format(tostring(fitted.x), tostring(fitted.y)))
 Settings.set("activeWindow", rectWas)
 package.loaded["src/ui/window_style"].parentLayer = function() return screen end
 Reader.rebuild()
 for _ = 1, 10 do tick(0.05) end
 w = windows[#windows]
--- A box to continue: the continue arrow centred top to bottom in the dialogue's panel there.
-ui.Canvas = { new = function(parent)
-    local c = comp(parent)
-    c.isCanvas = true
-    c.AddTriangle = function() end
-    c.Clear = function() end
-    return c
-end }
-Reader.chatConversation = function() return nil end
+-- A box to continue: the continue arrow (the game's sprite) centred top to bottom in the dialogue's panel there.
+require("src/game/chatbox").conversation = function() return nil end
 History.addLine({ role = "npc", speaker = "Hans", text = "Off you go." }, true)
 CONTINUE_SHOWING = true
 box = 1184
@@ -537,15 +526,17 @@ tick(0.3)
 local arrow, panelBack
 for _, c in ipairs(w.content.children) do
     if not c.destroyed then
-        if c.isCanvas then arrow = c elseif panelBack == nil and c.content == nil then panelBack = c end
+        if c.spriteID == 14966 then arrow = c elseif panelBack == nil and c.content == nil then panelBack = c end
     end
 end
 assert(arrow ~= nil and panelBack ~= nil, "the arrow and the panel")
 local above, below = arrow.y - panelBack.y, panelBack.y + panelBack.height - (arrow.y + arrow.height)
 assert(math.abs(above - below) <= 1, ("centred: %d above, %d below"):format(above, below))
 -- No scrollbar: out in the room kept for one (10 in from the window's edge, past the panel's).
-assert(arrow.x + arrow.width == panelBack.x + panelBack.width + 22 + 12 - 10,
-    ("in the scrollbar's room: %d vs panel's right %d"):format(arrow.x + arrow.width, panelBack.x + panelBack.width))
+-- (anchored to the content's right, so it keeps to it as the window is resized)
+local function across(c) return c.x + (c.parentX and math.floor(c.parent.width * c.parentX) or 0) end
+assert(arrow.parentX == 1.0 and across(arrow) + arrow.width == panelBack.x + panelBack.width + 22 + 12 - 10,
+    ("in the scrollbar's room: %d vs panel's right %d"):format(across(arrow) + arrow.width, panelBack.x + panelBack.width))
 -- Too tall for the window (a scrollbar shows): left of the scrollbar, 10 in from the panel's edge.
 w._scroll.root.height = 20
 Reader.dialogueChanged()
@@ -553,14 +544,14 @@ tick(0.3)
 arrow, panelBack = nil, nil
 for _, c in ipairs(w.content.children) do
     if not c.destroyed then
-        if c.isCanvas then arrow = c elseif panelBack == nil and c.content == nil then panelBack = c end
+        if c.spriteID == 14966 then arrow = c elseif panelBack == nil and c.content == nil then panelBack = c end
     end
 end
-assert(arrow ~= nil and arrow.x + arrow.width == panelBack.x + panelBack.width - 10,
-    ("left of the scrollbar: %d vs panel's right %d"):format(arrow and arrow.x + arrow.width or -1, panelBack.x + panelBack.width))
-for _, c in ipairs(w.content.children) do
+assert(arrow ~= nil and across(arrow) + arrow.width == panelBack.x + panelBack.width - 10,
+    ("left of the scrollbar: %d vs panel's right %d"):format(arrow and across(arrow) + arrow.width or -1, panelBack.x + panelBack.width))
+for _, c in ipairs(w.content.children) do -- (the text across the whole panel, behind the arrow)
     if not c.destroyed and type(c.content) == "string" then
-        assert(c.x + c.width <= arrow.x, "a line clear of the arrow: " .. c.content)
+        assert(c.x + c.width == panelBack.x + panelBack.width - 8, "a line across the panel: " .. c.content)
     end
 end
 -- The game's continue button under all of the window's inside, not just the panel (no dead space round it).
@@ -739,7 +730,7 @@ assert(type(continueRect) == "table" and continueRect.width == 80 and continueRe
     "the game's continue button laid under it only")
 assert(covered.y + covered.height >= continueSprite.xyGlobal.y + continueSprite.height,
     "the game's box reaches under our continue button")
-for _, c in ipairs(w.content.children) do assert(not (c.isCanvas and not c.destroyed), "no continue arrow") end
+for _, c in ipairs(w.content.children) do assert(not (c.spriteID == 14966 and not c.destroyed), "no continue arrow") end
 -- The mouse over the game's continue button laid under it: lit as the game's is, and back off.
 local OptionButtons = require("src/game/option_buttons")
 OptionButtons.onHover("continue", true)
@@ -750,6 +741,13 @@ OptionButtons.onPress("continue", false)
 assert(continueSprite.spriteID == 18636, "let go: lit (the mouse still on it)")
 OptionButtons.onHover("continue", false)
 assert(continueSprite.spriteID == 18635, "back off")
+-- Continued with the keyboard: pressed while the game shows its own button pressed, then back.
+CONTINUE_PRESSED = true
+tick(0.02)
+assert(continueSprite.spriteID == 18637, "pressed with the key")
+CONTINUE_PRESSED = false
+tick(0.02)
+assert(continueSprite.spriteID == 18635, "the key let go")
 CONTINUE_SHOWING = false
 Reader.dialogueChanged()
 tick(0.3)

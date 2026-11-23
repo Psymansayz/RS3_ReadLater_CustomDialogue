@@ -15,13 +15,20 @@ local function count() local n = 0 for _ in pairs(store) do n = n + 1 end return
 -- Two conversations and a book, saved: an entry each, and the index listing them.
 local H = require("src/data/history")
 H.load("Zez")
+-- The plugin started again (the lobby or a world hop, the only way the character changes): the history module
+-- loaded afresh, for a character.
+local function restart(name)
+    package.loaded["src/data/history"] = nil
+    H = require("src/data/history")
+    H.load(name)
+end
 assert(#H.conversations == 0 and #H.books == 0 and not H.chatIcon, "nothing saved yet")
 H.addLine({ role = "npc", speaker = "Hans", text = "Hi." }, true)
 H.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
 H.setBookPage("Diary", 1, { { text = "Day one." } })
 H.setChatIcon()
 H.flush()
-H.load("Zez")
+restart("Zez")
 assert(#H.conversations == 2 and #H.books == 1 and H.chatIcon, "saved and loaded")
 assert(store["history:Zez:c:1"].title == "Hans" and store["history:Zez:c:2"].title == "Bob", "a conversation per entry")
 assert(store["history:Zez:b:3"].title == "Diary", "a book per entry")
@@ -29,7 +36,7 @@ assert(store["history:Zez"].conversations[2] == 2 and store["history:Zez"].books
 -- "Restore default settings" forgets the chat icon: saved as forgotten, the history kept.
 H.clearChatIcon()
 H.flush()
-H.load("Zez")
+restart("Zez")
 assert(not H.chatIcon and #H.conversations == 2, "chat icon forgotten, history kept")
 H.setChatIcon()
 H.flush()
@@ -93,7 +100,7 @@ H.flush()
 assert(#writes == 0, "a line not stored: nothing to save")
 
 -- Reload: the same history, in order.
-H.load("Zez")
+restart("Zez")
 assert(#H.conversations == 2 and H.conversations[1].title == "Hans" and H.conversations[2].title == "Cook", "reloaded in order")
 assert(H.conversations[2].lines[2].chosen == 1 and #H.books[1].pages == 2, "with its changes")
 
@@ -113,10 +120,10 @@ for k in pairs(store) do if k:find("^history:Zez:b:") then books = books + 1 end
 assert(books == 200, "200 book entries stored: " .. books)
 
 -- Clearing deletes every entry; another character's are untouched.
-H.load("Other")
+restart("Other")
 H.addLine({ role = "npc", speaker = "Z", text = "z" }, true)
 H.flush()
-H.load("Zez")
+restart("Zez")
 H.clearDialogue(function() return false end)
 H.clearBooks()
 H.flush()
@@ -124,7 +131,7 @@ for k in pairs(store) do assert(not k:find("^history:Zez:"), "left behind: " .. 
 assert(store["history:Other:c:1"] ~= nil, "the other character's kept")
 
 -- Clearing keeps a conversation still going: it stays, keeps its lines and goes on receiving new ones.
-H.load("Keep")
+restart("Keep")
 local old = H.addLine({ role = "npc", speaker = "A", text = "Old." }, true)
 local going = H.addLine({ role = "npc", speaker = "B", text = "Going." }, true)
 H.clearDialogue(function(conversation) return conversation == going end)
@@ -136,7 +143,7 @@ for k in pairs(store) do if k:find("^history:Keep:c:") then stored = stored + 1 
 assert(stored == 1 and old.lines[1].text == "Old.", "only the going one still stored: " .. stored)
 
 -- The newest book, read again unchanged once its source is known: the source it takes is saved.
-H.load("Src")
+restart("Src")
 H.setBookPage("Map", 1, { { text = "North." } })
 H.flush()
 reset()
@@ -144,7 +151,7 @@ local changed, key = H.setBookPage("Map", 1, { { text = "North." } }, nil, "obj:
 assert(changed and key == "Mapobj:42", "the source taken counts as a change")
 H.flush()
 assert(#writes > 0, "written")
-H.load("Src")
+restart("Src")
 assert(#H.books == 1 and H.books[1].source == "obj:42", "the source kept after loading")
 assert(not H.setBookPage("Map", 1, { { text = "North." } }, nil, "obj:42"), "then unchanged")
 

@@ -1,43 +1,12 @@
 -- Mock: CHAT_V2_LEFT (known layout) and CHAT_V3 (generic), plus a CHAT_V3_OVERLAY that stays loaded but empty.
 local LABEL = 4
-ui = { ComponentType = { LABEL = LABEL }, Interfaces = {} }
-local interfaces = {}
 local function label(text, x, y)
   return { type = LABEL, visibleGlobal = true, content = text, xyGlobal = { x = x, y = y },
     IterateDynamicComponents = function() end }
 end
-function ui.Interfaces:GetInterface(i)
-    return interfaces[i] and { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end } or nil
-end
--- A box's outer component (0) sits in the game's chat area (interface 1477), as boxes on screen do.
--- (a box shows while any of its parts does)
-local function anyShown(parts)
-    for _, part in pairs(parts) do
-        if part.visibleGlobal == true then return true end
-    end
-    return false
-end
-function ui.Interfaces:GetComponent(i, s)
-    if s == nil then return { width = 1920, height = 1080 } end -- the game area (by its combined id)
-    local control = interfaces[i] and interfaces[i][s] or nil
-    if control == nil and s == 0 and interfaces[i] then
-        control = { interfaceID = i, parent = { interfaceID = 1477 }, visibleGlobal = anyShown(interfaces[i]),
-            width = 506, height = 130 }
-    end
-    -- (no dynamic children unless a test gives some, as the game's components have the method)
-    if control ~= nil and control.IterateDynamicComponents == nil then
-        control.IterateDynamicComponents = function() end
-    end
-    return control
-end
-id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
-Player = { GetEntity = function() return { displayName = "Hero" } end }
-
-id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1477 << 16 | 2 }
-id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
-require("tests/interface_names") -- (the game's interface ids by name)
+local interfaces = require("tests/box_fixture")({ player = "Hero" })
 local C = require("src/game/capture")
-C.debug = require("src/debug/capture_debug") -- (its debug log)
+require("src/dev").log, require("src/dev").capture = print, require("src/debug/capture_debug") -- (its debug log)
 local got = {}
 C.onLine = function(line, startNew) got[#got + 1] = line; print(("%s | %s | %s | new=%s"):format(line.role, line.speaker, line.text, tostring(startNew))) end
 

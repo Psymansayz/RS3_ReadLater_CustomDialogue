@@ -1,5 +1,5 @@
--- Debug builds: src/debug/debug.lua installs every module's debug hooks, with no per-frame handler; release
--- builds (no install) leave every module's `debug` nil, and the plugin runs without the folder.
+-- Debug builds: src/debug/debug.lua fills the debug hooks (src/dev.lua), with no per-frame handler; release
+-- builds (no install) leave src/dev.lua's table empty, and the plugin runs without the folder.
 local subscribed, unsubscribed = {}, {}
 local function event() return {
     Subscribe = function(name) subscribed[name] = true end,
@@ -20,21 +20,21 @@ local printed = {}
 local realPrint = print
 print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
 
-local modules = { Capture = {}, Cutscene = {}, OptionPicks = {}, Chatbox = {},
-    Documents = { names = function() return { "BOOK_BIG (960)" } end },
-    OptionButtons = {},
-    ChatHeads = { rebuild = function() end },
-    Reader = {}, PrettyUI = {}, WindowStyle = {} }
+package.loaded["src/game/documents"] = { names = function() return { "BOOK_BIG (960)" } end }
+package.loaded["src/ui/chat_heads"] = { rebuild = function() end }
+local Dev = require("src/dev")
+assert(next(Dev) == nil, "no hooks before the install (as in a release build)")
 local Debug = require("src/debug/debug")
-Debug.install(modules)
+Debug.install()
 print = realPrint
 
--- Every module's hooks set.
-assert(type(modules.Capture.debug.log) == "function" and type(modules.Capture.debug.layout) == "function",
-    "capture's hooks")
-assert(type(modules.OptionButtons.debug.log) == "function" and modules.OptionButtons.debug.showMoved == false, "the option buttons' hooks")
-assert(type(modules.ChatHeads.debug.log) == "function", "the chat heads' log")
-assert(type(modules.Reader.debug.log) == "function" and type(modules.Reader.debug.settings) == "function", "the reader's hooks")
+-- Every hook set.
+assert(type(Dev.log) == "function", "the log")
+assert(type(Dev.capture.layout) == "function" and type(Dev.capture.choiceNames) == "function"
+    and type(Dev.capture.documentParts) == "function", "capture's hooks")
+assert(type(Dev.optionButtons.continueState) == "function" and Dev.optionButtons.showMoved == false,
+    "the option buttons' hooks")
+assert(type(Dev.reader.settings) == "function", "the reader's hooks")
 assert(next(subscribed) == nil, "no events subscribed until the probe watches")
 assert(scans == 1, "the interface names scanned once at install, for unlisted documents")
 assert(printed[1] and printed[1]:find("watching for documents in: BOOK_BIG (960)", 1, true), "the documents watched, logged")
@@ -47,7 +47,7 @@ local page = {
     AddSimpleButton = function(_, label) added[#added + 1] = label end,
     AddSlider = function(_, o) sliders[#sliders + 1] = o end,
 }
-modules.Reader.debug.settings(page)
+Dev.reader.settings(page)
 local all = table.concat(added, "|")
 assert(all:find("Debug|", 1, true) and all:find("|Watch|Probe|", 1, true), "the probe's buttons: " .. all)
 assert(#sliders == 10, "five sliders a side: " .. #sliders)

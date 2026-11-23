@@ -6,11 +6,9 @@
 -- resize handle's, given when it's made); it has no call to change it after, so WindowSizes.keep sets both, and makes a
 -- window already smaller than its new minimum that big.
 
-local OptionButtons = require("src/game/option_buttons")
 local Settings = require("src/data/settings")
 local WindowStyle = require("src/ui/window_style")
 local State = require("src/ui/reader_state")
-local Flow = require("src/ui/flow")
 local PAD = State.PAD
 local PANEL_PAD = State.PANEL_PAD
 local SCROLLBAR_RESERVE = State.SCROLLBAR_RESERVE
@@ -43,17 +41,10 @@ function WindowSizes.minHeightFor(key, default)
 end
 
 -- The narrowest a window showing the dialogue in progress can be: a character of its text (its size
--- across) and, with the dialogue continued there, the continue arrow at its widest and its gap beside it
--- (as it is with a scrollbar showing: addPanel), beside the room kept for a scrollbar, inside its borders
--- and the page's and panel's padding.
+-- across) beside the room kept for a scrollbar, inside its borders and the page's and panel's padding. (The continue
+-- arrow takes none: it's behind the text.)
 function WindowSizes.dialogueMinWidth()
-    local values = Settings.values
-    local arrowRoom = 0
-    if OptionButtons.enabled and not values.hideContinueArrow then
-        local tall = Flow.Measure("A", Settings.font(false), 1000) * Flow.ARROW.lines
-        arrowRoom = Flow.arrowWidth(tall) + Flow.ARROW.gap
-    end
-    return math.max(WindowStyle.MIN_WIDTH, values.size + arrowRoom
+    return math.max(WindowStyle.MIN_WIDTH, Settings.values.size
         + SCROLLBAR_RESERVE + PAD * 2 + PANEL_PAD * 2 + WINDOW_BORDER * 2)
 end
 
@@ -81,20 +72,21 @@ function WindowSizes.keep(window, minimumWidth, minimumHeight)
 end
 
 -- The settings they depend on.
-WindowSizes.KEYS = { size = true, hideContinueArrow = true, dialogueMode = true,
+WindowSizes.KEYS = { size = true, dialogueMode = true,
     fullScreenDialogue = true, separateDialogue = true, readDialogueBoxes = true }
+
+-- The windows the dialogue can be picked in with the game's box under it, and the smallest height each has of its
+-- own. (The separate Books window never has the box under it, and the current dialogue's window keeps its own
+-- smallest size as its title changes: src/ui/active_window.lua.)
+local OWN_MIN_HEIGHT = { reader = WindowSizes.READER_MIN_HEIGHT, ["separate:dialogue"] = WindowStyle.MIN_HEIGHT }
 
 -- Every window's smallest size set for the settings now.
 function WindowSizes.apply()
-    local own = State.separate.dialogue
-    local ownWindow = own and own.window or nil
-    local target = State.replaceTarget()
-    WindowSizes.keep(State.window, WindowSizes.minWidthFor("reader"),
-        WindowSizes.minHeightFor("reader", WindowSizes.READER_MIN_HEIGHT))
-    if ownWindow ~= nil then
-        WindowSizes.keep(ownWindow,
-            WindowSizes.minWidthFor("separate:dialogue"),
-            WindowSizes.minHeightFor("separate:dialogue", WindowStyle.MIN_HEIGHT))
+    for key, ownHeight in pairs(OWN_MIN_HEIGHT) do
+        local window = State.windowOf(key)
+        if window ~= nil then
+            WindowSizes.keep(window, WindowSizes.minWidthFor(key), WindowSizes.minHeightFor(key, ownHeight))
+        end
     end
 end
 

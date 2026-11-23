@@ -37,6 +37,10 @@ local oldNew = ui.Model.new
 ui.Model.new = function(parent) local m = oldNew(parent) m.parent = parent return m end
 local Settings = require("src/data/settings")
 Settings.load()
+Settings.values.dialogueMode = "reader" -- (the chat head panels are off with Native +, the default)
+-- (the chat head panels shown only while someone talks, turned by the game's angle, until a test says otherwise)
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false
+Settings.values.chatHeadsFollow = false
 require("tests/interface_names") -- (the game's constants by name)
 local H = require("src/ui/chat_heads")
 require("src/game/box_state").update(1, 0) -- (a dialogue box up: the heads kept)
@@ -58,7 +62,7 @@ H.update({ npc = { head({ modelType = 2, modelID1 = 77, animID = 9, viewDistance
 local cam = groups[1].camera
 local win = windows[1]
 assert(math.abs(seenFrom(cam) + nodded(30, 10)) < 0.01, "off: the game's angle")
-H.followScreen = true
+Settings.values.chatHeadsFollow = true
 -- Screen 1000 x 800, panel 160 x 180: its middle at the screen's faces the screen (and keeps its tilt).
 win.root.x, win.root.width, win.root.y, win.root.height = 420, 160, 310, 180 win.dockBounds:RememberPosition()
 assert(math.abs(seenFrom(cam)) < 0.01 and math.abs(cam.look.x) < 0.01, "middle: facing, no shift " .. seenFrom(cam))
@@ -81,11 +85,11 @@ assert(math.abs(pitchOf(cam) - (10 - 30 * 0.625)) < 0.3, "lower: looks up " .. p
 local updates = groups[1].updated
 H.tick()
 assert(groups[1].updated == updates, "not moved again while the panel stays put")
-H.followScreen = false H.settingsChanged()
+Settings.values.chatHeadsFollow = false H.settingsChanged()
 assert(math.abs(seenFrom(cam) + nodded(30, 10)) < 0.01, "off again: the game's angle")
 print("ok")
 -- Your head: 30% more up and down.
-H.followScreen = true
+Settings.values.chatHeadsFollow = true
 H.update({ player = { head({ modelType = 3, modelID1 = 8, animID = 5, viewDistance = 2150 }, "Me") } }) H.tick()
 local me, mw = groups[#groups].camera, windows[#windows]
 mw.root.x, mw.root.width, mw.root.y, mw.root.height = 420, 160, 510, 180 mw.dockBounds:RememberPosition()

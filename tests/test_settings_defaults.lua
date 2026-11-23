@@ -133,10 +133,6 @@ Settings.flush()
 assert(store["settings:x"].gameFullScreenDialogue == nil and store["settings:x"].fullScreenDialogue == nil,
   "the game's style not saved")
 Settings.setFullScreenDialogue(false)
--- A mode no longer offered: the default.
-store["settings:x"] = { dialogueMode = "gone" }
-Settings.load("x")
-assert(Settings.values.dialogueMode == "nativePlus", "unknown mode: the default")
 -- Old saves checked at load: a font no longer offered goes back to the default.
 store["settings:x"] = { family = 99, nameFamily = 98, size = 16, conversationsKept = 150, paragraphGap = 2.5 }
 Settings.load("x")
@@ -168,7 +164,8 @@ assert(font.id == 30 and font.size == 15, "Palatino missing: Museo Sans 15")
 for k in pairs(store) do store[k] = nil end
 Settings.load("Alice")
 Settings.set("conversationsKept", 0)
-Settings.load("Bob") -- (Alice's saved first)
+Settings.flush() -- (saved before the plugin restarts for another character)
+Settings.load("Bob")
 assert(store["settings:Alice"].conversationsKept == 0, "Alice's saved under her name")
 assert(Settings.values.conversationsKept == Settings.KEEP_MAX, "Bob's his own: the default")
 Settings.load("Alice")

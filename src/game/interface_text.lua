@@ -56,6 +56,21 @@ local function dynamicChildren(component)
     return children
 end
 
+-- The part at staticID if it shows (visibleGlobal), or nil.
+local function shows(interface, staticID)
+    local component = get(interface, staticID)
+    if component ~= nil and component.visibleGlobal == true then return component end
+    return nil
+end
+
+-- Whether one of a layer's dynamic children shows (an option's or continue button's HIT layer: its pressed sprite).
+local function childShown(layer)
+    for _, child in ipairs(dynamicChildren(layer) or {}) do
+        if child.visibleGlobal == true then return true end
+    end
+    return false
+end
+
 -- The visible label at staticID, or the first visible label among its dynamic children.
 local function findLabel(interface, staticID)
     local component = get(interface, staticID)
@@ -175,6 +190,8 @@ end
 
 InterfaceText.partID = partID
 InterfaceText.get = get
+InterfaceText.shows = shows
+InterfaceText.childShown = childShown
 InterfaceText.visibleLabel = visibleLabel
 InterfaceText.dynamicChildren = dynamicChildren
 InterfaceText.findLabel = findLabel

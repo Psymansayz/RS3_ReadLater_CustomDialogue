@@ -1,11 +1,18 @@
 -- Rectangles ({ x, y, width, height }, absolute interface units) and keyed sets of them, compared and copied:
 -- shared by the game's buttons laid under the reader (option_buttons.lua) and the clicks let through to them
--- (pass_through.lua), which each redo their work only when the rectangles change.
+-- (pass_through.lua), which each redo their work only when the rectangles change; and whether a component is as big
+-- as the screen (capture.lua, option_buttons.lua).
 
 local Rects = {}
 
 function Rects.same(a, b)
     return a.x == b.x and a.y == b.y and a.width == b.width and a.height == b.height
+end
+
+-- Whether a component is (nearly) as big as the screen (the game area), within SCREEN_FRACTION of it both ways.
+local SCREEN_FRACTION = 0.9
+function Rects.isScreenSized(control, screen)
+    return control.width >= screen.width * SCREEN_FRACTION and control.height >= screen.height * SCREEN_FRACTION
 end
 
 function Rects.copyOne(rect)
@@ -16,7 +23,7 @@ end
 function Rects.copy(rects)
     local copy, count = {}, 0
     for key, rect in pairs(rects) do
-        copy[key] = { x = rect.x, y = rect.y, width = rect.width, height = rect.height }
+        copy[key] = Rects.copyOne(rect)
         count = count + 1
     end
     copy.count = count

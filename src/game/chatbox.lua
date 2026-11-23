@@ -11,6 +11,7 @@
 -- dialogue boxes they open.) Counted in ticks: plugins have no clock to check between messages.
 
 local Capture = require("src/game/capture")
+local Dev = require("src/dev")
 local GameIDs = require("src/game/game_ids")
 local GamePlayer = require("src/game/player")
 local TextClean = require("src/data/text_clean")
@@ -18,18 +19,14 @@ local TextClean = require("src/data/text_clean")
 local Chatbox = {}
 
 Chatbox.enabled = true
+-- Whether the optional chat access permission is granted (main.lua keeps it current; the Settings page greys out
+-- chatbox dialogue without it).
+Chatbox.hasAccess = false
 -- Set by main.lua: function(line, group): a chatbox dialogue line, group the saved conversation of the scene in
 -- progress to add it to (or nil: a new one); returns the conversation it went to.
 Chatbox.onChatLine = nil
 -- Set by main.lua: function(): a scene started or ended (Chatbox.conversation changed).
 Chatbox.onSceneChanged = nil
--- Debug hooks (src/debug/capture_debug.lua), set only in debug builds.
-Chatbox.debug = nil
-
-local function log(message)
-    if Chatbox.debug then Chatbox.debug.log(message) end
-end
-
 local playerName = GamePlayer.name
 
 local CHAT_GAME_MESSAGE, CHAT_PUBLIC, CHAT_NPC = ChatType.GENERAL, ChatType.PUBLIC, ChatType.NPC_CHAT
@@ -95,7 +92,7 @@ local function checkChatInputIcon()
     if icon then
         if Chatbox.onChatIconSeen then Chatbox.onChatIconSeen() end
         playerHasIcon = true
-        if Chatbox.debug then log("chat icon shown in the chat input: your icon-less lines are scripted") end
+        if Dev.log then Dev.log("chat icon shown in the chat input: your icon-less lines are scripted") end
     end
 end
 
@@ -127,10 +124,10 @@ end
 function Chatbox.onChatMessage(event)
     local chatType, raw = event.chatType, event.chatMessage
     local sender, filtered = TextClean.plain(event.senderNameSimple), event.senderNameFiltered
-    if Chatbox.debug then
+    if Dev.log then
         -- (tags shown with { for <: the console hides anything in <...>, the chat icon's sprite and title colours too)
         local function shown(text) return (tostring(text):gsub("<", "{")) end
-        log(("chat message type %s from '%s' (unfiltered '%s', filtered '%s'): %s"):format(
+        Dev.log(("chat message type %s from '%s' (unfiltered '%s', filtered '%s'): %s"):format(
             tostring(chatType), sender, shown(event.senderNameUnfiltered), shown(filtered), shown(raw)))
     end
     if not Chatbox.enabled then return end

@@ -40,6 +40,10 @@ local function away(c)
 end
 local Settings = require("src/data/settings")
 Settings.load()
+Settings.values.dialogueMode = "reader" -- (the chat head panels are off with Native +, the default)
+-- (the chat head panels shown only while someone talks, turned by the game's angle, until a test says otherwise)
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false
+Settings.values.chatHeadsFollow = false
 require("tests/interface_names") -- (the game's constants by name)
 local H = require("src/ui/chat_heads")
 -- (the box on screen each frame, as main.lua keeps it: BoxState)
@@ -117,7 +121,7 @@ H.update({ player = { head(other, "Scrambles") } }) tick(0, true)
 local found = false
 for _, mm in ipairs(models) do if live(mm) and mm.set and mm.set[1] == 2 and mm.set[2] == 200 then found = true end end
 assert(found, "Scrambles' head in the player's panel, not replaced by yours")
-H.alwaysVisible = { npc = true, player = true }
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = true, true
 H.update({}) tick(0, true)
 assert(windows[1].root.hidden == false and windows[2].root.hidden == false, "both up with nobody talking")
 local kept = 0
@@ -145,7 +149,7 @@ assert(liveNPCModels() == 1, "back when the NPC talks again")
 -- The dialogue goes on in a box without the NPC (your line): the NPC's head goes at once.
 H.update({ player = { head(me, "Mage Lady") } }, true) tick(0.01, true)
 assert(liveNPCModels() == 0, "cleared at once when another box shows")
-H.alwaysVisible = { npc = false, player = false }
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false
 H.update({}) tick(0, true)
 assert(windows[1].root.hidden == true and windows[2].root.hidden == true, "off again: hidden")
 -- The dialogue box gone (checked every frame): hidden after 0.15 s, without waiting for the server tick.
@@ -157,7 +161,7 @@ tick(0.1, false)
 assert(windows[1].root.hidden == true, "hidden 0.15 s after the box went, before the next server tick")
 -- Turned on again with nobody talking: the panels come up empty, not with the last heads (the bug:
 -- they stayed until the next dialogue).
-H.alwaysVisible = { npc = true, player = true }
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = true, true
 H.update({}) tick(0, true)
 assert(windows[1].root.hidden == false and liveNPCModels() == 0, "up again, empty")
 assert(npcLabel.hidden == false and windows[2].root.texts[1].content:find("Your Chathead", 1, true)
@@ -167,9 +171,9 @@ local closed = {}
 H.onClosed = function(kind) closed[#closed + 1] = kind end
 windows[1].closeButton.hooks.ONCLICK() -- (its X)
 assert(#closed == 1 and closed[1] == "npc", "the NPC panel's X reported: " .. tostring(closed[1]))
-H.alwaysVisible = { npc = false, player = false }
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false
 H.update({}) tick(0, true)
-H.enabled = false
+Settings.values.chatHeadPanels = false
 H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
 assert(windows[1].root.hidden == true, "setting off: hidden")
 H.destroy()
@@ -177,8 +181,8 @@ assert(windows[1].destroyed and windows[2].destroyed)
 -- The transparency slider (not the game's setting): followed on the next frame. Part way, its background fades
 -- (its frame and X stay); at 100%, its frame and X are hidden, only the heads show, and it can't be moved or
 -- resized meanwhile (locked, not following the game's lock setting), unless it's always shown. Back at 0.
-H.enabled = true
-H.alwaysVisible = { npc = false, player = false } H.settingsChanged()
+Settings.values.chatHeadPanels = true
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false H.settingsChanged()
 H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
 local plain = windows[#windows]
 assert(plain.nativeTransparency ~= true and plain.dock.background.alpha == 1, "not the game's transparency")
@@ -191,47 +195,47 @@ tick(0, true)
 assert(plain.dock.background.hidden and plain.dock.topLeft.hidden and plain.closeButton.hidden
     and plain.locked and not plain.respectLock, "transparent: frame and X hidden, locked")
 assert(plain.root.texts[1].hidden == true, "transparent: no text either")
-H.alwaysVisible = { npc = true, player = false } H.settingsChanged()
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = true, false H.settingsChanged()
 tick(0, true)
 assert(not plain.dock.top.hidden and not plain.closeButton.hidden and not plain.locked
     and plain.dock.background.alpha == 0, "always shown: frame and X kept at 100%, no background")
 H.update({}) tick(0, true) tick(0.2, false) tick(0, false) -- (the box gone: the heads go)
 assert(plain.root.hidden == false and plain.root.texts[1].hidden == false, "always shown, empty: its text shows")
-H.alwaysVisible = { npc = false, player = false } H.settingsChanged()
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false H.settingsChanged()
 H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
 assert(not plain.destroyed and plain.content.clickthrough == true, "the same panel, still click-through")
 Settings.values.chatHeadTransparency = 0 H.settingsChanged() -- (as main.lua's syncModules does on a setting change)
 tick(0, true)
 assert(not plain.dock.background.hidden and not plain.closeButton.hidden and not plain.locked
     and plain.respectLock and plain.dock.background.alpha == 1, "0%: back, following the game's lock again")
-H.alwaysVisible = { npc = false, player = false } H.settingsChanged()
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false H.settingsChanged()
 H.destroy()
 -- A cutscene: a panel stays only while its side talks in a dialogue box; one kept up with nobody talking ("always
 -- show") is hidden till it ends, then shown again.
-H.enabled = true
-H.alwaysVisible = { npc = false, player = false } H.settingsChanged()
+Settings.values.chatHeadPanels = true
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false H.settingsChanged()
 H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
 local npcPanel = windows[#windows]
-H.alwaysVisible = { npc = false, player = true } -- (made one at a time, so each is known)
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, true -- (made one at a time, so each is known)
 H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
 local playerPanel = windows[#windows]
 assert(playerPanel ~= npcPanel, "the player's panel made")
 assert(npcPanel.root.hidden == false and playerPanel.root.hidden == false, "both up before the cutscene")
-require("src/game/cutscene").playing = true H.cutsceneChanged() -- (main.lua tells it as the cutscene starts)
+require("src/game/cutscene").playing = true -- (followed on the next tick)
 tick(0, true)
 assert(npcPanel.root.hidden == false, "the NPC talking in a dialogue box: stays")
 assert(playerPanel.root.hidden == true, "kept up with nobody talking: hidden for the cutscene")
 H.update({}) tick(0, false) tick(0.2, false) tick(0, false) -- (the box gone)
 assert(npcPanel.root.hidden == true, "nobody talking any more: hidden too")
-require("src/game/cutscene").playing = false H.cutsceneChanged()
+require("src/game/cutscene").playing = false
 tick(0, false)
 assert(playerPanel.root.hidden == false, "the cutscene over: the one kept up back")
 assert(npcPanel.root.hidden == true, "the other stays down: nobody talking, and not kept up")
-H.alwaysVisible = { npc = false, player = false } H.settingsChanged()
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false H.settingsChanged()
 H.destroy()
 -- A panel that can't be made (always shown, the box then gone): reported once, not tried again every frame.
-H.enabled = true
-H.alwaysVisible = { npc = true, player = false } H.settingsChanged()
+Settings.values.chatHeadPanels = true
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = true, false H.settingsChanged()
 local makePanel = PrettyUI.Panel.new
 PrettyUI.Panel.new = function() error("no panel") end
 local printedLines = 0

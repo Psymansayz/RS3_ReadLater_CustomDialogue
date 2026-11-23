@@ -8,27 +8,22 @@
 
 local BoxState = require("src/game/box_state")
 local Cutscene = require("src/game/cutscene")
+local Dev = require("src/dev")
 local Settings = require("src/data/settings")
 local HeadView = require("src/ui/head_view")
 local WindowStyle = require("src/ui/window_style")
 
 local ChatHeads = {}
 
-ChatHeads.enabled = true
-ChatHeads.alwaysVisible = { npc = false, player = false } -- kind -> shown even when nobody is talking
 ChatHeads.onClosed = nil -- function(kind): a panel closed with its X
-ChatHeads.followScreen = false -- the heads turned by where their panel is on screen, not by the game's angle
--- Debug hooks (set only in debug builds by src/debug/debug.lua): log(message).
-ChatHeads.debug = nil
 
--- title: what the panel is, in messages; label: written in the panel while it holds no heads.
+-- title: what the panel is, in messages; label: written in the panel while it holds no heads; setting: where it
+-- was left (Settings.headRect); always: the setting that shows it even when nobody is talking.
 local KINDS = {
-    npc = { title = "NPC chat head", label = "NPC Chathead", setting = "npcHeadWindow" },
-    player = { title = "Your chat head", label = "Your Chathead", setting = "playerHeadWindow" },
+    npc = { title = "NPC chat head", label = "NPC Chathead", setting = "npcHeadWindow", always = "chatHeadsAlwaysNpc" },
+    player = { title = "Your chat head", label = "Your Chathead", setting = "playerHeadWindow",
+        always = "chatHeadsAlwaysPlayer" },
 }
--- The heads go this long after the dialogue box does (as the current dialogue's window), or at once if
--- the dialogue carries on in a box without them.
-local HIDE_DELAY = BoxState.HIDE_DELAY
 local PLAYER_HEAD = ui.ModelType.PLAYER_HEAD
 -- PrettyUI's panel border (4 wide); the smallest a panel is made: its border round MIN_CONTENT of heads.
 local PANEL_BORDER = 4
@@ -45,9 +40,6 @@ local PrettyUI = nil
 -- panel; label, its text while it holds no heads.
 local panels = {}
 
-local function log(message)
-    if ChatHeads.debug then ChatHeads.debug.log(message) end
-end
 
 -- A panel shows while it's wanted (panel.shown: its side talking, or kept up with nobody talking), but during a
 -- cutscene only while its side is talking in a dialogue box (the heads it copies): kept up with nobody talking
@@ -112,7 +104,7 @@ end
 -- (ChatHeads.settingsChanged: every step of the slider is one), only if it or "always show" changed.
 local function applyTransparency(panel)
     local transparency = Settings.values.chatHeadTransparency / 100
-    local keepFrame = ChatHeads.alwaysVisible[panel.kind]
+    local keepFrame = Settings.values[KINDS[panel.kind].always]
     if transparency == panel.transparency and keepFrame == panel.keepFrame then return end
     panel.transparency, panel.keepFrame = transparency, keepFrame
     panel.invisible = WindowStyle.setPanelTransparency(panel.window, transparency, keepFrame)
@@ -190,8 +182,8 @@ local function mirror(panel, heads)
     for index, values in ipairs(heads) do
         local slot = panel.slots[index]
         -- Its camera, for this kind of head in this panel.
-        if HeadView.show(slot, values, kind) and ChatHeads.debug then
-            log(("camera for %s %s: the game's view distance %s, ours %d"):format(
+        if HeadView.show(slot, values, kind) and Dev.log then
+            Dev.log(("chat heads: camera for %s %s: the game's view distance %s, ours %d"):format(
                 values.modelType == PLAYER_HEAD and "player" or "NPC",
                 tostring(values.id), tostring(values.view), math.floor(slot.distance)))
         end
@@ -224,7 +216,7 @@ end
 -- Turns a panel's heads by where it is (or back to their panel's way when not following).
 followScreen = function(panel)
     local turn, tilt
-    if ChatHeads.followScreen then turn, tilt = screenTurn(panel) end
+    if Settings.values.chatHeadsFollow then turn, tilt = screenTurn(panel) end
     for _, slot in ipairs(panel.slots) do
         if slot.turn ~= turn or slot.tilt ~= tilt then
             slot.turn, slot.tilt = turn, tilt
@@ -277,13 +269,14 @@ local pending = nil  -- kind -> { values... } or false, from the last read that 
 local lastHeads, lastShowing = {}, false
 function ChatHeads.update(heads, dialogueShowing)
     lastHeads, lastShowing = heads, dialogueShowing
-    if not ChatHeads.enabled and next(panels) == nil then
+    local enabled = Settings.chatHeadsOn()
+    if not enabled and next(panels) == nil then
         pending = nil
         return
     end
     pending = { dialogueShowing = dialogueShowing }
     for kind in pairs(KINDS) do
-        pending[kind] = ChatHeads.enabled and heads[kind] or false -- (capture makes a list only with a head in it)
+        pending[kind] = enabled and heads[kind] or false -- (capture makes a list only with a head in it)
     end
 end
 
@@ -295,11 +288,6 @@ function ChatHeads.settingsChanged()
         followScreen(panel) -- ("turn the heads by their place on screen" turned on or off)
     end
     ChatHeads.update(lastHeads, lastShowing)
-end
-
--- A cutscene started or ended (Cutscene.playing): each panel kept down to the heads talking in a dialogue box, or back.
-function ChatHeads.cutsceneChanged()
-    for _, panel in pairs(panels) do refreshVisible(panel) end
 end
 
 -- Empties a panel kept up with nobody talking.
@@ -314,29 +302,37 @@ local function panelFor(kind)
     return panels[kind]
 end
 
+local followedCutscene = false -- (Cutscene.playing as the panels were last shown or hidden for it)
+
 -- Called every frame: opens, shows, hides and updates the panels from the last tick's reading (only when there is
--- one, or once the box has gone for HIDE_DELAY: nothing is read from the game otherwise). The box's going is
--- followed by the frame (BoxState.goneFor), so the heads go as soon as the box does.
+-- one, or once the box has gone for BoxState.HIDE_DELAY: nothing is read from the game otherwise). The box's going
+-- is followed by the frame (BoxState.recentlyUp), so the heads go as soon as the box does. A cutscene starting or
+-- ending keeps each panel down to the heads talking in a dialogue box, or brings it back (refreshVisible).
 function ChatHeads.tick()
-    local boxGoneFor = BoxState.goneFor
-    -- The dialogue box gone for HIDE_DELAY: nobody talking from now (no read tells it once the box is gone).
+    if Cutscene.playing ~= followedCutscene then
+        followedCutscene = Cutscene.playing
+        for _, panel in pairs(panels) do refreshVisible(panel) end
+    end
+    local boxGone = not BoxState.recentlyUp()
+    -- The dialogue box gone a moment: nobody talking from now (no read tells it once the box is gone).
     -- Each kind's current heads are cleared when it applies, so this fires once.
-    if boxGoneFor >= HIDE_DELAY and pending == nil and next(current) ~= nil then
+    if boxGone and pending == nil and next(current) ~= nil then
         pending = { dialogueShowing = false, npc = false, player = false }
     end
     if pending ~= nil then
         local now = pending
         pending = nil
+        local enabled = Settings.chatHeadsOn()
         for kind in pairs(KINDS) do
-            local always = ChatHeads.enabled and ChatHeads.alwaysVisible[kind]
+            local always = enabled and Settings.values[KINDS[kind].always]
             local heads = now[kind]
             local panel = panels[kind]
             if not heads and always then
-                -- Nobody talking, but kept up (to arrange): the last heads stay until the box has been gone
-                -- HIDE_DELAY, or go at once if the dialogue carries on in a box without this side's heads.
+                -- Nobody talking, but kept up (to arrange): the last heads stay until the box has been gone a
+                -- moment, or go at once if the dialogue carries on in a box without this side's heads.
                 panel = panelFor(kind)
                 if panel ~= nil then
-                    if current[kind] ~= nil and (now.dialogueShowing or boxGoneFor >= HIDE_DELAY) then
+                    if current[kind] ~= nil and (now.dialogueShowing or boxGone) then
                         clearHeads(panel)
                     end
                     panel.talking = false

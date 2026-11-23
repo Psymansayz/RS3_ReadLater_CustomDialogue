@@ -26,9 +26,6 @@ Settings.DIALOGUE_MODES = {
 -- background colour's default, and what text on that sprite is shadowed against.
 Settings.GAME_BACKGROUND_TONE = 0xCCBA9AFF
 
-local modeKnown = {}
-for _, entry in ipairs(Settings.DIALOGUE_MODES) do modeKnown[entry.mode] = true end
-
 local DEFAULTS = {
     family = 1,                 -- the text's font: Noto Sans (the game's dialogue box text)
     nameFamily = 7,             -- names' and headings' font: Cinzel (the game's dialogue box speaker)
@@ -154,8 +151,6 @@ end
 -- other modules (main.lua): function(key), key being the setting changed, or nil when they all may have.
 Settings.onChanged = nil
 
-local saver -- (below: it saves with save)
-
 -- The game's own "use full screen dialogue boxes", as the game reports it (main.lua: on entering the game and
 -- whenever its variable changes). Not a setting of ours, so not saved: the game is asked again each session.
 Settings.fullScreenDialogue = false
@@ -165,10 +160,9 @@ function Settings.setFullScreenDialogue(on)
     if Settings.onChanged then Settings.onChanged("fullScreenDialogue") end
 end
 
--- A character's settings (what's saved for them, over the defaults; a saved value of the wrong type ignored), the
--- last character's saved first. characterName: nil for the defaults alone, before a character is known.
+-- A character's settings (what's saved for them, over the defaults; a saved value of the wrong type ignored).
+-- characterName: nil for the defaults alone, before a character is known.
 function Settings.load(characterName)
-    if saver ~= nil then saver.flush() end
     key = characterName and KEY_PREFIX .. characterName or nil
     local stored = nil
     if key ~= nil then pcall(function() stored = PersistentDB:GetStructuredData(key) end) end
@@ -184,7 +178,6 @@ function Settings.load(characterName)
             values[key] = storedColour(stored[key]) or DEFAULTS[key]
         end
     end
-    if not modeKnown[values.dialogueMode] then values.dialogueMode = DEFAULTS.dialogueMode end
     -- A font no longer offered goes back to the default.
     local function offered(familyID)
         local family = Fonts.familyByID[familyID]
@@ -197,7 +190,7 @@ function Settings.load(characterName)
     values.nameSize = Fonts.snapSize(Settings.nameFamily(), values.nameSize, values.nameSize, true)
 end
 
-saver = DelayedSave.new("settings save", save, SAVE_DELAY)
+local saver = DelayedSave.new("settings save", save, SAVE_DELAY)
 Settings.flush = saver.flush
 
 -- Every setting back to its default (windows' places and sizes too), saved at once.

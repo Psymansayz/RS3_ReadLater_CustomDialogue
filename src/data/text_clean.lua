@@ -7,17 +7,13 @@ local TextClean = {}
 local NBSP = "\194?\160"
 
 -- The cleaning plain and markup share: non-breaking spaces and line breaks made spaces (<br> too, so the
--- text can rewrap), every tag dropped, runs of spaces collapsed and ends trimmed. The game's <lt> and <gt>
--- escapes are left as the bytes 4 and 5, and with keepColour its colour tags as 1 rrggbb 2 and 3.
-local function clean(text, keepColour)
+-- text can rewrap), runs of spaces collapsed and ends trimmed, and every other tag dropped unless keepTags. The
+-- game's <lt> and <gt> escapes are left as the bytes 4 and 5.
+local function clean(text, keepTags)
     text = text:gsub(NBSP, " ")
     text = text:gsub("<[bB][rR] */?>", " ")
-    if keepColour then
-        text = text:gsub("<[cC][oO][lL]=(%x%x%x%x%x%x)>", "\1%1\2")
-        text = text:gsub("</[cC][oO][lL]>", "\3")
-    end
     text = text:gsub("<[lL][tT]>", "\4"):gsub("<[gG][tT]>", "\5")
-    text = text:gsub("<[^>]*>", "")
+    if not keepTags then text = text:gsub("<[^>]*>", "") end
     -- On some locales %s also matches Latin-1 letters, so the whitespace is spelt out.
     text = text:gsub("[ \t\r\n]+", " ")
     return (text:match("^ ?(.-) ?$")) -- (one space at most at each end, after the collapse)
@@ -29,12 +25,14 @@ function TextClean.plain(text)
     return (clean(text, false):gsub("\4", "<"):gsub("\5", ">"))
 end
 
--- As plain, but keeping the game's <col=rrggbb> and </col> colour tags (and its <lt>/<gt> escapes), every
--- other tag dropped. nil if the text has no colour.
+-- As plain, but keeping the game's formatting tags (colours, underlines, strikethroughs, shadows, icons: whatever
+-- it drew the text with, so ours draws it the same) and its <lt>/<gt> escapes; only line breaks go, so the text can
+-- rewrap. nil if the text has no such tags.
 function TextClean.markup(text)
-    if type(text) ~= "string" or not text:find("<[cC][oO][lL]=") then return nil end
+    if type(text) ~= "string" then return nil end
+    local formatting = text:gsub("<[bB][rR] */?>", ""):gsub("<[lL][tT]>", ""):gsub("<[gG][tT]>", "")
+    if not formatting:find("<[^>]+>") then return nil end
     text = clean(text, true)
-    text = text:gsub("\1(%x+)\2", "<col=%1>"):gsub("\3", "</col>")
     return (text:gsub("\4", "<lt>"):gsub("\5", "<gt>"))
 end
 

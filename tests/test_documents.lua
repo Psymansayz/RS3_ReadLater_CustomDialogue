@@ -48,7 +48,9 @@ id.Component.PARCHMENT_SCROLL__NEXT_PAGE = (637 << 16) | 12
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
-local function poll() C.pollFast(C.boxOnScreen()) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+-- (as main.lua's server tick; documents twice, as a window's first view after it opens is skipped)
+local function pollOnce() C.pollFast(C.boxOnScreen()) C.poll() Chatbox.tick() Documents.poll() end
+local function poll() pollOnce() Documents.poll() end
 -- (a click, as main.lua passes it on)
 local function act(entry) if C.onMiniMenuEntrySelected(entry) then Documents.acted(entry) end end
 local got = {}
@@ -259,6 +261,63 @@ dossier[2].visibleGlobal = true
 got = {}
 poll()
 assert(got[1] and got[1].number == 1, "back to the first: still page 1")
+-- Opened again: its window still shows the page it was left on (the last) until the game fills it a tick later
+-- (seen in game). That first view is skipped, so the first page is still page 1 and the last page 2.
+interfaces[972] = nil
+poll()
+readItem("Fairy dossier", 18675)
+dossier[8].content = "Grubfoot: A young goblin, last seen near the market of Zanaris at dusk."
+dossier[2].visibleGlobal = false
+interfaces[972] = dossier
+got = {}
+pollOnce()
+assert(#got == 0, "the view left from last time: skipped")
+dossier[8].content = "Bre'egth: Aggressive female ork found patrolling Zanaris near the windmill."
+dossier[2].visibleGlobal = true
+pollOnce()
+assert(#got == 1 and got[1].number == 1 and got[1].more == true, "then its first page: page 1")
+dossier[8].content = "Grubfoot: A young goblin, last seen near the market of Zanaris at dusk."
+dossier[2].visibleGlobal = false
+pollOnce()
+assert(#got == 2 and got[2].number == 2 and got[2].more == false, "its last page: page 2, no more")
+-- A sheet with text on both sides: one page, its right side (the heading) first, then the left.
+interfaces[972] = nil
+poll()
+readItem("Fairy dossier", 18675)
+dossier[8] = label("Body text about the ork, on the left side of the sheet.", 100, 50)
+dossier[9] = label("Snothead:", 400, 50)
+interfaces[972] = dossier
+got = {}
+poll()
+assert(#got == 1 and got[1].number == 1 and got[1].paragraphs[1].text == "Snothead:",
+  "one page, the right side first: " .. tostring(got[1] and got[1].paragraphs[1].text))
+assert(got[1].paragraphs[2].text:find("^Body text"), "then the left")
+-- A window's own title showing a tick after its text (seen in game): the pages saved under the item's name meanwhile
+-- moved under its title (Documents.onRetitle), once.
+interfaces[972] = nil
+poll()
+readItem("Captain Dulcin's journal", 28918)
+local retitled = {}
+Documents.onRetitle = function(old, new, source) retitled[#retitled + 1] = old .. ">" .. new .. ">" .. source end
+local titleChild = scroll[20].children
+scroll[20].children = {}
+interfaces[220] = scroll
+got = {}
+poll()
+assert(got[1] and got[1].title == "Captain Dulcin's journal" and #retitled == 0, "the item's name meanwhile")
+scroll[20].children = { label("Captain Dulcin's Journal", 120, 10, 0, 14) }
+got = {}
+poll()
+assert(got[1] and got[1].title == "Captain Dulcin's Journal", "then its own title: " .. tostring(got[1] and got[1].title))
+assert(#retitled == 1 and retitled[1] == "Captain Dulcin's journal>Captain Dulcin's Journal>obj:28918",
+  "the book saved meanwhile moved: " .. table.concat(retitled, ", "))
+scroll[3].content = "Another page of the journal."
+poll()
+assert(#retitled == 1, "only once")
+scroll[20].children, scroll[3].content = titleChild, scrollLines[3]
+Documents.onRetitle = nil
+interfaces[220] = nil
+poll()
 -- A sheet written on both halves, with no page numbers and no pages to turn (the clockwork book, its layout as seen
 -- in game): one page, its left side then its right; not two page 0s, the right replacing the left.
 interfaces[972] = nil

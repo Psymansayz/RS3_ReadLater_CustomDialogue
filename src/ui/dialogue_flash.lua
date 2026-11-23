@@ -1,7 +1,7 @@
 -- What leads to the dialogue waiting in the reader, flashing while it can't be seen: the Dialogue tab, the scrollbar's
 -- arrow towards it, and the separate Dialogue panel's frame.
 
-local OptionButtons = require("src/game/option_buttons")
+local Settings = require("src/data/settings")
 local GameIDs = require("src/game/game_ids")
 local State = require("src/ui/reader_state")
 
@@ -55,7 +55,7 @@ local function tickWindowFlash(dt, own)
         for _, hook in ipairs({ ui.Hook.ONMOUSEOVER, ui.Hook.ONMOUSEREPEAT, ui.Hook.ONCLICK }) do
             overlay:Subscribe(hook, noticed)
         end
-        State.bindWheel(overlay, State.dialogueFlow.page) -- (only the arrow's flash, which needs the flow, gets here)
+        State.bindWheel(overlay, State.flows.dialogue.page) -- (only the arrow's flash, which needs the flow, gets here)
         windowFlash.overlay = overlay
     end
     windowFlash.overlay:MoveToFront()
@@ -94,17 +94,17 @@ function DialogueFlash.tick(dt, boxUp)
         return
     end
     local thing, kind = nil, nil
-    local target, own = State.targetKey(), State.separate.dialogue
+    local target, own = State.targetKey(), State.windows["separate:dialogue"]
     local _, _, shown = State.liveTarget()
     local open = target ~= "active" and shown
-    if open and OptionButtons.enabled and State.dialogueFlow ~= nil and boxUp then
+    if open and Settings.replacing() and State.flows.dialogue ~= nil and boxUp then
         if target == "reader" and State.openTabKey ~= "dialogue" then
             local index = State.dialogueTabIndex()
             if index ~= nil then thing, kind = State.tabs:GetTab(index), "tab" end
         else
-            local livePanel = State.dialogueFlow.livePanel
+            local livePanel = State.flows.dialogue.livePanel
             if livePanel ~= nil then -- (else nothing waiting in it)
-                local scroll, panel = State.dialogueFlow.page._scroll, livePanel.background
+                local scroll, panel = State.flows.dialogue.page._scroll, livePanel.background
                 local top, bottom = scroll.scrollY, scroll.scrollY + scroll.height
                 local shown = math.min(bottom, panel.y + panel.height) - math.max(top, panel.y)
                 if shown < math.min(panel.height, 20) then
@@ -126,17 +126,17 @@ function DialogueFlash.tick(dt, boxUp)
         -- Workaround: extra listeners on PrettyUI's arrow don't fire; so a layer of our own over the arrow
         -- takes the click (kept over it as it moves; gone with the flash).
         if kind == "arrow" then
-            local up = thing == State.dialogueFlow.page._scroll.upArrow
+            local up = thing == State.flows.dialogue.page._scroll.upArrow
             local catcher = State.PrettyUI.NewComponent(ui.Layer, thing.parent)
             catcher.clickthrough = false
-            State.bindWheel(catcher, State.dialogueFlow.page)
+            State.bindWheel(catcher, State.flows.dialogue.page)
             catcher:Subscribe(ui.Hook.ONCLICK, function()
                 -- (a render since the flash started may have left nothing waiting)
-                local live = State.dialogueFlow.livePanel
+                local live = State.flows.dialogue.livePanel
                 if live == nil then return false end
-                local scroll, panel = State.dialogueFlow.page._scroll, live.background
+                local scroll, panel = State.flows.dialogue.page._scroll, live.background
                 local position = up and panel.y or panel.y + panel.height - scroll.height
-                State.dialogueFlow.follow = { position = math.max(0, math.floor(position)) }
+                State.flows.dialogue.follow = { position = math.max(0, math.floor(position)) }
                 return false
             end)
             flash.catcher = catcher

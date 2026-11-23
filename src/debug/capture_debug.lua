@@ -1,11 +1,9 @@
--- Capture's debug hooks (Capture.debug), debug builds only: what capture reads from the game's
+-- Capture's debug hooks (Dev.capture: capture's and documents'), debug builds only: what they read from the game's
 -- interfaces, logged to the console (ALT + `).
 
-local CaptureDebug = {}
+local Dev = require("src/dev")
 
-function CaptureDebug.log(message)
-    print("[read_later] " .. message)
-end
+local CaptureDebug = {}
 
 -- The game's interface names that look like documents': holding one of these words and none of the excluded ones
 -- (DOCSCAN, to bring src/data/document_windows.lua up to date after a game update). A name taken off that list on
@@ -47,7 +45,7 @@ function CaptureDebug.layout(spec, labels)
     local signature = table.concat(parts, " | ")
     if layouts[spec.interfaceID] == signature then return end
     layouts[spec.interfaceID] = signature
-    CaptureDebug.log(spec.name .. " (" .. spec.interfaceID .. ") layout: " .. signature)
+    Dev.log(spec.name .. " (" .. spec.interfaceID .. ") layout: " .. signature)
 end
 
 -- A document window's parts by the game's names, once per window per session, so the next page arrow of one
@@ -63,14 +61,14 @@ function CaptureDebug.documentParts(spec)
         local ok, name = pcall(function() return id.Component.FromID((spec.interfaceID << 16) | staticID) end)
         if ok and name ~= nil and tostring(name) ~= "" then names[#names + 1] = staticID .. "=" .. tostring(name) end
     end
-    CaptureDebug.log("document " .. spec.name .. " parts: " .. (#names > 0 and table.concat(names, ", ") or "none"))
+    Dev.log("document " .. spec.name .. " parts: " .. (#names > 0 and table.concat(names, ", ") or "none"))
 end
 
--- TEMPORARY: every component of a document window, as it shows the second server tick after it opens (once its
--- text has come), so windows read wrongly can get a layout of their own: "DOCLAYOUT|<window> <static> <name>
--- <type> <shown or hidden> x,y wxh '<raw text>'", dynamic children as "<static>.<dynamic>". Once per opening.
+-- TEMPORARY: every component of a dialogue box (Capture.debugBoxLayouts), the second time it's looked at while loaded,
+-- once per session, for layouts not yet known: "DOCLAYOUT|<box> <static> <name> <type> <shown or hidden> x,y wxh
+-- '<raw text>'", dynamic children as "<static>.<dynamic>".
 local TEXT_SHOWN = 120
-local layoutPolls = {} -- interfaceID -> server ticks since it opened
+local layoutPolls = {} -- interfaceID -> times looked at while loaded
 -- TEMPORARY (Native +): each part's sprite, font, colour and head camera, read where the part has them, with the
 -- game's name for the sprite or font if it has one: " sprite 8124=NAME font 494=NAME rgba E3D7CFFF head 2150".
 local function named(constants, value)
@@ -129,8 +127,33 @@ function CaptureDebug.documentLayout(spec)
     end
     for _, text in ipairs(out) do print(text) end
 end
-function CaptureDebug.documentClosed(spec)
-    layoutPolls[spec.interfaceID] = nil
+
+-- TEMPORARY: each static part of an options box as its options are first read (once per box per session), by the
+-- game's name, with its type, size and whether it shows: "CHOICENAMES|<box> <static> <name> type <type> <w>x<h>
+-- <shown or hidden>", to see whether the game names each option's button (so OptionButtons' matchButtons could look
+-- it up by name). The parts are walked from 0 until MAX_PART_GAP static ids in a row are missing.
+local MAX_PART_GAP = 10
+local namesLogged = {} -- interfaceID -> true
+function CaptureDebug.choiceNames(spec)
+    if namesLogged[spec.interfaceID] then return end
+    namesLogged[spec.interfaceID] = true
+    local gap, staticID = 0, 0
+    while gap <= MAX_PART_GAP do
+        local component = ui.Interfaces:GetComponent(spec.interfaceID, staticID)
+        if component == nil then
+            gap = gap + 1
+        else
+            gap = 0
+            local okName, name = pcall(function() return id.Component.FromID((spec.interfaceID << 16) | staticID) end)
+            local okText, text = pcall(function()
+                return ("type %s %dx%d %s"):format(tostring(component.type), component.width, component.height,
+                    component.visibleGlobal == true and "shown" or "hidden")
+            end)
+            Dev.log(("CHOICENAMES|%s %d %s %s"):format(spec.name, staticID,
+                tostring(okName and name or "?"), okText and text or "?"))
+        end
+        staticID = staticID + 1
+    end
 end
 
 return CaptureDebug

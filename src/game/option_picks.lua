@@ -1,12 +1,11 @@
 -- Which option the player picked from an options box: by clicking it (in the game's box, or on one of its buttons
 -- moved under the reader), or by a number key.
 
+local Dev = require("src/dev")
 local OptionButtons = require("src/game/option_buttons")
 local TextClean = require("src/data/text_clean")
 
 local OptionPicks = {}
-
-OptionPicks.log = nil -- function(message): debug builds' log (set by src/debug/debug.lua)
 
 -- Which option of the open choice (Capture's openChoice: { interfaceID, line, readLabels }) a click picked: its
 -- index, or nil.
@@ -19,9 +18,9 @@ function OptionPicks.fromClick(entry, openChoice)
         return component, component.interfaceID, component.staticID, component.xyGlobal.y, component.height,
             content
     end)
-    if OptionPicks.log then
+    if Dev.log then
         local dynamicID = ok and pcall(function() return clicked.dynamicID end) and clicked.dynamicID or "?"
-        OptionPicks.log(("click while choosing: '%s' on %s/%s (dynamic %s) y=%s height=%s text=%s"):format(
+        Dev.log(("click while choosing: '%s' on %s/%s (dynamic %s) y=%s height=%s text=%s"):format(
             tostring(entryText), tostring(ok and interfaceID), tostring(ok and staticID), tostring(dynamicID),
             tostring(ok and y), tostring(ok and height), tostring(ok and text)))
     end
@@ -57,10 +56,10 @@ function OptionPicks.fromClick(entry, openChoice)
             end
         end
     end
-    if OptionPicks.log and not within then
+    if Dev.log and not within then
         local parts = {}
         for _, label in ipairs(openChoice.readLabels()) do parts[#parts + 1] = label.y .. "='" .. label.text .. "'" end
-        OptionPicks.log("no option at that row; labels now: " .. table.concat(parts, " | "))
+        Dev.log("no option at that row; labels now: " .. table.concat(parts, " | "))
     end
     return within or nil
 end

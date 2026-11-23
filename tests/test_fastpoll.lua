@@ -1,48 +1,21 @@
 local LABEL = 4
-ui = { ComponentType = { LABEL = LABEL, MODEL = 5 }, Interfaces = {} }
-local interfaces = {}
 local function label(text, y) return { type = LABEL, visibleGlobal = true, content = text, xyGlobal = { x = 0, y = y }, IterateDynamicComponents = function() end } end
-function ui.Interfaces:GetInterface(i)
-    return interfaces[i] and { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end } or nil
-end
--- A box's outer component (0) sits in the game's chat area (interface 1477), as boxes on screen do.
--- (a box shows while any of its parts does)
-local function anyShown(parts)
-    for _, part in pairs(parts) do
-        if part.visibleGlobal == true then return true end
-    end
-    return false
-end
-function ui.Interfaces:GetComponent(i, s)
-    if s == nil then return { width = 1920, height = 1080 } end -- the game area (by its combined id)
-    local control = interfaces[i] and interfaces[i][s] or nil
-    if control == nil and s == 0 and interfaces[i] then
-        control = { interfaceID = i, parent = { interfaceID = 1477 }, visibleGlobal = anyShown(interfaces[i]),
-            width = 506, height = 130 }
-    end
-    return control
-end
-id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
-id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1477 << 16 | 2 }
-id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
-require("tests/interface_names") -- (the game's interface ids by name)
+local interfaces = {}
+require("tests/box_fixture")({ boxes = function() return interfaces end, noDynamic = true })
 local C = require("src/game/capture")
 local BoxState = require("src/game/box_state")
 local got = {}
 C.onLine = function(line) got[#got + 1] = line.text end
 
--- A frame and a server tick as main.lua runs them: the look (counted) only when BoxState allows it, then the read.
+-- A frame and a server tick as main.lua runs them (Capture.frame: the look, counted, only when BoxState allows it,
+-- then the read).
 local looks = 0
-local function frame()
-    BoxState.newFrame()
-    local onScreen = nil
-    if BoxState.lookNow() then
-        looks = looks + 1
-        onScreen = C.enabled and C.boxOnScreen() or nil
-    end
-    BoxState.update(onScreen, 0.016)
-    return C.pollFast(BoxState.onScreen)
+local look = C.boxOnScreen
+C.boxOnScreen = function()
+    looks = looks + 1
+    return look()
 end
+local function frame() return C.frame(0.016, true) end
 local function tick() BoxState.serverTick() C.poll() end
 local function frames(count)
     local reads = 0

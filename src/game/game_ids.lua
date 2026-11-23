@@ -46,6 +46,17 @@ function GameIDs.staticID(name, optional)
     return value ~= nil and value & 0xFFFF or nil
 end
 
+-- The static ids of a box's numbered parts (prefix .. n .. suffix, n from 1 to count, all optional names): n -> static
+-- id for the ones the game knows, and how many it knows.
+function GameIDs.numberedStatics(prefix, suffix, count)
+    local statics, found = {}, 0
+    for number = 1, count do
+        statics[number] = GameIDs.staticID(prefix .. number .. suffix, true)
+        if statics[number] ~= nil then found = found + 1 end
+    end
+    return statics, found
+end
+
 -- The specs whose interface (spec.name, an id.Interface name) the game knows, each given its interfaceID.
 function GameIDs.withInterfaces(specs)
     local found = {}

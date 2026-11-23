@@ -37,6 +37,9 @@ local oldNew = ui.Model.new
 ui.Model.new = function(parent) local m = oldNew(parent) m.parent = parent return m end
 local Settings = require("src/data/settings")
 Settings.load()
+Settings.values.dialogueMode = "reader" -- (the chat head panels are off with Native +, the default)
+Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false -- (shown while someone talks)
+Settings.values.chatHeadsFollow = false -- (turned by the game's angle, until a test says otherwise)
 require("tests/interface_names") -- (the game's constants by name)
 local H = require("src/ui/chat_heads")
 require("src/game/box_state").update(1, 0) -- (a dialogue box up: the heads kept)

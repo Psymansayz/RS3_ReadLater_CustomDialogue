@@ -1,42 +1,13 @@
 -- Capture: heads per box (several in CHAT_V2_PAIR), unnamed pair lines named from them, colours kept.
 local LABEL, MODEL = 4, 5
-ui = { ComponentType = { LABEL = LABEL, MODEL = MODEL }, Interfaces = {} }
-local interfaces = {}
 local function label(text, y) return { type = LABEL, visibleGlobal = true, content = text, xyGlobal = { x = 0, y = y }, IterateDynamicComponents = function() end } end
 local function model(t, id1, anim) return { type = MODEL, visibleGlobal = true, modelType = t, modelID1 = id1, animID = anim,
   viewDistance = 2150, xyGlobal = { x = 0, y = 0 }, IterateDynamicComponents = function() end } end
-function ui.Interfaces:GetInterface(i)
-    return interfaces[i] and { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end } or nil
-end
--- A box's outer component (0) sits in the game's chat area (interface 1477), as boxes on screen do.
--- (a box shows while any of its parts does)
-local function anyShown(parts)
-    for _, part in pairs(parts) do
-        if part.visibleGlobal == true then return true end
-    end
-    return false
-end
-function ui.Interfaces:GetComponent(i, s)
-    if s == nil then return { width = 1920, height = 1080 } end -- the game area (by its combined id)
-    local control = interfaces[i] and interfaces[i][s] or nil
-    if control == nil and s == 0 and interfaces[i] then
-        control = { interfaceID = i, parent = { interfaceID = 1477 }, visibleGlobal = anyShown(interfaces[i]),
-            width = 506, height = 130 }
-    end
-    -- (no dynamic children unless a test gives some, as the game's components have the method)
-    if control ~= nil and control.IterateDynamicComponents == nil then
-        control.IterateDynamicComponents = function() end
-    end
-    return control
-end
-id = { Interface = setmetatable({}, { __index = function() return nil end, __pairs = function() return next, {}, nil end }) }
-Player = { GetEntity = function() return { displayName = "Mage Lady" } end }
 -- (the NPCs' names in the game's data: read only for the pair box, which never shows a name)
 local names = { [100] = "Snotgut", [200] = "Scrambles", [19785] = "Elen", [300] = "null" }
 config = { NPC = { FromID = function(i) return { name = names[i] } end } }
-id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1477 << 16 | 2 }
-id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
-require("tests/interface_names") -- (the game's interface ids by name)
+local interfaces = {}
+require("tests/box_fixture")({ boxes = function() return interfaces end, player = "Mage Lady" })
 local C = require("src/game/capture")
 local got = {}
 C.onLine = function(line) got[#got + 1] = line end
@@ -89,8 +60,15 @@ assert(got[#got].speaker == "", "no name")
 interfaces = { [1184] = { [4] = label("", 0), [8] = model(2, 100, 1), [10] = label("Hmm.", 20) } }; C.pollFast(C.boxOnScreen()) C.poll()
 assert(got[#got].speaker == "" and got[#got].text == "Hmm.", "not from the head: " .. tostring(got[#got].speaker))
 
+-- The heads told (Capture.onHeadsChanged) after a read only when they, or whether dialogue shows, changed.
+local told = {}
+C.onHeadsChanged = function(heads, showing) told[#told + 1] = { heads = heads, showing = showing } end
 interfaces = { [1191] = { [4] = label("Mage Lady", 0), [8] = model(3, 8, 37930), [10] = label("Hi.", 20) } }; C.pollFast(C.boxOnScreen()) C.poll()
 assert(#C.heads.player == 1 and C.heads.npc == nil, "your head")
+assert(#told == 1 and told[1].heads == C.heads and told[1].showing == true, "the new heads told")
+C.pollFast(C.boxOnScreen())
+assert(#told == 1, "the same heads: not told again")
 interfaces = {}; C.pollFast(C.boxOnScreen()) C.poll()
 assert(C.heads.npc == nil and C.heads.player == nil, "nobody talking")
+assert(#told == 2 and told[2].showing == false and told[2].heads.player == nil, "nobody talking: told")
 print("ok")

@@ -2,12 +2,12 @@
 
 local GameIDs = require("src/game/game_ids")
 local InterfaceText = require("src/game/interface_text")
+local Dev = require("src/dev")
 
 local Cutscene = {}
 
 Cutscene.playing = false
 Cutscene.onChanged = nil -- function(playing): a cutscene started or ended (set by main.lua)
-Cutscene.log = nil -- function(message): debug builds' log (set by src/debug/debug.lua)
 
 -- A cutscene plays while the game holds one of these flags in CUTSCENE_VAR: CUTSCENE_STATUS (set by full cutscenes) or
 -- CUTSCENE_HIDETOPLEVELFEATURES (the game hiding its own interfaces: seen in every cutscene so far, and alone with
@@ -39,8 +39,8 @@ function Cutscene.read()
     local hidesInterface = GameIDs.playerValue("CUTSCENE_HIDETOPLEVELFEATURES")
     local keepsInterface = GameIDs.playerValue("CUTSCENE_KEEP_UI")
     varSet = (status == 1 or hidesInterface == 1) and keepsInterface ~= 1
-    if Cutscene.log then
-        Cutscene.log(("cutscene flags: status %s, hides the interface %s, keeps it %s"):format(tostring(status),
+    if Dev.log then
+        Dev.log(("cutscene flags: status %s, hides the interface %s, keeps it %s"):format(tostring(status),
             tostring(hidesInterface), tostring(keepsInterface)))
     end
     update()
@@ -58,7 +58,7 @@ function Cutscene.poll()
     local open = IMAGE_SEQUENCE ~= nil and InterfaceText.isLoaded(IMAGE_SEQUENCE)
     if open == interfaceOpen then return end
     interfaceOpen = open
-    if Cutscene.log then Cutscene.log("cutscene interface " .. (open and "open" or "closed")) end
+    if Dev.log then Dev.log("cutscene interface " .. (open and "open" or "closed")) end
     update()
 end
 

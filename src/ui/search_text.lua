@@ -10,7 +10,7 @@ local SearchText = {}
 
 -- Text as it's matched (plain, lower case).
 function SearchText.plain(text)
-    return TextClean.plain(text or ""):lower()
+    return TextClean.plain(text):lower()
 end
 
 -- Search matches in text ready to show (escaped, or the game's markup) in the search colour, ignoring

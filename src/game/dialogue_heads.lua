@@ -13,7 +13,8 @@ local playerName = GamePlayer.name
 local NPC_HEAD, PLAYER_HEAD = ui.ModelType.NPC_HEAD, ui.ModelType.PLAYER_HEAD
 
 -- The heads shown in a speech box (counting those hidden under the reader, OptionButtons.hidesHead), as
--- { kind = "npc" / "player", values }: each model's plain values, for the chat head panels.
+-- { kind = "npc" / "player", values, npcID }: each model's plain values, as the chat head panels take them (the
+-- player's own head's id -1, the local player: the box's id is an index into the box's players), and an NPC's id.
 -- Workaround: copying the game's engine objects onto the plugin's models crashed the game; so only plain values
 -- are passed on, never the game's own objects.
 function DialogueHeads.read(spec)
@@ -22,12 +23,13 @@ function DialogueHeads.read(spec)
         local control = get(spec.interfaceID, staticID)
         local hiddenHere = control ~= nil and OptionButtons.hidesHead(spec.interfaceID, staticID)
         if control ~= nil and (control.visibleGlobal == true or hiddenHere) then
-            local values = { modelType = control.modelType, id = control.modelID1, anim = control.animID,
-                view = control.viewDistance, ortho = control.orthographic == true }
-            if values.modelType == PLAYER_HEAD then
-                heads[#heads + 1] = { kind = "player", values = values }
-            elseif values.modelType == NPC_HEAD then
-                heads[#heads + 1] = { kind = "npc", values = values }
+            local modelType = control.modelType
+            local kind = modelType == PLAYER_HEAD and "player" or modelType == NPC_HEAD and "npc" or nil
+            if kind ~= nil then
+                local modelID = control.modelID1
+                heads[#heads + 1] = { kind = kind, npcID = modelID, values = { modelType = modelType,
+                    id = kind == "player" and -1 or modelID, anim = control.animID, view = control.viewDistance,
+                    ortho = control.orthographic == true } }
             end
         end
     end
@@ -52,10 +54,7 @@ function DialogueHeads.sortForPanels(heads, panels)
         end
         local list = panels[panel] or {}
         panels[panel] = list
-        -- (the player's own head: the local player, -1; the box's id is an index into the box's players)
-        local values = head.values
-        list[#list + 1] = { modelType = values.modelType, id = values.modelType == PLAYER_HEAD and -1 or values.id,
-            anim = values.anim, view = values.view, ortho = values.ortho }
+        list[#list + 1] = head.values -- (made by this read: not copied)
     end
 end
 
@@ -82,7 +81,7 @@ end
 function DialogueHeads.speaker(heads)
     local names, onlyPlayer = {}, #heads > 0
     for _, head in ipairs(heads) do
-        local name = head.kind == "player" and playerName() or npcName(head.values.id)
+        local name = head.kind == "player" and playerName() or npcName(head.npcID)
         if name ~= nil and name ~= "" then names[#names + 1] = name end
         if head.kind ~= "player" then onlyPlayer = false end
     end
@@ -92,35 +91,25 @@ function DialogueHeads.speaker(heads)
     return speaker, onlyPlayer and "player" or "npc", names
 end
 
--- Whether the heads for the panels (sortForPanels) or whether dialogue shows changed since the chat head panels were
--- last told (DialogueHeads.takeChange, after each frame's read): they're told only then, not on every read. (Until
--- the first read they have nothing to show, as they start.)
-local headsSignature, headsChanged = nil, false
+-- Whether the heads for the panels (sortForPanels) or whether dialogue shows changed since this was last asked
+-- (after each read: Capture.onHeadsChanged is fired only then, not on every read). (Until the first read the panels
+-- have nothing to show, as they start.)
+local headsSignature = nil
 local function headsPart(parts, list)
     for _, head in ipairs(list or {}) do
         parts[#parts + 1] = ("%s,%s,%s,%s,%s"):format(tostring(head.modelType), tostring(head.id),
             tostring(head.anim), tostring(head.view), tostring(head.ortho))
     end
 end
-function DialogueHeads.noteChange(panels, dialogueShowing)
-    local heads = panels
-    if (heads.npc == nil or #heads.npc == 0) and (heads.player == nil or #heads.player == 0) then
-        -- (no heads, as on every read with no box up: no signature to build)
-        local signature = dialogueShowing and "true" or "false"
-        if signature ~= headsSignature then headsSignature, headsChanged = signature, true end
-        return
-    end
+function DialogueHeads.changed(panels, dialogueShowing)
     local parts = { tostring(dialogueShowing), "npc" }
     headsPart(parts, panels.npc)
     parts[#parts + 1] = "player"
     headsPart(parts, panels.player)
     local signature = table.concat(parts, ";")
-    if signature ~= headsSignature then headsSignature, headsChanged = signature, true end
-end
-function DialogueHeads.takeChange()
-    local changed = headsChanged
-    headsChanged = false
-    return changed
+    if signature == headsSignature then return false end
+    headsSignature = signature
+    return true
 end
 
 return DialogueHeads

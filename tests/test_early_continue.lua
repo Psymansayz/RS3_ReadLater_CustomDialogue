@@ -50,34 +50,57 @@ function ui.Interfaces:GetInterface(i)
     return { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end }
 end
 local B = require("src/game/option_buttons")
-B.setContinuePart(1191, 15) B.setContinuePart(1184, 15) -- (as capture tells it)
+-- 1184's pressed layer (CLICK_CONTINUE_BUTTON_HIT, 14): its sprite hidden until the game shows the button pressed.
+local pressedSprite = { dynamicID = 0, visibleGlobal = false }
+boxes[1184][14] = comp({ interfaceID = 1184, staticID = 14, type = 20, x = 213, y = 110, width = 80, height = 20 },
+  boxes[1184][0])
+boxes[1184][14].IterateDynamicComponents = function(_, fn) fn(pressedSprite) end
+B.setContinuePart(1191, 15) B.setContinuePart(1184, 15, 14) -- (as capture tells it)
 local continueBox = require("tests/locals")(B, "continueBox")
+local BoxState = require("src/game/box_state")
 B.enabled = true
 local window = { x = 1200, y = 300, width = 280, height = 500 }
 local panel = { x = 1210, y = 330, width = 260, height = 300 }
+-- A frame as the plugin runs it: the look (BoxState), then capture's read (OptionButtons.showing: the box it read, or
+-- nil if it found nothing readable), then the reader's cover.
+local function frame(onScreen, read, key)
+  BoxState.update(onScreen, 0.016)
+  B.showing(read, read ~= nil, key)
+  B.cover(window)
+end
 -- The player's box, read.
-require("src/game/box_state").update(1191, 0) B.seen()
-B.showing(1191, true, "Me\nHello there.")
-B.cover(window)
+frame(1191, 1191, "Me\nHello there.")
 assert(B.placeContinue(panel, window) and boxes[1191][15].xyGlobal.x == 1210, "1191's button under the panel")
--- Continued: the NPC's box comes up; capture hasn't read it yet (still says 1191).
-require("src/game/box_state").update(1184, 0) B.seen()
-B.cover(window)
+-- Continued: the NPC's box comes up; capture can't read it yet.
+frame(1184, nil)
 assert(continueBox() == 1184, "the new box, unread")
 assert(B.placeContinue(panel, window), "laid out at once")
 assert(boxes[1184][15].xyGlobal.x == 1210 and boxes[1184][15].height == 300, "1184's button under the panel before its text is read")
+frame(1184, nil)
+assert(B.placeContinue(panel, window) and boxes[1184][15].xyGlobal.x == 1210, "still there the next frame")
 -- Read: the same box, now with its text; still under the panel.
-B.showing(1184, true, "Bob\nDo you still have it?")
-assert(B.placeContinue(panel, window) and boxes[1184][15].xyGlobal.x == 1210, "still there once read")
--- Seen again as the same box: nothing unread.
-require("src/game/box_state").update(1184, 0) B.seen()
+frame(1184, 1184, "Bob\nDo you still have it?")
 assert(continueBox() == 1184, "the read box")
--- A box with no continue button come up (an overlay, OBJBOX_OVERLAY_V2): waits for capture as before.
-require("src/game/box_state").update(1190, 0) B.seen()
-assert(continueBox() == 1184, "no button: the read one stays")
+assert(B.placeContinue(panel, window) and boxes[1184][15].xyGlobal.x == 1210, "still there once read")
+-- The game showing its continue pressed (the space bar, or a click): told, as long as it shows.
+assert(B.continuePressed() == false, "not pressed")
+pressedSprite.visibleGlobal = true
+assert(B.continuePressed() == true, "pressed")
+pressedSprite.visibleGlobal = false
+assert(B.continuePressed() == false, "let go")
+frame(1191, 1191, "Me\nYes.")
+pressedSprite.visibleGlobal = true
+assert(B.continuePressed() == false, "another box (no pressed layer known): not pressed")
+pressedSprite.visibleGlobal = false
+frame(1184, 1184, "Bob\nDo you still have it?")
+-- A box with no continue button come up (an overlay, OBJBOX_OVERLAY_V2), unread: nothing to continue.
+frame(1190, nil)
+assert(continueBox() == nil and not B.placeContinue(panel, window), "no button: nothing laid out")
+-- An unread box only for a while: one that never shows readable text is left alone.
+for _ = 1, 400 do frame(1184, nil) end
+assert(continueBox() == nil and not B.placeContinue(panel, window), "not for ever without capture")
 -- No box: nothing.
-B.showing(nil)
-require("src/game/box_state").update(nil, 0) B.seen()
+frame(nil, nil)
 assert(continueBox() == nil and not B.placeContinue(panel, window), "no box")
 B.finish(true)
 print("ok")

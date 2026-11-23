@@ -7,13 +7,17 @@
 --     while a window is kept opaque (WindowStyle.setOpaque), and for plain panels, which have their own
 --     (WindowStyle.setPanelTransparency);
 --   * a plain panel optionally click-through, all but its contents and controls, and more transparent, up
---     to invisible (the chat head panels).
+--     to invisible (the chat head panels);
+--   * the reader and the current dialogue's window made the same way (newWindow), and every window's place and size
+--     followed as PrettyUI lays it out (follow).
 -- PrettyUI 1.4.0 does the rest itself: the game's "lock interface" setting, showing and hiding, and raising
 -- the title drag area and resize handles with the window. NIS panels also keep their own places, docking
 -- and whether they're enabled (by id), and have a ribbon button each.
 -- The plugin is written against PrettyUI 1.4.0, so its windows' parts (root, titleDrag, resize, _scroll,
 -- a NIS panel's surface and header...) are used as they are, without guards. Every Window attached here
 -- is titled and resizable.
+
+local Settings = require("src/data/settings")
 
 local WindowStyle = {}
 
@@ -97,6 +101,53 @@ function WindowStyle.onLaidOut(window, fn)
         sync(self, hidden, ...)
         if not hidden then fn() end
     end
+end
+
+-- What follows a window's place and size as PrettyUI lays it out (onLaidOut). Options: isCurrent() says whether the
+-- window is still the one in use (nothing is done for one being destroyed or replaced); save is the setting its place
+-- is kept in (Settings.trackWindow), if any; laidOut() runs on every layout; resized(widthChanged, heightChanged) runs
+-- when its size differs from the last one seen (the first layout counts as new). Returns the layout function, for a
+-- caller that lays its new window out once itself.
+function WindowStyle.follow(window, options)
+    local lastWidth, lastHeight = nil, nil
+    local function laidOut()
+        if not options.isCurrent() then return end
+        local root = window.root
+        if options.save ~= nil then Settings.trackWindow(options.save, root) end
+        if options.laidOut ~= nil then options.laidOut() end
+        local width, height = root.width, root.height
+        if width == lastWidth and height == lastHeight then return end
+        local widthChanged, heightChanged = width ~= lastWidth, height ~= lastHeight
+        -- The new size is noted before resized runs: refreshing a page's scroll lays the window's overlays out again
+        -- (PrettyUI's SetScrollPosition), which comes back here, and must find the size already handled.
+        lastWidth, lastHeight = width, height
+        options.resized(widthChanged, heightChanged)
+    end
+    WindowStyle.onLaidOut(window, laidOut)
+    return laidOut
+end
+
+-- A titled, resizable PrettyUI window (the reader, the current dialogue's window), made in the layer for key
+-- (parentLayer) at rect(parentWidth, parentHeight) kept on the screen, with the shared behaviour attached. options
+-- are added to PrettyUI's (title, onClose...) and can replace the smallest size. Returns nil while there's no layer
+-- to make it in. Making it is a boundary: the caller makes it through State.openWhenPossible, which catches errors.
+function WindowStyle.newWindow(prettyui, key, rect, options)
+    local parent = WindowStyle.parentLayer(key)
+    if parent == nil then return nil end
+    local x, y, width, height = rect(parent.width, parent.height)
+    x, y, width, height = Settings.fitToScreen(x, y, width, height, parent.width, parent.height,
+        WindowStyle.TITLED_EDGES)
+    local settings = {
+        categoryID = "auto",
+        x = x, y = y, width = width, height = height,
+        minWidth = WindowStyle.MIN_WIDTH, minHeight = WindowStyle.MIN_HEIGHT,
+        resizable = true,
+        useNativeTransparency = true,
+    }
+    for name, value in pairs(options) do settings[name] = value end
+    local window = prettyui.Window.new(parent, settings)
+    WindowStyle.attach(window)
+    return window
 end
 
 -- Fully opaque whatever the game's transparency setting (on), or following it again (off).

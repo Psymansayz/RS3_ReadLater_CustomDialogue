@@ -9,8 +9,8 @@ game's plugin API, measurements, and problems that are still open.
 |---|---|---|
 | `src/game/` | Reads from the game: the dialogue boxes (`capture`, with `interface_text` for reading interfaces, `dialogue_heads` for their chat heads, `option_picks` for which option was picked, `box_state` for whether a box is on screen), books (`documents`), chatbox dialogue (`chatbox`), cutscenes (`cutscene`), the game's dialogue style (`dialogue_style`), the game's dialogue buttons moved under our windows (`option_buttons`, with `rects`), Quest Helper's highlights (`quest_helper`), the player (`player`), and the game's constants by name (`game_ids`). The game's components are read directly where they're known to exist; `pcall` guards only what can fail. | Depends on the game's interface ids and behaviour (by the game's names, seen in game). |
 | `src/data/` | Saved state and fixed data: `history`, `settings` (with `fonts`, the font families), `delayed_save`, text cleaning (`text_clean`), the options boxes' prompts (`option_prompts`), and the document windows and their arrows (`document_windows`, `document_arrows`). | |
-| `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab`, `books_tab`, `settings_page`, `search_bar`, `search_text`, `name_colours`, `dialogue_flash`, `window_sizes` (the windows' smallest sizes), `active_window` (the current dialogue's own window, with `native_plus` and `banded_sprite`) and `pass_through` (the game's box laid under a window, and clicks let through to its buttons). There are also `chat_heads` (with `head_view`) and `window_style` (shared window behaviour: the layer, opaque windows, invisible panels, click-through; PrettyUI 1.4.0 does the lock, transparency, showing and hiding). | |
-| `src/debug/` | Debug-only tools: logging, the interface probe, and debug settings. | Never on `main`. |
+| `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab` (with `continue_arrow`), `books_tab`, `settings_page` (both with `view_layout`, for changing a PrettyUI page after it is made), `search_bar`, `search_text`, `name_colours`, `dialogue_flash`, `window_sizes` (the windows' smallest sizes), `active_window` (the current dialogue's own window, with `native_plus` and `banded_sprite`) and `pass_through` (the game's box laid under a window, and clicks let through to its buttons). The three tab modules have one shape (`build(page, search)`, `forget()`, `render()` for Dialogue and Books, their flow or scroll state in `State.flows`), so `reader.lua` builds, forgets and draws them by looping over its tab list; a page's place is restored on the next frame with `Flow.scrollNextFrame`, and a page laid out again (a new line followed at the newest end) is scrolled in the same frame too (`Flow:FollowNow`), so no frame shows the taller content at the old scroll position. There are also `chat_heads` (with `head_view`) and `window_style` (shared window behaviour: the layer, opaque windows, invisible panels, click-through; PrettyUI 1.4.0 does the lock, transparency, showing and hiding). | |
+| `src/debug/` | Debug-only tools: logging, the interface probe, and debug settings, hooked in through `src/dev.lua` (empty without them). | Never on `main` (`src/dev.lua` is). |
 
 ### Style
 
@@ -22,20 +22,26 @@ document interfaces and continue buttons, run once over a few hundred names and 
 updates, so they stay at runtime); dev-only code stays on `dev`. `main.lua` catches an error once per
 event handler and prints each distinct message once.
 
-What runs every frame (`Event.Draw` in `main.lua`): the look for the dialogue box on screen, only in the 8 frames
-after a server tick (the game shows and changes its boxes on a tick, seen in game) and while a box is up (it can go
-at any frame); it's kept in `BoxState`, shared by the option buttons, the chat heads, the current dialogue window and
-the tab flash. The read of that one box while it's up (the options box by its option parts, where the game names
-them), and once more as it goes; the server tick only counts the dialogue's quiet time. The reader's
-tick (the replace lock, the current dialogue window, the dialogue flash and chevron clipping while there's something
+What runs every frame (`Event.Draw` in `main.lua`): `Capture.frame`, the look for the dialogue box on screen, only in
+the 8 frames after a server tick (the game shows and changes its boxes on a tick, seen in game) and while a box is up
+(it can go at any frame); it's kept in `BoxState`, shared by the option buttons, the chat heads, the current dialogue
+window and the tab flash. Then the read of that one box while it's up (the options box by its option parts, where the
+game names them), and once more as it goes, which tells the option buttons what it found (a box on screen it can't
+read yet is still laid under the window, for its first 300 frames) and the chat heads what changed
+(`Capture.onHeadsChanged`); the server tick only counts the dialogue's quiet time. The reader's
+tick (the replace lock, the current dialogue window, the dialogue flash while there's something
 to do, the game's box and buttons under the window while a box is up, pending renders of what's on screen, and the
 cutscene hiding when what it depends on changes); delayed jobs (`Later`), and the chat heads' tick.
 
 ### Debug builds
 
-`main.lua` has `local DEBUG = true`. When it's on, `src/debug/debug.lua` installs a `debug` hook table on
-each module (`Capture.debug`, `OptionButtons.debug`, `ChatHeads.debug`, `WindowStyle.debug`, `Reader.debug`).
-Modules call their local `log()`, which does nothing when no hook is set.
+`main.lua` has `local DEBUG = true`. When it's on, `Debug.install()` (`src/debug/debug.lua`) fills the one table
+of debug hooks, `src/dev.lua`, once the modules are loaded: `Dev.log(message)` (a console line, `[read_later] `
+first; dev logs put their tag first, `TAG|...`), and a table per module that needs more than a log: `Dev.capture`
+(capture's and documents' interface dumps: layouts, DOCLAYOUT, CHOICENAMES, document parts), `Dev.optionButtons`
+(`showMoved`, CONTPRESS) and `Dev.reader` (the debug controls on the Settings page). Every use looks its hook up
+where it would run, `if Dev.log then Dev.log(...) end`, so with no hooks set (a release build) no message is
+built and nothing runs. `src/dev.lua` itself ships on `main`: it is an empty table there.
 
 The release (`main`) has no `DEBUG` flag and no `src/debug/`: `main.lua` differs between the branches there,
 so edits to it are applied to each. (At the time of writing `main` still carries both; stripping them is
@@ -58,15 +64,15 @@ The main groups:
   bar is fixed at 32 high; the categories' headers are 20 high; checkbox rows are one line; slider ranges
   are set only when the slider is made; extra hook listeners on PrettyUI controls don't fire.
 - **Engine**: no `os` library; PersistentDB stores numbers as 32-bit floats; model rotation can't be read
-  or set; the camera type has a different name from the docs; canvases aren't clipped by scroll areas.
+  or set; the camera type has a different name from the docs.
 
 ## Game interfaces (found with src/debug/probe.lua)
 
 | Interface | Id | Components |
 |---|---|---|
-| CHAT_V2_LEFT (NPC line) | 1184 | 4 speaker, 10 text, 8 head model, 15 continue button |
+| CHAT_V2_LEFT (NPC line) | 1184 | 4 speaker, 10 text, 8 head model, 15 continue button (CLICK_CONTINUE); 11-14 the button's art: CLICK_CONTINUE_BUTTON, _ON, _OVER, _HIT (pressed: its sprite shows) |
 | CHAT_V2_RIGHT (player line) | 1191 | as 1184 |
-| CHOICE_V2 (options) | 1188 | 3 title (a dynamic child). Each option has five same-sized components (8-12, 13-17, ...). |
+| CHOICE_V2 (options) | 1188 | 3 title (a dynamic child). Each option has five same-sized components (8-12, 13-17, ...): OPTION_1 (the button), OPTION_1_ON, _OVER, _HIT (pressed), OPTION_1_TEXT; its text label is OPTION_TEXT_1. |
 | CHAT_V2_PAIR | 1187 | two heads, no speaker label |
 | MESBOX_V2 / OBJBOX_V2 / OBJBOX_OVERLAY_V2 | 1186 / 1189 / 1190 | 1189: continue button 20 |
 | CHAT_V3 / CHAT_V3_CHOICE / CHAT_V3_OVERLAY (full-screen) | 327 / 387 / 416 | 387: 8 prompt, 19 player name, 22 options |
@@ -105,41 +111,39 @@ The background is `CCBA9A` (`activeBackground`).
   - minimum height 121: the game's box needs 113, plus the 8-unit border;
   - the reader also adds its tab row;
   - any shorter, and the game's option buttons overlapped and stopped taking clicks.
-- **Current dialogue window:** its header is truncated to one line, so it never grows past the minimum.
+- **Current dialogue window:** its title takes at most `Flow.TITLE_LINES` (2) lines, like the other titles, and
+  with the game's box under it only as many as leave room for the text, so the window never has to grow past the
+  minimum; the title's text component cuts a longer one short (`maxLines`).
 - **Box placement:** the game's box laid under a window starts a few units below the window's top
   (`BOX_TOP_INSET`). From the very top, its frame showed as a thin line above the window's border.
 
-## Continue arrow (Flow:Chevron)
+## Continue arrow (src/ui/continue_arrow.lua)
 
-The ">" beside the dialogue waiting to be continued is drawn on a canvas, so it scales to any size.
+The arrow beside the dialogue waiting to be continued is the game's own sprite, `BUTTON_ARROW_DIALOGUE_NEXT` (the
+full-screen dialogue box's, 64x64 there), so no shape is drawn by the plugin.
 
-- **Shape:**
-  - Each arm is a filled parallelogram. Slanted lines look jagged and leave a notch where they meet.
-  - The arms share the point.
-- **Colour:**
-  - The game can't shade triangles, so the shape is cut into narrow upright strips, each one colour.
-  - The colour runs from `9D7736` at both ends to `FAD794` just left of the middle.
-- **Outline:**
-  - The whole ">" is drawn black first, then the gold over it, shrunk in by `OUTLINE`.
-  - The game draws slanted edges as hard steps, so a ">" `FADE` units larger is drawn behind it in
-    see-through black, each unit out fainter.
-- **Triangles:**
-  - See-through pieces are fanned from one corner, since overlapping see-through triangles show darker.
-  - Solid pieces are fanned from two corners, so there's no seam inside them.
-- **Clipping:** canvases aren't clipped by the scroll area, so every piece is cut to the visible part of
-  the page each frame (`Flow:ClipChevron`).
+- **Look:** half see-through (`alpha` 0.5), and made before the panel's text, so it's drawn behind it. No room is
+  kept for it: the text takes the panel's whole width, and the windows' smallest width doesn't count it.
+- **Resizing:** a page is laid out again only a moment after its window is resized (`State.RENDER_INTERVAL`), so
+  the arrow is anchored to the right edge of the scroll area's content (`Flow:KeepRight`, applied in `Flow:Finish`
+  once the scrollbar's share of the width is known), which PrettyUI moves at once. The panel and its text follow
+  at the next layout. A height-only resize that shows or hides the scrollbar moves it 18 across till then.
+- **Clipping:** a sprite on the page is cut off by the scroll area like the panels' icons, so nothing is done per
+  frame (the old canvas arrow had to be cut to the view every frame).
 - **Size and position:**
-  - In "native in reader" mode (replace native UI on, current dialogue window off), it is 5 lines tall,
-    or the panel's height if that's less. It sits at the bottom of the panel, or the top with "newest at
+  - In "native in reader" mode (replace native UI on, current dialogue window off), it is 3 lines of text tall and
+    as wide, or the panel's height if that's less. It sits at the bottom of the panel, or the top with "newest at
     top".
   - In the current dialogue window, it is centred vertically.
+- If the game doesn't know the sprite's name, no arrow is shown (the `ARROWSPRITE` dev log says so).
 
 ## Open problems
 
 ### Books dropdown doesn't follow the opened book
 
-The Books tab shows a new book's text, but the dropdown (PrettyUI ComboBox over `ui.ComboField`) keeps
-showing the old title. These fixes were tried and reverted:
+The Books tab shows a new book's text, but the dropdown (PrettyUI ComboBox over `ui.ComboField`) kept
+showing the old title: its closed box doesn't show a selection made by code. These fixes were tried and
+reverted:
 1. Re-selecting by position.
 2. `Select(id, true)` with a suppress flag, which caused an endless flip between two books.
 3. Checking `root.selectedLabel`.
@@ -147,8 +151,29 @@ showing the old title. These fixes were tried and reverted:
 5. Retrying a few frames later.
 6. `root:Select(id, true)` with a guard against stray events.
 
-The current approach covers the closed box with our own title text (`titleCover`). One idea not tried
-yet: recreate the combo box with the book already selected.
+Covering the closed box with our own title text (`titleCover`) came next. It has been replaced by the idea
+not tried before: the dropdown is made again with the shown book selected as it's made (`renderBooks`,
+with `ViewLayout.replace`, as the Settings page's Dialogue box menu already does), whenever its entries
+change or its selection isn't the shown book. Not yet checked in game (the `BOOKCOMBO` dev log shows each
+time it's made again, and why).
+
+Making a control on a PrettyUI page lays the page's own controls out again, which sets the page's content
+height to theirs (here only the dropdown's) and cuts its scroll to fit. Done after the book's text was laid out,
+it left the book with no scrollbar, at its top (seen in game, most plainly as the Books tab moved to its own panel
+and back). So the dropdown is made first, the flow's height set after it (`Flow:Finish`), and the book put back
+where it was scrolled to (tests/test_book_scroll.lua).
+
+### Books saved twice, and the Fairy dossier never complete
+
+Two causes, both seen in the saved books:
+- A generic document window's own title (dynamic child 0.14) can show a tick after its text. Its first pages were
+  saved under the item's name meanwhile ("Captain Dulcin's journal" beside "Captain Dulcin's Journal", "Construction
+  guide" beside "Guide to Player-Owned Housing", each from one item). Now the book saved under the item's name is
+  moved under the window's title once it shows (`History.retitleBook`; the `DOCTITLE` dev log confirms it in game).
+  Books already saved twice stay so: delete the stray one.
+- A document window still shows the page it was left on when it opens, until the game fills it a tick later (seen
+  with FT3_DOSSIER: its last sheet, then its first with no click between). Read, that view numbered the dossier's
+  last sheet as its first pages, so it never counted as complete; a window's first view is now skipped.
 
 ### Dragging over higher layers (GitHub issue #1)
 

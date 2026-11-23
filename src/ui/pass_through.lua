@@ -1,6 +1,7 @@
 -- Picking and continuing the dialogue in the reader (the game's box replaced): the game's option and
 -- continue buttons laid under the lines that show them, and clicks let through to those buttons.
 
+local Dev = require("src/dev")
 local OptionButtons = require("src/game/option_buttons")
 local QuestHelper = require("src/game/quest_helper")
 local NativePlus = require("src/ui/native_plus")
@@ -32,16 +33,23 @@ end
 
 local MIN_OPTION_HEIGHT = 6 -- an option line with less than this in view isn't made clickable
 
+-- Native +'s button over the game's one for this option index (or "continue"), if it has one.
+local function nativeButton(flow, index)
+    if index == "continue" then return NativePlus.continueButton() end
+    local buttons = flow and flow.liveOptions and flow.liveOptions.buttons
+    return buttons and buttons[index]
+end
+
 -- The option under the mouse (reported by its game button) goes bold; in a font with no bold (the
--- bold one is the same font), it changes colour instead: the options' colour, shifted. Native +'s continue button
--- lights up with the game's laid under it.
+-- bold one is the same font), it changes colour instead: the options' colour, shifted. Native +'s option and
+-- continue buttons light up with the game's laid under them.
 OptionButtons.onHover = function(index, over)
-    if index == "continue" then return NativePlus.hoverContinue(over) end
     local flow = select(2, State.liveTarget())
+    local button = nativeButton(flow, index)
+    if button ~= nil then NativePlus.setButton(button, "over", over) end
     local liveOptions = flow and flow.liveOptions
     local label = liveOptions and liveOptions.labels[index]
     if label == nil then return end
-    if liveOptions.buttons ~= nil then NativePlus.hoverOption(liveOptions.buttons[index], over) end
     if liveOptions.bold.id ~= liveOptions.body.id then
         label.font = (over and liveOptions.bold or liveOptions.body).id
     else
@@ -52,10 +60,8 @@ end
 
 -- Native +'s option and continue buttons show pressed with the game's laid under them.
 OptionButtons.onPress = function(index, pressed)
-    if index == "continue" then return NativePlus.pressContinue(pressed) end
-    local flow = select(2, State.liveTarget())
-    local buttons = flow and flow.liveOptions and flow.liveOptions.buttons
-    if buttons ~= nil and buttons[index] ~= nil then NativePlus.pressOption(buttons[index], pressed) end
+    local button = nativeButton(select(2, State.liveTarget()), index)
+    if button ~= nil then NativePlus.setButton(button, "pressed", pressed) end
 end
 
 -- How far a scrolled page's content is drawn above where its components report themselves.
@@ -233,10 +239,10 @@ local function placeOptionButtons(target, flow, bounds)
             }
             rects[index] = rect
             anyLabel = anyLabel or label
-        elseif Reader.debug and not (liveOptions.reported and liveOptions.reported[index]) then
+        elseif Dev.log and not (liveOptions.reported and liveOptions.reported[index]) then
             liveOptions.reported = liveOptions.reported or {}
             liveOptions.reported[index] = true
-            Reader.debug.log(("option buttons: option %d line not in view: line %s,%s %sx%s visible=%s; "
+            Dev.log(("option buttons: option %d line not in view: line %s,%s %sx%s visible=%s; "
                 .. "view %s..%s; scrolled %s (subtracted %s)"):format(index, tostring(x), tostring(y),
                 tostring(width), tostring(height), tostring(label.visibleGlobal), tostring(viewTop),
                 tostring(viewBottom), tostring(page._scroll.scrollY), tostring(shift)))
@@ -360,7 +366,7 @@ function PassThrough.placeBox(target, flow, shown)
     -- when it goes back to its own place, so a box closed away from under the reader mid-dialogue showed
     -- without its options. So the window the dialogue is picked in has no X while a box is under it, but
     -- the reader only while it shows the Dialogue tab: its other tabs' X closes just that tab.
-    local onDialogue = target ~= State.window or State.openTabKey == "dialogue"
+    local onDialogue = target ~= State.windowOf("reader") or State.openTabKey == "dialogue"
     local closeLocked = OptionButtons.covering() and onDialogue and target or nil
     if closeLocked ~= State.closeLocked then
         if State.closeLocked ~= nil then WindowStyle.setCloseHidden(State.closeLocked, false) end
