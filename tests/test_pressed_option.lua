@@ -74,6 +74,7 @@ press(box, 2)
 read()
 local pickedBefore = lines[#lines]
 box[100 + 1].content, box[100 + 2].content = "Left", "Right" -- (new options in the same box, button 2 still down)
+require("src/game/box_state").serverTick() -- (the game rebuilds a box just after a server tick)
 read()
 local refilled = lines[#lines]
 assert(refilled ~= pickedBefore and refilled.options[1] == "Left", "a new options box read")

@@ -25,12 +25,12 @@ WindowStyle.MIN_HEIGHT = WindowStyle.TITLE_BAR + WindowStyle.BORDER + WindowStyl
 -- How far a titled window may go past the screen's edges, since its border sprites have a transparent strip outside.
 WindowStyle.TITLED_EDGES = { left = 2, top = 0, right = 2, bottom = 2 }
 
--- Set by main.lua to say whether the window with a given key should sit above the game's interfaces.
+-- Set by main.lua at load to say whether the window with a given key should sit above the game's interfaces.
 WindowStyle.onTop = nil
 
 -- Whether the window with this key goes in the top plugin layer.
 function WindowStyle.onTopLayer(key)
-    return key ~= nil and WindowStyle.onTop ~= nil and WindowStyle.onTop(key)
+    return key ~= nil and WindowStyle.onTop(key)
 end
 
 -- The layer a window is made in, which is above the game's interfaces for the window kept on top and below otherwise.
@@ -150,8 +150,9 @@ function WindowStyle.attachPanel(panel)
     panel._SyncChrome = function(self, ...)
         syncChrome(self, ...)
         if self.root ~= nil and state.closeHidden then -- A destroyed panel has no root.
-            self.closeButton.hidden = true
-            self.closeButton.enabled = false
+            local button = self.closeButton
+            if not button.hidden then button.hidden = true end
+            if button.enabled then button.enabled = false end
         end
     end
     -- The game's transparency is remembered while the panel is kept opaque.
@@ -203,11 +204,6 @@ function WindowStyle.setCloseHidden(window, on)
     if state.nis then return window:_SyncChrome() end
     window.closeButton.hidden = on
     setTitleEnd(window, state, on)
-end
-
--- Forgets a window that is about to be destroyed.
-function WindowStyle.detach(window)
-    windows[window] = nil
 end
 
 -- Forgets a window and destroys it along with everything inside it.

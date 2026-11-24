@@ -58,20 +58,19 @@ end
 -- The chat input line shows the player's name as their chat will carry it, so an icon there is known before they type.
 -- Some icons don't show there, and those are learned from the first typed line instead.
 local CHAT_INPUT_NAME = GameIDs.component("CHATDEFAULT__PLAYER_NAME")
-local chatIconCheckedFor = nil -- The player whose chat input has already been checked.
+local chatInputChecked = false -- Whether the chat input has shown the player's name, so it needn't be read again.
 
 -- Forgets the chat icon so it is looked for again, used when the settings are restored to defaults.
 function Chatbox.forgetChatIcon()
-    playerHasIcon, chatIconCheckedFor = false, nil
+    playerHasIcon, chatInputChecked = false, false
 end
 local function checkChatInputIcon()
-    local me = playerName()
-    if CHAT_INPUT_NAME == nil or me == "" or me == chatIconCheckedFor then return end
+    if CHAT_INPUT_NAME == nil or playerHasIcon or chatInputChecked then return end
     local label = ui.Interfaces:GetComponent(CHAT_INPUT_NAME)
     if label == nil or type(label.content) ~= "string" then return end
-    local icon = hasIcon(label.content, me)
+    local icon = hasIcon(label.content, playerName)
     if icon == nil then return end -- The input line isn't showing their name yet.
-    chatIconCheckedFor = me
+    chatInputChecked = true
     if icon then
         if Chatbox.onChatIconSeen then Chatbox.onChatIconSeen() end
         playerHasIcon = true
@@ -123,7 +122,7 @@ function Chatbox.onChatMessage(event)
         line = { role = "npc", speaker = name, text = rest, source = "chat" }
     elseif chatType == CHAT_NPC then
         line = { role = "npc", speaker = sender, text = text, source = "chat" }
-    elseif chatType == CHAT_PUBLIC and sender ~= "" and sender == playerName() then
+    elseif chatType == CHAT_PUBLIC and sender ~= "" and sender == playerName then
         -- The event doesn't say whether the player typed a line, so a chat icon is taken to mean it was typed.
         if hasIcon(filtered, sender) then
             if not playerHasIcon and Chatbox.onChatIconSeen then Chatbox.onChatIconSeen() end

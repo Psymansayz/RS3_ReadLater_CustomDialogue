@@ -129,12 +129,13 @@ for _ = 1, 3 do Reader.tick(0.5) end
 assert(count(fills(), backdrop) == 0, "as usual with its own window")
 
 -- A box to continue on screen, continued from the reader: the full-screen dialogue box's continue arrow (the game's
--- sprite) at the end of the dialogue's panel, at its bottom right.
+-- sprite) at the end of the dialogue's panel, at its bottom right. (Kept hidden while the game's continue button is
+-- away, so the button coming and going only shows or hides it.)
 local arrowSprite = id.Sprite.BUTTON_ARROW_DIALOGUE_NEXT
 local function arrows()
     local found = {}
     for _, c in ipairs(pages[1].content.children) do
-        if not c.destroyed and c.spriteID == arrowSprite then found[#found + 1] = c end
+        if not c.destroyed and not c.hidden and c.spriteID == arrowSprite then found[#found + 1] = c end
     end
     return found
 end
@@ -142,12 +143,18 @@ Settings.values.dialogueMode = "reader"
 -- (a long conversation: the arrow goes with the line being spoken, not the whole of it)
 for n = 1, 8 do History.addLine({ role = "npc", speaker = "Bob", text = "More about axes, part " .. n .. "." }, false) end
 History.addLine({ role = "npc", speaker = "Bob", text = "And that's all about axes." }, false)
+Reader.dialogueChanged()
 pages[1]._scroll.height = 5000 -- (all of the page in view)
-CONTINUE_SHOWING = true
-OptionButtons.onContinueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
+assert(#arrows() == 0, "no arrow before the continue button shows")
+CONTINUE_SHOWING = true
+local State = require("src/ui/reader_state")
+State.pending.dialogue = false
+OptionButtons.onContinueChanged()
+assert(not State.pending.dialogue, "the continue button showing doesn't draw the Dialogue tab again")
 local found = arrows()
 assert(#found == 1, "the arrow: " .. #found)
+for _ = 1, 3 do Reader.tick(0.5) end
 -- At the right of the dialogue's panel (its stand-in background), 8 above its bottom, 3 lines of text tall and as
 -- wide (or, in a shorter panel, all of it but 8 above and below), however long the conversation or its lines.
 local function findPanel()
@@ -225,25 +232,16 @@ assert(icon.x + icon.width == panel.x + panel.width - 8,
 assert(picked.x + picked.width <= icon.x, ("the option clear of the i: %d vs %d"):format(picked.x + picked.width, icon.x))
 -- A line wrapped onto many lines (a narrow window): still 3 lines tall, against the panel's bottom.
 History.addLine({ role = "npc", speaker = "Hans", text = string.rep("Words go on and on. ", 40) }, false)
-OptionButtons.onContinueChanged()
+Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 arrow, panel = arrows()[1], findPanel()
 local long = lowest(string.rep("Words go on and on. ", 40))
 assert(long ~= nil and long.height > textLine * 3, "wrapped onto more than 3 lines: " .. tostring(long and long.height))
 assert(arrow.height == textLine * 3 and arrow.y + arrow.height == panel.y + panel.height - 8, "3 lines, 8 above the bottom")
--- "Newest at the top": 8 below the panel's top.
-Settings.values.newestOnTop = true
-OptionButtons.onContinueChanged()
-for _ = 1, 3 do Reader.tick(0.5) end
-arrow, panel = arrows()[1], findPanel()
-assert(arrow.height == textLine * 3 and arrow.y == panel.y + 8, ("8 below its top: %d vs %d"):format(arrow.y, panel.y + 8))
-Settings.values.newestOnTop = false
-OptionButtons.onContinueChanged()
-for _ = 1, 3 do Reader.tick(0.5) end
 -- A panel shorter than 3 lines and its space (a new conversation's first line): as tall as it leaves, 8 above and
 -- below.
 History.addLine({ role = "npc", speaker = "Hans", text = "Hi." }, true)
-OptionButtons.onContinueChanged()
+Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 arrow, panel = arrows()[1], findPanel()
 assert(arrow ~= nil and panel ~= nil, "the arrow and the panel")
@@ -253,28 +251,32 @@ if panel.height - 16 < textLine * 3 then
 end
 -- Hidden by its setting: gone, and back when it's shown again.
 Settings.values.hideContinueArrow = true
-OptionButtons.onContinueChanged()
+Reader.settingsChanged("hideContinueArrow")
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(#arrows() == 0, "hidden by its setting")
 Settings.values.hideContinueArrow = false
-OptionButtons.onContinueChanged()
+Reader.settingsChanged("hideContinueArrow")
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(#arrows() == 1, "shown again")
--- Options instead (no box to continue): gone.
+-- Options instead (no box to continue): gone, without drawing the tab again.
 CONTINUE_SHOWING = false
+State.pending.dialogue = false
 OptionButtons.onContinueChanged()
+assert(#arrows() == 0 and not State.pending.dialogue, "none with options up")
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(#arrows() == 0, "none with options up")
--- Replace off: none.
+-- Replace off: none, and the continue button coming then draws nothing.
 CONTINUE_SHOWING = true
 OptionButtons.enabled = false Settings.values.dialogueMode = "native" -- (the box not replaced)
-OptionButtons.onContinueChanged()
+Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(#arrows() == 0, "none with replace off")
+OptionButtons.onContinueChanged()
+assert(#arrows() == 0 and not State.pending.dialogue, "nothing drawn for it with replace off")
 -- The current dialogue's own window on: not in the reader (in that window instead).
 OptionButtons.enabled = true
 Settings.values.dialogueMode = "window"
-OptionButtons.onContinueChanged()
+Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(#arrows() == 0, "not in the reader with its own window")
 CONTINUE_SHOWING = false

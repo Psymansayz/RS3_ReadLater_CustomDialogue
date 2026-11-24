@@ -52,9 +52,9 @@ local function buildTab(key, page, separate)
     pages[key] = page
     local tab, search = TAB_BY_KEY[key], nil
     if tab.search and separate then
-        search = SearchBar.add(key, page.content, false)
+        search = SearchBar.add(key, page.content, false, tab.module.searchToggle)
     elseif tab.search then
-        SearchBar.add(key, State.tabs.root, true)
+        SearchBar.add(key, State.tabs.root, true, tab.module.searchToggle)
     end
     tab.module.build(page, search)
 end
@@ -164,8 +164,6 @@ local function createSeparate(tab)
                 forgetTabState(tab.key)
                 -- Closing the last open panel while the reader is hidden closes the reader too.
                 if State.windows[key] == own and State.readerClosed and not anySeparateOpen() then
-                    -- TEMPORARY (PANELOFF): confirms in game that turning the last panel off closes the reader.
-                    if Dev.log then Dev.log("PANELOFF|" .. key .. " off: the reader closed") end
                     closeReader()
                 end
             end
@@ -190,8 +188,7 @@ local function destroySeparate(key)
     local own = State.windows[key]
     State.windows[key] = nil
     if own.cutsceneHidden then own.window:Show() end -- Turned back on first, so it isn't saved as off.
-    WindowStyle.detach(own.window)
-    own.window:Destroy()
+    WindowStyle.destroy(own.window)
 end
 
 -- Destroys the separate panels that are turned off or need to change layer, before the reader's tabs are built.
@@ -331,7 +328,6 @@ local REACTIONS = {
     hideContinueArrow = IN_PROGRESS,
     gameBackground = { render = DIALOGUE_VIEWS, refresh = true },
     npcNameColours = { restyle = DIALOGUE_VIEWS, refresh = true },
-    newestOnTop = { restyle = DIALOGUE_VIEWS, stick = true },
     showMessages = SHOWN, showNarration = SHOWN, showChatbox = SHOWN,
     readDialogueBoxes = MODE, dialogueMode = MODE, fullScreenDialogue = MODE,
     chatHeadPanels = { refresh = true },
@@ -345,7 +341,6 @@ function Reader.settingsChanged(key)
     applyOpacity()
     local reaction = key ~= nil and REACTIONS[key] or nil
     if reaction == nil then return end
-    if reaction.stick then DialogueTab.showNewest() end
     if reaction.restyle then State.restyle(table.unpack(reaction.restyle)) end
     for _, view in ipairs(reaction.render or {}) do State.renderSoon(view) end
     if reaction.target then Reader.targetChanged() end
@@ -465,9 +460,11 @@ function Reader.chatAccessChanged()
     SettingsPage.refresh()
 end
 
--- Redraws the dialogue when the game's continue button appears or goes, so the "click to continue" line follows.
+-- Follows the game's continue button appearing or going: the Dialogue tab shows or hides its continue arrow (drawn
+-- again only if its options changed with it), and the current dialogue's window is drawn again.
 OptionButtons.onContinueChanged = function()
-    State.pending.dialogue, State.pending.active = true, true
+    DialogueTab.continueChanged()
+    State.pending.active = true
 end
 
 -- Redraws the dialogue when a conversation starts or ends, and brings up the Dialogue tab if it's picked there.
@@ -498,6 +495,9 @@ function Reader.headsChanged(heads)
     State.nativeHeads = heads
     if Settings.nativePlus() then ActiveWindow.headsChanged() end
 end
+
+-- Shows the Books tab's scan button as off once the scan has ended by itself.
+Reader.scanEnded = BooksTab.scanEnded
 
 -- Shows the book whose page was just saved.
 function Reader.bookChanged(key)
@@ -570,25 +570,30 @@ function Reader.tick(dt, inGame)
     local pending = State.pending
     if (pending.dialogue or pending.books or pending.active) and State.sinceRender >= RENDER_INTERVAL then
         State.sinceRender = 0
-        -- A hidden page is drawn later, once it's shown.
+        -- A hidden page is drawn later, once it's shown. Returns whether the page was drawn.
         local function drawTab(key, flow, render)
             pending[key] = false
-            if flow == nil then return end
-            if State.tabOnScreen(key) then
-                render()
-                State.drawWhenShown[key] = nil
-            else
+            if flow == nil then return false end
+            if not State.tabOnScreen(key) then
                 State.drawWhenShown[key] = true
+                return false
             end
+            render()
+            State.drawWhenShown[key] = nil
+            return true
         end
+        local drewPanel = false -- Whether a separate panel's page was drawn, covering its search.
         for _, tab in ipairs(TABS) do
-            if pending[tab.key] then drawTab(tab.key, State.flows[tab.key], tab.module.render) end
+            if pending[tab.key] and drawTab(tab.key, State.flows[tab.key], tab.module.render)
+                and State.windows["separate:" .. tab.key] ~= nil then
+                drewPanel = true
+            end
         end
         if pending.active then
             pending.active = false
             if State.active.flow ~= nil and State.active.shown then ActiveWindow.renderActive() end
         end
-        SearchBar.raisePanels()
+        if drewPanel then SearchBar.raisePanels() end
     end
 end
 

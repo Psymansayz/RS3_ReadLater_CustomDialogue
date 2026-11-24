@@ -10,13 +10,8 @@ Cutscene.playing = false
 Cutscene.onChanged = nil -- called when a cutscene starts or ends
 
 -- Most cutscenes set flags in one player variable, which is read again whenever it changes. Cutscenes told in still
--- pictures don't, so they count while their interface is open; both ids are looked up only when first needed.
-local CUTSCENE_VAR, IMAGE_SEQUENCE, resolved = nil, nil, false
-local function resolve()
-    if resolved then return end
-    resolved = true
-    CUTSCENE_VAR, IMAGE_SEQUENCE = GameIDs.variable("CUTSCENE_VAR"), GameIDs.interface("IMAGE_SEQUENCE")
-end
+-- pictures don't, so they count while their interface is open.
+local CUTSCENE_VAR, IMAGE_SEQUENCE = GameIDs.variable("CUTSCENE_VAR"), GameIDs.interface("IMAGE_SEQUENCE")
 
 local varSet, interfaceOpen = false, false
 
@@ -42,13 +37,11 @@ end
 
 -- Reads the flags again when the game reports that their variable changed.
 function Cutscene.onVarTransmit(variableID)
-    resolve()
     if variableID == CUTSCENE_VAR then Cutscene.read() end
 end
 
 -- Checks once per server tick whether a cutscene told in pictures is open.
 function Cutscene.poll()
-    resolve()
     local open = IMAGE_SEQUENCE ~= nil and InterfaceText.isLoaded(IMAGE_SEQUENCE)
     if open == interfaceOpen then return end
     interfaceOpen = open

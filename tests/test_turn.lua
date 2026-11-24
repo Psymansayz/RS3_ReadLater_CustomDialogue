@@ -1,5 +1,6 @@
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
-id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top" }, Font = {} } config = { Font = {} }
+id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top" }, Font = {}, Interface = {}, VarPlayer = {} }
+config = { Font = {} }
 local models = {}
 ui = { Interfaces = { GetComponent = function(_, c) return { name = c, width = 1920, height = 1080 } end } }
 ui.Model = { new = function()
@@ -23,6 +24,7 @@ ui.ModelCameraInfo = { new = function()
   function c:SetFOV(f) self.fov = f end
   function c:SetLookAt(v) self.look = v end
   function c:SetPosition(v) self.pos = v end
+  function c:SetClipPlanes() end
   return c end }
 ui.ModelGroup = { new = function(parent)
   local g = { parent = parent }
@@ -36,7 +38,7 @@ ui.ModelGroup = { new = function(parent)
 local oldNew = ui.Model.new
 ui.Model.new = function(parent) local m = oldNew(parent) m.parent = parent return m end
 local Settings = require("src/data/settings")
-Settings.load()
+Settings.load("x")
 Settings.values.dialogueMode = "reader" -- (the chat head panels are off with Native +, the default)
 Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false -- (shown while someone talks)
 Settings.values.chatHeadsFollow = false -- (turned by the game's angle, until a test says otherwise)

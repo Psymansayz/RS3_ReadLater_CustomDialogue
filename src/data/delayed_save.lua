@@ -1,5 +1,5 @@
 -- Saves a moment after the last change instead of on every change, so dragging a slider or a window doesn't write
--- to disk every frame. The history and the settings both use it: mark() says something changed and flush() saves
+-- to disk every frame. The settings use it: mark() says something changed and flush() saves
 -- straight away if anything is waiting.
 
 local Later = require("src/later")

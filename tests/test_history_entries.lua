@@ -1,3 +1,5 @@
+id = { Font = {} }
+config = { Font = { FromID = function() return nil end } }
 -- History saved as one entry per conversation and book plus an index: only what changed is written.
 local store, writes, deletes = {}, {}, {}
 local function copy(v)
@@ -15,6 +17,7 @@ local function count() local n = 0 for _ in pairs(store) do n = n + 1 end return
 -- Two conversations and a book, saved: an entry each, and the index listing them.
 local H = require("src/data/history")
 H.load("Zez")
+local function flush() H.save(function() return false end) end -- (as at shutdown: everything written)
 -- The plugin started again (the lobby or a world hop, the only way the character changes): the history module
 -- loaded afresh, for a character.
 local function restart(name)
@@ -27,7 +30,7 @@ H.addLine({ role = "npc", speaker = "Hans", text = "Hi." }, true)
 H.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
 H.setBookPage("Diary", 1, { { text = "Day one." } })
 H.setChatIcon()
-H.flush()
+flush()
 restart("Zez")
 assert(#H.conversations == 2 and #H.books == 1 and H.chatIcon, "saved and loaded")
 assert(store["history:Zez:c:1"].title == "Hans" and store["history:Zez:c:2"].title == "Bob", "a conversation per entry")
@@ -35,68 +38,68 @@ assert(store["history:Zez:b:3"].title == "Diary", "a book per entry")
 assert(store["history:Zez"].conversations[2] == 2 and store["history:Zez"].books[1] == 3 and store["history:Zez"].chatIcon, "index lists them")
 -- "Restore default settings" forgets the chat icon: saved as forgotten, the history kept.
 H.clearChatIcon()
-H.flush()
+flush()
 restart("Zez")
 assert(not H.chatIcon and #H.conversations == 2, "chat icon forgotten, history kept")
 H.setChatIcon()
-H.flush()
+flush()
 
 -- A new line in a conversation: only that conversation is written.
 reset()
 H.appendTo(H.conversations[1], { role = "npc", speaker = "Hans", text = "Bye." })
-H.flush()
+flush()
 assert(#writes == 1 and writes[1] == "history:Zez:c:1", "only its own entry: " .. table.concat(writes, ","))
 assert(#store["history:Zez:c:1"].lines == 2, "with the new line")
 
 -- A new conversation: it and the index.
 reset()
 local new = H.addLine({ role = "npc", speaker = "Cook", text = "Help!" }, true)
-H.flush()
+flush()
 table.sort(writes)
 assert(#writes == 2 and writes[1] == "history:Zez" and writes[2] == "history:Zez:c:4", "new one + index: " .. table.concat(writes, ","))
 
 -- A choice picked: its conversation again.
 reset()
 H.addLine({ role = "choice", speaker = "", text = "?", options = { "a", "b" } }, false)
-H.flush()
+flush()
 reset()
 local choice = new.lines[2]
 choice.chosen = 1
 H.touch(choice)
-H.flush()
+flush()
 assert(#writes == 1 and writes[1] == "history:Zez:c:4", "touched: its conversation")
 
 -- Deleting one: its entry goes, and the index.
 reset()
 H.removeConversation(H.conversations[2])
-H.flush()
+flush()
 assert(#deletes == 1 and deletes[1] == "history:Zez:c:2" and #writes == 1 and writes[1] == "history:Zez", "deleted")
 assert(store["history:Zez:c:2"] == nil, "gone from the store")
 
 -- Reading a book's page again at the top: only the book.
 reset()
 H.setBookPage("Diary", 2, { { text = "Day two." } })
-H.flush()
+flush()
 assert(#writes == 1 and writes[1] == "history:Zez:b:3", "the book alone (already first): " .. table.concat(writes, ","))
 
 -- Nothing changed: nothing written.
 reset()
-H.flush()
+flush()
 assert(#writes == 0, "nothing to save")
 
 -- An older book's page read again unchanged: moved to the top, only the index written.
 H.setBookPage("Letter", 1, { { text = "Dear all." } })
-H.flush()
+flush()
 reset()
 H.setBookPage("Diary", 2, { { text = "Day two." } })
-H.flush()
+flush()
 assert(H.books[1].title == "Diary", "moved to the top")
 assert(#writes == 1 and writes[1] == "history:Zez", "only the index: " .. table.concat(writes, ","))
 
 -- A changed line no longer in the history: nothing written.
 reset()
 H.touch({ role = "choice", options = { "a" }, chosen = 1 })
-H.flush()
+flush()
 assert(#writes == 0, "a line not stored: nothing to save")
 
 -- Reload: the same history, in order.
@@ -106,14 +109,14 @@ assert(H.conversations[2].lines[2].chosen == 1 and #H.books[1].pages == 2, "with
 
 -- Past 200 conversations, the oldest go, and their entries with them.
 for i = 1, 205 do H.addLine({ role = "npc", speaker = "N" .. i, text = "x" }, true) end
-H.flush()
+flush()
 assert(#H.conversations == 200 and H.conversations[200].title == "N205", "200 kept")
 local entries = 0
 for k in pairs(store) do if k:find("^history:Zez:c:") then entries = entries + 1 end end
 assert(entries == 200, "200 conversation entries stored: " .. entries)
 -- Books: 200.
 for i = 1, 210 do H.setBookPage("Book" .. i, 1, { { text = "p" } }) end
-H.flush()
+flush()
 assert(#H.books == 200 and H.books[1].title == "Book210", "200 books kept")
 local books = 0
 for k in pairs(store) do if k:find("^history:Zez:b:") then books = books + 1 end end
@@ -122,11 +125,11 @@ assert(books == 200, "200 book entries stored: " .. books)
 -- Clearing deletes every entry; another character's are untouched.
 restart("Other")
 H.addLine({ role = "npc", speaker = "Z", text = "z" }, true)
-H.flush()
+flush()
 restart("Zez")
 H.clearDialogue(function() return false end)
 H.clearBooks()
-H.flush()
+flush()
 for k in pairs(store) do assert(not k:find("^history:Zez:"), "left behind: " .. k) end
 assert(store["history:Other:c:1"] ~= nil, "the other character's kept")
 
@@ -137,7 +140,7 @@ local going = H.addLine({ role = "npc", speaker = "B", text = "Going." }, true)
 H.clearDialogue(function(conversation) return conversation == going end)
 assert(#H.conversations == 1 and H.conversations[1] == going and H.currentConversation() == going, "the going one kept")
 assert(H.addLine({ role = "npc", speaker = "B", text = "Still." }, false) == going and #going.lines == 2, "still receiving")
-H.flush()
+flush()
 local stored = 0
 for k in pairs(store) do if k:find("^history:Keep:c:") then stored = stored + 1 end end
 assert(stored == 1 and old.lines[1].text == "Old.", "only the going one still stored: " .. stored)
@@ -145,15 +148,72 @@ assert(stored == 1 and old.lines[1].text == "Old.", "only the going one still st
 -- The newest book, read again unchanged once its source is known: the source it takes is saved.
 restart("Src")
 H.setBookPage("Map", 1, { { text = "North." } })
-H.flush()
+flush()
 reset()
 local changed, key = H.setBookPage("Map", 1, { { text = "North." } }, nil, "obj:42")
 assert(changed and key == "Mapobj:42", "the source taken counts as a change")
-H.flush()
+flush()
 assert(#writes > 0, "written")
 restart("Src")
 assert(#H.books == 1 and H.books[1].source == "obj:42", "the source kept after loading")
 assert(not H.setBookPage("Map", 1, { { text = "North." } }, nil, "obj:42"), "then unchanged")
+
+-- A conversation is written only once it has ended; a book once per read of its window (both pages of a spread in one
+-- save).
+restart("Ends")
+local talk = H.addLine({ role = "npc", speaker = "Hans", text = "Hi." }, true)
+reset()
+local talking = true
+local function going(conversation) return talking and conversation == talk end
+H.save(going)
+assert(#writes == 0, "nothing written while it goes on: " .. table.concat(writes, ","))
+H.addLine({ role = "npc", speaker = "Hans", text = "More." }, false)
+H.setBookPage("Ledger", 1, { { text = "Sums." } })
+H.setBookPage("Ledger", 2, { { text = "More sums." } })
+assert(#writes == 0, "the pages only marked: " .. table.concat(writes, ","))
+H.saveBooks()
+assert(#writes == 2 and store["history:Ends:c:1"] == nil, "the book written once, with its index: "
+    .. table.concat(writes, ","))
+assert(#store["history:Ends:b:2"].pages == 2, "both pages in it")
+talking = false
+H.save(going)
+assert(#store["history:Ends:c:1"].lines == 2, "written whole once ended")
+-- None kept: a conversation pruned as it ends is never written, and costs nothing to delete.
+restart("None")
+local brief = H.addLine({ role = "npc", speaker = "Ann", text = "Bye." }, true)
+reset()
+H.prune(0, function() return false end)
+H.save(going)
+assert(#writes == 0 and #deletes == 0, "nothing written or deleted: " .. table.concat(writes, ",") .. "/"
+    .. table.concat(deletes, ","))
+assert(#H.conversations == 0 and brief.lines[1].text == "Bye.", "pruned")
+
+-- This session's dialogue only: saved conversations neither loaded nor written, books as usual; turned off, the saved
+-- ones come back with this session's after them; turned on again, only this session's shown.
+restart("Sess")
+H.addLine({ role = "npc", speaker = "Old", text = "Saved." }, true)
+H.addLine({ role = "npc", speaker = "Older", text = "Saved too." }, true)
+flush()
+local values = require("src/data/settings").values
+values.sessionOnlyDialogue = true
+restart("Sess")
+assert(H.sessionOnly and #H.conversations == 0, "saved dialogue not loaded")
+reset()
+local mine = H.addLine({ role = "npc", speaker = "New", text = "This session." }, true)
+H.setBookPage("Almanac", 1, { { text = "Tides." } })
+flush()
+table.sort(writes)
+assert(#writes == 2 and writes[1] == "history:Sess" and writes[2]:find(":b:"), "only the book and the index: "
+    .. table.concat(writes, ","))
+assert(#store["history:Sess"].conversations == 2, "the index still lists the saved conversations")
+H.setSessionOnly(false)
+assert(#H.conversations == 3 and H.conversations[1].title == "Old" and H.conversations[3] == mine, "merged")
+assert(mine.id > H.conversations[2].id, "a new id after the saved ones")
+flush()
+assert(#store["history:Sess"].conversations == 3 and store["history:Sess:c:" .. mine.id] ~= nil, "now saved")
+H.setSessionOnly(true)
+assert(#H.conversations == 1 and H.conversations[1] == mine, "only this session's shown")
+values.sessionOnlyDialogue = nil
 
 package.loaded["src/data/settings"] = nil
 store["settings:x"] = nil

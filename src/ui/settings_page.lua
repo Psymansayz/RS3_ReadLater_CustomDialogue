@@ -431,9 +431,10 @@ local function buildCaptured(owner)
     }, { info = "Which kinds of saved conversation the Dialogue tab shows. Hidden ones are still saved, and "
         .. "searching finds them." })
     owner:AddTitle("History")
-    settingCheckbox(owner, "Newest at the top", "newestOnTop", {
-        info = "Reverses the order of the saved dialogue transcripts: the newest conversations (and lines) at the "
-            .. "top instead of the bottom.",
+    settingCheckbox(owner, "This session's dialogue only", "sessionOnlyDialogue", {
+        info = "Shows only the conversations since the plugin started (logging in, a world hop or the lobby starts "
+            .. "it again), and saves none of them. Dialogue saved before is kept and comes back when this is turned "
+            .. "off, along with this session's. Books are saved either way.",
     })
     -- How many finished conversations to keep, applied only once the player finishes typing so that a half-typed
     -- number never deletes conversations.

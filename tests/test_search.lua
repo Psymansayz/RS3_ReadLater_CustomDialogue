@@ -30,6 +30,17 @@ local dialoguePage, booksPage = pages[1], pages[2]
 -- A magnifying glass for the Dialogue and Books tabs, in the tab row (not Settings), the box closed.
 assert(#fields == 2 and #buttons == 2, "two searches: " .. #fields)
 assert(buttons[1].name == "SEARCH", "a magnifying glass")
+-- The Books search has the scan toggle at its right: the inactive magic book while off, the magic book while on.
+local scanToggle
+for _, c in ipairs(buttons[2].root.parent.children) do
+  if F.spriteNames[c.spriteID] and F.spriteNames[c.spriteID]:find("^ABILITY_ICON_MAGIC_BOOK") then scanToggle = c end
+end
+assert(scanToggle and F.spriteNames[scanToggle.spriteID] == "ABILITY_ICON_MAGIC_BOOK_24PX_INACTIVE",
+  "the scan toggle beside the books glass, off")
+scanToggle.hooks[ui.Hook.ONCLICK]()
+assert(F.spriteNames[scanToggle.spriteID] == "ABILITY_ICON_MAGIC_BOOK_24PX", "clicked: on")
+require("src/ui/books_tab").scanEnded()
+assert(F.spriteNames[scanToggle.spriteID] == "ABILITY_ICON_MAGIC_BOOK_24PX_INACTIVE", "ended by itself: off")
 local dialogueBar = fields[1].root.parent
 assert(dialogueBar.parent == tabsRoot and buttons[2].root.parent.parent == tabsRoot, "in the tab row")
 assert(dialogueBar.x < 0 and dialogueBar.y == 0, "at its right: " .. dialogueBar.x)

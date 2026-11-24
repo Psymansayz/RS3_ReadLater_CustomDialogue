@@ -2,6 +2,7 @@
 -- are laid out below it, with notes for any pages or parts not read yet.
 
 local Dev = require("src/dev")
+local Documents = require("src/game/documents")
 local History = require("src/data/history")
 local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
@@ -16,19 +17,6 @@ local PAD = State.PAD
 local SPRITES = State.SPRITES
 
 local BooksTab = {}
-
--- The dropdown shows stale titles when ids are reused, so each book keeps a permanent dropdown id of its own.
-local bookIDs, bookKeys, nextBookID = {}, {}, 1
-
-local function bookEntryID(key)
-    local entryID = bookIDs[key]
-    if entryID == nil then
-        entryID = nextBookID
-        nextBookID = nextBookID + 1
-        bookIDs[key], bookKeys[entryID] = entryID, key
-    end
-    return entryID
-end
 
 -- Finds the pages whose next page the player could read but hasn't saved yet, which makes the book incomplete.
 local function incompletePages(book)
@@ -73,14 +61,26 @@ local function titleCounts()
     return counts
 end
 
+-- Each book's dropdown label and its sorting order, kept until the book changes or its title stops or starts being
+-- shared, so a render doesn't work out every label again.
+local labels = setmetatable({}, { __mode = "k" })
+
 -- How a book is named in the dropdown, telling apart shared titles and marking incomplete books.
+-- Returns the label and its lower-case version for sorting.
 local function bookLabel(book, counts)
+    local shared, revision = counts[book.title] > 1, History.revision(book)
+    local cached = labels[book]
+    if cached ~= nil and cached.revision == revision and cached.shared == shared then
+        return cached.label, cached.order
+    end
     local label = book.title
-    if counts[book.title] > 1 then
+    if shared then
         local words = firstWords(book)
         if words ~= "" then label = label .. " (" .. words .. ")" end
     end
-    return label .. (next(incompletePages(book)) ~= nil and " (incomplete)" or "")
+    label = label .. (next(incompletePages(book)) ~= nil and " (incomplete)" or "")
+    labels[book] = { revision = revision, shared = shared, label = label, order = label:lower() }
+    return label, labels[book].order
 end
 
 -- The dropdown's first entry, which shows a blank page instead of a book.
@@ -212,18 +212,19 @@ local function renderBooks()
     local counts = titleCounts()
     local sorted = {}
     for index, listedBook in ipairs(listed) do
-        local label = bookLabel(listedBook, counts)
-        sorted[index] = { label = label, order = label:lower(), key = keys[index] }
+        local label, order = bookLabel(listedBook, counts)
+        sorted[index] = { label = label, order = order, key = keys[index] }
     end
     table.sort(sorted, function(a, b)
         if a.order ~= b.order then return a.order < b.order end
         return a.key < b.key
     end)
-    local blankID = bookEntryID(BooksTab.BLANK_BOOK)
-    local entries, selectedID = { { label = BooksTab.BLANK_LABEL, id = blankID } }, blank and blankID or nil
+    -- Each entry's id is its place in the list, since the dropdown is made again whenever the list changes.
+    local entries = { { label = BooksTab.BLANK_LABEL, id = 1, key = BooksTab.BLANK_BOOK } }
+    local selectedID = blank and 1 or nil
     for _, item in ipairs(sorted) do
-        local entryID = bookEntryID(item.key)
-        entries[#entries + 1] = { label = item.label, id = entryID }
+        local entryID = #entries + 1
+        entries[entryID] = { label = item.label, id = entryID, key = item.key }
         if item.key == shownKey then selectedID = entryID end
     end
 
@@ -232,13 +233,9 @@ local function renderBooks()
     local combo = BooksTab.combo
     local keptY = nil
     local parts = {}
-    for _, entry in ipairs(entries) do parts[#parts + 1] = entry.id .. "=" .. entry.label end
+    for _, entry in ipairs(entries) do parts[#parts + 1] = entry.key .. "=" .. entry.label end
     local signature = table.concat(parts, "\n")
     if signature ~= combo.readLaterEntries or combo:GetSelectedID() ~= selectedID then
-        if Dev.log then -- TEMPORARY (BOOKCOMBO): logs how often the dropdown is remade and why.
-            Dev.log(("BOOKCOMBO|made again|entries changed=%s|selected %s, wanted %s"):format(
-                tostring(signature ~= combo.readLaterEntries), tostring(combo:GetSelectedID()), tostring(selectedID)))
-        end
         keptY = BooksTab.page._scroll.scrollY
         combo = ViewLayout.replace(BooksTab.page, combo, function() return BooksTab.makeCombo(entries, selectedID) end)
         combo.readLaterEntries = signature
@@ -253,17 +250,32 @@ local function renderBooks()
     end
     flow:Clear()
     layOut(flow, book, blank, shownKey, query)
+    if keptY ~= nil then flow.follow = flow.follow or { position = keptY } end
     flow:Finish()
-    if keptY ~= nil and flow.follow == nil then flow.page:SetScrollPosition(keptY) end
+    flow:FollowNow()
 end
 
 BooksTab.render = renderBooks
 
 local PRETTYUI_PADDING = 14 -- PrettyUI's default padding at the sides of a page.
 
+-- The scan button beside the search, which looks for the rarer document windows until the player clicks away from
+-- the document or it closes. It is left out if the game doesn't know its sprites.
+BooksTab.searchToggle = SPRITES.scanOn and SPRITES.scanOff and {
+    on = SPRITES.scanOn, off = SPRITES.scanOff,
+    tooltip = "Scan for an open book. Use this for books, scrolls and notes that aren't saved by themselves.",
+    isOn = Documents.scanning,
+    onClick = Documents.setScanning,
+} or nil
+
+-- Shows the scan button as off once the scan has ended by itself.
+function BooksTab.scanEnded()
+    SearchBar.setToggle("books", false)
+end
+
 -- Builds the Books tab on a page with the dropdown on top, leaving room beside it for a separate panel's search.
 function BooksTab.build(page, search)
-    local comboWidth = search and -(PRETTYUI_PADDING + SearchBar.BUTTON + SearchBar.GAP * 2) or nil
+    local comboWidth = search and -(PRETTYUI_PADDING + SearchBar.BUTTON * 2 + SearchBar.GAP * 3) or nil
     -- Creates the dropdown with the given entries and selection.
     function BooksTab.makeCombo(entries, selectedID)
         return page:AddComboBox({
@@ -271,7 +283,7 @@ function BooksTab.build(page, search)
             entries = entries, selectedID = selectedID,
             onChange = function(_, entryID, _, eventType)
                 if not State.isSelected(eventType) then return end
-                local bookKey = bookKeys[entryID]
+                local bookKey = entries[entryID] and entries[entryID].key
                 if bookKey ~= nil and bookKey ~= State.selectedBook then
                     State.selectedBook = bookKey
                     State.pending.books = true
@@ -283,7 +295,7 @@ function BooksTab.build(page, search)
     BooksTab.page, BooksTab.combo = page, combo
     State.flows.books = Flow.new(page, combo.root.y + combo.root.height + 12, true)
     if search ~= nil then
-        search.bar:SetPos(-(SearchBar.WIDTH + SearchBar.GAP),
+        search.bar:SetPos(-(search.width + SearchBar.GAP),
             combo.root.y + math.floor((combo.root.height - SearchBar.BUTTON) / 2), 1.0)
     end
 end

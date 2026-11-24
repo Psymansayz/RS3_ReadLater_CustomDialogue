@@ -23,6 +23,7 @@ local Capture = {}
 Capture.onLine = nil      -- a new line was read, perhaps starting a new conversation
 Capture.onLineChanged = nil -- a line already reported was updated
 Capture.onConversationChanged = nil -- whether a conversation is in progress changed
+Capture.onConversationEnded = nil -- new dialogue can no longer join the conversation
 -- Called when the chat heads on screen, or whether any dialogue box shows, change.
 Capture.onHeadsChanged = nil
 
@@ -250,11 +251,16 @@ function Capture.inConversation()
     return inConversation(Cutscene.playing)
 end
 
--- Makes a change to the conversation's state and reports it if that started or ended a conversation.
+-- Makes a change to the conversation's state and reports it if that started or ended a conversation, or closed it to
+-- new dialogue.
 local function changingConversation(change, was)
     if was == nil then was = Capture.inConversation() end
+    local wasGoing = Capture.conversationGoing()
     change()
     if Capture.inConversation() ~= was and Capture.onConversationChanged then Capture.onConversationChanged() end
+    if wasGoing and not Capture.conversationGoing() and Capture.onConversationEnded then
+        Capture.onConversationEnded()
+    end
 end
 
 local playerName = GamePlayer.name
@@ -290,7 +296,8 @@ end
 
 -- Takes a newly read line into the conversation and reports it.
 local function emit(interface, signature, line, place)
-    taken[interface] = { signature = signature, line = line }
+    -- The speaker and text are kept beside the line so the next reads can be compared with them field by field.
+    taken[interface] = { signature = signature, line = line, speaker = line.speaker, text = line.text }
     place = place or placement()
     if Dev.log and conversationOpen and place == "new" then Dev.log("new panel: " .. line.text) end
     local startNew = place == "new"
@@ -335,11 +342,7 @@ function Capture.onMiniMenuEntrySelected(entry)
         if pluginLayerIDs[clicked] then return end
         onDialogue = DIALOGUE_INTERFACES[clicked] == true
     end
-    if onDialogue then
-        inputSinceLine = "continue"
-    else
-        inputSinceLine = "interaction"
-    end
+    changingConversation(function() inputSinceLine = onDialogue and "continue" or "interaction" end)
     if Dev.log and conversationOpen then
         local text = TextClean.plain(entry.fullText)
         local where = ""
@@ -387,12 +390,35 @@ local function isContent(text)
     return not PLACEHOLDERS[text] and not NARRATION_SKIP[text] and not text:match("^%d+%.?$")
 end
 
+-- TEMPORARY (LABELNAMES): what are the game's names for the text parts of the boxes read by scanning every part, so
+-- that they can be read by name instead?
+local labelNamesLogged = {}
+local function constantName(constants, value)
+    local ok, name = pcall(function() return constants.FromID(value) end)
+    if not ok or name == nil or name == "" then return nil end
+    return tostring(name)
+end
+local function logLabelNames(interface, allLabels, labels)
+    if labelNamesLogged[interface] or #labels == 0 then return end
+    labelNamesLogged[interface] = true
+    local interfaceName = constantName(id.Interface, interface) or tostring(interface)
+    for _, label in ipairs(allLabels) do
+        local name = constantName(id.Component, (interface << 16) | label.staticID)
+            or (interfaceName .. " static " .. label.staticID)
+        print(("[read_later] LABELNAMES|%s|%s|static %d|%s|%s"):format(interfaceName,
+            label.dynamic and ("dynamic child of " .. name) or name, label.staticID,
+            isContent(label.text) and "read" or "skipped", label.text:sub(1, 40)))
+    end
+end
+
 -- The visible labels worth reading.
 local function contentLabels(interface, skip)
     local labels = {}
-    for _, label in ipairs(visibleLabels(interface, skip)) do
+    local allLabels = visibleLabels(interface, skip)
+    for _, label in ipairs(allLabels) do
         if isContent(label.text) then labels[#labels + 1] = label end
     end
+    logLabelNames(interface, allLabels, labels)
     return labels
 end
 
@@ -432,7 +458,7 @@ local function readGenericSpeech(spec)
     return speaker, joinedText(labels), labels
 end
 
--- The dialogue box's chat heads, noted on every read for the chat head panels to copy.
+-- The dialogue box's chat heads for the chat head panels to copy, made again whenever they change.
 Capture.heads = {}
 Capture.dialogueShowing = false -- whether any dialogue box was shown at the last read
 
@@ -443,20 +469,20 @@ local function nameSpeakers(line, speaker, role, headNames)
     if headNames == nil or #headNames < 2 then return end
     line.speakers = {}
     for index, name in ipairs(headNames) do
-        line.speakers[index] = { name = name, player = name == playerName() }
+        line.speakers[index] = { name = name, player = name == playerName }
     end
 end
 
 -- Reads a speech box, returning true while it shows or is about to show dialogue.
 local function pollSpeech(spec)
     local speaker, text, raw, labels
-    local heads = DialogueHeads.read(spec)
+    DialogueHeads.read(spec)
     if spec.textID ~= nil then
         text, raw = labelText(spec.interfaceID, spec.textID)
         if text == nil then
             -- The box is blank between lines, so a repeat of the last line counts as new speech.
             taken[spec.interfaceID] = nil
-            DialogueHeads.sortForPanels(heads, Capture.heads)
+            DialogueHeads.addToPanels()
             return true
         end
         speaker = spec.speakerID ~= nil and labelText(spec.interfaceID, spec.speakerID) or ""
@@ -468,23 +494,23 @@ local function pollSpeech(spec)
     local headNames = nil
     if speaker == "" and spec.namedByHeads then
         -- Someone is speaking even before their heads show, so it is never narration.
-        local fromHeads, headRole, names = DialogueHeads.speaker(heads)
+        local fromHeads, headRole, names = DialogueHeads.speaker()
         if fromHeads then speaker, role, headNames = fromHeads, headRole, names else role = "npc" end
     end
-    DialogueHeads.sortForPanels(heads, Capture.heads)
-    local signature = speaker .. "\n" .. text
+    DialogueHeads.addToPanels()
     local earlier = taken[spec.interfaceID]
-    if earlier ~= nil and earlier.signature == signature then return true end
+    if earlier ~= nil and earlier.speaker == speaker and earlier.text == text then return true end
+    local signature = speaker .. "\n" .. text
     -- Heads can show after the text, so the line already taken is named now rather than taken again.
-    if spec.namedByHeads and earlier ~= nil and earlier.line.text == text then
+    if spec.namedByHeads and earlier ~= nil and earlier.text == text then
         if speaker ~= "" then
             nameSpeakers(earlier.line, speaker, role, headNames)
-            earlier.signature = signature
+            earlier.signature, earlier.speaker = signature, speaker
             if Capture.onLineChanged then Capture.onLineChanged(earlier.line) end
         end
         return true
     end
-    if speaker ~= "" and speaker == playerName() then
+    if speaker ~= "" and speaker == playerName then
         role = "player"
     elseif role == nil or (role == "player" and speaker ~= "") then
         -- Cutscenes put NPCs on the player's side of the box too, so anyone else named there is an NPC.
@@ -511,11 +537,11 @@ local function pollNarration(spec)
     if #labels == 0 then return false end
     local text = joinedText(labels)
     local earlier = taken[spec.interfaceID]
-    if earlier ~= nil and earlier.signature == text then return true end
+    if earlier ~= nil and earlier.text == text then return true end
     local markup = joinedMarkup(labels)
     -- The real line after the box's filler text replaces the filler rather than becoming a line of its own.
-    if earlier ~= nil and BOX_FILLER[earlier.signature] then
-        earlier.signature, earlier.line.text, earlier.line.markup = text, text, markup
+    if earlier ~= nil and BOX_FILLER[earlier.text] then
+        earlier.signature, earlier.text, earlier.line.text, earlier.line.markup = text, text, text, markup
         if Capture.onLineChanged then Capture.onLineChanged(earlier.line) end
         return true
     end
@@ -543,7 +569,7 @@ local function showsPressed(handle, staticID)
     return layer ~= nil and InterfaceText.childShown(layer)
 end
 
--- An options box's option labels from top to bottom.
+-- An options box's option labels from top to bottom, with their places, which only a click needs.
 local function optionLabels(spec)
     if spec.optionIDs == nil then return contentLabels(spec.interfaceID, spec.skipIDs) end
     local handle = ui.Interfaces:GetInterface(spec.interfaceID)
@@ -556,34 +582,57 @@ local function optionLabels(spec)
     return labels
 end
 
-local function pollChoice(spec)
-    local title = spec.titleID and labelText(spec.interfaceID, spec.titleID) or nil
-    local labels = optionLabels(spec)
-    if spec.titleID == nil then debugLayout(spec, labels) end
+-- The text of an options box's options from top to bottom, leaving out those that say nothing.
+local function optionTexts(spec)
     local options = {}
-    for _, label in ipairs(labels) do
-        if not UNSAID[label.text] then
-            options[#options + 1] = label.text
+    if spec.optionIDs == nil then
+        local labels = optionLabels(spec)
+        if spec.titleID == nil then debugLayout(spec, labels) end
+        for _, label in ipairs(labels) do
+            if not UNSAID[label.text] then options[#options + 1] = label.text end
         end
+        return options
     end
+    local handle = ui.Interfaces:GetInterface(spec.interfaceID)
+    for _, staticID in ipairs(handle and spec.optionIDs or {}) do
+        local component = handle:GetComponent(staticID)
+        local text = component and InterfaceText.visibleText(component)
+        if text and isContent(text) and not UNSAID[text] then options[#options + 1] = text end
+    end
+    return options
+end
+
+local function sameTexts(some, others)
+    if #some ~= #others then return false end
+    for index = 1, #some do
+        if some[index] ~= others[index] then return false end
+    end
+    return true
+end
+
+local function pollChoice(spec)
+    local earlier = taken[spec.interfaceID]
+    -- An options box's text changes only when the game rebuilds the box, which it does just after a server tick, so
+    -- options already taken are read again only then. A box that goes or gives way to another is let go of by
+    -- pollDialogue, so its next showing is read afresh.
+    if earlier ~= nil and not BoxState.nearTick() then return true end
+    local title = spec.titleID and labelText(spec.interfaceID, spec.titleID) or nil
+    local options = optionTexts(spec)
     -- The reader moves this box's buttons as it scrolls, so labels that move or hide are still the same box.
     local live = openChoice ~= nil and openChoice.interfaceID == spec.interfaceID
         and OptionButtons.isLive(openChoice.line)
     if #options == 0 then return live end
     local prompt = (title ~= nil and not UNSAID[title]) and title or ""
-    local signature = prompt .. "\n" .. table.concat(options, "\n")
-    local earlier = taken[spec.interfaceID]
-    if earlier ~= nil and earlier.signature == signature then return true end
+    if earlier ~= nil and earlier.text == prompt and sameTexts(options, earlier.line.options) then return true end
     -- Fewer options than before are the same box only if the game hasn't rebuilt it.
     if live and prompt == openChoice.line.text and isSubset(options, openChoice.line.options)
         and not OptionButtons.rebuilt(openChoice.line) then
         return true
     end
     -- The options are the player's to say, so the line carries their name even if none is picked.
-    local line = { role = "choice", speaker = playerName(), text = prompt, options = options }
+    local line = { role = "choice", speaker = playerName, text = prompt, options = options }
     if openChoice ~= nil then takeKeyPick(openChoice.line) end
-    if Dev.capture then Dev.capture.choiceNames(spec) end
-    emit(spec.interfaceID, signature, line)
+    emit(spec.interfaceID, prompt .. "\n" .. table.concat(options, "\n"), line)
     openChoice = {
         interfaceID = spec.interfaceID,
         line = line,
@@ -640,7 +689,7 @@ end
 local function pollDialogue(onScreen)
     local anyOpen, shownInterface, shownContinue = false, nil, false
     local subtitles = nil -- the subtitle panel, which counts as the box shown only if no other is
-    Capture.heads = {}
+    DialogueHeads.beginFrame()
     -- Boxes can stay loaded between conversations, so only shown dialogue counts and anything else is forgotten.
     local enabled = Capture.enabled
     local function check(spec, poll)
@@ -649,15 +698,12 @@ local function pollDialogue(onScreen)
             anyOpen = true
             if spec.subtitles then
                 subtitles = spec.interfaceID
-            elseif shownInterface == nil then
+            else
                 shownInterface, shownContinue = spec.interfaceID, not spec.noContinue
                     and waitsToContinue(spec)
             end
         else
             taken[spec.interfaceID] = nil
-            if InterfaceText.partsKnown(spec.interfaceID) and not isLoaded(spec.interfaceID) then
-                InterfaceText.forgetParts(spec.interfaceID)
-            end
             if openChoice ~= nil and openChoice.interfaceID == spec.interfaceID then
                 takeKeyPick(openChoice.line)
                 openChoice = nil
@@ -676,8 +722,9 @@ local function pollDialogue(onScreen)
     local shownLine = shownInterface and taken[shownInterface]
     OptionButtons.showing(shownInterface, shownContinue, shownLine and shownLine.signature)
     if anyOpen then changingConversation(dialogueUp) end
-    if DialogueHeads.changed(Capture.heads, anyOpen) and Capture.onHeadsChanged then
-        Capture.onHeadsChanged(Capture.heads, anyOpen)
+    if DialogueHeads.changed(anyOpen) then
+        Capture.heads = DialogueHeads.panels()
+        if Capture.onHeadsChanged then Capture.onHeadsChanged(Capture.heads, anyOpen) end
     end
 end
 

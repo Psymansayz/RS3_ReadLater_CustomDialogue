@@ -54,7 +54,7 @@ return function(opts)
     -- Sprites by name: each a number of its own (so the panels' icons are drawn).
     local spriteNames, nextSprite = {}, 0
     F.fontSize, F.spriteNames = fontSize, spriteNames
-    id = { Font = {}, Sprite = setmetatable({}, { __index = function(t, k)
+    id = { Font = {}, Interface = {}, VarPlayer = {}, Sprite = setmetatable({}, { __index = function(t, k)
         nextSprite = nextSprite + 1 rawset(t, k, nextSprite) spriteNames[nextSprite] = k return nextSprite end }) }
     local function addFont(name, size) nextFont = nextFont + 1 id.Font[name] = nextFont fontSize[nextFont] = size end
     for line in io.lines(TESTS_DIR .. "/fonts.txt") do
@@ -399,15 +399,14 @@ return function(opts)
     package.loaded["src/game/chatbox"] = { hasAccess = false, conversation = function() end,
         lastConversation = function() end, forgetChatIcon = function() end }
     package.loaded["src/ui/chat_heads"] = { rebuild = function() end } -- (made again with the settings restored)
+    -- (the Books tab's scan, off)
+    package.loaded["src/game/documents"] = package.loaded["src/game/documents"]
+        or { scanning = function() return false end, setScanning = function() end }
     local Settings = require("src/data/settings")
-    if opts.saved then
-        local getStored = PersistentDB.GetStructuredData
-        PersistentDB.GetStructuredData = function() return opts.saved end
-        Settings.load("x")
-        PersistentDB.GetStructuredData = getStored
-    else
-        Settings.load()
-    end
+    local getStored = PersistentDB.GetStructuredData
+    if opts.saved then PersistentDB.GetStructuredData = function() return opts.saved end end
+    Settings.load("x")
+    PersistentDB.GetStructuredData = getStored
     local History = require("src/data/history")
     History.load("x")
     if opts.sampleLines then

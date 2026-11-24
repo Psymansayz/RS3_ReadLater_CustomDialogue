@@ -20,7 +20,7 @@ local printed = {}
 local realPrint = print
 print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
 
-package.loaded["src/game/documents"] = { names = function() return { "BOOK_BIG (960)" } end }
+package.loaded["src/game/documents"] = { windows = { { name = "BOOK_BIG", interfaceID = 960 } } }
 package.loaded["src/ui/chat_heads"] = { rebuild = function() end }
 local Dev = require("src/dev")
 assert(next(Dev) == nil, "no hooks before the install (as in a release build)")
@@ -30,9 +30,9 @@ print = realPrint
 
 -- Every hook set.
 assert(type(Dev.log) == "function", "the log")
-assert(type(Dev.capture.layout) == "function" and type(Dev.capture.choiceNames) == "function"
+assert(type(Dev.capture.layout) == "function"
     and type(Dev.capture.documentParts) == "function", "capture's hooks")
-assert(type(Dev.optionButtons.continueState) == "function" and Dev.optionButtons.showMoved == false,
+assert(type(Dev.optionButtons.buttonIDs) == "function" and Dev.optionButtons.showMoved == false,
     "the option buttons' hooks")
 assert(type(Dev.reader.settings) == "function", "the reader's hooks")
 assert(next(subscribed) == nil, "no events subscribed until the probe watches")

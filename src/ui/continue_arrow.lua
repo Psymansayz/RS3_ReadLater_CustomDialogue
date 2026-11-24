@@ -16,7 +16,6 @@ local LINES, GAP, SPACE, ALPHA = 3, 10, 8, 0.5
 local SMALLEST = 8
 
 local spriteID = nil -- The game's arrow sprite, looked up on first use.
-local logged = nil -- The last sprite and size written to the dev log.
 
 local function largest(lineHeight)
     return math.floor(lineHeight * LINES)
@@ -25,18 +24,27 @@ end
 local function sprite()
     if spriteID == nil then
         spriteID = GameIDs.sprite("BUTTON_ARROW_DIALOGUE_NEXT") or false
-        if not spriteID and Dev.log then -- TEMPORARY (ARROWSPRITE)
-            Dev.log("ARROWSPRITE|BUTTON_ARROW_DIALOGUE_NEXT unknown to the game: no continue arrow")
-        end
     end
     return spriteID
 end
 
+-- Whether a conversation's panel can show the arrow at all, which is when that dialogue is continued in this flow.
+function ContinueArrow.possible(flow, conversation, inBox)
+    return sprite() and Settings.replacing() and not Settings.values.hideContinueArrow
+        and not (inBox and Settings.nativePlus())
+        and flow == select(2, State.liveTarget()) and (inBox or conversation == History.currentConversation())
+end
+
 -- Whether a conversation's panel should show the arrow, which is when the game is waiting to continue that dialogue.
 function ContinueArrow.wanted(flow, conversation, inBox)
-    return sprite() and Settings.replacing() and not Settings.values.hideContinueArrow
-        and not (inBox and Settings.nativePlus()) and OptionButtons.continueShowing()
-        and flow == select(2, State.liveTarget()) and (inBox or conversation == History.currentConversation())
+    return ContinueArrow.possible(flow, conversation, inBox) and OptionButtons.continueShowing()
+end
+
+-- Shows the arrow while the game's continue button is up and hides it otherwise, so a panel that can show it keeps
+-- it ready instead of being drawn again each time the button comes and goes.
+function ContinueArrow.follow(arrow)
+    local hidden = not OptionButtons.continueShowing()
+    if arrow.hidden ~= hidden then arrow.hidden = hidden end
 end
 
 -- Creates the arrow before the panel's text so it is drawn behind it, to be placed once the panel's size is known.
@@ -49,15 +57,10 @@ end
 -- Sizes the arrow to fit its panel and pins it to the panel's right edge so it follows the window as it is resized.
 function ContinueArrow.place(flow, arrow, top, height, edge, lineHeight, centred)
     local size = math.max(SMALLEST, math.min(largest(lineHeight), height - SPACE * 2))
-    local y = Settings.values.newestOnTop and top + SPACE or top + height - SPACE - size
+    local y = top + height - SPACE - size
     if centred then y = math.floor(top + (height - size) / 2) end
     arrow:SetSize(size, size)
     flow:KeepRight(arrow, edge - GAP - size, y)
-    if Dev.log and logged ~= spriteID .. "x" .. size then -- TEMPORARY (ARROWSPRITE): logs the sprite and its size.
-        logged = spriteID .. "x" .. size
-        Dev.log(("ARROWSPRITE|BUTTON_ARROW_DIALOGUE_NEXT=%s|size %dx%d|alpha %s"):format(
-            tostring(spriteID), size, size, tostring(arrow.alpha)))
-    end
 end
 
 return ContinueArrow

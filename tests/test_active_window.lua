@@ -34,13 +34,14 @@ ui = { AlignMode = names, Hook = names, SelectionChangeEvent = names,
     ModelGroup = { new = comp }, Model = { new = comp }, ModelType = { NPC_HEAD = 1, PLAYER_HEAD = 2 },
     ModelCameraTransition = names,
     ModelCameraInfo = { new = function()
-        return { SetFOV = function() end, SetLookAt = function() end, SetPosition = function() end }
+        return { SetFOV = function() end, SetLookAt = function() end, SetPosition = function() end,
+            SetClipPlanes = function() end }
     end } }
 Vector3 = { new = function(x, y, z) return { x = x, y = y, z = z } end }
 Vector4 = Vector4 or { new = function(x, y, z, w) return { x = x, y = y, z = z, w = w } end }
 -- Fonts: an id per name; a font's line is its size + 4 high.
 local fontSize, nextFont = {}, 1000
-id = { Font = {}, Sprite = { BUTTON_ARROW_DIALOGUE_NEXT = 14966 } }
+id = { Font = {}, Interface = {}, VarPlayer = {}, Sprite = { BUTTON_ARROW_DIALOGUE_NEXT = 14966 } }
 local function addFont(name, size) nextFont = nextFont + 1 id.Font[name] = nextFont fontSize[nextFont] = size end
 for size = 10, 50 do addFont("NOTOSANS_" .. size, size) addFont("NOTOSANS_BOLD_" .. size, size) end
 addFont("MUSEO_SANS_15PT_REGULAR", 15) -- (the fallback font, always in the game)
@@ -154,8 +155,9 @@ package.loaded["src/game/capture"] = { inConversation = function() return false 
 package.loaded["src/game/chatbox"] = { hasAccess = false, conversation = function() end,
     lastConversation = function() end, forgetChatIcon = function() end }
 package.loaded["src/ui/chat_heads"] = { rebuild = function() end } -- (made again with the settings restored)
+package.loaded["src/game/documents"] = { scanning = function() return false end } -- (the Books tab's scan, off)
 local Settings = require("src/data/settings")
-Settings.load()
+Settings.load("x")
 Settings.values.gameBackground = false -- (the colour behind the dialogue, as these checks start from)
 Settings.values.size, Settings.values.nameSize = 16, 16 -- (written when both defaulted to 16)
 Settings.values.npcNameColours = false -- (written when this defaulted to off)
@@ -815,33 +817,49 @@ assert(first.top.sprites[1].spriteID == 9059, "the other not")
 OptionButtons.onHover(2, false)
 assert(second.middle.sprites[1].spriteID == 9059, "back off")
 -- Quest Helper's highlight ("Show Quest Helper highlights", on by default): the option it highlights in the game's box
--- marked on ours (in Native +, over its button), in its colour as it pulses; gone when it goes, or with the setting off.
+-- marked on ours (in Native +, over its button), in its colour as it pulses; kept until the options change, hidden
+-- with the setting off. The game's box is searched when the options come, and once more after the next server tick
+-- if nothing was found then (Quest Helper may not have drawn yet).
 local QuestHelperModule = require("src/game/quest_helper")
+local BoxStateModule = require("src/game/box_state")
 local realHighlights = QuestHelperModule.highlights
 local optionButtonsStub = package.loaded["src/game/option_buttons"]
-local quest = { [2] = 0xFFD70080 }
-optionButtonsStub.liveInterface = function() return 1188 end
+local highlight = { rgba = 0xFFD70080 }
+local quest, searches = nil, 0
+optionButtonsStub.liveInterface = function() return 1188, { 6, 11 } end
 optionButtonsStub.optionsOpen = function() return true end
-QuestHelperModule.highlights = function(interfaceID) return interfaceID == 1188 and quest or nil end
+QuestHelperModule.highlights = function(interfaceID)
+    searches = searches + 1
+    if interfaceID ~= 1188 or quest == nil then return nil end
+    return quest, { [2] = highlight }
+end
 tick(0.05)
 live = State.active.flow.liveOptions
+assert(searches == 1 and live.questMarks == nil, "searched as the options come: nothing yet")
+tick(0.5)
+assert(searches == 1, "not searched again before a server tick")
+quest = { [2] = 0xFFD70080 }
+BoxStateModule.serverTick()
+tick(0.05)
+for _ = 1, BoxStateModule.TICK_FRAMES + 1 do BoxStateModule.newFrame() end -- (the tick long gone again)
 local marks = live.questMarks
-assert(marks ~= nil and marks[2] ~= nil and marks[1] == nil and marks[2].hidden == false
-    and marks[2].rgba == 0xFFD70080, "option 2 marked, in Quest Helper's colour")
+assert(searches == 2 and marks ~= nil and marks[2] ~= nil and marks[1] == nil and marks[2].hidden == false
+    and marks[2].rgba == 0xFFD70080, "after the tick: option 2 marked, in Quest Helper's colour")
 local markedRow = live.areas[2]
 assert(marks[2].x == markedRow.x and marks[2].y == markedRow.y and marks[2].width == markedRow.width
     and marks[2].height == markedRow.height, "over its button")
-quest = { [2] = 0xFFD70030 }
+highlight.rgba = 0xFFD70030
 tick(0.05)
 assert(marks[2].rgba == 0xFFD70030, "its colour followed as it pulses")
 quest = nil
-tick(0.05)
-assert(marks[2].hidden == true, "gone when Quest Helper's highlight goes")
-quest = { [2] = 0xFFD70080 }
+tick(0.5)
+assert(searches == 2 and marks[2].hidden == false, "not searched again: kept until the options change")
 Settings.values.showQuestHelper = false
 tick(0.05)
 assert(marks[2].hidden == true, "not with the setting off")
 Settings.values.showQuestHelper = true
+tick(0.05)
+assert(marks[2].hidden == false and searches == 2, "back with the setting on, from what was found")
 QuestHelperModule.highlights = realHighlights
 optionButtonsStub.liveInterface = function() return nil end
 -- An option picked while the game's options box is still open (until the next box comes): the options kept on their

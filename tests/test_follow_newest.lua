@@ -1,8 +1,7 @@
 -- Following the newest end of the Dialogue tab as lines come in: the scroll set in the same frame as the content
 -- grows, so no frame shows the taller content at the old scroll position (the scrollbar jumping up and back).
 local F = require("tests/reader_fixture")()
-local pages, Settings, History, Reader = F.pages, F.Settings, F.History, F.Reader
-Settings.values.newestOnTop = false
+local pages, History, Reader = F.pages, F.History, F.Reader
 for i = 1, 6 do History.addLine({ role = "npc", speaker = "NPC", text = "Line " .. i .. "." }, false) end
 F.init()
 Reader.show()

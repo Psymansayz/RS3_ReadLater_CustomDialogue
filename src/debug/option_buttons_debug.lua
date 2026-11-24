@@ -8,32 +8,18 @@ local OptionButtonsDebug = {}
 -- Leaves the moved chat area visible under the reader, to see where the game draws it.
 OptionButtonsDebug.showMoved = false
 
--- TEMPORARY (OptionButtons.continuePressed): logs the continue button's pressed state whenever it changes, to see
--- whether the game shows it pressed for the space bar as it does for a click.
-local lastContinueState = nil
-function OptionButtonsDebug.continueState(interfaceID, pressedID, pressed)
-    local state
-    local layer = pressedID and ui.Interfaces:GetComponent(interfaceID, pressedID)
-    if pressedID == nil then
-        state = interfaceID .. " has no CLICK_CONTINUE_BUTTON_HIT"
-    elseif layer == nil then
-        state = interfaceID .. " HIT " .. pressedID .. " missing"
-    else
-        local children = {}
-        pcall(function()
-            layer:IterateDynamicComponents(function(child)
-                children[#children + 1] = tostring(child.dynamicID) .. "="
-                    .. (child.visibleGlobal == true and "shown" or "hidden")
-                return false
-            end)
-        end)
-        state = ("%d HIT %d layer %s children %s"):format(interfaceID, pressedID,
-            layer.visibleGlobal == true and "shown" or "hidden", table.concat(children, ","))
-    end
-    state = state .. " pressed=" .. tostring(pressed)
-    if state == lastContinueState then return end
-    lastContinueState = state
-    Dev.log("CONTPRESS|" .. state)
+-- TEMPORARY (BUTTONIDS): logs once per options box the buttons found by the game's names beside those the layout
+-- match picks, to confirm the names give the same buttons.
+local function staticsOf(buttons)
+    if buttons == nil then return "none" end
+    local statics = {}
+    for index, button in ipairs(buttons) do statics[index] = tostring(button.staticID) end
+    return table.concat(statics, ",")
+end
+function OptionButtonsDebug.buttonIDs(interfaceID, named, layout)
+    local byName, byLayout = staticsOf(named), staticsOf(layout)
+    Dev.log(("BUTTONIDS|%d named %s layout %s%s"):format(interfaceID, byName, byLayout,
+        (named ~= nil and byName ~= byLayout) and " DIFFERENT" or ""))
 end
 
 return OptionButtonsDebug

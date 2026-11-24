@@ -10,7 +10,7 @@ local Settings = {}
 Settings.KEEP_MAX = 200
 
 local KEY_PREFIX = "settings:"
-local key = nil -- The current character's save key, or nil while no character is known.
+local key = nil -- The current character's save key.
 local SAVE_DELAY = 3.0 -- Seconds to wait after the last change before saving.
 
 -- The ways the game's dialogue box can be shown or replaced, in the order the Settings menu lists them.
@@ -37,7 +37,6 @@ local DEFAULTS = {
     gameColours = true,         -- Whether text keeps the colours the game gave it.
     welcomeDismissed = false,   -- Whether the "nothing here yet" panel has been closed for good.
     hideContinueArrow = false,  -- Whether to hide the arrow beside dialogue waiting to be continued.
-    newestOnTop = false,        -- Whether the newest conversations and lines go at the top.
     centreNamesReader = false,  -- Whether speakers' names are centred on the Dialogue tab.
     -- The head panels have no position until moved, so they start beside the reader.
     npcHeadWindow = { width = 180, height = 200 },
@@ -60,6 +59,7 @@ local DEFAULTS = {
     showNarration = true,       -- Whether narration is shown on the Dialogue tab.
     showChatbox = true,         -- Whether chatbox scenes are shown on the Dialogue tab.
     conversationsKept = Settings.KEEP_MAX, -- How many finished conversations to keep.
+    sessionOnlyDialogue = false, -- Whether dialogue is kept for this session only, never saved or loaded.
     dialogueMode = "nativePlus", -- How the game's dialogue box is shown or replaced.
     activeWindowAlways = false, -- Whether the dialogue window stays up even when there is no dialogue.
     showQuestHelper = true,     -- Whether Quest Helper's highlighted options are shown on ours.
@@ -92,7 +92,7 @@ end
 
 -- Saved numbers lose precision and colours come back transparent, so colours are saved as hex strings.
 local function storedColour(value)
-    return type(value) == "string" and tonumber(value, 16) or nil
+    return value and tonumber(value, 16)
 end
 
 local function colourForSaving(colour)
@@ -102,7 +102,6 @@ end
 -- Loading and saving
 
 local function save()
-    if key == nil then return end
     local data = copy(Settings.values)
     for _, key in ipairs(COLOUR_KEYS) do data[key] = colourForSaving(Settings.values[key]) end
     local ok, err = pcall(function() PersistentDB:SetStructuredData(key, data) end)
@@ -150,18 +149,16 @@ function Settings.setFullScreenDialogue(on)
     if Settings.onChanged then Settings.onChanged("fullScreenDialogue") end
 end
 
--- Loads a character's saved settings on top of the defaults, or just the defaults when no character is given.
+-- Loads a character's saved settings on top of the defaults.
 function Settings.load(characterName)
-    key = characterName and KEY_PREFIX .. characterName or nil
+    key = KEY_PREFIX .. characterName
     local stored = nil
-    if key ~= nil then pcall(function() stored = PersistentDB:GetStructuredData(key) end) end
+    pcall(function() stored = PersistentDB:GetStructuredData(key) end)
     local values = copy(DEFAULTS)
     Settings.values = values
-    if type(stored) == "table" then
+    if stored ~= nil then
         for k, v in pairs(stored) do
-            if DEFAULTS[k] ~= nil and type(v) == type(DEFAULTS[k]) then
-                values[k] = copy(v)
-            end
+            if DEFAULTS[k] ~= nil then values[k] = copy(v) end
         end
         for _, key in ipairs(COLOUR_KEYS) do
             values[key] = storedColour(stored[key]) or DEFAULTS[key]

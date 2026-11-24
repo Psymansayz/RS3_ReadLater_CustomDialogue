@@ -4,8 +4,10 @@ PersistentDB = {
     GetStructuredData = function(_, k) return store[k] end,
     SetStructuredData = function(_, k, v) store[k] = v return true end,
 }
-id = { Font = {} }
-config = { Font = { FromID = function() return nil end } }
+-- The game's fonts are looked up once per session, so the fonts the game has are set before anything loads.
+id = { Font = setmetatable({ NOTOSANS_19 = 119, NOTOSANS_21 = 121, MUSEO_SANS_15PT_REGULAR = 30 },
+    { __index = function() return -1 end }) }
+config = { Font = { FromID = function() return { baseline = 0 } end } }
 
 local Settings = require("src/data/settings")
 Settings.load("x")
@@ -145,22 +147,17 @@ assert(v.conversationsKept == 150, "conversations kept: as saved")
 
 -- Fonts: an unknown id.Font name reads -1 in the game, so it isn't taken for a font. Noto Sans 20 is
 -- missing here: the nearest size the game has is used instead.
-id = { Font = setmetatable({ NOTOSANS_19 = 119, NOTOSANS_21 = 121, MUSEO_SANS_15PT_REGULAR = 30 },
-    { __index = function() return -1 end }) }
--- (the game's config lookup is not relied on to refuse -1)
-config = { Font = { FromID = function() return { baseline = 0 } end } }
 store["settings:x"] = { family = 1, size = 20 }
 Settings.load("x")
 local font = Settings.font(false)
 assert(font.id == 119 and font.size == 19, ("the nearest size the game has: %d at %d"):format(font.id, font.size))
 assert(require("tests/locals")(require("src/data/fonts"), "fontByName")("NO_SUCH_FONT") == nil, "an unknown name: no font")
 assert(Settings.font(false) == font, "looked up once (the same font)")
--- A family the game has none of: Museo Sans 15.
+-- A family the game has none of goes back to the default family.
 store["settings:x"] = { family = 6 }
 Settings.load("x")
-font = Settings.font(false)
-assert(font.id == 30 and font.size == 15, "Palatino missing: Museo Sans 15")
--- Each character's settings their own; before a character is known, the defaults, and nothing saved.
+assert(Settings.values.family == 1 and Settings.font(false).id == 119, "Palatino missing: Noto Sans")
+-- Each character's settings their own.
 for k in pairs(store) do store[k] = nil end
 Settings.load("Alice")
 Settings.set("conversationsKept", 0)
@@ -170,9 +167,4 @@ assert(store["settings:Alice"].conversationsKept == 0, "Alice's saved under her 
 assert(Settings.values.conversationsKept == Settings.KEEP_MAX, "Bob's his own: the default")
 Settings.load("Alice")
 assert(Settings.values.conversationsKept == 0, "Alice's back")
-Settings.load(nil)
-Settings.set("size", 30)
-Settings.flush()
-assert(store["settings:nil"] == nil and store.settings == nil and Settings.values.conversationsKept == Settings.KEEP_MAX,
-    "no character: the defaults, nothing saved")
 print("ok")

@@ -38,7 +38,7 @@ local function tickWindowFlash(dt, own)
         windowFlash.window, windowFlash.saved, windowFlash.time, windowFlash.on = window, {}, 0, false
         for _, name in ipairs(FLASH_PARTS) do
             local part = window.surface[name] or window[name]
-            if part ~= nil then windowFlash.saved[part] = part.rgba end
+            windowFlash.saved[part] = part.rgba
         end
         local overlay = State.PrettyUI.NewComponent(ui.Layer, window.root)
         overlay:SetPos(0, 0)

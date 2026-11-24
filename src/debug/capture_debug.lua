@@ -120,30 +120,4 @@ function CaptureDebug.documentLayout(spec)
     for _, text in ipairs(out) do print(text) end
 end
 
--- TEMPORARY: logs each static part of an options box once per session, to see whether the game names each option's
--- button.
-local MAX_PART_GAP = 10
-local namesLogged = {} -- the interfaces already logged
-function CaptureDebug.choiceNames(spec)
-    if namesLogged[spec.interfaceID] then return end
-    namesLogged[spec.interfaceID] = true
-    local gap, staticID = 0, 0
-    while gap <= MAX_PART_GAP do
-        local component = ui.Interfaces:GetComponent(spec.interfaceID, staticID)
-        if component == nil then
-            gap = gap + 1
-        else
-            gap = 0
-            local okName, name = pcall(function() return id.Component.FromID((spec.interfaceID << 16) | staticID) end)
-            local okText, text = pcall(function()
-                return ("type %s %dx%d %s"):format(tostring(component.type), component.width, component.height,
-                    component.visibleGlobal == true and "shown" or "hidden")
-            end)
-            Dev.log(("CHOICENAMES|%s %d %s %s"):format(spec.name, staticID,
-                tostring(okName and name or "?"), okText and text or "?"))
-        end
-        staticID = staticID + 1
-    end
-end
-
 return CaptureDebug

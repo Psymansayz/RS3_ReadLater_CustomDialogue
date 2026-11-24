@@ -144,6 +144,7 @@ local function contentSize(panel)
 end
 
 -- Gives the panel the right number of head slots, side by side across its content.
+-- Returns whether a slot's head needs refitting, so the caller places the cameras again.
 local function layoutModels(panel, count)
     local slots = panel.slots
     while #slots < count do slots[#slots + 1] = HeadView.newSlot(PrettyUI, panel.window.content) end
@@ -153,29 +154,14 @@ local function layoutModels(panel, count)
     end
     refreshLabel(panel)
     local width, height = contentSize(panel)
-    if count == panel.layoutCount and width == panel.layoutWidth and height == panel.layoutHeight then return end
+    if count == panel.layoutCount and width == panel.layoutWidth and height == panel.layoutHeight then return false end
     panel.layoutCount, panel.layoutWidth, panel.layoutHeight = count, width, height
     local share = width / count
+    local refit = false
     for index, slot in ipairs(slots) do
-        HeadView.place(slot, math.floor((index - 1) * share), 0, math.floor(share), height)
+        refit = HeadView.place(slot, math.floor((index - 1) * share), 0, math.floor(share), height) or refit
     end
-end
-
-local followScreen -- defined below
-
--- Shows the given heads in the panel and turns them to suit its place on screen.
-local function mirror(panel, heads)
-    local kind = panel.kind
-    layoutModels(panel, #heads)
-    for index, values in ipairs(heads) do
-        local slot = panel.slots[index]
-        if HeadView.show(slot, values, kind) and Dev.log then
-            Dev.log(("chat heads: camera for %s %s: the game's view distance %s, ours %d"):format(
-                values.modelType == PLAYER_HEAD and "player" or "NPC",
-                tostring(values.id), tostring(values.view), math.floor(slot.distance)))
-        end
-    end
-    followScreen(panel)
+    return refit
 end
 
 -- How strongly a panel's heads turn towards the middle of the screen, with looking down toned down.
@@ -191,23 +177,44 @@ end
 -- Rounds a turn to a hundredth so the cameras move only when it really changes.
 local function stepped(t) return math.floor(t * 100 + 0.5) / 100 end
 
--- How far a panel's heads should turn and tilt for where it is on screen.
+-- How far a panel's heads should turn and tilt for where it is on screen, or nil for straight ahead when that
+-- setting is off.
 local function screenTurn(panel)
+    if not Settings.values.chatHeadsFollow then return nil, nil end
     local root, screen = panel.window.root, panel.parent
     local tilt = -towards(root.y, root.height, screen.height)
     if tilt > 0 then tilt = tilt * DOWN_SHARE end
     return stepped(towards(root.x, root.width, screen.width)), stepped(tilt)
 end
 
--- Turns a panel's heads to suit its place on screen, or straight ahead when that setting is off.
-followScreen = function(panel)
-    local turn, tilt
-    if Settings.values.chatHeadsFollow then turn, tilt = screenTurn(panel) end
-    for _, slot in ipairs(panel.slots) do
-        if slot.turn ~= turn or slot.tilt ~= tilt then
-            slot.turn, slot.tilt = turn, tilt
-            HeadView.placeCamera(slot)
+-- Sets a slot's turn and returns whether it changed.
+local function turnSlot(slot, turn, tilt)
+    if slot.turn == turn and slot.tilt == tilt then return false end
+    slot.turn, slot.tilt = turn, tilt
+    return true
+end
+
+-- Shows the given heads in the panel, turned to suit its place on screen, placing each camera once if needed.
+local function mirror(panel, heads)
+    local refit = layoutModels(panel, #heads)
+    local turn, tilt = screenTurn(panel)
+    for index, values in ipairs(heads) do
+        local slot = panel.slots[index]
+        local newHead = HeadView.show(slot, values, panel.kind)
+        if turnSlot(slot, turn, tilt) or refit or newHead then HeadView.placeCamera(slot) end
+        if newHead and Dev.log then
+            Dev.log(("chat heads: camera for %s %s: the game's view distance %s, ours %d"):format(
+                values.modelType == PLAYER_HEAD and "player" or "NPC",
+                tostring(values.id), tostring(values.view), math.floor(slot.distance)))
         end
+    end
+end
+
+-- Turns a panel's heads to suit its place on screen.
+local function followScreen(panel)
+    local turn, tilt = screenTurn(panel)
+    for _, slot in ipairs(panel.slots) do
+        if turnSlot(slot, turn, tilt) then HeadView.placeCamera(slot) end
     end
 end
 
@@ -283,15 +290,14 @@ local function panelFor(kind)
     return panels[kind]
 end
 
-local followedCutscene = false -- whether a cutscene was playing when the panels were last updated for it
+-- Hides the panels whose side isn't talking when a cutscene starts, and shows them again when it ends.
+function ChatHeads.cutsceneChanged()
+    for _, panel in pairs(panels) do refreshVisible(panel) end
+end
 
 -- Runs every frame to open, show, hide and update the panels from the latest reading.
--- It also clears the heads soon after the dialogue box goes and hides panels during cutscenes.
+-- It also clears the heads soon after the dialogue box goes.
 function ChatHeads.tick()
-    if Cutscene.playing ~= followedCutscene then
-        followedCutscene = Cutscene.playing
-        for _, panel in pairs(panels) do refreshVisible(panel) end
-    end
     local boxGone = not BoxState.recentlyUp()
     -- Once the box has been gone a moment nobody is talking, and no read will say so.
     if boxGone and pending == nil and next(current) ~= nil then

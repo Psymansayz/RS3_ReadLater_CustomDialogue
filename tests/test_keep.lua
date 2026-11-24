@@ -1,3 +1,5 @@
+id = { Font = {} }
+config = { Font = { FromID = function() return nil end } }
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end, Delete = function() end }
 local H = require("src/data/history")
 H.load("x")
@@ -14,14 +16,14 @@ going = false
 assert(H.prune(0, isGoing) and #H.conversations == 0 and H.currentConversation() == nil, "ended: deleted")
 -- The most kept is set in one place (Settings.KEEP_MAX); the setting starts there.
 local S = require("src/data/settings")
-S.load()
+S.load("x")
 assert(S.KEEP_MAX == 200 and S.values.conversationsKept == S.KEEP_MAX, "at most 200, the default")
 -- Set (the number field only sets it once it's done with: Enter or focus lost, test_settings_sections): the
--- history pruned to it on the next server tick.
+-- history pruned to it at once, and again whenever conversations are saved.
 H.load("y")
 for i = 1, 180 do H.addLine(line("k" .. i), true) end
 local function notGoing() return false end
-local function tick() -- (a server tick, as main.lua's prune step)
+local function tick() -- (as main.lua's saveEnded)
     local keep = S.values.conversationsKept
     if keep < S.KEEP_MAX then H.prune(keep, notGoing) end
 end

@@ -10,30 +10,27 @@ local OptionPicks = {}
 -- The number of the option a click picked in the open choice, or nil.
 function OptionPicks.fromClick(entry, openChoice)
     local entryText = TextClean.plain(entry.fullText)
-    local ok, clicked, interfaceID, staticID, y, height, text = pcall(function()
-        local component = entry.componentData.component
-        local content = component.type == ui.ComponentType.LABEL and component.content or nil
-        return component, component.interfaceID, component.staticID, component.xyGlobal.y, component.height,
-            content
-    end)
+    local clicked = entry.componentData.component
+    local y, height = clicked.xyGlobal.y, clicked.height
+    local text = clicked.type == ui.ComponentType.LABEL and clicked.content or nil
     if Dev.log then
-        local dynamicID = ok and pcall(function() return clicked.dynamicID end) and clicked.dynamicID or "?"
+        local dynamicID = pcall(function() return clicked.dynamicID end) and clicked.dynamicID or "?"
         Dev.log(("click while choosing: '%s' on %s/%s (dynamic %s) y=%s height=%s text=%s"):format(
-            tostring(entryText), tostring(ok and interfaceID), tostring(ok and staticID), tostring(dynamicID),
-            tostring(ok and y), tostring(ok and height), tostring(ok and text)))
+            entryText, tostring(clicked.interfaceID), tostring(clicked.staticID), tostring(dynamicID),
+            tostring(y), tostring(height), tostring(text)))
     end
-    text = ok and text and TextClean.plain(text) or nil
+    text = text and TextClean.plain(text)
 
     -- First, one of the game's option buttons moved into the reader.
-    local moved = ok and OptionButtons.indexOf(clicked) or nil
+    local moved = OptionButtons.indexOf(clicked)
     if moved then return moved end
 
     -- Next, an option named by the click, preferring the longest so that "No" doesn't beat "Not now".
     local options = openChoice.line.options
     local named, namedLength = nil, 0
     for index, option in ipairs(options) do
-        local inEntry = entryText ~= nil and (entryText == option
-            or (#entryText > #option and entryText:sub(-#option - 1) == " " .. option))
+        local inEntry = entryText == option
+            or (#entryText > #option and entryText:sub(-#option - 1) == " " .. option)
         if (option == text or inEntry) and #option > namedLength then
             named, namedLength = index, #option
         end
@@ -41,7 +38,7 @@ function OptionPicks.fromClick(entry, openChoice)
     if named then return named end
     -- Last, the one option whose label lies within the clicked row, using positions read now because the list is
     -- laid out again after its text arrives.
-    if not ok or interfaceID ~= openChoice.interfaceID then return nil end
+    if clicked.interfaceID ~= openChoice.interfaceID then return nil end
     local within = nil
     for _, label in ipairs(openChoice.readLabels()) do
         local middle = label.y + label.height / 2

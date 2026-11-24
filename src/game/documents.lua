@@ -1,10 +1,13 @@
--- Reads books, scrolls, letters and other documents from the game's windows once per server tick. A few windows have
--- a known layout and are read part by part. Every other document window is read generically by collecting its
--- visible labels, leaving out the title and buttons, splitting them into left and right pages and sorting them into
--- lines from top to bottom.
+-- Reads books, scrolls, letters and other documents from the game's windows once per server tick. Only the windows
+-- that many items open are watched all the time. The rest come up once or twice in quests, so they are looked for
+-- only while the player has the Books tab's scan on. The scan goes on until it finds a document, and then until the
+-- player clicks outside the document or it closes.
+-- The windows and their layouts are listed in src/data/document_windows.lua. A few windows have a known layout and
+-- are read part by part. Every other document window is read generically by
+-- collecting its visible labels, leaving out the title and buttons, splitting them into left and right pages and
+-- sorting them into lines from top to bottom.
 
 local Dev = require("src/dev")
-local DocumentArrows = require("src/data/document_arrows")
 local DocumentWindows = require("src/data/document_windows")
 local GameIDs = require("src/game/game_ids")
 local InterfaceText = require("src/game/interface_text")
@@ -17,6 +20,10 @@ Documents.enabled = true
 Documents.onBookPage = nil
 -- Called when a book saved under a stand-in title turns out to have a title of its own.
 Documents.onRetitle = nil
+-- Called once after a read that reported pages or a new title, so they can be saved together.
+Documents.onRead = nil
+-- Called when the scan ends by itself, because the player clicked away or the document closed.
+Documents.onScanEnded = nil
 local PLACEHOLDERS = InterfaceText.PLACEHOLDERS
 local partID, get, visibleLabel, findLabel = InterfaceText.partID, InterfaceText.get, InterfaceText.visibleLabel,
     InterfaceText.findLabel
@@ -57,24 +64,47 @@ local function subjectOf(entry, entryType)
     return name, source
 end
 
--- Remembers what the player just acted on, in case it opens a document.
-function Documents.acted(entry)
-    local name, source = subjectOf(entry, entry.actionEntryType)
-    lastSubject = name and { name = name, source = source, at = ticks } or nil
-    lastActionAt = ticks
+local scanning = false -- Whether every listed window is being looked for, not just the common ones.
+local scanFound = false -- Whether the scan has read a document, after which a click away or its closing ends it.
+local open = nil -- The document window that is open now, with what it was opened from and what has been read from it.
+
+function Documents.scanning()
+    return scanning
 end
 
-local KNOWN_DOCUMENTS = {
-    -- The big book layout, described by the names of its parts.
-    { name = "BOOK_BIG", parts = { title = "MAINMODAL_WINDOW_BORDER",
-        pageNumbers = { "PAGENUM_RIGHT", "PAGENUM_LEFT" }, firstLine = "LINE2A", lastLine = "LINE1F",
-        nextPage = "RIGHT_ARROW" } },
-    -- The same layout with its title in a label of its own.
-    { name = "RAND_BOOK", parts = { title = "BOOK_TITLE", pageNumbers = { "PAGENUM_RIGHT", "PAGENUM_LEFT" },
-        firstLine = "LINE1A", lastLine = "LINE1V", nextPage = "RIGHT_ARROW" } },
-    -- A dossier whose pages have no numbers, so they are numbered as they're first seen.
-    { name = "FT3_DOSSIER", countPages = true, rightFirst = true },
-}
+-- Stops reading a window that only the scan looks for, once the scan is over.
+local function dropScanned()
+    if open ~= nil and not open.spec.common then open = nil end
+end
+
+-- Starts or stops looking for every listed document window.
+function Documents.setScanning(on)
+    scanning, scanFound = on, false
+    if not on then dropScanned() end
+end
+
+local function endScan()
+    if not scanFound then return end
+    scanning, scanFound = false, false
+    dropScanned()
+    if Documents.onScanEnded then Documents.onScanEnded() end
+end
+
+local documentIDs = {} -- The interface ids of the document windows, filled in once they're looked up.
+
+-- Remembers what the player just acted on, in case it opens a document. A click inside a document window, such as
+-- turning a page, keeps what opened it, since a scan may only find the document afterwards. Any other click ends a
+-- scan that has found its document, as it ends a conversation.
+function Documents.acted(entry)
+    local entryType = entry.actionEntryType
+    local data = entryType == ENTRY_INTERFACE and entry.componentData or nil
+    local clicked = data and data.component and data.component.interfaceID
+    if documentIDs[clicked] then return end
+    local name, source = subjectOf(entry, entryType)
+    lastSubject = name and { name = name, source = source, at = ticks } or nil
+    lastActionAt = ticks
+    endScan()
+end
 
 -- Looks up a known document's part ids by name, leaving it to be read generically if any are missing.
 local function resolveDocument(spec)
@@ -102,11 +132,6 @@ local BUTTON_TEXT = {
 }
 local SHORT_TITLE_LENGTH = 40
 
-local documents = nil -- The document windows being watched, built on the first poll.
-
--- The document window that is open now, with what it was opened from and what has been read from it so far.
-local open = nil
-
 local function countedPage(entries)
     local texts = {}
     for _, entry in ipairs(entries) do texts[#texts + 1] = entry.text end
@@ -123,30 +148,33 @@ local function countedPage(entries)
     return counted[key]
 end
 
--- Builds the list of document windows to watch, using the ids the game currently gives their names.
+-- Builds the list of document windows to look for, using the ids the game currently gives their names.
 local function buildDocuments()
-    documents = GameIDs.withInterfaces(KNOWN_DOCUMENTS)
-    for _, spec in ipairs(documents) do resolveDocument(spec) end
     local listed = {}
-    for index, name in ipairs(DocumentWindows) do listed[index] = { name = name } end
-    for _, spec in ipairs(GameIDs.withInterfaces(listed)) do documents[#documents + 1] = spec end
-    table.sort(documents, function(a, b) return a.interfaceID < b.interfaceID end)
-    -- Adds the next page arrows where they are known.
-    for _, spec in ipairs(documents) do
-        local arrows = DocumentArrows[spec.name]
-        if arrows ~= nil then
-            spec.nextPageIDs = {}
-            for _, part in ipairs(arrows) do spec.nextPageIDs[#spec.nextPageIDs + 1] = partID(spec, part) end
-        end
+    local function list(name, common)
+        local layout = DocumentWindows.layouts[name] or {}
+        listed[#listed + 1] = { name = name, common = common, parts = layout.parts, countPages = layout.countPages,
+            rightFirst = layout.rightFirst, nextPage = layout.nextPage }
     end
+    for _, name in ipairs(DocumentWindows.common) do list(name, true) end
+    for _, name in ipairs(DocumentWindows.scanned) do list(name, nil) end
+    local documents = GameIDs.withInterfaces(listed)
+    for _, spec in ipairs(documents) do resolveDocument(spec) end
+    table.sort(documents, function(a, b) return a.interfaceID < b.interfaceID end)
+    -- Adds the next page arrows of the windows read generically, where they are known.
+    for _, spec in ipairs(documents) do
+        if spec.nextPage ~= nil then spec.nextPageIDs = { partID(spec, spec.nextPage) } end
+    end
+    return documents
 end
 
--- Names of the watched document interfaces, for the debug log.
-function Documents.names()
-    if documents == nil then buildDocuments() end
-    local names = {}
-    for _, spec in ipairs(documents) do names[#names + 1] = spec.name .. " (" .. spec.interfaceID .. ")" end
-    return names
+-- The document windows looked for, each with its name and interface id, and the common ones watched every tick.
+local documents = buildDocuments()
+Documents.windows = documents
+local commonDocuments = {}
+for _, spec in ipairs(documents) do
+    documentIDs[spec.interfaceID] = true
+    if spec.common then commonDocuments[#commonDocuments + 1] = spec end
 end
 
 -- Joins wrapped lines into paragraphs, treating blank lines as breaks and "-- Heading --" lines as headings.
@@ -224,10 +252,12 @@ local function isDocumentPlaceholder(text)
     return text == "Book Title" or text:match("^%l+%d+$") ~= nil
 end
 
--- Whether the document shows a next page arrow, or nil if its arrows aren't known.
+-- Whether the document shows a next page arrow, or nil if that isn't known. The rare windows come in too many
+-- layouts, many without page numbers, to tell reliably whether one has been read to the end, so it is never told
+-- for them and they are never marked incomplete.
 local function moreShown(spec)
     local arrows = spec.nextPageIDs
-    if arrows == nil then return nil end
+    if arrows == nil or not spec.common then return nil end
     for _, staticID in ipairs(arrows) do
         if InterfaceText.shows(spec.interfaceID, staticID) then return true end
     end
@@ -372,10 +402,6 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
     if title == nil then return end
     -- A window's own title can appear a tick after its text, so a book saved under the item's name is then moved.
     if open.savedTitle ~= nil and open.savedTitle ~= title and not open.ownTitle and ownTitle then
-        if Dev.log then -- TEMPORARY (DOCTITLE): confirms in game the window's title coming after its text
-            Dev.log("DOCTITLE|" .. spec.name .. ": '" .. open.savedTitle .. "' moved under its own title '" .. title
-                .. "'")
-        end
         if Documents.onRetitle then Documents.onRetitle(open.savedTitle, title, source) end
     end
     -- Two sides without page numbers are one sheet, so they are saved as a single page.
@@ -398,15 +424,18 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
             if Documents.onBookPage then Documents.onBookPage(title, number, pageParagraphs, more, source) end
         end
     end
+    if Documents.onRead then Documents.onRead() end
 end
 
--- Starts tracking a document window that just opened, naming it after what the player recently acted on.
+-- Starts tracking a document window that just opened, naming it after what the player recently acted on. A scan
+-- can start well after the document opened, so then the last thing acted on counts however long ago it was.
 local function opened(spec)
-    local recent = lastSubject ~= nil and ticks - lastSubject.at <= SUBJECT_TICKS
-    local subject = recent and { name = lastSubject.name, source = lastSubject.source } or false
+    local recent = lastSubject ~= nil
+        and (ticks - lastSubject.at <= SUBJECT_TICKS or (scanning and lastSubject.at == lastActionAt))
+    local subject = recent and lastSubject or nil
     if Dev.log then
         Dev.log("document " .. spec.name .. " opened from: "
-            .. (subject and (subject.name .. " (" .. tostring(subject.source) .. ")") or "false"))
+            .. (subject and (subject.name .. " (" .. tostring(subject.source) .. ")") or "nothing"))
         if Dev.capture then Dev.capture.documentParts(spec) end -- Lists its parts to help find its arrow.
     end
     return { spec = spec, subject = subject, fresh = true }
@@ -415,14 +444,15 @@ end
 -- Finds a loaded document window other than the open one, searching onward from it so every window gets a turn.
 -- Some document windows stay loaded but empty after use, so an empty open window doesn't stop the search.
 local function otherOpen()
-    local count, start = #documents, 0
+    local candidates = scanning and documents or commonDocuments
+    local count, start = #candidates, 0
     if open ~= nil then
-        for index, spec in ipairs(documents) do
+        for index, spec in ipairs(candidates) do
             if spec == open.spec then start = index end
         end
     end
     for step = 1, count do
-        local spec = documents[(start + step - 1) % count + 1]
+        local spec = candidates[(start + step - 1) % count + 1]
         if spec ~= (open and open.spec) and isLoaded(spec.interfaceID) then return spec end
     end
     return nil
@@ -432,9 +462,13 @@ end
 function Documents.poll()
     ticks = ticks + 1
     if not Documents.enabled then return end
-    if documents == nil then buildDocuments() end
-    if open ~= nil and not isLoaded(open.spec.interfaceID) then open = nil end
-    if open == nil or (open.empty and ticks - lastActionAt <= SUBJECT_TICKS) then
+    if open ~= nil and not isLoaded(open.spec.interfaceID) then
+        open = nil
+        endScan()
+    end
+    -- RAND_BOOK stays loaded with nothing in it (seen in game), so an empty window is looked past soon after a click
+    -- and all through a scan.
+    if open == nil or (open.empty and (scanning or ticks - lastActionAt <= SUBJECT_TICKS)) then
         local spec = otherOpen()
         if spec ~= nil then open = opened(spec) end
         if open == nil then return end
@@ -448,7 +482,8 @@ function Documents.poll()
     local read = spec.firstLine ~= nil and readKnownDocument or readGenericDocument
     local title, lines, numbers, more = read(spec)
     open.empty = lines == nil
-    local subject = open.subject or nil
+    if scanning and lines ~= nil then scanFound = true end
+    local subject = open.subject
     if lines ~= nil then
         emitDocument(spec, title, lines, numbers, subject and subject.name, more, subject and subject.source)
     end

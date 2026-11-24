@@ -9,7 +9,8 @@ local function range(first, last)
     return sizes
 end
 
--- The font families on offer, each mapping its sizes to the game's font names.
+-- The font families on offer, each mapping its sizes to the game's font names. A font with no size in its name is
+-- given one by measuring it in a debug build (src/debug/font_sizes.lua).
 -- Ids are saved in the settings, so never reuse or renumber one.
 Fonts.FAMILIES = {
     { id = 1, label = "Noto Sans", regular = "NOTOSANS_%d", bold = "NOTOSANS_BOLD_%d", sizes = range(9, 50) },
@@ -32,18 +33,23 @@ Fonts.FAMILIES = {
     { id = 5, label = "Verdana", regular = "VERDANA_%dPT_REGULAR", bold = "VERDANA_%dPT_BOLD", sizes = { 11, 13, 15 } },
     { id = 6, label = "Palatino", regular = "PALATINO_LINOTYPE_%dPT_REGULAR", sizes = { 14, 18 } },
     { id = 7, label = "Cinzel", regular = "CINZEL_%dPT_BOLD", sizes = { 12, 13, 15, 18, 35, 48, 72, 90 } },
-    { id = 11, label = "Quill", named = { "QUILL_OBLIQUE_LARGE" } },
-    { id = 12, label = "Quill Capitals", named = { "QUILL_CAPS_LARGE" } },
-    { id = 13, label = "RuneScape Plain", named = { "P11_FULL", "P12_FULL" }, namedBold = { "B12_FULL" } },
-    { id = 14, label = "RuneScape M", named = { "M11_FULL", "M12_FULL" } },
-    { id = 15, label = "RuneScape Quill", named = { "Q8_FULL" } },
-    { id = 16, label = "Welcome", named = { "WELCOME_FONT_TINY", "WELCOME_FONT_SMALL", "WELCOME_FONT_LARGE" } },
-    { id = 17, label = "Tutorial", named = { "TUTORIAL_FONT", "TUTORIAL_FONT_BIG" } },
-    { id = 18, label = "Menu", named = { "MENU_FONT_SMALL" } },
-    { id = 19, label = "Friends List", named = { "FRIENDSLIST_FONT" } },
-    { id = 20, label = "Surok", named = { "SUROK_FONT" } },
-    { id = 21, label = "Barbarian Assault", named = { "BARBASSAULT_FONT" } },
-    { id = 22, label = "Scratched", named = { "LUC2_FONT_SCRATCH", "LUC2_FONT_SCRATCH_LARGE" } },
+    { id = 11, label = "Quill", regular = { [22] = "QUILL_OBLIQUE_LARGE" }, sizes = { 22 } },
+    { id = 12, label = "Quill Capitals", regular = { [46] = "QUILL_CAPS_LARGE" }, sizes = { 46 } },
+    { id = 13, label = "RuneScape Plain", regular = { [9] = "P11_FULL", [12] = "P12_FULL" },
+        bold = { [12] = "B12_FULL" }, sizes = { 9, 12 } },
+    { id = 14, label = "RuneScape M", regular = { [11] = "M11_FULL", [12] = "M12_FULL" }, sizes = { 11, 12 } },
+    { id = 15, label = "RuneScape Quill", regular = { [15] = "Q8_FULL" }, sizes = { 15 } },
+    { id = 16, label = "Welcome",
+        regular = { [14] = "WELCOME_FONT_TINY", [18] = "WELCOME_FONT_SMALL", [23] = "WELCOME_FONT_LARGE" },
+        sizes = { 14, 18, 23 } },
+    { id = 17, label = "Tutorial", regular = { [11] = "TUTORIAL_FONT", [14] = "TUTORIAL_FONT_BIG" },
+        sizes = { 11, 14 } },
+    { id = 18, label = "Menu", regular = { [15] = "MENU_FONT_SMALL" }, sizes = { 15 } },
+    { id = 19, label = "Friends List", regular = { [11] = "FRIENDSLIST_FONT" }, sizes = { 11 } },
+    { id = 20, label = "Surok", regular = { [14] = "SUROK_FONT" }, sizes = { 14 } },
+    { id = 21, label = "Barbarian Assault", regular = { [21] = "BARBASSAULT_FONT" }, sizes = { 21 } },
+    { id = 22, label = "Scratched", regular = { [14] = "LUC2_FONT_SCRATCH", [20] = "LUC2_FONT_SCRATCH_LARGE" }, --SCRATCH_LARGE doesn't seem to really work?
+        sizes = { 14, 20 } },
 }
 
 -- Each family by its saved id.
@@ -57,7 +63,7 @@ local function fontByName(name)
     local known = fontsByName[name]
     if known == nil then
         known = false
-        -- The game gives -1 for an unknown name, while the tests give nil.
+        -- The game gives -1 for an unknown name
         local fontID = id.Font[name]
         if fontID ~= nil and fontID >= 0 then
             local ok, fontConfig = pcall(function() return config.Font.FromID(fontID) end)
@@ -68,39 +74,6 @@ local function fontByName(name)
     return known or nil
 end
 
--- The height of a line of text in a font, or nil.
-local function lineHeight(font)
-    if font == nil then return nil end
-    local ok, height = pcall(function()
-        return font.config:GetStringHeightAndLineCount("Ag", 1000, font.config.baseline, false, false, false)
-    end)
-    return ok and type(height) == "number" and height > 0 and height or nil
-end
-
--- Some game fonts have no size in their names, so their sizes are worked out by comparing line heights with Noto Sans.
--- This keeps the size slider meaning the same thing in every family.
-local REFERENCE_SIZE = 16
-local function resolveNamed(family)
-    if family.sizes ~= nil then return end
-    local reference = lineHeight(fontByName("NOTOSANS_" .. REFERENCE_SIZE))
-    local regular, bold, sizes = {}, {}, {}
-    local function place(names, into)
-        for _, name in ipairs(names or {}) do
-            local height = reference and lineHeight(fontByName(name))
-            if height ~= nil then
-                local size = math.max(1, math.floor(REFERENCE_SIZE * height / reference + 0.5))
-                while into[size] do size = size + 1 end
-                into[size], sizes[size] = name, true
-            end
-        end
-    end
-    place(family.named, regular)
-    place(family.namedBold, bold)
-    family.regular, family.bold, family.sizes = regular, next(bold) and bold or nil, {}
-    for size in pairs(sizes) do family.sizes[#family.sizes + 1] = size end
-    table.sort(family.sizes)
-end
-
 -- The game font name for a size, from either a table of names or a name pattern.
 local function fontName(spec, size)
     if type(spec) == "table" then return spec[size] end
@@ -109,7 +82,6 @@ end
 
 -- Finds the family's font closest to the wanted size and weight, falling back to the game's default font.
 local function findFont(family, bold, wanted)
-    resolveNamed(family)
     local first, second = family.regular, family.bold
     if bold then first, second = family.bold, family.regular end
     local sizes = {}
@@ -149,22 +121,23 @@ function Fonts.inFamily(family, bold, wanted)
     return font
 end
 
--- Whether the game can draw a family at any size.
+-- Whether the game has any of a family's fonts, so a family it drops leaves the menu.
 function Fonts.usable(family)
-    resolveNamed(family)
-    return #family.sizes > 0
+    for _, size in ipairs(family.sizes) do
+        local regular, bold = fontName(family.regular, size), fontName(family.bold, size)
+        if (regular and fontByName(regular)) or (bold and fontByName(bold)) then return true end
+    end
+    return false
 end
 
 -- The smallest and biggest sizes a family comes in.
 function Fonts.sizeRange(family)
-    resolveNamed(family)
     local sizes = family.sizes
     return sizes[1], sizes[#sizes]
 end
 
 -- Moves a size slider's value onto a size the family actually has.
 function Fonts.snapSize(family, value, old, dragging)
-    resolveNamed(family)
     local sizes = family.sizes
     local up = value > old
     if not dragging and math.abs(value - old) == 1 then

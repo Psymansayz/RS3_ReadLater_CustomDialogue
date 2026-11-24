@@ -37,9 +37,4 @@ far.camera = { SetLookAt = function() end, SetPosition = function() end,
 HeadView.placeCamera(far)
 assert(far.near < far.distance - 500 and far.far > far.distance + 500, ("the head inside the clip planes: %s..%s, at %s")
     :format(far.near, far.far, far.distance))
--- A camera without clip planes (an older client): placed all the same.
-local plain = { modelType = 1, side = "npc", view = 2150, fit = 1, cameraID = 1, group = { UpdateCamera = function() end },
-    camera = { SetLookAt = function() end, SetPosition = function() end } }
-HeadView.placeCamera(plain)
-assert(plain.distance ~= nil, "placed")
 print("ok")

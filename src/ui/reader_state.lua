@@ -178,6 +178,9 @@ function State.openWhenPossible(opening, dt, what, make)
     local ok, made = pcall(make)
     if ok and made then return true, false end
     if ok then
+        -- TEMPORARY (WINDOWNIL): shows whether a window is ever put off because its parent layer is missing.
+        print("[read_later] WINDOWNIL|" .. what .. ": no parent layer yet, trying again in "
+            .. State.OPEN_RETRY .. " s")
         opening.wait = State.OPEN_RETRY
         return false, false
     end
@@ -206,6 +209,8 @@ local SPRITES = {
     deleteHover = spriteID("RS3_BTN_MODAL_WINDOW_1_CLOSE_OVR"),
     info = spriteID("RS3_ICON_INFO_21PX_2"),
     infoHover = spriteID("RS3_ICON_INFO_21PX_3"),
+    scanOn = spriteID("ABILITY_ICON_MAGIC_BOOK_24PX"),
+    scanOff = spriteID("ABILITY_ICON_MAGIC_BOOK_24PX_INACTIVE"),
 }
 
 -- Marks a view to be drawn again on the next render.

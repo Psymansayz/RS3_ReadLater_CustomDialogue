@@ -78,10 +78,16 @@ assert(spareHead.hidden == true and not B.hidesHead(1188, 41), "a head the game 
 head.hidden = false
 B.cover(window)
 assert(head.hidden == true, "hidden again when the game shows it")
--- The game moves it back: laid there again. The reader moves: it follows.
+-- The game moves it back, which it does only after a server tick: between ticks it isn't looked at, then laid there
+-- again after the tick. The reader moves: it follows.
+local Ticks = require("src/game/box_state")
 chatArea.position = { x = 100, y = 700 }
 B.cover(window)
+assert(chatArea.xyGlobal.x == 100, "not checked between ticks")
+Ticks.serverTick()
+B.cover(window)
 assert(chatArea.xyGlobal.x == 1200, "moved again")
+for _ = 1, Ticks.TICK_FRAMES + 1 do Ticks.newFrame() end
 B.cover({ x = 900, y = 200, width = 400, height = 600 })
 x, y, w, h = rectOf(chatArea)
 assert(x == 900 and y == 200 and w == 400 and h == 600, "follows the reader")

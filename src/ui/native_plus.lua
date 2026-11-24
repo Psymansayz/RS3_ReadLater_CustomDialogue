@@ -96,7 +96,7 @@ local function makeSide(window)
     return part
 end
 
--- Places a side's ring and its head, and returns whether anything moved so the caller can move the camera too.
+-- Places a side's ring and its head, and returns whether the head's camera needs placing again.
 -- The head's box is stretched up to the window's top and down to the box's foot, so the head is only cut off there.
 local function placeSide(part, x, y, size, shift, bottom)
     if part.x == x and part.y == y and part.size == size and part.shift == shift and part.bottom == bottom then
@@ -109,8 +109,7 @@ local function placeSide(part, x, y, size, shift, bottom)
     local headX = x - math.floor((headSize - size) / 2) + math.floor(size * shift)
     local headTop = y + size - headSize
     local above, below = headTop, math.max(0, bottom - (y + size))
-    HeadView.place(part.head, headX, 0, headSize, above + headSize + below, (below - above) / 2, true)
-    return true
+    return HeadView.place(part.head, headX, 0, headSize, above + headSize + below, (below - above) / 2)
 end
 
 local function setShown(part, shown)
@@ -205,7 +204,7 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
             -- Update the head and its box first, then move the camera once if anything changed.
             local turned = part.head.scale ~= scale or part.head.yaw ~= yaw
             part.head.scale, part.head.yaw = scale, yaw
-            local changed = HeadView.show(part.head, head, side, true)
+            local changed = HeadView.show(part.head, head, side)
             local moved = placeSide(part, side == "npc" and x + inset or x + width - inset - size, top, size,
                 isPlayer and PLAYER_SHIFT or 0, bottom)
             if turned or changed or moved then HeadView.placeCamera(part.head) end

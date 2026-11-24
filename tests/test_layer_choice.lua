@@ -4,11 +4,12 @@
 id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top", TOPLEVEL_V2__GAME_AREA = "game" } }
 ui = { Interfaces = { GetComponent = function(_, c) return { name = c } end } }
 local WindowStyle = require("src/ui/window_style")
+local onTop = nil
+WindowStyle.onTop = function(key) return key == onTop end
 
 assert(WindowStyle.parentLayer().name == "game", "no key: the game area")
 assert(WindowStyle.parentLayer("head:npc").name == "game", "nothing on top: the game area")
-local onTop = "active"
-WindowStyle.onTop = function(key) return key == onTop end
+onTop = "active"
 assert(WindowStyle.parentLayer("active").name == "top", "the window kept on top: the top layer")
 assert(WindowStyle.parentLayer("reader").name == "game" and WindowStyle.parentLayer("head:player").name == "game",
     "the rest: the game area")

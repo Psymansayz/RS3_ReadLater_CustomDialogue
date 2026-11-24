@@ -18,10 +18,13 @@ function Debug.install()
     Dev.capture = require("src/debug/capture_debug")
     Dev.optionButtons = require("src/debug/option_buttons_debug")
     Dev.reader = require("src/debug/reader_debug")
-    local documentNames = require("src/game/documents").names()
+    require("src/debug/font_sizes").measureUnsized(Debug.log)
+    local documentNames, watched = {}, {}
+    for _, spec in ipairs(require("src/game/documents").windows) do
+        documentNames[#documentNames + 1] = spec.name .. " (" .. spec.interfaceID .. ")"
+        watched[spec.name] = true
+    end
     Debug.log("watching for documents in: " .. table.concat(documentNames, ", "))
-    local watched = {}
-    for _, entry in ipairs(documentNames) do watched[entry:match("^%S+")] = true end
     local unlisted = Dev.capture.unlistedDocuments(watched)
     if #unlisted > 0 then
         Debug.log("DOCSCAN|named like documents, not in src/data/document_windows.lua: "

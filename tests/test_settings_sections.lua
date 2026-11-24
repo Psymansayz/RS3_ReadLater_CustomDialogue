@@ -53,7 +53,7 @@ local function header(title)
     for i = #headers, 1, -1 do if headers[i].title == title then return headers[i] end end
 end
 for _, value in ipairs({ "separateDialogue", "chatHeadPanels", "activeWindowAlways", "readDialogueBoxes",
-    "newestOnTop", "gameColours" }) do
+    "sessionOnlyDialogue", "gameColours" }) do
     assert(has(value), "made with the page: " .. value)
 end
 -- Opened and closed: nothing made again.
@@ -86,15 +86,15 @@ for i = 1, #checkboxes do
 end
 assert(table.concat(order, ",") == "readDialogueBoxes,captureBooks,captureChatbox",
     "in order: " .. table.concat(order, ","))
-for _, gone in ipairs({ "captureDialogue", "captureMessages", "captureNarration" }) do
+for _, gone in ipairs({ "captureDialogue", "captureMessages", "captureNarration", "newestOnTop" }) do
     assert(not has(gone), "no longer a setting: " .. gone)
 end
--- "Newest at the top" under the History subheading, first there.
+-- "This session's dialogue only" under the History subheading, first there.
 local underHistory = nil
 for i = #pageItems, 2, -1 do
-    if pageItems[i].value == "newestOnTop" then underHistory = pageItems[i - 1].title break end
+    if pageItems[i].value == "sessionOnlyDialogue" then underHistory = pageItems[i - 1].title break end
 end
-assert(underHistory == "History", "newest at the top under History: " .. tostring(underHistory))
+assert(underHistory == "History", "session only under History: " .. tostring(underHistory))
 for value, words in pairs(kinds) do
     local found = false
     for _, icon in ipairs(infoIcons or {}) do

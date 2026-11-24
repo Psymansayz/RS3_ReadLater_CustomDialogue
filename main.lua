@@ -43,13 +43,24 @@ local PrettyUI = prettyui
 local launcher = nil
 
 -- The character whose settings and history are loaded, which can't change while the plugin runs.
-local character = GamePlayer.name()
--- TEMPORARY (CHARNAME): confirms the name is always known when the plugin loads.
-if character == "" then print("[read_later] CHARNAME|the character's name was empty when the plugin loaded") end
+local character = GamePlayer.name
 Settings.load(character)
 History.load(character)
 if History.chatIcon then Chatbox.knowChatIcon() end
 local inGame = false -- Whether the game screen is up, so the windows have somewhere to show.
+
+-- Deletes the oldest finished conversations beyond the number the player keeps, then saves the ones that have ended.
+-- Pruning first means a conversation that won't be kept is never written.
+local function pruneAndSave(isGoing)
+    local keep = Settings.values.conversationsKept
+    if keep < Settings.KEEP_MAX and #History.conversations > keep and History.prune(keep, isGoing) then
+        Reader.dialogueChanged()
+    end
+    History.save(isGoing)
+end
+local function saveEnded() pruneAndSave(ReaderState.stillGoing) end
+-- Stopping ends every conversation, including one that new dialogue could still have joined.
+local function nothingGoing() return false end
 
 Capture.onLine = function(line, startNew)
     if Dev.log then
@@ -57,15 +68,22 @@ Capture.onLine = function(line, startNew)
             .. (line.speaker ~= "" and line.speaker .. ": " or "") .. line.text)
     end
     History.addLine(line, startNew)
+    if startNew then saveEnded() end -- A new conversation ends the one before it.
     Reader.dialogueChanged()
 end
 
 Capture.onConversationChanged = function() Reader.conversationChanged() end
-Chatbox.onSceneChanged = function() Reader.conversationChanged() end
--- A cutscene starting or ending ends the conversation in progress.
+Capture.onConversationEnded = saveEnded
+Chatbox.onSceneChanged = function()
+    saveEnded()
+    Reader.conversationChanged()
+end
+-- A cutscene starting or ending ends the conversation in progress and shows or hides the chat head panels.
 Cutscene.onChanged = function(playing)
     Capture.cutsceneChanged(playing)
+    ChatHeads.cutsceneChanged()
     Chatbox.endScene()
+    saveEnded()
 end
 
 Chatbox.onChatIconSeen = function() History.setChatIcon() end
@@ -100,6 +118,9 @@ Documents.onBookPage = function(title, number, paragraphs, more, source)
     if changed then Reader.bookChanged(key) end
 end
 Documents.onRetitle = History.retitleBook
+-- Both pages of a spread, and any new title, are written in one save.
+Documents.onRead = History.saveBooks
+Documents.onScanEnded = Reader.scanEnded
 
 Reader.init(PrettyUI)
 ChatHeads.init(PrettyUI)
@@ -125,13 +146,20 @@ local function syncModules(key)
     ChatHeads.settingsChanged()
     OptionButtons.enabled = Settings.replacing()
     Reader.settingsChanged(key)
+    if History.sessionOnly ~= values.sessionOnlyDialogue then
+        History.setSessionOnly(values.sessionOnlyDialogue)
+        Reader.dialogueChanged()
+        saveEnded()
+    elseif key == "conversationsKept" then
+        saveEnded()
+    end
 end
 Settings.onChanged = syncModules
 syncModules()
 
 -- Saves everything and closes the windows.
 local function saveAndClose()
-    History.flush()
+    pruneAndSave(nothingGoing)
     Settings.flush()
     Reader.destroy()
     ChatHeads.destroy()
@@ -161,13 +189,6 @@ local cutsceneStep = guarded("cutscene", Cutscene.poll)
 local chatboxStep = guarded("chatbox", Chatbox.tick)
 local documentsStep = guarded("documents", Documents.poll)
 
--- Deletes the oldest conversations beyond the number the player chose to keep.
-local pruneStep = guarded("prune", function()
-    local keep = Settings.values.conversationsKept
-    if keep >= Settings.KEEP_MAX or #History.conversations <= keep then return end
-    if History.prune(keep, ReaderState.stillGoing) then Reader.dialogueChanged() end
-end)
-
 -- Tells the windows that show chat heads when the heads on screen change.
 Capture.onHeadsChanged = function(heads, dialogueShowing)
     ChatHeads.update(heads, dialogueShowing)
@@ -181,7 +202,6 @@ Event.ServerLogic.Subscribe("read_later_capture", function()
     cutsceneStep()
     chatboxStep()
     documentsStep()
-    pruneStep()
 end)
 
 -- The work done every frame, which reads the dialogue box on screen and keeps the windows following the mouse.
@@ -248,7 +268,7 @@ Event.ContentLayerReady.Subscribe("read_later_content", guarded("ribbon page", f
     launcher:AddSimpleButton("Open reader", function() Reader.show() end)
 end))
 
-if character ~= "" then enterGame() end -- A player name means the plugin loaded in the game.
+enterGame() -- The plugin only runs while a character is logged in.
 
 function PluginShutdown()
     Event.GameStateChanged.Unsubscribe("read_later_state")

@@ -47,8 +47,7 @@ function HeadView.placeCamera(slot)
         height + distance * math.cos(yaw) * math.sin(pitch),
         z - distance * math.cos(yaw) * math.cos(pitch)), 0)
     -- A camera placed far back lost the head past its default far limit, so the clip planes are set around the head.
-    -- This is guarded because older clients have no clip planes.
-    pcall(function() view:SetClipPlanes(distance * CLIP_NEAR, distance * CLIP_FAR + CLIP_MARGIN) end)
+    view:SetClipPlanes(distance * CLIP_NEAR, distance * CLIP_FAR + CLIP_MARGIN)
     slot.group:UpdateCamera(slot.cameraID, view) -- the group keeps its own copy
 end
 
@@ -69,20 +68,22 @@ function HeadView.newSlot(prettyui, parent)
 end
 
 -- Places the slot's box on its parent and fits its head to it, optionally lifting the head up the box.
-function HeadView.place(slot, x, y, width, height, lift, leaveCamera)
+-- Returns whether the camera needs placing again; the caller places it once after all its changes.
+function HeadView.place(slot, x, y, width, height, lift)
     -- Odd sizes left a dotted line along the box's edges, so the box is kept to even sizes.
     width, height = width - width % 2, height - height % 2
     slot.group:SetPos(x, y)
     slot.group:SetSize(width, height)
     slot.model:SetPos(0, 0)
     slot.model:SetSize(width, height)
-    slot.fit = height / math.max(1, math.min(width, height))
-    slot.boxHeight, slot.lift = height, lift
-    if not leaveCamera then HeadView.placeCamera(slot) end
+    local fit = height / math.max(1, math.min(width, height))
+    if fit == slot.fit and height == slot.boxHeight and lift == slot.lift then return false end
+    slot.fit, slot.boxHeight, slot.lift = fit, height, lift
+    return true
 end
 
--- Shows a head in the slot, writing only what changed, and returns whether its camera needed placing again.
-function HeadView.show(slot, values, side, leaveCamera)
+-- Shows a head in the slot, writing only what changed, and returns whether its camera needs placing again.
+function HeadView.show(slot, values, side)
     local model = slot.model
     local newType = values.modelType ~= slot.modelType
     if newType or values.id ~= slot.id then
@@ -100,7 +101,6 @@ function HeadView.show(slot, values, side, leaveCamera)
     end
     if newType or slot.side ~= side or slot.view ~= values.view then
         slot.side, slot.view = side, values.view
-        if not leaveCamera then HeadView.placeCamera(slot) end
         return true
     end
     return false

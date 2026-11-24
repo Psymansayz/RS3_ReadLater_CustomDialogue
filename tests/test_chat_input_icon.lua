@@ -71,10 +71,10 @@ ui.Interfaces.GetComponent = get
 -- (a new session: the lobby restarts the plugin)
 package.loaded["src/game/capture"], package.loaded["src/game/chatbox"] = nil, nil
 package.loaded["src/game/player"] = nil
+me = "Magelady1000"
 C, Chatbox = require("src/game/capture"), require("src/game/chatbox")
 saved = false
 Chatbox.onChatIconSeen = function() saved = true end
-me = "Magelady1000"
 inputText = "Magelady1000<img=3>:"
 poll()
 assert(not saved, "no icon before the name: not known")

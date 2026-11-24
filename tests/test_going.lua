@@ -8,6 +8,8 @@ local C = require("src/game/capture")
 local lines, made = {}, 0
 C.onLine = function(line) lines[#lines + 1] = line end
 C.onLineChanged = function() made = made + 1 end
+local ended = 0 -- Times the join window closed, which is when the conversation is saved.
+C.onConversationEnded = function() ended = ended + 1 end
 local function choice(opts)
   local t = { [3] = label("Select an Option", 0, 3) }
   for i, o in ipairs(opts) do t[4 + i * 2] = label(o, 20 * i, 4 + i * 2); t[5 + i * 2] = label(i .. ".", 20 * i, 5 + i * 2) end
@@ -19,18 +21,18 @@ assert(C.conversationGoing(), "talking")
 interfaces[1184] = nil; C.pollFast(C.boxOnScreen()) C.poll()
 assert(C.conversationGoing() and not C.inConversation() or C.conversationGoing(), "closed: still going for a while")
 C.pollFast(C.boxOnScreen()) C.poll() C.pollFast(C.boxOnScreen()) C.poll()
-assert(C.conversationGoing(), "a few ticks on: still going")
+assert(C.conversationGoing() and ended == 0, "a few ticks on: still going")
 -- The player walks off: over at once.
 C.onMiniMenuEntrySelected({ actionEntryType = 0, actionType = 0, fullText = "Walk here" })
-assert(not C.conversationGoing(), "walked off: over")
+assert(not C.conversationGoing() and ended == 1, "walked off: over")
 -- A new conversation; a click while the box is still up doesn't end it until the box goes.
 interfaces[1184] = { [4] = label("Ann", 0, 4), [10] = label("Hi.", 20, 10) }; C.pollFast(C.boxOnScreen()) C.poll()
 C.onMiniMenuEntrySelected({ actionEntryType = 0, actionType = 0, fullText = "Walk here" })
-assert(C.conversationGoing(), "box still up")
+assert(C.conversationGoing() and ended == 1, "box still up")
 interfaces[1184] = nil; C.pollFast(C.boxOnScreen()) C.poll()
-assert(not C.conversationGoing(), "box gone after walking: over")
+assert(not C.conversationGoing() and ended == 2, "box gone after walking: over")
 -- Quiet for long enough: over.
 interfaces[1184] = { [4] = label("Cy", 0, 4), [10] = label("Yo.", 20, 10) }; C.pollFast(C.boxOnScreen()) C.poll()
 interfaces[1184] = nil; C.pollFast(C.boxOnScreen()) C.poll() for i = 1, 10 do C.pollFast(C.boxOnScreen()) C.poll() end
-assert(not C.conversationGoing(), "over after the wait")
+assert(not C.conversationGoing() and ended == 3, "over after the wait, reported once: " .. ended)
 print("ok")

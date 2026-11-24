@@ -3,21 +3,22 @@
 -- Conversations are kept oldest first, each with a title and a list of lines. Every line has a role (npc, player,
 -- narration or choice), a speaker, its text and any options.
 -- Books are kept most recently read first, each with a title, the object it was opened from and its pages. Books
--- that come in numbered parts are stored as one book with each page remembering its part. A page's paragraphs keep
--- the game's line breaks and colours, and a page notes whether the book carried on past it.
--- Nothing is timestamped, because the game's Lua has no clock a plugin can read.
+-- that come in numbered parts are stored as one book with each page remembering its part.
 --
 -- Each conversation and book is saved as its own entry, with an index listing them in order, so a save only writes
--- what changed. The keys are "history:<name>" for the index, "history:<name>:c:<id>" for a conversation and
--- "history:<name>:b:<id>" for a book.
+-- what changed. PersistentDB writes are slow and dialogue comes often, so a conversation is only written once it has
+-- ended. Books are rarer and are written once per read of the document window (History.saveBooks), so both pages
+-- of a spread go in one save. Deletions are written straight away.
+-- With "this session's dialogue only" on, conversations are neither loaded nor written, and the index keeps the list
+-- of saved ones as it was, so they come back when it is turned off. Books are saved either way.
+-- The keys are "history:<name>" for the index, "history:<name>:c:<id>" for a conversation and "history:<name>:b:<id>"
+-- for a book.
 
 local Settings = require("src/data/settings")
 
-local DelayedSave = require("src/data/delayed_save")
 local History = {}
 
 local KEY_PREFIX = "history:"
-local SAVE_DELAY = 3.0
 local MAX_LINES_PER_CONVERSATION = 500
 local MAX_BOOKS = 200
 
@@ -30,7 +31,12 @@ local changed = {}    -- Conversations and books waiting to be written.
 local removed = {}    -- Entry keys waiting to be deleted.
 local indexChanged = false
 local current = nil -- The conversation new lines go to.
-local saver = nil -- The delayed saver, made once save is defined below.
+local written = setmetatable({}, { __mode = "k" }) -- The entries PersistentDB holds.
+local loaded = setmetatable({}, { __mode = "k" }) -- The entries read from PersistentDB rather than made this session.
+local storedConversationIDs = {} -- The saved conversations, kept for the index while dialogue isn't being saved.
+
+-- Whether conversations are kept for this session only, never loaded or written.
+History.sessionOnly = false
 
 local function conversationEntryKey(entryID) return indexKey .. ":c:" .. entryID end
 local function bookEntryKey(entryID) return indexKey .. ":b:" .. entryID end
@@ -41,26 +47,25 @@ function History.revision(entry)
     return revisions[entry] or 0
 end
 
--- Marks a conversation or book to be written on the next save.
+-- Marks a conversation or book to be written.
 local function changedEntry(entry)
     revisions[entry] = (revisions[entry] or 0) + 1
     if entry.id == nil then
         entry.id = nextID
         nextID = nextID + 1
-        indexChanged = true -- A new entry has to be added to the index.
     end
     changed[entry] = true
-    saver.mark()
 end
 
--- Marks the index to be written on the next save.
 local function changedIndex()
     indexChanged = true
-    saver.mark()
 end
 
+-- Drops an entry from the saving, deleting it from PersistentDB only if it was ever written there.
 local function forget(entry, entryKey)
     changed[entry] = nil
+    if not written[entry] or (History.sessionOnly and entry.pages == nil) then return end
+    written[entry] = nil
     removed[entryKey(entry.id)] = true
     changedIndex()
 end
@@ -80,30 +85,109 @@ local function get(entryKey)
     return ok and value or nil
 end
 
+local function loadEntry(entryID, entryKey)
+    local entry = get(entryKey(entryID))
+    if entry == nil then return nil end
+    entry.id = entryID
+    written[entry], loaded[entry] = true, true
+    return entry
+end
+
 -- Loads the entries an index lists, skipping any that are missing.
 local function loadList(entryIDs, entryKey)
     local list = {}
-    for _, entryID in ipairs(entryIDs) do
-        local entry = get(entryKey(entryID))
-        if entry ~= nil then
-            entry.id = entryID
-            list[#list + 1] = entry
-            if entryID >= nextID then nextID = entryID + 1 end
-        end
-    end
+    for _, entryID in ipairs(entryIDs) do list[#list + 1] = loadEntry(entryID, entryKey) end
     return list
 end
 
+-- Loads the character's books, and their conversations unless dialogue is kept for this session only.
 function History.load(characterName)
     indexKey = KEY_PREFIX .. characterName
-    local stored = get(indexKey)
-    if stored == nil then
-        History.conversations, History.books, History.chatIcon = {}, {}, false
+    History.sessionOnly = Settings.values.sessionOnlyDialogue == true
+    local stored = get(indexKey) or { conversations = {}, books = {} }
+    History.chatIcon = stored.chatIcon == true
+    storedConversationIDs = stored.conversations
+    -- New ids follow every saved one, so a conversation from this session never takes a saved one's id.
+    for _, list in ipairs({ stored.conversations, stored.books }) do
+        for _, entryID in ipairs(list) do nextID = math.max(nextID, entryID + 1) end
+    end
+    History.conversations = History.sessionOnly and {} or loadList(stored.conversations, conversationEntryKey)
+    History.books = loadList(stored.books, bookEntryKey)
+end
+
+local function ids(list)
+    local result = {}
+    for index, entry in ipairs(list) do result[index] = entry.id end
+    return result
+end
+
+-- Writes the changed books and the conversations that have ended, then the index and the deletions. The index can list
+-- a conversation still in progress, which loading skips until it is written.
+function History.save(isGoing)
+    local failed = nil
+    local function store(action)
+        local ok, err = pcall(action)
+        if not ok then failed = failed or err end
+    end
+    for entry in pairs(changed) do
+        if entry.pages ~= nil or not (History.sessionOnly or isGoing(entry)) then
+            changed[entry] = nil
+            if not written[entry] then
+                written[entry] = true
+                indexChanged = true -- A new entry has to be added to the index.
+            end
+            local entryKey = (entry.pages ~= nil and bookEntryKey or conversationEntryKey)(entry.id)
+            store(function() PersistentDB:SetStructuredData(entryKey, entry) end)
+        end
+    end
+    if indexChanged then
+        indexChanged = false
+        local conversations = History.sessionOnly and storedConversationIDs or ids(History.conversations)
+        local index = { conversations = conversations, books = ids(History.books), chatIcon = History.chatIcon }
+        store(function() PersistentDB:SetStructuredData(indexKey, index) end)
+    end
+    for entryKey in pairs(removed) do store(function() PersistentDB:Delete(entryKey) end) end
+    removed = {}
+    if failed ~= nil then print("[read_later] could not save history: " .. tostring(failed)) end
+end
+
+local function stillGoing() return true end
+
+-- Writes everything except the conversations, whose end isn't known here.
+local function saveNow() History.save(stillGoing) end
+
+-- Writes the books changed by the last read of a document window.
+History.saveBooks = saveNow
+
+-- Turns "this session's dialogue only" on, hiding the saved conversations, or off, bringing them back with this
+-- session's after them, to be saved as they end.
+function History.setSessionOnly(on)
+    if on == History.sessionOnly then return end
+    History.sessionOnly = on
+    if on then
+        local fresh = {}
+        storedConversationIDs = {}
+        for _, conversation in ipairs(History.conversations) do
+            if written[conversation] then storedConversationIDs[#storedConversationIDs + 1] = conversation.id end
+            if not loaded[conversation] then fresh[#fresh + 1] = conversation end
+        end
+        History.conversations = fresh
         return
     end
-    History.chatIcon = stored.chatIcon == true
-    History.conversations = loadList(stored.conversations, conversationEntryKey)
-    History.books = loadList(stored.books, bookEntryKey)
+    local session = {}
+    for _, conversation in ipairs(History.conversations) do session[conversation.id] = conversation end
+    local merged = {}
+    for _, entryID in ipairs(storedConversationIDs) do
+        local conversation = session[entryID] or loadEntry(entryID, conversationEntryKey)
+        session[entryID] = nil
+        merged[#merged + 1] = conversation
+    end
+    for _, conversation in ipairs(History.conversations) do
+        if session[conversation.id] then merged[#merged + 1] = conversation end
+    end
+    History.conversations = merged
+    while #merged > Settings.KEEP_MAX do dropConversation(1) end
+    changedIndex()
 end
 
 -- Whether this character's typed chat carries an icon.
@@ -113,6 +197,7 @@ function History.setChatIcon()
     if History.chatIcon then return end
     History.chatIcon = true
     changedIndex()
+    saveNow()
 end
 
 -- Forgets the chat icon when the settings are restored to defaults.
@@ -120,40 +205,8 @@ function History.clearChatIcon()
     if not History.chatIcon then return end
     History.chatIcon = false
     changedIndex()
+    saveNow()
 end
-
-local function ids(list)
-    local result = {}
-    for index, entry in ipairs(list) do result[index] = entry.id end
-    return result
-end
-
--- Writes what changed, in an order that means the index never lists an entry that isn't saved.
-local function save()
-    if indexKey == nil then return end
-    local failed = nil
-    local function store(action)
-        local ok, err = pcall(action)
-        if not ok then failed = failed or err end
-    end
-    for entry in pairs(changed) do
-        local entryKey = (entry.pages ~= nil and bookEntryKey or conversationEntryKey)(entry.id)
-        store(function() PersistentDB:SetStructuredData(entryKey, entry) end)
-    end
-    changed = {}
-    if indexChanged then
-        indexChanged = false
-        local index = { conversations = ids(History.conversations), books = ids(History.books),
-            chatIcon = History.chatIcon }
-        store(function() PersistentDB:SetStructuredData(indexKey, index) end)
-    end
-    for entryKey in pairs(removed) do store(function() PersistentDB:Delete(entryKey) end) end
-    removed = {}
-    if failed ~= nil then print("[read_later] could not save history: " .. tostring(failed)) end
-end
-
-saver = DelayedSave.new("history save", save, SAVE_DELAY)
-History.flush = saver.flush
 
 -- A conversation takes its title from the first named NPC.
 local function nameAfter(conversation, line)
@@ -260,6 +313,7 @@ local function bookPlace(title, source)
 end
 
 -- Stores one page of a book and moves the book to the top, returning whether anything changed and the book's key.
+-- The change is written by History.saveBooks.
 function History.setBookPage(title, number, paragraphs, more, source)
     local part, partFormat
     title, source, part, partFormat = bookPlace(title, source)
@@ -294,7 +348,15 @@ function History.setBookPage(title, number, paragraphs, more, source)
     return true, bookID
 end
 
--- Renames a book, merging its pages into an existing book of the new title if there is one.
+local function dropBook(book)
+    local index = indexOf(History.books, book)
+    if index == nil then return end
+    table.remove(History.books, index)
+    forgetBook(book)
+end
+
+-- Renames a book, merging its pages into an existing book of the new title if there is one. The change is written by
+-- History.saveBooks.
 function History.retitleBook(oldTitle, newTitle, source)
     if splitPart(oldTitle) ~= nil or splitPart(newTitle) ~= nil then return end
     local fromIndex = findBook(oldTitle, source)
@@ -315,7 +377,7 @@ function History.retitleBook(oldTitle, newTitle, source)
     end
     table.sort(to.pages, pageOrder)
     changedEntry(to)
-    History.removeBook(from)
+    dropBook(from)
 end
 
 -- Whether a conversation holds a line, searching from the end where it nearly always is.
@@ -342,6 +404,7 @@ end
 function History.removeConversation(conversation)
     local index = indexOf(History.conversations, conversation)
     if index ~= nil then dropConversation(index) end
+    saveNow()
 end
 
 -- Deletes the oldest finished conversations beyond the number to keep, returning whether any were deleted.
@@ -369,20 +432,19 @@ function History.clearDialogue(isGoing)
     for index = #History.conversations, 1, -1 do
         if not isGoing(History.conversations[index]) then dropConversation(index) end
     end
+    saveNow()
 end
 
 -- Deletes one book.
 function History.removeBook(book)
-    local index = indexOf(History.books, book)
-    if index == nil then return end
-    table.remove(History.books, index)
-    forgetBook(book)
+    dropBook(book)
+    saveNow()
 end
 
 function History.clearBooks()
     for _, book in ipairs(History.books) do forgetBook(book) end
     History.books = {}
-    changedIndex()
+    saveNow()
 end
 
 return History

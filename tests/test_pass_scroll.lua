@@ -183,7 +183,13 @@ local dialogueWindow
 for i = #windows, 1, -1 do if not windows[i].destroyed and windows[i].title == "Dialogue" then dialogueWindow = windows[i] break end end
 assert(dialogueWindow ~= nil, "the separate dialogue window")
 local own = dialogueWindow._scroll
-dialogueWindow.surface.left, dialogueWindow.headerLeft = { rgba = 0xFFFFFFFF }, { rgba = 0xFFFFFFFF }
+-- (every frame and header part, as PrettyUI 1.4.0 always makes them)
+for _, name in ipairs({ "top", "bottom", "left", "right", "topLeft", "topRight", "bottomLeft", "bottomRight" }) do
+    dialogueWindow.surface[name] = { rgba = 0xFFFFFFFF }
+end
+for _, name in ipairs({ "headerLeft", "headerRight", "headerTop", "headerFill" }) do
+    dialogueWindow[name] = { rgba = 0xFFFFFFFF }
+end
 own.height = 5000 -- (all of it in view to start with)
 box = 1184
 History.addLine({ role = "npc", speaker = "Hans", text = "Still there?" }, true)

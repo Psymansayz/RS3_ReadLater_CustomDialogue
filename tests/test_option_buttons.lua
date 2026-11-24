@@ -104,9 +104,13 @@ assert(place(rects, window) and statics[13].xyGlobal.y == 424, "button put back 
 assert(place({ [1] = rects[1], [2] = rects[2] }, window))
 assert(statics[18].width == 0 and statics[18].height == 0 and B.indexOf(statics[18]) == nil, "shrunk to nothing")
 assert(statics[18].hooks["overread_later_option_hover"] == nil, "its hover hook is gone")
--- The game moves the chat area back: laid over the window again.
+-- The game moves the chat area back after a server tick: laid over the window again.
+local Ticks = require("src/game/box_state")
 chatArea.position = { x = 100, y = 700 }
+Ticks.serverTick()
 assert(place({ [1] = rects[1], [2] = rects[2] }, window) and chatArea.xyGlobal.x == 1200, "moved again")
+for _ = 1, Ticks.TICK_FRAMES + 1 do Ticks.newFrame() end
+assert(place({ [1] = rects[1], [2] = rects[2] }, window), "the one look after the tick's frames")
 -- The reader window moves and grows: the chat area follows.
 local moved = { x = 900, y = 200, width = 400, height = 600 }
 assert(place(rects, moved))
@@ -180,4 +184,23 @@ assert(container.position.x == 10 and statics[13].position.y == 20 and statics[1
 assert(not B.isLive(line2), "no longer live: nothing will move it again")
 assert(B.indexOf(statics[13]) == nil)
 B.finish()
+
+-- A box whose buttons the game names: each option takes the button numbered like the text label reading it, found by
+-- name rather than by layout (here parts the layout match wouldn't pick), with a first label saying nothing left out
+-- of the options.
+id.Interface.FromID = function(i) return i == 1188 and "CHOICE_V2" or nil end
+for n = 1, 5 do
+  id.Component["CHOICE_V2__OPTION_" .. n] = 1188 << 16 | (40 + n)
+  statics[40 + n] = comp({ staticID = 40 + n, type = 20, x = 0, y = 0, width = 1, height = 1 }, container)
+end
+statics[5] = comp({ staticID = 5, type = LABEL, content = "1.", x = 0, y = 0, width = 1, height = 1 }, container)
+local named = { options = options }
+B.begin(1188, named, { 5, 6, 33, 35, 40 })
+B.showing(1188, false, "options")
+assert(place(rects, window))
+for i, r in pairs(rects) do
+  local bx, by = rectOf(statics[41 + i])
+  assert(bx == r.x and by == r.y and B.indexOf(statics[41 + i]) == i, "named button " .. i .. " on its text")
+end
+B.finish(true)
 print("ok")

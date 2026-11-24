@@ -45,7 +45,6 @@ end
 
 -- PrettyUI has no call to change a window's minimum size, so this sets it directly and grows the window to fit.
 function WindowSizes.keep(window, minimumWidth, minimumHeight)
-    if window == nil then return end
     if minimumWidth ~= nil and window.minWidth ~= minimumWidth then
         window.minWidth = minimumWidth
         window.resize.minWidth = minimumWidth

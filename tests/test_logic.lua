@@ -19,6 +19,7 @@ eq(T.markup("<col=ff0000>Mage\160Lady</col>"), "<col=ff0000>Mage Lady</col>", "m
 id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1477 << 16 | 2 }
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 require("tests/interface_names") -- (the game's interface ids by name)
+Player = { GetEntity = function() return { displayName = "" } end }
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
@@ -38,7 +39,7 @@ local q = Documents.paragraphs(asLines{"-- Voting Hat and Counting", "Orb --", "
 eq(q[1].text, "Voting Hat and Counting Orb", "wrapped heading"); eq(q[2].text, "You can change the hat colour of a well-known hat.", "hyphen join")
 
 local S = require("src/data/settings")
-S.load(); eq(S.values.size, 20, "default size")
+S.load("x"); eq(S.values.size, 20, "default size")
 local f = S.font(false); eq(f.id, 211, "font id"); eq(f.size, 16, "font size")
 eq(S.font(true).id, 171, "bold font")
 S.set("size", 40); eq(S.font(false).size, 16, "falls back to nearest existing")
@@ -52,7 +53,7 @@ eq(H.setBookPage("Toolonomicon", 1, {{text="a"}}), true, "new page")
 eq(H.setBookPage("Toolonomicon", 1, {{text="a"}}), false, "same page")
 eq(H.setBookPage("Toolonomicon", 2, {{text="b"}}), true, "page 2")
 -- Saved: each book under a key of its own ("history:<name>:b:<id>").
-H.flush()
+H.save(function() return false end)
 local savedPages = nil
 for key, value in pairs(store) do
   if key:find("^history:Mage Lady:b:") and value.title == "Toolonomicon" then savedPages = #value.pages end

@@ -30,8 +30,12 @@ for _, k in ipairs({ 6, 8, 10 }) do t[k].visibleGlobal = false end C.pollFast(C.
 assert(#lines == 1 and B.isOpen(lines[1]), "all hidden: still the same box")
 for _, k in ipairs({ 6, 8, 10 }) do t[k].visibleGlobal = true end C.pollFast(C.boxOnScreen()) C.poll()
 assert(#lines == 1, "back: not again")
--- A different options box on the same interface still counts.
+-- A different options box on the same interface still counts, read once the server tick that rebuilds it comes
+-- (options taken already are read again only just after a tick).
 choice({ "Tell me more", "Bye" })
+assert(#lines == 1, "options taken: not read again away from a tick")
+require("src/game/box_state").serverTick()
+C.pollFast(C.boxOnScreen())
 assert(#lines == 2, "a new box is captured")
 close()
 -- With the setting off, a reordered box is the game's own business, as before.

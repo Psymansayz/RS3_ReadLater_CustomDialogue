@@ -1,5 +1,6 @@
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
-id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top" }, Font = {} } config = { Font = {} }
+id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top" }, Font = {}, Interface = {}, VarPlayer = {} }
+config = { Font = {} }
 local models = {}
 ui = { Interfaces = { GetComponent = function(_, c) return { name = c, width = 1920, height = 1080 } end } }
 ui.Model = { new = function(parent)
@@ -22,6 +23,7 @@ ui.ModelCameraInfo = { new = function()
   function c:SetFOV(f) self.fov = f end
   function c:SetLookAt(v) self.look = v end
   function c:SetPosition(v) self.pos = v end
+  function c:SetClipPlanes() end
   return c end }
 ui.ModelGroup = { new = function(parent)
   local g = { parent = parent }
@@ -39,7 +41,7 @@ local function away(c)
   return math.sqrt(dx * dx + dy * dy + dz * dz)
 end
 local Settings = require("src/data/settings")
-Settings.load()
+Settings.load("x")
 Settings.values.dialogueMode = "reader" -- (the chat head panels are off with Native +, the default)
 -- (the chat head panels shown only while someone talks, turned by the game's angle, until a test says otherwise)
 Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false
@@ -221,13 +223,13 @@ H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
 local playerPanel = windows[#windows]
 assert(playerPanel ~= npcPanel, "the player's panel made")
 assert(npcPanel.root.hidden == false and playerPanel.root.hidden == false, "both up before the cutscene")
-require("src/game/cutscene").playing = true -- (followed on the next tick)
+require("src/game/cutscene").playing = true H.cutsceneChanged() -- (as main.lua passes Cutscene.onChanged on)
 tick(0, true)
 assert(npcPanel.root.hidden == false, "the NPC talking in a dialogue box: stays")
 assert(playerPanel.root.hidden == true, "kept up with nobody talking: hidden for the cutscene")
 H.update({}) tick(0, false) tick(0.2, false) tick(0, false) -- (the box gone)
 assert(npcPanel.root.hidden == true, "nobody talking any more: hidden too")
-require("src/game/cutscene").playing = false
+require("src/game/cutscene").playing = false H.cutsceneChanged()
 tick(0, false)
 assert(playerPanel.root.hidden == false, "the cutscene over: the one kept up back")
 assert(npcPanel.root.hidden == true, "the other stays down: nobody talking, and not kept up")

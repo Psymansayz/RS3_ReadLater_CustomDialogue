@@ -18,7 +18,7 @@ config = { Font = { FromID = function(fontID)
 end } }
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
 local S = require("src/data/settings")
-S.load()
+S.load("x")
 
 local used = {}
 for _, family in ipairs(require("src/data/fonts").FAMILIES) do
@@ -82,12 +82,13 @@ S.values.family = 5
 assert(S.font(true).id == id.Font.VERDANA_15PT_REGULAR, "Verdana 15 has no bold: the regular at 15, not bold at 13")
 S.values.size = 13
 assert(S.font(true).id == id.Font.VERDANA_13PT_BOLD, "Verdana bold at 13")
--- A named font the game no longer has (a game update renamed it): left out, not an error; a family with none left
--- has no sizes, and its fonts fall back to Museo Sans 15.
+-- A font the game no longer has (a game update renamed it): a family with none left isn't usable, and its text falls
+-- back to Museo Sans 15; a family with one left still is.
 local Fonts = require("src/data/fonts")
-local gone = { id = 99, label = "Gone", named = { "NO_SUCH_FONT" } }
+local gone = { id = 99, label = "Gone", regular = { [20] = "NO_SUCH_FONT" }, sizes = { 20 } }
 assert(Fonts.usable(gone) == false, "no font left: not usable")
 assert(Fonts.inFamily(gone, false, 20).id == id.Font.MUSEO_SANS_15PT_REGULAR, "its text in the game's default")
-local partly = { id = 98, label = "Partly", named = { "NO_SUCH_FONT", "P12_FULL" } }
-assert(Fonts.usable(partly) and #partly.sizes == 1, "the font it still has kept")
+local partly = { id = 98, label = "Partly", regular = { [11] = "NO_SUCH_FONT", [12] = "P12_FULL" }, sizes = { 11, 12 } }
+assert(Fonts.usable(partly), "the font it still has kept")
+assert(Fonts.inFamily(partly, false, 11).id == id.Font.P12_FULL, "the size it still has")
 print("ok", #require("src/data/fonts").FAMILIES .. " families")

@@ -1,6 +1,7 @@
 -- The search box on the reader's Dialogue and Books pages. Each search is a magnifying glass button that opens a
 -- text box beside it and filters the page by what is typed; the reader creates them along with its pages. The box
--- can't be given the keyboard from code, so the player clicks into it to type.
+-- can't be given the keyboard from code, so the player clicks into it to type. A page can add a toggle button of its
+-- own to the right of the glass.
 
 local TextClean = require("src/data/text_clean")
 local State = require("src/ui/reader_state")
@@ -64,14 +65,18 @@ local function closeSoon(entry)
     end)
 end
 
--- Creates a page's search in either the reader's tab row or a separate panel's page, and returns it.
-function SearchBar.add(key, host, inTabs)
+-- Creates a page's search in either the reader's tab row or a separate panel's page, and returns it. The toggle, if
+-- given, has its sprites while on and off, a tooltip, a function saying whether it is on and one called when it's
+-- clicked.
+function SearchBar.add(key, host, inTabs, toggle)
     local rowHeight = inTabs and TAB_ROW or SearchBar.BUTTON
+    local toggleRoom = toggle and SearchBar.BUTTON + SearchBar.GAP or 0
+    local width = SearchBar.WIDTH + toggleRoom
     local bar = State.PrettyUI.NewComponent(ui.Layer, host)
     bar.clickthrough = true
-    bar:SetPos(-(SearchBar.WIDTH + SearchBar.GAP), 0, 1.0)
-    bar:SetSize(SearchBar.WIDTH, rowHeight)
-    local entry = { key = key, bar = bar, inTabs = inTabs }
+    bar:SetPos(-(width + SearchBar.GAP), 0, 1.0)
+    bar:SetSize(width, rowHeight)
+    local entry = { key = key, bar = bar, inTabs = inTabs, width = width }
     raise(entry)
     local function apply(text)
         text = TextClean.plain(text)
@@ -81,7 +86,7 @@ function SearchBar.add(key, host, inTabs)
     end
     entry.field = State.PrettyUI.TextField.new(bar, {
         x = 0, y = math.floor((rowHeight - SEARCH_FIELD_HEIGHT) / 2),
-        width = -(SearchBar.GAP + SearchBar.BUTTON), widthAnchor = 1.0, height = SEARCH_FIELD_HEIGHT,
+        width = -(SearchBar.GAP + SearchBar.BUTTON + toggleRoom), widthAnchor = 1.0, height = SEARCH_FIELD_HEIGHT,
         categoryID = "auto",
         placeholder = "Search", text = State.search[key], maxLength = 100,
         onChange = function(_, reason, content)
@@ -107,10 +112,25 @@ function SearchBar.add(key, host, inTabs)
         apply(text)
         if TextClean.plain(text) == "" then setOpen(entry, false) end
     end, {
-        x = -SearchBar.BUTTON, xAnchor = 1.0, y = math.floor((rowHeight - SearchBar.BUTTON) / 2),
+        x = -(SearchBar.BUTTON + toggleRoom), xAnchor = 1.0, y = math.floor((rowHeight - SearchBar.BUTTON) / 2),
         -- PrettyUI can't host the tooltip inside the bar, so it is created in the host instead.
         categoryID = "auto", size = SearchBar.BUTTON, tooltip = { text = "Search", parent = host },
     })
+    if toggle then
+        local sprite = State.PrettyUI.NewComponent(ui.Sprite, bar)
+        sprite:SetPos(-SearchBar.BUTTON, math.floor((rowHeight - SearchBar.BUTTON) / 2), 1.0)
+        sprite:SetSize(SearchBar.BUTTON, SearchBar.BUTTON)
+        sprite.clickthrough = false
+        entry.toggle = { sprite = sprite, spec = toggle, on = toggle.isOn() }
+        sprite.spriteID = entry.toggle.on and toggle.on or toggle.off
+        sprite:Subscribe(ui.Hook.ONCLICK, function()
+            SearchBar.setToggle(key, not entry.toggle.on)
+            toggle.onClick(entry.toggle.on)
+            return false
+        end)
+        -- PrettyUI can't host the tooltip inside the bar, so it is created in the host instead.
+        entry.toggle.tooltip = State.PrettyUI.Tooltip.attach(sprite, host, { text = toggle.tooltip })
+    end
     setOpen(entry, State.search[key] ~= "") -- A search still in progress keeps its box open.
     bars[key] = entry
     return entry
@@ -127,8 +147,8 @@ function SearchBar.placeDialogue(entry, right)
         return PAD + SearchBar.BUTTON + PAD, nil
     end
     local glassY = PAD + PANEL_PAD + math.floor((State.ICON_SIZE - SearchBar.BUTTON) / 2)
-    bar:SetPos(right - SearchBar.WIDTH, glassY)
-    bar:SetSize(SearchBar.WIDTH, SearchBar.BUTTON)
+    bar:SetPos(right - entry.width, glassY)
+    bar:SetSize(entry.width, SearchBar.BUTTON)
     return PAD, { bottom = glassY + SearchBar.BUTTON, left = right - SearchBar.BUTTON }
 end
 
@@ -139,9 +159,19 @@ function SearchBar.raisePanels()
     end
 end
 
+-- Shows a page's toggle as on or off.
+function SearchBar.setToggle(key, on)
+    local entry = bars[key]
+    local toggle = entry and entry.toggle
+    if toggle == nil or toggle.on == on then return end
+    toggle.on = on
+    toggle.sprite.spriteID = on and toggle.spec.on or toggle.spec.off
+end
+
 local function destroy(entry)
     entry.field:Destroy()
     entry.button:Destroy()
+    if entry.toggle then entry.toggle.tooltip:Destroy() end
 end
 
 -- Destroys a tab's search along with its page.

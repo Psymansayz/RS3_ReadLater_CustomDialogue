@@ -1,6 +1,7 @@
 -- Mock game API with MESSAGESCROLL (220) and BOOK_BIG (960) as seen in the console log.
 local LABEL = 4
 ui = { ComponentType = { LABEL = LABEL }, Interfaces = {} }
+Player = { GetEntity = function() return { displayName = "" } end }
 local interfaces = {}
 local function label(text, x, y, cat, dyn)
   return { type = LABEL, visibleGlobal = true, content = text, xyGlobal = { x = x, y = y }, categoryID = cat or -1, dynamicID = dyn or -1,
@@ -42,8 +43,12 @@ os = nil -- (the game's Lua has none)
 id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1477 << 16 | 2 }
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 require("tests/interface_names") -- (the game's interface ids by name)
--- An older book window's next page arrow, as found in development (src/data/document_arrows.lua).
-package.loaded["src/data/document_arrows"] = { PARCHMENT_SCROLL = { "NEXT_PAGE" }, FT3_DOSSIER = { "NEXT_LAYER" } }
+-- (the windows here watched all the time, but FT3_DOSSIER only found by a scan; the real layouts)
+local windows = require("src/data/document_windows")
+windows.common = { "BOOK_BIG", "MESSAGESCROLL", "PARCHMENT_SCROLL", "PENG_CLOCKWORK_BOOK_INTERFACE" }
+windows.scanned = { "FT3_DOSSIER" }
+-- An older book window's next page arrow, as found in development.
+windows.layouts.PARCHMENT_SCROLL = { nextPage = "NEXT_PAGE" }
 id.Component.PARCHMENT_SCROLL__NEXT_PAGE = (637 << 16) | 12
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
@@ -57,7 +62,7 @@ local got = {}
 Documents.onBookPage = function(title, number, paragraphs, more, source) got[#got + 1] = { title = title, number = number, paragraphs = paragraphs, more = more, source = source } end
 C.enabled = false
 Documents.enabled = true
-print("watched: " .. table.concat(Documents.names(), ", "))
+assert(#Documents.windows > 0, "document windows watched")
 -- (one document window open at a time, as in the game: the scroll, then the book)
 poll()
 poll() -- second poll must not re-report
@@ -84,8 +89,12 @@ got = {}
 poll()
 assert(#got == 0, "no action since: the empty window still the one watched")
 act({ actionEntryType = 0, actionType = 23, subjectText = "" })
+local reads = 0
+Documents.onRead = function() reads = reads + 1 end
 poll()
+Documents.onRead = nil
 assert(#got == 2 and got[1].title == "The Toolonomicon", "after a click: the book found")
+assert(reads == 1, "both pages of the spread reported in one read, saved once: " .. reads)
 -- Two such windows left loaded: looked at in turn, so a book after both is still found.
 local stale2 = {}
 for i = 0, 5 do stale2[i] = label("lj" .. (70 + i), 100, 50 + i * 16) end
@@ -239,10 +248,11 @@ assert(#paras == 2 and paras[1].text == "Day one, the first line.\nThe second li
 assert(paras[2].text == "Day two: beware the dark." and paras[2].markup == "Day two: <col=ff0000>beware</col> the dark.",
   "a blank line: a new paragraph, its colour kept: " .. tostring(paras[2] and paras[2].markup))
 -- A document whose pages have no numbers but are flipped through (FT3_DOSSIER): each page numbered as it's first
--- seen while open, one seen again keeping its number, and its next button telling whether more follow.
+-- seen while open, one seen again keeping its number. A rare window: whether more follow is never told.
 interfaces[637] = nil
 poll()
 readItem("Fairy dossier", 18675)
+Documents.setScanning(true) -- (the Books tab's scan: a quest's window)
 local dossier = {}
 dossier[2] = label("", 0, 0); dossier[2].type = 5 -- (its next button, shown)
 dossier[8] = label("Bre'egth: Aggressive female ork found patrolling Zanaris near the windmill.", 100, 50)
@@ -250,12 +260,12 @@ dossier[9] = label("Her bragging is well known throughout Zanaris, so she is eas
 interfaces[972] = dossier
 got = {}
 poll()
-assert(got[1] and got[1].title == "Fairy dossier" and got[1].number == 1 and got[1].more == true, "the first page: 1")
+assert(got[1] and got[1].title == "Fairy dossier" and got[1].number == 1 and got[1].more == nil, "the first page: 1")
 dossier[8].content = "Grubfoot: A young goblin, last seen near the market of Zanaris at dusk."
 dossier[2].visibleGlobal = false -- (the last page: no next button)
 got = {}
 poll()
-assert(got[1] and got[1].number == 2 and got[1].more == false, "flipped: page 2, not page 1 replaced")
+assert(got[1] and got[1].number == 2 and got[1].more == nil, "flipped: page 2, not page 1 replaced")
 dossier[8].content = "Bre'egth: Aggressive female ork found patrolling Zanaris near the windmill."
 dossier[2].visibleGlobal = true
 got = {}
@@ -266,6 +276,7 @@ assert(got[1] and got[1].number == 1, "back to the first: still page 1")
 interfaces[972] = nil
 poll()
 readItem("Fairy dossier", 18675)
+Documents.setScanning(true) -- (the Books tab's scan: a quest's window)
 dossier[8].content = "Grubfoot: A young goblin, last seen near the market of Zanaris at dusk."
 dossier[2].visibleGlobal = false
 interfaces[972] = dossier
@@ -275,15 +286,16 @@ assert(#got == 0, "the view left from last time: skipped")
 dossier[8].content = "Bre'egth: Aggressive female ork found patrolling Zanaris near the windmill."
 dossier[2].visibleGlobal = true
 pollOnce()
-assert(#got == 1 and got[1].number == 1 and got[1].more == true, "then its first page: page 1")
+assert(#got == 1 and got[1].number == 1, "then its first page: page 1")
 dossier[8].content = "Grubfoot: A young goblin, last seen near the market of Zanaris at dusk."
 dossier[2].visibleGlobal = false
 pollOnce()
-assert(#got == 2 and got[2].number == 2 and got[2].more == false, "its last page: page 2, no more")
+assert(#got == 2 and got[2].number == 2, "its last page: page 2")
 -- A sheet with text on both sides: one page, its right side (the heading) first, then the left.
 interfaces[972] = nil
 poll()
 readItem("Fairy dossier", 18675)
+Documents.setScanning(true) -- (the Books tab's scan: a quest's window)
 dossier[8] = label("Body text about the ork, on the left side of the sheet.", 100, 50)
 dossier[9] = label("Snothead:", 400, 50)
 interfaces[972] = dossier
@@ -341,4 +353,92 @@ assert(leftAt and rightAt and leftAt < rightAt and sheet:find("The clockwork mec
   "both sides, the left first: " .. sheet)
 interfaces[503] = nil
 poll()
+
+-- The Books tab's scan. A quest's window isn't looked for without it.
+local scanEnded = 0
+Documents.onScanEnded = function() scanEnded = scanEnded + 1 end
+local function showDossier()
+  dossier[8].content = "Bre'egth: Aggressive female ork found patrolling Zanaris near the windmill."
+  interfaces[972] = dossier
+end
+readItem("Fairy dossier", 18675)
+showDossier()
+got = {}
+poll()
+assert(#got == 0 and not Documents.scanning(), "no scan: the dossier not read")
+-- Scanning: found and read, still named after the item read before, however long ago.
+for _ = 1, 20 do poll() end
+Documents.setScanning(true)
+poll()
+assert(#got == 1 and got[1].title == "Fairy dossier", "scanning: read, named after the item: " .. titles())
+-- A click inside it (its next button) keeps the scan going.
+act({ actionEntryType = 1, actionType = 57, fullText = "Next", subjectText = "",
+  componentData = { component = { interfaceID = 972, staticID = 2 } } })
+assert(Documents.scanning() and scanEnded == 0, "a click inside it: still scanning")
+-- A click anywhere else ends it, as it ends a conversation.
+act({ actionEntryType = 0, actionType = 23, subjectText = "" })
+assert(not Documents.scanning() and scanEnded == 1, "a click away: ended, told once")
+-- So does the window closing.
+interfaces[972] = nil
+poll()
+showDossier()
+Documents.setScanning(true)
+poll()
+interfaces[972] = nil
+poll()
+assert(not Documents.scanning() and scanEnded == 2, "the window closed: ended")
+-- Turned off by the player: not told back, and the dossier no longer read though it's still open.
+showDossier()
+Documents.setScanning(true)
+poll()
+Documents.setScanning(false)
+assert(scanEnded == 2, "turned off by the player: not told")
+dossier[8].content = "Grubfoot: A young goblin, last seen near the market of Zanaris at dusk."
+got = {}
+poll()
+assert(#got == 0, "turned off: the open dossier no longer read")
+-- A scan started long after the last click, while an empty window (as RAND_BOOK stays) is the one watched: the
+-- dossier still found.
+interfaces[972] = nil
+interfaces[637] = stale -- (a common window left loaded with nothing in it)
+poll()
+for _ = 1, 20 do poll() end
+-- (the dossier opened from the item, then a page turned in it: the item still what opened it)
+readItem("Fairy dossier", 18675)
+showDossier()
+act({ actionEntryType = 1, actionType = 57, fullText = "Next", subjectText = "",
+  componentData = { component = { interfaceID = 972, staticID = 2 } } })
+for _ = 1, 20 do poll() end
+got = {}
+poll()
+assert(#got == 0, "no scan: the empty window still the one watched")
+Documents.setScanning(true)
+poll()
+assert(#got == 1 and got[1].title == "Fairy dossier", "a scan: found past the empty window: " .. titles())
+Documents.setScanning(false)
+interfaces[972], interfaces[637] = nil, nil
+poll()
+-- Started before the document is open: the click that opens it, or any other, doesn't end a scan that hasn't found
+-- anything yet. Once it has, a click away does.
+Documents.setScanning(true)
+poll()
+act({ actionEntryType = 0, actionType = 23, subjectText = "" })
+readItem("Fairy dossier", 18675)
+assert(Documents.scanning() and scanEnded == 2, "nothing found yet: clicks don't end it")
+showDossier()
+got = {}
+poll()
+assert(#got == 1 and got[1].title == "Fairy dossier", "found once it opens: " .. titles())
+act({ actionEntryType = 0, actionType = 23, subjectText = "" })
+assert(not Documents.scanning() and scanEnded == 3, "found, then a click away: ended")
+interfaces[972] = nil
+poll()
+-- The common windows are watched with no scan.
+interfaces[220] = scroll
+got = {}
+poll()
+assert(#got == 1, "a common window: read without a scan")
+interfaces[220] = nil
+poll()
+Documents.onScanEnded = nil
 print("ok")

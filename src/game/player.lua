@@ -4,18 +4,7 @@ local TextClean = require("src/data/text_clean")
 
 local GamePlayer = {}
 
-local function readName()
-    return Player.GetEntity().displayName
-end
-
--- The player's display name as plain text, read once and kept because it can't change while the plugin runs.
-local known = nil
-function GamePlayer.name()
-    if known ~= nil then return known end
-    local ok, name = pcall(readName)
-    name = ok and TextClean.plain(name) or ""
-    if name ~= "" then known = name end
-    return name
-end
+-- The player's display name as plain text, read once at load because it can't change while the plugin runs.
+GamePlayer.name = TextClean.plain(Player.GetEntity().displayName)
 
 return GamePlayer

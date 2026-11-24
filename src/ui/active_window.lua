@@ -73,11 +73,14 @@ local function createActive()
         isCurrent = function() return window == State.active.window end,
         save = "activeWindow",
         laidOut = function() keepDragArea(window) end,
-        resized = function()
-            if State.active.header == nil or not placeContent(window, State.active.header) then
-                State.refreshScroll(State.active.flow.page)
+        resized = function(widthChanged)
+            local moved = State.active.header ~= nil and placeContent(window, State.active.header)
+            if not moved then State.refreshScroll(State.active.flow.page) end
+            -- A new height only changes the text when Native + centres it vertically, or when the title's line
+            -- limit depends on the window's height.
+            if widthChanged or moved or Settings.nativePlus() or WindowSizes.minHeightFor("active", 0) > 0 then
+                State.pending.active = true
             end
-            State.pending.active = true
         end,
     })
     State.active.shown, State.active.title = false, ACTIVE_TITLE
@@ -142,10 +145,27 @@ placeContent = function(window, header)
     return true
 end
 
--- The title bar's height for a title, counting at most maxLines lines.
-local function headerHeight(title, font, maxLines)
+-- Measures a title once, returning a function that gives the title bar's height counting at most maxLines lines.
+-- It scales the whole title's height as Flow.Measure does, which would measure the string again on every call.
+local function titleHeights(title, font)
     local width = math.max(20, State.active.window.root.width - TITLE_TEXT_NARROWER)
-    return math.max(TITLE_BAR, Flow.Measure(title, font, width, maxLines) + TITLE_PAD * 2)
+    local config = font.config
+    local height, lines = config:GetStringHeightAndLineCount(title, width, config.baseline, false, false, false)
+    return function(maxLines)
+        local shown = lines > maxLines and math.ceil(height * maxLines / lines) or height
+        return math.max(TITLE_BAR, shown + 2 + TITLE_PAD * 2)
+    end
+end
+
+-- The height of one line of text in each font, by font id.
+local lineHeights = {}
+local function lineHeight(font, width)
+    local height = lineHeights[font.id]
+    if height == nil then
+        height = Flow.Measure("A", font, width)
+        lineHeights[font.id] = height
+    end
+    return height
 end
 
 -- Makes the whole of a taller title bar drag the window, since PrettyUI keeps resetting it to its normal height.
@@ -218,13 +238,14 @@ local function setActiveTitle(title, colour, markup)
     end
     -- A long title is cut to fewer lines when the window can't grow, so the text keeps some room.
     local lines = Flow.TITLE_LINES
+    local headerHeight = titleHeights(title, font)
     if WindowSizes.minHeightFor("active", 0) > 0 then
         local textRoom = WindowStyle.MIN_CONTENT + (Settings.nativePlus() and NativePlus.CONTINUE_ROOM or 0)
         local room = math.max(TITLE_BAR, window.root.height - WINDOW_BORDER - textRoom)
-        while lines > 1 and headerHeight(title, font, lines) > room do lines = lines - 1 end
+        while lines > 1 and headerHeight(lines) > room do lines = lines - 1 end
     end
     if window.titleText.maxLines ~= lines then window.titleText.maxLines = lines end
-    local height = headerHeight(title, font, lines)
+    local height = headerHeight(lines)
     if height ~= State.active.header then
         State.active.header = height
         placeHeader(window, height)
@@ -268,7 +289,7 @@ local function renderActive()
     local style = State.textStyle()
     if newest ~= nil then
         -- Shows just the newest line, as one dialogue box would.
-        style.query, style.lineHeight = "", Flow.Measure("A", style.body, flow:Width())
+        style.query, style.lineHeight = "", lineHeight(style.body, flow:Width())
         style.centred = Settings.nativePlus() -- Native + centres the text as the game does.
         style.nativeOptions = style.centred -- Native + puts the options on the game's buttons.
         -- Native + doesn't fill the box, so the text can be centred vertically.

@@ -22,7 +22,7 @@ local QuestHelper = require("src/game/quest_helper")
 local ids = { 6, 11, 16, 21, 26 } -- (its option texts' static ids, as capture gives them)
 
 -- Three options in one container (each text's parent), 27 apart.
-local container = component({})
+local container = component({ interfaceID = 1188, staticID = 1 })
 local box = {}
 for index = 1, 3 do
     box[1 + index * 5] = component({ parent = container, x = 10, y = (index - 1) * 27, visibleGlobal = true })
@@ -53,6 +53,19 @@ box[11].visibleGlobal = true
 assert(QuestHelper.highlights(580, nil) == nil and QuestHelper.highlights(nil) == nil, "a box whose option texts aren't known, or none")
 -- A component that can't be read (the game's, mid-change): counted as not highlighted, the others still read.
 box[6].IterateDynamicComponents = nil
-box[6].parent = { IterateDynamicComponents = function() error("gone") end }
+box[6].parent = { interfaceID = 1188, staticID = 2, IterateDynamicComponents = function() error("gone") end }
 assert(QuestHelper.highlights(1188, ids)[2] == 0xFFD70040, "one unreadable: the rest still read")
+-- The options sharing a parent: that parent searched once for all of them.
+local searches, iterate = 0, container.IterateDynamicComponents
+container.IterateDynamicComponents = function(self, fn)
+    searches = searches + 1
+    return iterate(self, fn)
+end
+QuestHelper.highlights(1188, ids)
+assert(searches == 1, "one search for the options sharing a parent")
+-- The highlight found, its colour read again as it pulses; a highlight that can't be read gives none.
+local _, highlights = QuestHelper.highlights(1188, ids)
+mark.rgba = 0xFFD70020
+assert(QuestHelper.colourOf(highlights[2]) == 0xFFD70020, "its colour now")
+assert(QuestHelper.colourOf(setmetatable({}, { __index = function() error("gone") end })) == nil, "gone: none")
 print("ok")

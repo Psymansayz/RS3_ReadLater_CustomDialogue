@@ -108,11 +108,11 @@ local function isLoaded(interface)
     return ui.Interfaces:GetInterface(interface) ~= nil
 end
 
--- Lists the part ids that exist in a loaded interface.
+-- Lists the part ids that exist in an interface, and whether it was loaded to look in.
 local function scanParts(interface, last, maxGap)
     local parts = {}
     local handle = ui.Interfaces:GetInterface(interface)
-    if handle == nil then return parts end
+    if handle == nil then return parts, false end
     local gap = 0
     for staticID = 0, last or MAX_SCAN_ID do
         if handle:GetComponent(staticID) ~= nil then
@@ -122,25 +122,19 @@ local function scanParts(interface, last, maxGap)
             if maxGap ~= nil and gap > maxGap then break end
         end
     end
-    return parts
+    return parts, true
 end
 
--- Each open dialogue box's parts, found once per opening rather than on every read.
+-- Each dialogue box's parts, found the first time it is loaded and kept, since a box's static parts can't change
+-- while the plugin runs.
 local existingParts = {}
-
-function InterfaceText.partsKnown(interface)
-    return existingParts[interface] ~= nil
-end
-
-function InterfaceText.forgetParts(interface)
-    existingParts[interface] = nil
-end
 
 local function partsOf(interface)
     local parts = existingParts[interface]
     if parts == nil then
-        parts = scanParts(interface)
-        existingParts[interface] = parts
+        local loaded
+        parts, loaded = scanParts(interface)
+        if loaded then existingParts[interface] = parts end
     end
     return parts
 end
@@ -154,11 +148,24 @@ local function labelEntry(component, staticID)
     return { staticID = staticID, text = text, raw = raw, x = x, y = y, height = height }
 end
 
--- Collects every visible label in an interface in reading order, apart from the parts to skip.
+-- Returns a visible label's cleaned text, without reading its place, or nil if it shows nothing.
+local function visibleText(component)
+    if not isVisibleLabel(component) then return nil end
+    local text = plainOf(component.content)
+    if text == "" then return nil end
+    return text
+end
+
+-- Collects every visible label in an interface in reading order, apart from the parts to skip. A label that is a
+-- dynamic child of its part is marked `dynamic`.
 local function visibleLabels(interface, skip)
     local labels = {}
-    local function add(component, staticID)
-        labels[#labels + 1] = labelEntry(component, staticID)
+    local function add(component, staticID, dynamic)
+        local entry = labelEntry(component, staticID)
+        if entry ~= nil then
+            entry.dynamic = dynamic
+            labels[#labels + 1] = entry
+        end
     end
     local handle = ui.Interfaces:GetInterface(interface)
     if handle == nil then return labels end
@@ -169,7 +176,7 @@ local function visibleLabels(interface, skip)
                 add(component, staticID)
                 local children = dynamicChildren(component)
                 if children then
-                    for _, child in ipairs(children) do add(child, staticID) end
+                    for _, child in ipairs(children) do add(child, staticID, true) end
                 end
             end
         end
@@ -195,5 +202,6 @@ InterfaceText.scanParts = scanParts
 InterfaceText.partsOf = partsOf
 InterfaceText.visibleLabels = visibleLabels
 InterfaceText.labelEntry = labelEntry
+InterfaceText.visibleText = visibleText
 
 return InterfaceText
