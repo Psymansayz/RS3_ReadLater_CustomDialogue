@@ -1,6 +1,14 @@
 -- The state shared by the reader's modules: its windows and tabs, the flows drawn on them, what is waiting to be
 -- drawn again, and the public Reader table. It also holds the layout sizes and small helpers those modules share.
 
+local Capture = require("src/game/capture")
+local Chatbox = require("src/game/chatbox")
+local GameIDs = require("src/game/game_ids")
+local History = require("src/data/history")
+local Settings = require("src/data/settings")
+local TextClean = require("src/data/text_clean")
+local WindowStyle = require("src/ui/window_style")
+
 local State = {}
 
 -- The public module that main.lua and the tests use.
@@ -49,19 +57,10 @@ function State.windowOf(key)
     return record and record.window
 end
 
--- Passes clicks through the windows to the game's dialogue buttons underneath.
-State.passThrough = nil
-
-local Capture = require("src/game/capture")
-local Chatbox = require("src/game/chatbox")
-local GameIDs = require("src/game/game_ids")
-local History = require("src/data/history")
-local OptionButtons = require("src/game/option_buttons")
-local Settings = require("src/data/settings")
-local TextClean = require("src/data/text_clean")
-local WindowStyle = require("src/ui/window_style")
-
-local RENDER_INTERVAL = State.RENDER_INTERVAL
+-- The key of a tab's separate panel.
+function State.separateKey(key)
+    return "separate:" .. key
+end
 
 -- Whether a conversation may still continue, which protects it from being pruned or cleared.
 function State.stillGoing(conversation)
@@ -71,17 +70,17 @@ end
 
 -- Layout
 
-local PAD = 12               -- The pages' margins.
-local SCROLLBAR_RESERVE = 22 -- The room kept on the right for a page's scrollbar.
-local SCROLLBAR_WIDTH = 18   -- The width of PrettyUI's scrollbar and the gap before it.
-local TOOLTIP_WIDTH = 300
-local PANEL_PAD = 8          -- The padding inside a conversation's panel.
-local ICON_SIZE = 20
-local OPTION_HIT_PAD = 6     -- The extra width past an option's text that still picks it.
+State.PAD = 12               -- The pages' margins.
+State.SCROLLBAR_RESERVE = 22 -- The room kept on the right for a page's scrollbar.
+State.SCROLLBAR_WIDTH = 18   -- The width of PrettyUI's scrollbar and the gap before it.
+State.TOOLTIP_WIDTH = 300
+State.PANEL_PAD = 8          -- The padding inside a conversation's panel.
+State.ICON_SIZE = 20
+State.OPTION_HIT_PAD = 6     -- The extra width past an option's text that still picks it.
 -- PrettyUI's window measurements.
-local TITLE_BAR = WindowStyle.TITLE_BAR
-local TAB_ROW = 42 -- The height of PrettyUI's tab row.
-local TABS_TOP = 4 -- The gap between the title bar and the tabs.
+State.TITLE_BAR = WindowStyle.TITLE_BAR
+State.TAB_ROW = 42 -- The height of PrettyUI's tab row.
+State.TABS_TOP = 4 -- The gap between the title bar and the tabs.
 
 
 -- Colours and fonts
@@ -92,13 +91,13 @@ function State.brightness(colour)
     return (r * 299 + g * 587 + b * 114) / 1000
 end
 
-local function dimmed(colour)
+function State.dimmed(colour)
     return (colour & 0xFFFFFF00) | 0xA0
 end
 
 
 -- The fonts for body text, bold text and names, from the current settings.
-local function textStyle()
+function State.textStyle()
     return { body = Settings.font(false), bold = Settings.font(true), name = Settings.nameFont() }
 end
 
@@ -106,24 +105,24 @@ local activeWindowOn = Settings.activeWindowOn
 
 -- Whether a tab's separate panel is showing with its page built.
 local function separateShown(key)
-    local panel = State.windowOf("separate:" .. key)
+    local panel = State.windowOf(State.separateKey(key))
     return panel ~= nil and panel.content ~= nil and panel.root.hidden ~= true
 end
 
 -- The key of the window the player picks and continues dialogue in.
-local function targetKey()
+function State.targetKey()
     if activeWindowOn() then return "active" end
     if Settings.values.separateDialogue then return "separate:dialogue" end
     return "reader"
 end
 
 -- The key of that window while the game's dialogue box sits under it, or nil.
-local function replaceTarget()
-    return Settings.replacing() and targetKey() or nil
+function State.replaceTarget()
+    return Settings.replacing() and State.targetKey() or nil
 end
 
 -- Returns the window the dialogue in progress is picked in, its flow and whether it is on screen.
-local function liveTarget()
+function State.liveTarget()
     if activeWindowOn() then return State.active.window, State.active.flow, State.active.shown == true end
     local panel = State.windowOf("separate:dialogue")
     local flow = State.flows.dialogue
@@ -134,22 +133,22 @@ local function liveTarget()
 end
 
 -- Makes the mouse wheel scroll the page while it is over one of our components.
-local function bindWheel(component, page)
+function State.bindWheel(component, page)
     component:Subscribe(ui.Hook.ONSCROLLWHEEL, "prettyui_scroll_forward", page._onScrollWheel)
 end
 
-local function refreshScroll(page)
+function State.refreshScroll(page)
     page._scroll:Refresh()
 end
 
 -- The visible part of a page, which is its scroll area.
-local function viewArea(page)
+function State.viewArea(page)
     return page._scroll.root
 end
 
-local function noMatches(flow, query, what)
+function State.noMatches(flow, query, what)
     flow:Add("No " .. what .. " with \"" .. TextClean.escape(query) .. "\".",
-        { font = Settings.font(false), colour = dimmed(Settings.values.textColour), indent = PAD })
+        { font = Settings.font(false), colour = State.dimmed(Settings.values.textColour), indent = State.PAD })
 end
 
 -- Wraps a window or NIS panel so a flow can draw on it as if it were a tab page.
@@ -187,7 +186,7 @@ end
 local spriteID = GameIDs.sprite
 
 -- The game sprites the reader uses.
-local SPRITES = {
+State.SPRITES = {
     collapsed = spriteID("RS3_ICON_DIRECTION_RIGHT_32PX_2"),
     expanded = spriteID("RS3_ICON_DIRECTION_DOWN_32PX_2"),
     delete = spriteID("RS3_BTN_MODAL_WINDOW_1_CLOSE_NML"),
@@ -199,32 +198,17 @@ local SPRITES = {
 }
 
 -- Marks a view to be drawn again on the next render.
-local function renderSoon(what)
+function State.renderSoon(what)
     State.pending[what] = true
-    State.sinceRender = RENDER_INTERVAL
+    State.sinceRender = State.RENDER_INTERVAL
 end
 
 -- Redraws the given views from scratch after a setting that changes how they look.
 State.renderGeneration = 0
-local function restyle(...)
+function State.restyle(...)
     State.renderGeneration = State.renderGeneration + 1
     for _, what in ipairs({ ... }) do State.pending[what] = true end
 end
-
-State.ICON_SIZE = ICON_SIZE
-State.OPTION_HIT_PAD = OPTION_HIT_PAD
-State.PAD = PAD
-State.PANEL_PAD = PANEL_PAD
-State.SCROLLBAR_RESERVE = SCROLLBAR_RESERVE
-State.SCROLLBAR_WIDTH = SCROLLBAR_WIDTH
-State.SPRITES = SPRITES
-State.TABS_TOP = TABS_TOP
-State.TAB_ROW = TAB_ROW
-State.TITLE_BAR = TITLE_BAR
-State.TOOLTIP_WIDTH = TOOLTIP_WIDTH
-State.bindWheel = bindWheel
-State.dimmed = dimmed
-State.liveTarget = liveTarget
 
 -- Whether a dropdown's change event is a selection.
 function State.isSelected(eventType)
@@ -233,21 +217,9 @@ end
 
 -- Whether a tab's page is on screen, either in its own panel or in the reader.
 function State.tabOnScreen(key)
-    if State.windows["separate:" .. key] ~= nil then return State.swapping or separateShown(key) end
+    if State.windows[State.separateKey(key)] ~= nil then return State.swapping or separateShown(key) end
     local reader = State.windowOf("reader")
     return reader ~= nil and (State.swapping or reader.root.hidden ~= true) and State.openTabKey == key
-end
-State.noMatches = noMatches
-State.refreshScroll = refreshScroll
-State.targetKey = targetKey
-State.replaceTarget = replaceTarget
-State.renderSoon = renderSoon
-State.restyle = restyle
-
--- Whether the dialogue box mode menu should be greyed out.
-function State.dialogueMenuDisabled()
-    local values = Settings.values
-    return State.replaceLocked or Settings.fullScreenDialogue or not values.readDialogueBoxes
 end
 
 -- Returns the background colour for our stand-in dialogue box and the game's background sprite, or nil.
@@ -260,7 +232,5 @@ function State.boxBackground()
     end
     return (values.activeBackground & 0xFFFFFF00) | 0xFF, nil
 end
-State.textStyle = textStyle
-State.viewArea = viewArea
 
 return State

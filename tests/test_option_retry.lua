@@ -34,8 +34,7 @@ statics[13] = comp({ staticID = 13, type = 20, x = 0, y = 20, width = 300, heigh
 id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
 function ui.Interfaces:GetComponent(i, s) if i == "game area" then return screen end return i == 1188 and statics[s] or nil end
 require("tests/interface_names") -- (the game's interface ids by name)
-id.Interface.FromID = function(i) return i == 1188 and "CHOICE_V2" or nil end
-for n = 1, 5 do id.Component["CHOICE_V2__OPTION_" .. n] = 1188 << 16 | (3 + n * 5) end
+local BUTTON_IDS = { 8, 13, 18, 23, 28 }
 -- (the interface's parts read through it, as the game's are)
 function ui.Interfaces:GetInterface(i)
     return { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end }
@@ -43,7 +42,7 @@ end
 local B = require("src/game/option_buttons")
 B.enabled = true
 local line = { options = { "Yes", "No" } }
-B.begin(1188, line, { 6, 33 })
+B.begin(1188, line, { 6, 33 }, BUTTON_IDS)
 local window = { x = 1000, y = 200, width = 300, height = 400 }
 local rects = { [1] = { x = 1020, y = 300, width = 40, height = 20 }, [2] = { x = 1020, y = 320, width = 40, height = 20 } }
 B.showing(1188, false, "options")
@@ -59,7 +58,7 @@ B.finish()
 
 -- Options that never show their labels: the box is given back to the game after a while.
 local stuck = { options = { "Yes", "Maybe" } }
-B.begin(1188, stuck, { 6, 33 })
+B.begin(1188, stuck, { 6, 33 }, BUTTON_IDS)
 B.showing(1188, false, "stuck")
 B.cover(window)
 assert(box.alpha == 0, "covered while its buttons are looked for")

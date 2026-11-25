@@ -35,8 +35,8 @@ local ticks = 0 -- Server ticks counted so far.
 local ENTRY_INTERFACE, ENTRY_OBJ, ENTRY_LOC = MiniMenuEntryType.INTERFACE, MiniMenuEntryType.OBJ,
     MiniMenuEntryType.LOC
 
--- What the player last acted on, such as an item or a bookcase, so a document it opens can be named after it.
--- Time is counted in server ticks because the game's Lua has no clock.
+-- What the player last acted on, such as an item or a bookcase, so a document it opens can be named after it, or nil
+-- when the last action had no name. Time is counted in server ticks because the game's Lua has no clock.
 local lastSubject = nil
 local SUBJECT_TICKS = 17
 local lastActionAt = -SUBJECT_TICKS - 1 -- The tick of the player's last action.
@@ -101,7 +101,7 @@ function Documents.acted(entry)
     local clicked = data and data.component and data.component.interfaceID
     if documentIDs[clicked] then return end
     local name, source = subjectOf(entry, entryType)
-    lastSubject = name and { name = name, source = source, at = ticks } or nil
+    lastSubject = name and { name = name, source = source } or nil
     lastActionAt = ticks
     endScan()
 end
@@ -110,21 +110,25 @@ end
 local function resolveDocument(spec)
     local parts = spec.parts
     if parts == nil then return end
-    local titleID, nextPageID = partID(spec, parts.title), partID(spec, parts.nextPage)
+    local titleID = partID(spec, parts.title)
     local firstLine, lastLine = partID(spec, parts.firstLine), partID(spec, parts.lastLine)
     local pageNumberIDs = {}
     for _, part in ipairs(parts.pageNumbers) do pageNumberIDs[#pageNumberIDs + 1] = partID(spec, part) end
-    if titleID == nil or firstLine == nil or lastLine == nil or nextPageID == nil
-        or #pageNumberIDs ~= #parts.pageNumbers then return end
-    spec.titleID, spec.firstLine, spec.lastLine, spec.nextPageIDs = titleID, firstLine, lastLine, { nextPageID }
+    if titleID == nil or firstLine == nil or lastLine == nil or #pageNumberIDs ~= #parts.pageNumbers then return end
+    spec.titleID, spec.firstLine, spec.lastLine = titleID, firstLine, lastLine
     spec.pageNumberIDs = pageNumberIDs
 end
 
 -- A generic read needs this much text to count, so menus that merely share a word with books are ignored.
 local MIN_DOCUMENT_CHARS = 40
+-- The highest part id looked at in a window read generically.
 local MAX_DOCUMENT_SCAN_ID = 200
+-- More than this many missing part ids in a row end that search, since a window's parts can have gaps between them.
 local MAX_DOCUMENT_GAP = 60
+-- The category and dynamic id of the child that holds a generic window's own title (see docs/NOTES.md).
 local TITLE_CATEGORY, TITLE_DYNAMIC = 0, 14
+-- Lines spread wider than this many pixels sit on two facing pages rather than one.
+local FACING_PAGES_SPREAD = 40
 local GENERIC_TITLES = { ["Scroll"] = true, ["Book"] = true, ["Message"] = true, ["Note"] = true, ["Letter"] = true }
 local BUTTON_TEXT = {
     ["Close"] = true, ["Next"] = true, ["Previous"] = true, ["Prev"] = true, ["Back"] = true,
@@ -143,12 +147,11 @@ local function buildDocuments()
     for _, name in ipairs(DocumentWindows.common) do list(name, true) end
     for _, name in ipairs(DocumentWindows.scanned) do list(name, nil) end
     local documents = GameIDs.withInterfaces(listed)
-    for _, spec in ipairs(documents) do resolveDocument(spec) end
-    table.sort(documents, function(a, b) return a.interfaceID < b.interfaceID end)
-    -- Adds the next page arrows of the windows read generically, where they are known.
     for _, spec in ipairs(documents) do
-        if spec.nextPage ~= nil then spec.nextPageIDs = { partID(spec, spec.nextPage) } end
+        resolveDocument(spec)
+        spec.nextPageID = partID(spec, spec.nextPage)
     end
+    table.sort(documents, function(a, b) return a.interfaceID < b.interfaceID end)
     return documents
 end
 
@@ -240,12 +243,8 @@ end
 -- layouts, many without page numbers, to tell reliably whether one has been read to the end, so it is never told
 -- for them and they are never marked incomplete.
 local function moreShown(spec)
-    local arrows = spec.nextPageIDs
-    if arrows == nil or not spec.common then return nil end
-    for _, staticID in ipairs(arrows) do
-        if InterfaceText.shows(spec.interfaceID, staticID) then return true end
-    end
-    return false
+    if spec.nextPageID == nil or not spec.common then return nil end
+    return InterfaceText.shows(spec.interfaceID, spec.nextPageID) ~= nil
 end
 
 -- Reads a document with a known layout, returning its title, lines, page numbers and whether more pages follow.
@@ -343,12 +342,13 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
     if #lines == 0 then return end
     table.sort(numbers, function(a, b) return a.x < b.x end)
 
+    -- Lines spread across both halves of the window are split at its middle into a left and a right page.
     local minX, maxX = math.huge, -math.huge
     for _, line in ipairs(lines) do
         minX = math.min(minX, line.x)
         maxX = math.max(maxX, line.x)
     end
-    local twoPages = maxX - minX > 40
+    local twoPages = maxX - minX > FACING_PAGES_SPREAD
     local middle = (minX + maxX) / 2
     local columns = twoPages and { {}, {} } or { {} }
     for _, line in ipairs(lines) do
@@ -372,6 +372,7 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
     if signature == open.signature then return end
     open.signature = signature
 
+    -- Each page's labels are broken into lines, keeping the game's line breaks and colours.
     local pageTexts = {}
     for index, column in ipairs(columns) do
         local entries = {}
@@ -413,8 +414,7 @@ end
 -- Starts tracking a document window that just opened, naming it after what the player recently acted on. A scan
 -- can start well after the document opened, so then the last thing acted on counts however long ago it was.
 local function opened(spec)
-    local recent = lastSubject ~= nil
-        and (ticks - lastSubject.at <= SUBJECT_TICKS or (scanning and lastSubject.at == lastActionAt))
+    local recent = scanning or ticks - lastActionAt <= SUBJECT_TICKS
     local subject = recent and lastSubject or nil
     if Dev.log then
         Dev.log("document " .. spec.name .. " opened from: "

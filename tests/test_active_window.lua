@@ -829,13 +829,16 @@ QuestHelperModule.highlights = function(interfaceID)
 end
 tick(0.05)
 live = State.active.flow.liveOptions
-assert(searches == 1 and live.questMarks == nil, "searched as the options come: nothing yet")
+-- The marks are the components the flow gains once Quest Helper's highlight is found.
+local flowComponents = State.active.flow.components
+local before = #flowComponents
+assert(searches == 1, "searched as the options come: nothing yet")
 tick(0.5)
-assert(searches == 11, "searched every frame while nothing is found")
+assert(searches == 11 and #flowComponents == before, "searched every frame while nothing is found")
 quest = { [2] = 0xFFD70080 }
 tick(0.05)
-local marks = live.questMarks
-assert(searches == 12 and marks ~= nil and marks[2] ~= nil and marks[1] == nil and marks[2].hidden == false
+local marks = { [2] = flowComponents[before + 1] }
+assert(searches == 12 and #flowComponents == before + 1 and marks[2] ~= nil and marks[2].hidden == false
     and marks[2].rgba == 0xFFD70080, "once drawn: option 2 marked, in Quest Helper's colour")
 local markedRow = live.areas[2]
 assert(marks[2].x == markedRow.x and marks[2].y == markedRow.y and marks[2].width == markedRow.width

@@ -52,13 +52,12 @@ end
 
 require("tests/interface_names") -- (the game's interface ids by name)
 -- (the box names its option buttons 8, 13, 18, ..., as CHOICE_V2 does in game)
-id.Interface.FromID = function(i) return i == 1188 and "CHOICE_V2" or nil end
-for n = 1, 5 do id.Component["CHOICE_V2__OPTION_" .. n] = 1188 << 16 | (3 + n * 5) end
+local BUTTON_IDS = { 8, 13, 18, 23, 28 }
 local TEXT_IDS = { 6, 33, 35 }
 local B = require("src/game/option_buttons")
 B.enabled = true
 local line = { options = options }
-B.begin(1188, line, TEXT_IDS)
+B.begin(1188, line, TEXT_IDS, BUTTON_IDS)
 B.showing(1188, false, "options")
 assert(B.isOpen(line) and B.isLive(line), "live at once: no fixed wait")
 -- (as the reader does: the chat area laid under the window first, then the buttons in it)
@@ -163,7 +162,7 @@ assert(chatArea.position.x == 100 and chatArea.alpha == 1, "chat area restored o
 -- Lines out of view from the start (never laid out): their buttons shrunk to nothing too, and put
 -- back after.
 local line3 = { options = options }
-B.begin(1188, line3, TEXT_IDS)
+B.begin(1188, line3, TEXT_IDS, BUTTON_IDS)
 B.showing(1188, false, "options")
 assert(place({ [1] = rects[1] }, window))
 assert(statics[13].width == 0 and statics[18].width == 0, "options 2 and 3 can't be clicked")
@@ -178,7 +177,7 @@ B.finish()
 -- After a pick: everything inside the chat area goes back to the game's layout at once, and the box is left
 -- alone (the chat area itself stays under the reader, the cover's, for the box that comes next).
 local line2 = { options = options }
-B.begin(1188, line2, TEXT_IDS)
+B.begin(1188, line2, TEXT_IDS, BUTTON_IDS)
 B.showing(1188, false, "options")
 assert(place(rects, window))
 -- Pressing a laid-out button tells the reader (Native + shows it pressed); the pick that follows unhooks it, but
@@ -199,12 +198,11 @@ B.finish()
 -- Each option takes the button numbered like the text label reading it, with a first label saying nothing left out of
 -- the options.
 for n = 1, 5 do
-  id.Component["CHOICE_V2__OPTION_" .. n] = 1188 << 16 | (40 + n)
   statics[40 + n] = comp({ staticID = 40 + n, type = 20, x = 0, y = 0, width = 1, height = 1 }, container)
 end
 statics[5] = comp({ staticID = 5, type = LABEL, content = "1.", x = 0, y = 0, width = 1, height = 1 }, container)
 local named = { options = options }
-B.begin(1188, named, { 5, 6, 33, 35, 40 })
+B.begin(1188, named, { 5, 6, 33, 35, 40 }, { 41, 42, 43, 44, 45 })
 B.showing(1188, false, "options")
 assert(place(rects, window))
 for i, r in pairs(rects) do

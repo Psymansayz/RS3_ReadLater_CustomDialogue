@@ -61,6 +61,7 @@ local function saveEnded() pruneAndSave(ReaderState.stillGoing) end
 -- Stopping ends every conversation, including one that new dialogue could still have joined.
 local function nothingGoing() return false end
 
+-- Connects the modules: lines read from the game are saved and shown, and books are saved page by page.
 Capture.onLine = function(line, startNew)
     if Dev.log then
         Dev.log("captured " .. line.role .. (startNew and " (new conversation)" or "") .. ": "
@@ -71,20 +72,23 @@ Capture.onLine = function(line, startNew)
     Reader.dialogueChanged()
 end
 
+Capture.onLineChanged = function(line)
+    History.touch(line)
+    Reader.dialogueChanged()
+end
+
 Capture.onConversationChanged = function() Reader.conversationChanged() end
 Capture.onConversationEnded = saveEnded
+-- Tells the windows that show chat heads when the heads on screen change.
+Capture.onHeadsChanged = function(heads, dialogueShowing)
+    ChatHeads.update(heads, dialogueShowing)
+    Reader.headsChanged(heads)
+end
+
 Chatbox.onSceneChanged = function()
     saveEnded()
     Reader.conversationChanged()
 end
--- A cutscene starting or ending ends the conversation in progress and shows or hides the chat head panels.
-Cutscene.onChanged = function(playing)
-    Capture.cutsceneChanged(playing)
-    ChatHeads.cutsceneChanged()
-    Chatbox.endScene()
-    saveEnded()
-end
-
 Chatbox.onChatLine = function(line, group)
     if Dev.log then
         Dev.log("chatbox dialogue: " .. (line.speaker ~= "" and line.speaker .. ": " or "") .. line.text)
@@ -94,20 +98,12 @@ Chatbox.onChatLine = function(line, group)
     return conversation
 end
 
--- Whether a window should sit above the game's interfaces, which is true for the one the player picks dialogue in.
-WindowStyle.onTop = function(key) return key == Reader.replaceTarget() end
-
--- Copies the game's full-screen dialogue setting into the plugin's settings when it changes.
-local function checkFullScreenSetting()
-    local fullScreen = DialogueStyle.fullScreen()
-    if fullScreen == nil or Settings.fullScreenDialogue == fullScreen then return end
-    Settings.setFullScreenDialogue(fullScreen)
-    if Dev.log then Dev.log("the game's full-screen dialogue boxes are " .. (fullScreen and "on" or "off")) end
-end
-
-Capture.onLineChanged = function(line)
-    History.touch(line)
-    Reader.dialogueChanged()
+-- A cutscene starting or ending ends the conversation in progress and shows or hides the chat head panels.
+Cutscene.onChanged = function(playing)
+    Capture.cutsceneChanged(playing)
+    ChatHeads.cutsceneChanged()
+    Chatbox.endScene()
+    saveEnded()
 end
 
 Documents.onBookPage = function(title, number, paragraphs, more, source)
@@ -118,6 +114,9 @@ Documents.onRetitle = History.retitleBook
 -- Both pages of a spread, and any new title, are written in one save.
 Documents.onRead = History.saveBooks
 Documents.onScanEnded = Reader.scanEnded
+
+-- Whether a window should sit above the game's interfaces, which is true for the one the player picks dialogue in.
+WindowStyle.onTop = function(key) return key == Reader.replaceTarget() end
 
 Reader.init(PrettyUI)
 ChatHeads.init(PrettyUI)
@@ -154,25 +153,11 @@ end
 Settings.onChanged = syncModules
 syncModules()
 
--- Saves everything and closes the windows.
-local function saveAndClose()
-    pruneAndSave(nothingGoing)
-    Settings.flush()
-    Reader.destroy()
-    ChatHeads.destroy()
-end
-
 -- The work done once per server tick, each step guarded separately so one module's error doesn't stop the others.
 local captureStep = guarded("capture", Capture.poll)
 local cutsceneStep = guarded("cutscene", Cutscene.poll)
 local chatboxStep = guarded("chatbox", Chatbox.tick)
 local documentsStep = guarded("documents", Documents.poll)
-
--- Tells the windows that show chat heads when the heads on screen change.
-Capture.onHeadsChanged = function(heads, dialogueShowing)
-    ChatHeads.update(heads, dialogueShowing)
-    Reader.headsChanged(heads)
-end
 
 Event.ServerLogic.Subscribe("read_later_capture", function()
     BoxState.serverTick()
@@ -226,6 +211,14 @@ Event.OptionalPermissionChanged.Subscribe("read_later_permissions", guarded("per
     Reader.chatAccessChanged()
 end))
 
+-- Copies the game's full-screen dialogue setting into the plugin's settings when it changes.
+local function checkFullScreenSetting()
+    local fullScreen = DialogueStyle.fullScreen()
+    if fullScreen == nil or Settings.fullScreenDialogue == fullScreen then return end
+    Settings.setFullScreenDialogue(fullScreen)
+    if Dev.log then Dev.log("the game's full-screen dialogue boxes are " .. (fullScreen and "on" or "off")) end
+end
+
 -- Follows the game variables for cutscenes and the full-screen dialogue setting.
 Event.VarTransmit.Subscribe("read_later_vars", guarded("vars", function(event)
     local variable = event.var.id
@@ -260,7 +253,11 @@ function PluginShutdown()
     Event.KeyDown.Unsubscribe("read_later_keys")
     Event.VarTransmit.Unsubscribe("read_later_vars")
     Event.ContentLayerReady.Unsubscribe("read_later_content")
-    saveAndClose()
+    -- Saves everything, ending every conversation, and closes the windows.
+    pruneAndSave(nothingGoing)
+    Settings.flush()
+    Reader.destroy()
+    ChatHeads.destroy()
     OptionButtons.finish(true) -- Puts the game's moved buttons and dialogue box back.
     if launcher ~= nil then
         launcher:Destroy()

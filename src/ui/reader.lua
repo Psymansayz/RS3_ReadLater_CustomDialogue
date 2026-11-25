@@ -28,9 +28,9 @@ local TABS_TOP = State.TABS_TOP
 -- Every tab module offers the same functions to build, forget and draw its page.
 local TABS = {
     { key = "dialogue", label = "Dialogue", module = DialogueTab, search = true,
-        setting = "separateDialogue", geometry = "dialogueWindow" },
+        setting = "separateDialogue", geometry = "dialogueWindow", windowKey = State.separateKey("dialogue") },
     { key = "books", label = "Books", module = BooksTab, search = true,
-        setting = "separateBooks", geometry = "booksWindow" },
+        setting = "separateBooks", geometry = "booksWindow", windowKey = State.separateKey("books") },
     { key = "settings", label = "Settings", module = SettingsPage },
 }
 local TAB_BY_KEY = {}
@@ -146,7 +146,7 @@ local applyOpacity
 
 -- Makes a tab's own window, a NIS panel whose place and size PrettyUI keeps from then on.
 local function createSeparate(tab)
-    local key = "separate:" .. tab.key
+    local key = tab.windowKey
     local parent = WindowStyle.parentLayer(key)
     local saved = Settings.values[tab.geometry]
     local x, y, width, height = Settings.fitToScreen(saved.x, saved.y, saved.width, saved.height,
@@ -189,6 +189,7 @@ end
 local function destroySeparate(key)
     local own = State.windows[key]
     State.windows[key] = nil
+    if State.closeLocked == own.window then State.closeLocked = nil end
     if own.cutsceneHidden then own.window:Show() end -- Turned back on first, so it isn't saved as off.
     WindowStyle.destroy(own.window)
 end
@@ -196,7 +197,7 @@ end
 -- Destroys the separate panels that are turned off or need to change layer, before the reader's tabs are built.
 local function dropSeparate()
     for _, tab in ipairs(TABS) do
-        local key = "separate:" .. tab.key
+        local key = tab.windowKey
         local own = State.windows[key]
         if own and (not Settings.values[tab.setting] or own.top ~= WindowStyle.onTopLayer(key)) then
             destroySeparate(key)
@@ -207,7 +208,7 @@ end
 -- Makes the separate panels that are turned on but don't exist yet, showing those whose setting was just turned on.
 local function addSeparate()
     for _, tab in ipairs(TABS) do
-        local key = "separate:" .. tab.key
+        local key = tab.windowKey
         if tab.setting and Settings.values[tab.setting] and State.windows[key] == nil then
             createSeparate(tab)
             if showWhenMade[tab.key] then showUnlessCutscene(key) end
@@ -461,13 +462,17 @@ OptionButtons.onContinueChanged = function()
     State.pending.active = true
 end
 
--- Redraws the dialogue when a conversation starts or ends, and brings up the Dialogue tab if it's picked there.
+-- Redraws the dialogue when a conversation starts or ends, and brings up the Dialogue tab, scrolled to the newest
+-- dialogue, if it's picked there.
 function Reader.conversationChanged()
     Reader.dialogueChanged()
     if not Capture.inConversation() or not Settings.replacing() or Settings.activeWindowOn() then return end
     if State.tabs ~= nil and State.openTabKey ~= "dialogue" then
         local index = State.dialogueTabIndex()
-        if index ~= nil then State.tabs:SetActive(index) end
+        if index ~= nil then
+            DialogueTab.showNewest()
+            State.tabs:SetActive(index)
+        end
     end
 end
 
@@ -551,15 +556,15 @@ function Reader.tick(dt)
     DialogueFlash.tick(dt, boxUp)
     if OptionButtons.optionsOpen() then PassThrough.tickQuestHighlights(dt) end
     if swap ~= nil then tickSwap() end
-    if swap == nil then
+    if swap ~= nil then
+        -- While a rebuild is still swapping windows, the game's box is only put back if the setting was turned off.
+        if not Settings.replacing() then OptionButtons.cover(nil) end
+    elseif (boxUp and Settings.replacing()) or OptionButtons.covering() or State.closeLocked ~= nil then
         -- Keeps the game's box under the window while it's up, and puts things back once after it goes.
-        if (boxUp and Settings.replacing()) or OptionButtons.covering() or State.closeLocked ~= nil then
-            PassThrough.placeBox(State.liveTarget())
-        end
-    elseif not Settings.replacing() then
-        OptionButtons.cover(nil) -- Puts the game's box back at once when the setting is turned off.
+        PassThrough.placeBox(State.liveTarget())
     end
 
+    -- Draws the views waiting to be drawn again, at most once per render interval.
     State.sinceRender = State.sinceRender + dt
     local pending = State.pending
     if (pending.dialogue or pending.books or pending.active) and State.sinceRender >= RENDER_INTERVAL then
@@ -579,7 +584,7 @@ function Reader.tick(dt)
         local drewPanel = false -- Whether a separate panel's page was drawn, covering its search.
         for _, tab in ipairs(TABS) do
             if pending[tab.key] and drawTab(tab.key, State.flows[tab.key], tab.module.render)
-                and State.windows["separate:" .. tab.key] ~= nil then
+                and State.windows[tab.windowKey] ~= nil then
                 drewPanel = true
             end
         end

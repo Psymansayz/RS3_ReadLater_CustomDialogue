@@ -2,7 +2,6 @@
 -- the other components that go among them, such as panel backgrounds, icons and the continue arrow. Clearing a
 -- flow destroys everything it made.
 
-local Settings = require("src/data/settings")
 local State = require("src/ui/reader_state")
 local PAD = State.PAD
 local SCROLLBAR_RESERVE = State.SCROLLBAR_RESERVE

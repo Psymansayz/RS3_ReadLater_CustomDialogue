@@ -31,7 +31,7 @@ Capture.onHeadsChanged = nil
 Capture.enabled = true
 local PLACEHOLDERS = InterfaceText.PLACEHOLDERS
 local partID = InterfaceText.partID
-local labelText, isLoaded, visibleLabels = InterfaceText.labelText, InterfaceText.isLoaded, InterfaceText.visibleLabels
+local labelText, visibleLabels = InterfaceText.labelText, InterfaceText.visibleLabels
 
 local NEW_CONVERSATION_TICKS = 8 -- how long without dialogue ends a conversation
 -- How long without dialogue before a conversation counts as finished, though dialogue soon after can still reopen it.
@@ -85,9 +85,9 @@ local UNSAID = OptionPrompts.UNSAID -- prompts that say nothing worth keeping
 DIALOGUE = GameIDs.withInterfaces(DIALOGUE)
 NARRATION = GameIDs.withInterfaces(NARRATION)
 CHOICES = GameIDs.withInterfaces(CHOICES)
-for _, spec in ipairs(CHOICES) do spec.noContinue = true end -- options are picked, not continued
 
--- Finds the ids of each speech box's chat head parts, which are hidden when the box is laid under the reader.
+-- Finds the ids of each speech box's chat head parts, which are hidden when the box is laid under the reader, and of
+-- its speaker and text parts, leaving the box to be read generically if either is unknown.
 for _, spec in ipairs(DIALOGUE) do
     spec.headIDs = {}
     for _, part in ipairs(spec.heads or {}) do
@@ -95,10 +95,6 @@ for _, spec in ipairs(DIALOGUE) do
         if staticID ~= nil then spec.headIDs[#spec.headIDs + 1] = staticID end
     end
     OptionButtons.setHeadParts(spec.interfaceID, spec.headIDs)
-end
-
--- Finds the ids of each speech box's speaker and text parts, leaving the box to be read generically if any is unknown.
-for _, spec in ipairs(DIALOGUE) do
     local speakerID, textID = partID(spec, spec.speaker), partID(spec, spec.text)
     if textID ~= nil and (speakerID ~= nil or spec.speaker == nil) then
         spec.speakerID, spec.textID = speakerID, textID
@@ -118,18 +114,18 @@ for _, list in ipairs({ DIALOGUE, NARRATION }) do
     end
 end
 
--- Finds each options box's pressed layers, which show the moment an option is picked, and its option text labels,
--- which are read instead of every part of the box.
+-- Options are picked, not continued. Finds each options box's pressed layers, which show the moment an option is
+-- picked, its option text labels, which are read instead of every part of the box, its option buttons, which are laid
+-- under the reader, and its labels that aren't options, starting with its prompt.
 local MAX_OPTIONS = OptionPrompts.MAX_OPTIONS
 for _, spec in ipairs(CHOICES) do
+    spec.noContinue = true
     local pressedIDs, pressedFound = GameIDs.numberedStatics(spec.name .. "__OPTION_", "_HIT", MAX_OPTIONS)
     spec.pressedIDs = pressedFound > 0 and pressedIDs or nil
     local optionIDs, optionsFound = GameIDs.numberedStatics(spec.name .. "__OPTION_TEXT_", "", MAX_OPTIONS)
     spec.optionIDs = optionsFound == MAX_OPTIONS and optionIDs or nil
-end
-
--- Finds the ids of each options box's labels that aren't options, starting with its prompt.
-for _, spec in ipairs(CHOICES) do
+    local buttonIDs, buttonsFound = GameIDs.numberedStatics(spec.name .. "__OPTION_", "", MAX_OPTIONS)
+    spec.buttonIDs = buttonsFound == MAX_OPTIONS and buttonIDs or nil
     spec.titleID = partID(spec, spec.title)
     if spec.titleID ~= nil then
         spec.skipIDs = { [spec.titleID] = true }
@@ -168,8 +164,17 @@ local function attached(control)
     return false
 end
 
+-- Whether a box's outer component shows, because a box the game opens unseen reports itself shown at no size or at
+-- screen size.
+local screen = nil -- the game area, read once per look
+local function shown(control, fullScreen)
+    if control.visibleGlobal ~= true or control.width <= 0 or control.height <= 0 then return false end
+    if fullScreen then return true end
+    screen = screen or ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
+    return not Rects.isScreenSized(control, screen)
+end
+
 -- A box's first outer component, or its first one that shows, or nil.
-local shown
 local function outerPart(handle, shownOnly, fullScreen)
     for staticID = 0, 2 do
         local control = handle:GetComponent(staticID)
@@ -191,16 +196,6 @@ end
 local taken = {}
 local ticksSinceDialogue = NEW_CONVERSATION_TICKS
 local conversationOpen = false
-
--- Whether a box's outer component shows, because a box the game opens unseen reports itself shown at no size or at
--- screen size.
-local screen = nil -- the game area, read once per look
-shown = function(control, fullScreen)
-    if control.visibleGlobal ~= true or control.width <= 0 or control.height <= 0 then return false end
-    if fullScreen then return true end
-    screen = screen or ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
-    return not Rects.isScreenSized(control, screen)
-end
 
 -- Whether the subtitle panel is showing a line, which once one has shown lasts until the cutscene ends so its window
 -- doesn't blink between lines.
@@ -234,13 +229,6 @@ function Capture.boxOnScreen()
         end
     end
     return subtitlesUp() and SUBTITLES.interfaceID or nil
-end
-
--- In debug builds, logs the parts of each dialogue box as it first shows, to learn layouts not yet known.
-local function debugBoxLayouts(hooks)
-    for _, spec in ipairs(ALL_BOXES) do
-        if isLoaded(spec.interfaceID) then hooks.documentLayout(spec) end
-    end
 end
 
 -- Whether a conversation is in progress, which a subtitled cutscene keeps going until it ends.
@@ -282,16 +270,16 @@ local inputSinceLine = nil
 local conversationNPC = nil -- first NPC to speak in the open conversation
 local conversationSpeakers = {}
 
--- Whether new dialogue would join the conversation rather than start a new one.
+-- Whether new dialogue would join the conversation rather than start a new one. Only chatbox conversations can run
+-- alongside another, so the player doing something else in the game ends a dialogue box's conversation at once, even
+-- while its box is still up.
 function Capture.conversationGoing()
-    if not conversationOpen then return false end
-    return not (ticksSinceDialogue > 0 and inputSinceLine == "interaction")
+    return conversationOpen and inputSinceLine ~= "interaction"
 end
 
 -- Whether a box's line joins the open conversation or starts a new one.
 local function placement()
-    if not conversationOpen or inputSinceLine == "interaction" then return "new" end
-    return "join"
+    return Capture.conversationGoing() and "join" or "new"
 end
 
 -- Takes a newly read line into the conversation and reports it.
@@ -391,27 +379,6 @@ local function isContent(text)
     return not PLACEHOLDERS[text] and not NARRATION_SKIP[text] and not text:match("^%d+%.?$")
 end
 
--- TEMPORARY (LABELNAMES): what are the game's names for the text parts of the boxes read by scanning every part, so
--- that they can be read by name instead?
-local labelNamesLogged = {}
-local function constantName(constants, value)
-    local ok, name = pcall(function() return constants.FromID(value) end)
-    if not ok or name == nil or name == "" then return nil end
-    return tostring(name)
-end
-local function logLabelNames(interface, allLabels, labels)
-    if labelNamesLogged[interface] or #labels == 0 then return end
-    labelNamesLogged[interface] = true
-    local interfaceName = constantName(id.Interface, interface) or tostring(interface)
-    for _, label in ipairs(allLabels) do
-        local name = constantName(id.Component, (interface << 16) | label.staticID)
-            or (interfaceName .. " static " .. label.staticID)
-        Dev.log(("LABELNAMES|%s|%s|static %d|%s|%s"):format(interfaceName,
-            label.dynamic and ("dynamic child of " .. name) or name, label.staticID,
-            isContent(label.text) and "read" or "skipped", label.text:sub(1, 40)))
-    end
-end
-
 -- The visible labels worth reading.
 local function contentLabels(interface, skip)
     local labels = {}
@@ -419,7 +386,7 @@ local function contentLabels(interface, skip)
     for _, label in ipairs(allLabels) do
         if isContent(label.text) then labels[#labels + 1] = label end
     end
-    if Dev.log then logLabelNames(interface, allLabels, labels) end
+    if Dev.capture and #labels > 0 then Dev.capture.labelNames(interface, allLabels, isContent) end
     return labels
 end
 
@@ -568,17 +535,26 @@ local function showsPressed(handle, staticID)
     return layer ~= nil and InterfaceText.childShown(layer)
 end
 
+-- What the given reader makes of each of an options box's option text labels, from top to bottom, leaving out those
+-- it reads as nil.
+local function readOptionParts(spec, read)
+    local handle = ui.Interfaces:GetInterface(spec.interfaceID)
+    local found = {}
+    for _, staticID in ipairs(handle and spec.optionIDs or {}) do
+        local component = handle:GetComponent(staticID)
+        local entry = component and read(component, staticID)
+        if entry then found[#found + 1] = entry end
+    end
+    return found
+end
+
 -- An options box's option labels from top to bottom, with their places, which only a click needs.
 local function optionLabels(spec)
     if spec.optionIDs == nil then return contentLabels(spec.interfaceID, spec.skipIDs) end
-    local handle = ui.Interfaces:GetInterface(spec.interfaceID)
-    local labels = {}
-    for _, staticID in ipairs(handle and spec.optionIDs or {}) do
-        local component = handle:GetComponent(staticID)
-        local label = component and InterfaceText.labelEntry(component, staticID)
-        if label and isContent(label.text) then labels[#labels + 1] = label end
-    end
-    return labels
+    return readOptionParts(spec, function(component, staticID)
+        local label = InterfaceText.labelEntry(component, staticID)
+        return label and isContent(label.text) and label
+    end)
 end
 
 -- The text of an options box's options from top to bottom, leaving out those that say nothing.
@@ -592,13 +568,10 @@ local function optionTexts(spec)
         end
         return options
     end
-    local handle = ui.Interfaces:GetInterface(spec.interfaceID)
-    for _, staticID in ipairs(handle and spec.optionIDs or {}) do
-        local component = handle:GetComponent(staticID)
-        local text = component and InterfaceText.visibleText(component)
-        if text and isContent(text) and not UNSAID[text] then options[#options + 1] = text end
-    end
-    return options
+    return readOptionParts(spec, function(component)
+        local text = InterfaceText.visibleText(component)
+        return text and isContent(text) and not UNSAID[text] and text
+    end)
 end
 
 local function sameTexts(some, others)
@@ -639,7 +612,7 @@ local function pollChoice(spec)
         pressedBefore = nil, -- the options already shown pressed when the box was read
         readLabels = function() return optionLabels(spec) end,
     }
-    OptionButtons.begin(spec.interfaceID, line, spec.optionIDs)
+    OptionButtons.begin(spec.interfaceID, line, spec.optionIDs, spec.buttonIDs)
     return true
 end
 
@@ -764,7 +737,7 @@ function Capture.frame(dt)
     BoxState.newFrame()
     local onScreen = nil
     if Capture.enabled and BoxState.lookNow() then
-        if Dev.capture then debugBoxLayouts(Dev.capture) end
+        if Dev.capture then Dev.capture.boxLayouts(ALL_BOXES) end
         onScreen = Capture.boxOnScreen()
     end
     BoxState.update(onScreen, dt)

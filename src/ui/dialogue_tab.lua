@@ -21,7 +21,6 @@ local PassThrough = require("src/ui/pass_through")
 local NativePlus = require("src/ui/native_plus")
 local ContinueArrow = require("src/ui/continue_arrow")
 local DialogueFlash = require("src/ui/dialogue_flash")
-local Reader = State.Reader
 local ICON_SIZE = State.ICON_SIZE
 local OPTION_HIT_PAD = State.OPTION_HIT_PAD
 local PAD = State.PAD
@@ -299,9 +298,11 @@ local function addLines(flow, conversation, style, options, writer)
                 for n, option in ipairs(line.options) do
                     texts[n] = native and TextClean.escape(option) or n .. ". " .. TextClean.escape(option)
                 end
+                -- Native +'s buttons all share the width that fits the widest option.
                 local buttonWidth, buttonEnds = nil, nil
                 if native then buttonWidth, buttonEnds = NativePlus.optionWidth(flow, texts, style.body) end
                 local buttons, areas = native and {} or nil, native and {} or nil
+                -- Each option gets its own row, remembering where it is when it can be picked.
                 for n, text in ipairs(texts) do
                     local colour = picked and values.optionColour or State.dimmed(textColour)
                     if native then
@@ -322,6 +323,7 @@ local function addLines(flow, conversation, style, options, writer)
                         body = style.body, bold = style.bold, buttons = buttons, areas = areas }
                     flow.liveOptions = writer.liveOptions
                 end
+                -- An option picked while the game's box still shows the options stays pressed, as on the game's box.
                 if held and buttons ~= nil and buttons[line.chosen] ~= nil then
                     NativePlus.setButton(buttons[line.chosen], "pressed", true)
                 end
@@ -479,7 +481,7 @@ local function addPanel(flow, conversation, style, options)
     end)
     background:Subscribe(ui.Hook.ONCLICK, function(_, clickX, clickY)
         -- Clicks on the X also reach the background, so they are ignored here.
-        local deleteLeft = width - PANEL_PAD - ICON_SIZE
+        local deleteLeft = deleteX - x
         local onDelete = clickX >= deleteLeft - 2 and clickX <= deleteLeft + ICON_SIZE + 2
         if hasDelete and onDelete and clickY <= PANEL_PAD + ICON_SIZE + 2 then
             return
@@ -530,13 +532,7 @@ end
 local function extendPanel(flow, panel, style, fill)
     local writer, conversation, components = panel.writer, panel.conversation, panel.components
     writer.base, writer.top = #flow.components - #components, panel.top - flow.top
-    -- The kept options are given again as a whole draw gives them, without what the last render's laying out added
-    -- to them (Quest Helper's marks, destroyed with that render).
-    local drawn = writer.liveOptions
-    if drawn ~= nil then
-        flow.liveOptions = { line = drawn.line, labels = drawn.labels, textWidths = drawn.textWidths,
-            body = drawn.body, bold = drawn.bold, buttons = drawn.buttons, areas = drawn.areas }
-    end
+    flow.liveOptions = writer.liveOptions
     flow.y = writer.top + writer.y
     if writer.drawn < #conversation.lines then
         local outerBackground = flow.background
@@ -549,8 +545,6 @@ local function extendPanel(flow, panel, style, fill)
     remember(writer, conversation)
     sizePanel(flow, panel, fill, style.lineHeight)
 end
-
--- The view sticks to the bottom, where new dialogue appears, while the player is there, and is left alone otherwise.
 
 -- A welcome panel for an empty Dialogue tab, which the player can close for good.
 local WELCOME = {
@@ -566,7 +560,9 @@ local function panelKey(conversation)
     return conversation.id or conversation
 end
 
--- Records where the player is reading, by the panel at the top of the view, so new conversations don't move it.
+-- Records where the player is reading so a rebuild keeps it. While the player is at the bottom, where new dialogue
+-- appears, the view sticks there; otherwise it keeps the panel at the top of the view in place, so new conversations
+-- don't move it.
 local function captureView(flow)
     if select(2, Flow.scrollState(flow.page)) then return { stick = true } end
     local scrollY = flow.page._scroll.scrollY
@@ -686,16 +682,11 @@ local function renderDialogue()
     local goingShown = false
     for step = 1, #conversations do
         local conversation = conversations[step]
+        local match = searching and SearchText.entryMatches(conversation, query, conversationTexts)
+        if match then found = found + 1 end
         -- A conversation replacing the game's box is never filtered out, or the player couldn't continue it.
-        local show
-        if searching then
-            local match = SearchText.entryMatches(conversation, query, conversationTexts)
-            if match then found = found + 1 end
-            show = match or standsInForBox(conversation)
-        else
-            show = standsInForBox(conversation)
-                or (not hiddenKind(select(2, conversationTitle(conversation))) and not hiddenChat(conversation))
-        end
+        local show = standsInForBox(conversation) or match or not searching
+            and not hiddenKind(select(2, conversationTitle(conversation))) and not hiddenChat(conversation)
         if show and conversation == going then
             goingShown = true
         elseif show then
@@ -750,9 +741,6 @@ function DialogueTab.build(page, search)
     local flow = Flow.new(page, State.PAD, true)
     State.flows.dialogue = flow
     if search ~= nil then
-        search.place = function()
-            if search.right then SearchBar.placeDialogue(search, search.right) end
-        end
         flow.placeSearch = function(right) return SearchBar.placeDialogue(search, right) end
     end
     -- The first render opens where the last window was being read, or at the newest end.
@@ -770,9 +758,14 @@ end
 -- Puts the game's buttons back in place when the separate dialogue window is turned off.
 DialogueTab.panelClosed = PassThrough.release
 
+-- Makes the tab's next render scroll to the bottom, where the newest dialogue is.
+function DialogueTab.showNewest()
+    State.flows.dialogue.view = { stick = true }
+end
+
 -- Draws the tab when it is chosen, jumping to the newest dialogue if the tab was flashing for it.
 function DialogueTab.shown()
-    if DialogueFlash.tabFlashing() then State.flows.dialogue.view = { stick = true } end
+    if DialogueFlash.tabFlashing() then DialogueTab.showNewest() end
     State.pending.dialogue = true
 end
 

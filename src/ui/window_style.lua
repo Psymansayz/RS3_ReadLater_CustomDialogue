@@ -161,8 +161,8 @@ function WindowStyle.attachPlainPanel(panel)
     windows[panel] = { plain = true, opaque = false, ghost = false }
 end
 
-local TITLE_LEFT_WIDTH, TITLE_INNER_WIDTH = WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER
-local TITLE_RIGHT_WIDTH, TITLE_CLOSED_INNER = WindowStyle.TITLE_RIGHT, WindowStyle.TITLE_CLOSED_INNER
+local TITLE_LEFT, TITLE_INNER = WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER
+local TITLE_RIGHT, TITLE_CLOSED_INNER = WindowStyle.TITLE_RIGHT, WindowStyle.TITLE_CLOSED_INNER
 
 -- Swaps the title bar's right end between the close button's frame and the plain end PrettyUI uses without one.
 local function setTitleEnd(window, state, closeHidden)
@@ -172,18 +172,18 @@ local function setTitleEnd(window, state, closeHidden)
         state.titleRightSprite = right.spriteID
         right.spriteID = window.titleLeft.spriteID
         right.isFlippedHorizontally = true
-        right:SetPos(-TITLE_LEFT_WIDTH, 0, 1.0)
-        right:SetSize(TITLE_LEFT_WIDTH, height)
-        beside:SetPos(-TITLE_LEFT_WIDTH - TITLE_CLOSED_INNER, 0, 1.0)
+        right:SetPos(-TITLE_LEFT, 0, 1.0)
+        right:SetSize(TITLE_LEFT, height)
+        beside:SetPos(-TITLE_LEFT - TITLE_CLOSED_INNER, 0, 1.0)
         beside:SetSize(TITLE_CLOSED_INNER, height)
         beside.isTiling = true
     else
         right.spriteID = state.titleRightSprite
         right.isFlippedHorizontally = false
-        right:SetPos(-TITLE_RIGHT_WIDTH, 0, 1.0)
-        right:SetSize(TITLE_RIGHT_WIDTH, height)
-        beside:SetPos(-(TITLE_INNER_WIDTH + TITLE_RIGHT_WIDTH), 0, 1.0)
-        beside:SetSize(TITLE_INNER_WIDTH, height)
+        right:SetPos(-TITLE_RIGHT, 0, 1.0)
+        right:SetSize(TITLE_RIGHT, height)
+        beside:SetPos(-(TITLE_INNER + TITLE_RIGHT), 0, 1.0)
+        beside:SetSize(TITLE_INNER, height)
         beside.isTiling = false
     end
 end

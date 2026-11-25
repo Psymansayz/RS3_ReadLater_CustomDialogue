@@ -14,14 +14,17 @@ local windowFlash = {}
 local CURRENT_TAB_SPRITES = { left = GameIDs.sprite("RS3_PARENT_TAB_CURRENT_LEFT"),
     middle = GameIDs.sprite("RS3_PARENT_TAB_CURRENT_TILE"), right = GameIDs.sprite("RS3_PARENT_TAB_CURRENT_RIGHT") }
 local FLASH_EVERY, FLASH_COLOUR = 0.5, 0xFAD794FF
+-- The pixels of the waiting panel that must be in view for it to count as seen (all of it when it is shorter).
+local MIN_SEEN_HEIGHT = 20
 -- The frame and header parts of the panel that get tinted.
 local FLASH_PARTS = { "top", "bottom", "left", "right", "topLeft", "topRight", "bottomLeft", "bottomRight",
     "headerLeft", "headerRight", "headerTop", "headerFill" }
 
--- Puts the panel's frame back to its own colours and removes the overlay.
+-- Puts the panel's frame back to its own colours, removes the overlay and forgets the panel.
 local function stopWindowFlash()
     for part, colour in pairs(windowFlash.saved) do part.rgba = colour end
     windowFlash.overlay:Destroy()
+    windowFlash.window, windowFlash.saved, windowFlash.overlay, windowFlash.on = nil, nil, nil, false
 end
 
 -- Flashes the separate panel's frame while its dialogue is out of view and the player hasn't noticed it yet.
@@ -31,7 +34,6 @@ local function tickWindowFlash(dt, own)
     local wanted = window ~= nil and not windowFlash.noticed
     if windowFlash.window ~= nil and (not wanted or windowFlash.window ~= window) then
         stopWindowFlash()
-        windowFlash.window, windowFlash.saved, windowFlash.overlay, windowFlash.on = nil, nil, nil, false
     end
     if not wanted then return end
     if windowFlash.window == nil then
@@ -86,6 +88,7 @@ function DialogueFlash.tick(dt, boxUp)
         and windowFlash.noticed == nil then
         return
     end
+    -- Choose what to flash: the Dialogue tab when another tab is open, or the scrollbar arrow towards the panel.
     local thing, kind = nil, nil
     local target, own = State.targetKey(), State.windows["separate:dialogue"]
     local _, _, shown = State.liveTarget()
@@ -99,8 +102,8 @@ function DialogueFlash.tick(dt, boxUp)
             if livePanel ~= nil then -- otherwise nothing is waiting in it
                 local scroll, panel = State.flows.dialogue.page._scroll, livePanel.background
                 local top, bottom = scroll.scrollY, scroll.scrollY + scroll.height
-                local shown = math.min(bottom, panel.y + panel.height) - math.max(top, panel.y)
-                if shown < math.min(panel.height, 20) then
+                local visible = math.min(bottom, panel.y + panel.height) - math.max(top, panel.y)
+                if visible < math.min(panel.height, MIN_SEEN_HEIGHT) then
                     thing, kind = panel.y < top and scroll.upArrow or scroll.downArrow, "arrow"
                 end
             end
@@ -110,6 +113,7 @@ function DialogueFlash.tick(dt, boxUp)
     -- Put back whatever was flashing if it stopped or something else flashes now.
     if flash.thing ~= nil and flash.thing ~= thing then unflash(flash) end
     if thing == nil then return end
+    -- Start a new flash, remembering the colour to put back afterwards.
     if flash.thing == nil then
         flash.thing, flash.kind, flash.time, flash.on = thing, kind, 0, false
         flash.colour = kind == "tab" and thing.label.rgba or thing.rgba
@@ -135,6 +139,7 @@ function DialogueFlash.tick(dt, boxUp)
             flash.catcher = catcher
         end
     end
+    -- Keep the arrow's click catcher over the arrow as the window is resized.
     if flash.catcher ~= nil then
         local catcher = flash.catcher
         if catcher.x ~= thing.x or catcher.y ~= thing.y then catcher:SetPos(thing.x, thing.y) end
@@ -142,6 +147,7 @@ function DialogueFlash.tick(dt, boxUp)
             catcher:SetSize(thing.width, thing.height)
         end
     end
+    -- Blink between the flash colour and the tab's or arrow's own look.
     flash.time = flash.time + dt
     local on = math.floor(flash.time / FLASH_EVERY) % 2 == 0
     if on == flash.on then return end

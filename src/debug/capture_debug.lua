@@ -2,8 +2,13 @@
 -- interfaces to the console (ALT + `).
 
 local Dev = require("src/dev")
+local InterfaceText = require("src/game/interface_text")
 
 local CaptureDebug = {}
+
+-- Switches for the logs that answered a question once and are kept off until the next one.
+CaptureDebug.logLabelNames = false -- LABELNAMES: the game's names for the labels of boxes read from every label
+CaptureDebug.logLayouts = false    -- DOCLAYOUT: every part of each dialogue box as it first shows
 
 -- Words that make an interface name look like a document, used to spot new books after a game update.
 local DOCUMENT_WORDS = { "BOOK", "SCROLL", "PARCHMENT", "LETTER", "JOURNAL", "DIARY", "TOME" }
@@ -59,10 +64,31 @@ function CaptureDebug.documentParts(spec)
     Dev.log("document " .. spec.name .. " parts: " .. (#names > 0 and table.concat(names, ", ") or "none"))
 end
 
--- TEMPORARY: logs every component of a dialogue box once per session, to learn layouts not yet known.
+-- Logs the game's names for the labels of a box read by scanning every label, once per box, so that it can be read by
+-- name instead.
+local labelNamesLogged = {}
+local function constantName(constants, value)
+    local ok, name = pcall(function() return constants.FromID(value) end)
+    if not ok or name == nil or name == "" then return nil end
+    return tostring(name)
+end
+function CaptureDebug.labelNames(interface, allLabels, isContent)
+    if not CaptureDebug.logLabelNames or labelNamesLogged[interface] then return end
+    labelNamesLogged[interface] = true
+    local interfaceName = constantName(id.Interface, interface) or tostring(interface)
+    for _, label in ipairs(allLabels) do
+        local name = constantName(id.Component, (interface << 16) | label.staticID)
+            or (interfaceName .. " static " .. label.staticID)
+        Dev.log(("LABELNAMES|%s|%s|static %d|%s|%s"):format(interfaceName,
+            label.dynamic and ("dynamic child of " .. name) or name, label.staticID,
+            isContent(label.text) and "read" or "skipped", label.text:sub(1, 40)))
+    end
+end
+
+-- Logs every component of a dialogue box once per session, to learn layouts not yet known.
 local TEXT_SHOWN = 120
 local layoutPolls = {} -- how many times each interface has been looked at while loaded
--- TEMPORARY (Native +): describes each part's sprite, font, colour and head camera, with the game's names for them.
+-- Describes each part's sprite, font, colour and head camera, with the game's names for them.
 local function named(constants, value)
     local ok, name = pcall(function() return constants.FromID(value) end)
     return value .. "=" .. ((ok and name ~= nil) and tostring(name) or "?")
@@ -96,7 +122,7 @@ local function describe(component)
     return ("type %s %s %d,%d %dx%d%s%s"):format(tostring(component.type), shown, at.x, at.y, component.width,
         component.height, appearance(component), text)
 end
-function CaptureDebug.documentLayout(spec)
+local function documentLayout(spec)
     local polls = (layoutPolls[spec.interfaceID] or 0) + 1
     layoutPolls[spec.interfaceID] = polls
     if polls ~= 2 then return end
@@ -118,6 +144,14 @@ function CaptureDebug.documentLayout(spec)
         end
     end
     for _, text in ipairs(out) do print(text) end
+end
+
+-- Logs the parts of each loaded dialogue box, given every box capture reads.
+function CaptureDebug.boxLayouts(boxes)
+    if not CaptureDebug.logLayouts then return end
+    for _, spec in ipairs(boxes) do
+        if InterfaceText.isLoaded(spec.interfaceID) then documentLayout(spec) end
+    end
 end
 
 return CaptureDebug

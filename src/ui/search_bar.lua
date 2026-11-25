@@ -34,8 +34,9 @@ local function setOpen(entry, open)
     entry.field.root.hidden = not open
     entry.field.root.clickthrough = not open
     if open then raise(entry) end
-    if changed and entry.place then
-        entry.place()
+    -- The separate Dialogue panel's search moves to or from its own row, so the conversations move with it.
+    if changed and entry.right then
+        SearchBar.placeDialogue(entry, entry.right)
         State.renderSoon(entry.key)
     end
 end
@@ -106,19 +107,20 @@ function SearchBar.add(key, host, inTabs, toggle)
         entry.focused = true
         return false
     end)
+    local buttonY = math.floor((rowHeight - SearchBar.BUTTON) / 2)
     entry.button = State.PrettyUI.SpriteButton.new(bar, "SEARCH", function()
         if not entry.open then return setOpen(entry, true) end
         local text = entry.field:GetText()
         apply(text)
         if TextClean.plain(text) == "" then setOpen(entry, false) end
     end, {
-        x = -(SearchBar.BUTTON + toggleRoom), xAnchor = 1.0, y = math.floor((rowHeight - SearchBar.BUTTON) / 2),
+        x = -(SearchBar.BUTTON + toggleRoom), xAnchor = 1.0, y = buttonY,
         -- PrettyUI can't host the tooltip inside the bar, so it is created in the host instead.
         categoryID = "auto", size = SearchBar.BUTTON, tooltip = { text = "Search", parent = host },
     })
     if toggle then
         local sprite = State.PrettyUI.NewComponent(ui.Sprite, bar)
-        sprite:SetPos(-SearchBar.BUTTON, math.floor((rowHeight - SearchBar.BUTTON) / 2), 1.0)
+        sprite:SetPos(-SearchBar.BUTTON, buttonY, 1.0)
         sprite:SetSize(SearchBar.BUTTON, SearchBar.BUTTON)
         sprite.clickthrough = false
         entry.toggle = { sprite = sprite, spec = toggle, on = toggle.isOn() }

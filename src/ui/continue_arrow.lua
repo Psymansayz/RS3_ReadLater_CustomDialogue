@@ -2,7 +2,6 @@
 -- game's own arrow sprite, sits over the game's real continue button so clicks reach it, and is drawn half
 -- see-through behind the text so the text can use the panel's full width.
 
-local Dev = require("src/dev")
 local History = require("src/data/history")
 local OptionButtons = require("src/game/option_buttons")
 local GameIDs = require("src/game/game_ids")
@@ -16,10 +15,6 @@ local LINES, GAP, SPACE, ALPHA = 3, 10, 8, 0.5
 local SMALLEST = 8
 
 local spriteID = nil -- The game's arrow sprite, looked up on first use.
-
-local function largest(lineHeight)
-    return math.floor(lineHeight * LINES)
-end
 
 local function sprite()
     if spriteID == nil then
@@ -56,7 +51,7 @@ end
 
 -- Sizes the arrow to fit its panel and pins it to the panel's right edge so it follows the window as it is resized.
 function ContinueArrow.place(flow, arrow, top, height, edge, lineHeight, centred)
-    local size = math.max(SMALLEST, math.min(largest(lineHeight), height - SPACE * 2))
+    local size = math.max(SMALLEST, math.min(math.floor(lineHeight * LINES), height - SPACE * 2))
     local y = top + height - SPACE - size
     if centred then y = math.floor(top + (height - size) / 2) end
     arrow:SetSize(size, size)

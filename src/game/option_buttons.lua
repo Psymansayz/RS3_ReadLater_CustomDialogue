@@ -12,8 +12,6 @@
 local Rects = require("src/game/rects")
 local InterfaceText = require("src/game/interface_text")
 local BoxState = require("src/game/box_state")
-local GameIDs = require("src/game/game_ids")
-local OptionPrompts = require("src/data/option_prompts")
 local Dev = require("src/dev")
 
 local OptionButtons = {}
@@ -28,7 +26,6 @@ OptionButtons.onWheel = nil
 local HOVER_HOOK = "read_later_option_hover"
 local WHEEL_HOOK = "read_later_option_wheel"
 
-local MAX_OPTIONS = OptionPrompts.MAX_OPTIONS
 -- How many frames an options box's buttons are looked for before the box is left in its own place.
 local FIND_FRAMES = 180
 
@@ -40,7 +37,7 @@ local function showMoved()
     return Dev.optionButtons ~= nil and Dev.optionButtons.showMoved == true
 end
 
-local component, partsOf = InterfaceText.get, InterfaceText.partsOf
+local getComponent, partsOf = InterfaceText.get, InterfaceText.partsOf
 
 local function globalRect(control)
     local position = control.xyGlobal
@@ -65,15 +62,6 @@ end
 local function sameComponent(a, b)
     local ok, same = pcall(sameIds, a, b)
     return ok and same
-end
-
--- The static ids of a box's option buttons, which the game names after the box (CHOICE_V2__OPTION_1, ...), or nil
--- for a box without them.
-local function namedButtonIDs(interfaceID)
-    local ok, prefix = pcall(function() return id.Interface.FromID(interfaceID) .. "__OPTION_" end)
-    if not ok then return nil end
-    local statics, found = GameIDs.numberedStatics(prefix, "", MAX_OPTIONS)
-    return found == MAX_OPTIONS and statics or nil
 end
 
 -- Finds each option's named button, or nil unless every option has one. An option's number is that of the text
@@ -221,7 +209,7 @@ local function restoreAll()
     for button in pairs(session.hooked) do unhook(button) end
     for control in pairs(session.saved) do restore(control) end
     session.chain, session.original, session.placedBounds, session.placedRects = nil, nil, nil, nil
-    session.set = {}
+    session.goals = {}
     -- An options box's buttons can be found again, but a continue box's button is kept.
     if not session.continue then session.buttons = nil end
 end
@@ -239,7 +227,7 @@ local showingKey = nil
 -- The chat area holding an interface, or nil if it can't be found.
 local function hostOf(interfaceID)
     for _, staticID in ipairs(partsOf(interfaceID)) do
-        local control = component(interfaceID, staticID)
+        local control = getComponent(interfaceID, staticID)
         if control ~= nil then
             local chain = findChain(control)
             if chain ~= nil then return chain[#chain] end
@@ -273,7 +261,7 @@ local hiddenHeads = {}
 -- Hides a box's chat heads every frame, because the game sometimes shows them again.
 local function hideHeads(interfaceID)
     for _, staticID in ipairs(headParts[interfaceID] or NONE) do
-        local control = component(interfaceID, staticID)
+        local control = getComponent(interfaceID, staticID)
         if control ~= nil and control.hidden == false then
             control.hidden = true
             hiddenHeads[interfaceID << 16 | staticID] = control
@@ -344,15 +332,15 @@ function OptionButtons.continueShowing()
     return showingContinue
 end
 
-local function hostInPlace(host, set)
-    return Rects.same(host, set) and (showMoved() or host.alpha == 0)
+local function hostInPlace(host, laid)
+    return Rects.same(host, laid) and (showMoved() or host.alpha == 0)
 end
 
 local function layHost(host, bounds)
     local parent = host.parent.xyGlobal
     place(host, bounds.x - parent.x, bounds.y - parent.y, bounds.width, bounds.height)
     if not showMoved() then host.alpha = 0 end
-    cover.set = { bounds = Rects.copyOne(bounds), x = host.x, y = host.y, width = bounds.width,
+    cover.laid = { bounds = Rects.copyOne(bounds), x = host.x, y = host.y, width = bounds.width,
         height = bounds.height }
 end
 
@@ -384,12 +372,12 @@ function OptionButtons.cover(bounds)
         end
     end
     hideHeads(interfaceID)
-    local host, set = cover.host, cover.set
+    local host, laid = cover.host, cover.laid
     -- The game only changes its box after a server tick, so while the reader stays put the chat area is checked
     -- only then.
-    if set ~= nil and Rects.same(set.bounds, bounds) then
+    if laid ~= nil and Rects.same(laid.bounds, bounds) then
         if cover.settled and not BoxState.nearTick() then return end
-        local okNow, inPlace = pcall(hostInPlace, host, set)
+        local okNow, inPlace = pcall(hostInPlace, host, laid)
         cover.settled = okNow and inPlace
         if cover.settled then return end
     end
@@ -406,11 +394,12 @@ function OptionButtons.covering()
     return cover ~= nil
 end
 
--- Starts a session for an options box that capture has just read.
-function OptionButtons.begin(interfaceID, line, optionIDs)
+-- Starts a session for an options box that capture has just read, given the static ids of its option text labels
+-- and of its option buttons (either nil for a box without them).
+function OptionButtons.begin(interfaceID, line, optionIDs, buttonIDs)
     OptionButtons.finish()
-    session = { interfaceID = interfaceID, line = line, optionIDs = optionIDs, saved = {}, hooked = {}, set = {} }
-    if optionIDs ~= nil then session.buttonIDs = namedButtonIDs(interfaceID) end
+    session = { interfaceID = interfaceID, line = line, optionIDs = optionIDs, saved = {}, hooked = {}, goals = {} }
+    if optionIDs ~= nil then session.buttonIDs = buttonIDs end
 end
 
 -- Puts everything back and forgets the options box, and on shutdown the chat area too.
@@ -446,17 +435,17 @@ function OptionButtons.liveInterface(line)
 end
 
 -- Whether every moved component is still where it was put.
-local function allInPlace(set)
-    for control, goal in pairs(set) do
+local function allInPlace(goals)
+    for control, goal in pairs(goals) do
         if not Rects.same(control, goal) then return false end
     end
     return true
 end
 
 -- Whether the game has replaced any moved component with a new one, which it does when it rebuilds an open box.
-local function anyReplaced(set)
+local function anyReplaced(goals)
     local handles = {}
-    for control in pairs(set) do
+    for control in pairs(goals) do
         if dynamicOf(control) < 0 then
             local interfaceID = control.interfaceID
             local handle = handles[interfaceID] or ui.Interfaces:GetInterface(interfaceID)
@@ -471,8 +460,8 @@ end
 
 -- Whether the game rebuilt the open options box since its buttons were laid out.
 function OptionButtons.rebuilt(line)
-    if not OptionButtons.isOpen(line) or session.set == nil then return false end
-    local ok, replaced = pcall(anyReplaced, session.set)
+    if not OptionButtons.isOpen(line) then return false end
+    local ok, replaced = pcall(anyReplaced, session.goals)
     return ok and replaced
 end
 
@@ -480,6 +469,7 @@ end
 -- It does nothing while everything is still where it was put, and redoes the work if the game rebuilt the box.
 function OptionButtons.placeAll(rects, bounds)
     if session == nil or unmovable[session.interfaceID] or cover == nil then return false end
+    -- Finds the options box's buttons, giving the box back to the game if they can't be found.
     if session.buttons == nil and not session.continue then
         -- Only boxes whose buttons the game names can be laid out, and one whose options never match its buttons is
         -- given back to the game after a while.
@@ -493,9 +483,9 @@ function OptionButtons.placeAll(rects, bounds)
             return false
         end
     end
+    -- Measures the containers from the buttons out to the chat area, once, before anything moves.
     local host = cover.host
     if session.chain == nil then
-        -- The layout is worked out from where everything is before anything moves.
         local any = nil
         for _, button in pairs(session.buttons) do any = button break end
         session.chain = findChain(any)
@@ -509,18 +499,18 @@ function OptionButtons.placeAll(rects, bounds)
     end
     local chain, original = session.chain, session.original
 
-    -- Nothing needs doing while everything is where it was put. The game moves and rebuilds boxes only after a server
-    -- tick, so that is only checked for then, and once after each placement.
+    -- Nothing needs doing while everything is where it was put, unless the game rebuilt the box. The game moves and
+    -- rebuilds boxes only after a server tick, so that is only checked for then, and once after each placement.
     local nearTick = BoxState.nearTick()
     local sameRects = Rects.sameSet(rects, session.placedRects)
     if sameRects and session.placedBounds ~= nil and Rects.same(session.placedBounds, bounds) then
         if session.settled and not (nearTick or session.recheck) then return true end
-        local ok, inPlace = pcall(allInPlace, session.set)
+        local ok, inPlace = pcall(allInPlace, session.goals)
         session.settled = ok and inPlace
         if ok and inPlace then
             if not (nearTick or session.recheck) then return true end
             session.recheck = nearTick
-            local okFresh, replaced = pcall(anyReplaced, session.set)
+            local okFresh, replaced = pcall(anyReplaced, session.goals)
             if not (okFresh and replaced) then return true end
             -- The box was rebuilt, so the old components are let go and the new ones laid out.
             if Dev.log then
@@ -552,6 +542,7 @@ function OptionButtons.placeAll(rects, bounds)
         }
     end
 
+    -- Places the containers at their targets, then each button under its line in the reader.
     local ok, err = pcall(function()
         -- Positions are relative to each parent's target, so they hold before the game lays the moved parts out.
         for index = #chain - 1, 1, -1 do
@@ -559,7 +550,7 @@ function OptionButtons.placeAll(rects, bounds)
             local goal = target[container]
             remember(container)
             place(container, goal.x - parent.x, goal.y - parent.y, goal.width, goal.height)
-            session.set[container] = Rects.copyOne(container)
+            session.goals[container] = Rects.copyOne(container)
         end
         session.placedBounds = Rects.copyOne(bounds)
         local holder = target[chain[1]]
@@ -568,7 +559,7 @@ function OptionButtons.placeAll(rects, bounds)
             if rect ~= nil then
                 remember(button)
                 place(button, rect.x - holder.x, rect.y - holder.y, rect.width, rect.height)
-                session.set[button] = {
+                session.goals[button] = {
                     x = rect.x - holder.x, y = rect.y - holder.y, width = rect.width, height = rect.height,
                 }
                 hook(index, button)
@@ -577,7 +568,7 @@ function OptionButtons.placeAll(rects, bounds)
                 unhook(button)
                 remember(button)
                 place(button, 0, 0, 0, 0)
-                session.set[button] = { x = 0, y = 0, width = 0, height = 0 }
+                session.goals[button] = { x = 0, y = 0, width = 0, height = 0 }
             end
         end
     end)
@@ -613,7 +604,7 @@ end
 function OptionButtons.continuePressed()
     local interfaceID = continueBox()
     local pressedID = interfaceID and KNOWN_PRESSED[interfaceID]
-    local layer = pressedID and component(interfaceID, pressedID)
+    local layer = pressedID and getComponent(interfaceID, pressedID)
     return layer ~= nil and InterfaceText.childShown(layer)
 end
 
@@ -635,7 +626,7 @@ function OptionButtons.placeContinue(rect, bounds)
     if session == nil or session.interfaceID ~= interfaceID or session.boxKey ~= boxKey then
         -- A new box may have new components, so its button is looked for again.
         endContinue()
-        session = { interfaceID = interfaceID, continue = true, boxKey = boxKey, saved = {}, hooked = {}, set = {} }
+        session = { interfaceID = interfaceID, continue = true, boxKey = boxKey, saved = {}, hooked = {}, goals = {} }
     end
     if session.buttons == nil then
         local button = InterfaceText.shows(interfaceID, KNOWN_CONTINUE[interfaceID])

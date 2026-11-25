@@ -29,7 +29,7 @@ local indexKey = nil  -- The loaded character's index key.
 local nextID = 1      -- Ids stay small whole numbers because saved numbers lose precision.
 local changed = {}    -- Conversations and books waiting to be written.
 local removed = {}    -- Entry keys waiting to be deleted.
-local indexChanged = false
+local indexChanged = false -- Whether the index of saved entries needs writing.
 local current = nil -- The conversation new lines go to.
 local written = setmetatable({}, { __mode = "k" }) -- The entries PersistentDB holds.
 local loaded = setmetatable({}, { __mode = "k" }) -- The entries read from PersistentDB rather than made this session.
@@ -57,17 +57,13 @@ local function changedEntry(entry)
     changed[entry] = true
 end
 
-local function changedIndex()
-    indexChanged = true
-end
-
 -- Drops an entry from the saving, deleting it from PersistentDB only if it was ever written there.
 local function forget(entry, entryKey)
     changed[entry] = nil
     if not written[entry] or (History.sessionOnly and entry.pages == nil) then return end
     written[entry] = nil
     removed[entryKey(entry.id)] = true
-    changedIndex()
+    indexChanged = true
 end
 
 local function forgetConversation(conversation) forget(conversation, conversationEntryKey) end
@@ -186,7 +182,7 @@ function History.setSessionOnly(on)
     end
     History.conversations = merged
     while #merged > Settings.KEEP_MAX do dropConversation(1) end
-    changedIndex()
+    indexChanged = true
 end
 
 -- A conversation takes its title from the first named NPC.
@@ -286,13 +282,6 @@ local function findBook(title, source)
     return nil, false
 end
 
--- Works out the title and source a page is saved under, so that every part of a book goes into one book.
-local function bookPlace(title, source)
-    local base, part, partFormat = splitPart(title)
-    if base ~= nil then return base, nil, part, partFormat end
-    return title, source, nil, nil
-end
-
 -- Finds the page of a book with a given number, or with the same text when the number is nil. A page without a
 -- number whose text isn't saved yet gets the number after the book's last page, so a document without page numbers
 -- never replaces a page read before. Returns the page found, if any, and the page's number.
@@ -313,8 +302,9 @@ end
 -- A page without a number (nil) is added after the book's pages unless its text is already saved. The change is
 -- written by History.saveBooks.
 function History.setBookPage(title, number, paragraphs, more, source)
-    local part, partFormat
-    title, source, part, partFormat = bookPlace(title, source)
+    -- Every part of a book is saved under the book's own title, with no source, so they all go into one book.
+    local base, part, partFormat = splitPart(title)
+    if base ~= nil then title, source = base, nil end
     local index, adopted = findBook(title, source)
     if adopted then History.books[index].source = source end
     local book = index and History.books[index] or { title = title, source = source, pages = {} }
@@ -336,7 +326,7 @@ function History.setBookPage(title, number, paragraphs, more, source)
     if index ~= 1 then
         if index ~= nil then table.remove(History.books, index) end
         table.insert(History.books, 1, book)
-        changedIndex()
+        indexChanged = true
     end
     if #History.books > MAX_BOOKS then forgetBook(table.remove(History.books)) end
     -- An unchanged page only moves its book to the top, so just the index needs writing.

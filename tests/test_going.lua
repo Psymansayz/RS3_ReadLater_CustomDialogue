@@ -25,12 +25,13 @@ assert(C.conversationGoing() and ended == 0, "a few ticks on: still going")
 -- The player walks off: over at once.
 C.onMiniMenuEntrySelected({ actionEntryType = 0, actionType = 0, fullText = "Walk here" })
 assert(not C.conversationGoing() and ended == 1, "walked off: over")
--- A new conversation; a click while the box is still up doesn't end it until the box goes.
+-- A new conversation; a click while the box is still up ends it at once (only chatbox conversations run alongside
+-- another), and the box going doesn't end it again.
 interfaces[1184] = { [4] = label("Ann", 0, 4), [10] = label("Hi.", 20, 10) }; C.pollFast(C.boxOnScreen()) C.poll()
 C.onMiniMenuEntrySelected({ actionEntryType = 0, actionType = 0, fullText = "Walk here" })
-assert(C.conversationGoing() and ended == 1, "box still up")
+assert(not C.conversationGoing() and ended == 2, "box still up: over")
 interfaces[1184] = nil; C.pollFast(C.boxOnScreen()) C.poll()
-assert(not C.conversationGoing() and ended == 2, "box gone after walking: over")
+assert(not C.conversationGoing() and ended == 2, "box gone after walking: still over, reported once")
 -- Quiet for long enough: over.
 interfaces[1184] = { [4] = label("Cy", 0, 4), [10] = label("Yo.", 20, 10) }; C.pollFast(C.boxOnScreen()) C.poll()
 interfaces[1184] = nil; C.pollFast(C.boxOnScreen()) C.poll() for i = 1, 10 do C.pollFast(C.boxOnScreen()) C.poll() end

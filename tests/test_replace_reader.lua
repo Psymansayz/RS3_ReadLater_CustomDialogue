@@ -37,6 +37,8 @@ Reader.tick(0.1)
 assert(F.covered ~= nil and reader.closeHidden == false, "the Books tab can still be closed with the box under it")
 inProgress = true
 Reader.conversationChanged()
+local dialogueView = require("src/ui/reader_state").flows.dialogue.view
+assert(dialogueView ~= nil and dialogueView.stick == true, "scrolled to the newest dialogue as it comes up")
 Reader.tick(0.1)
 assert(tabsOptions.shown == 1, "the Dialogue tab brought up: " .. tostring(tabsOptions.shown))
 assert(reader.closeHidden == true, "no X again on the Dialogue tab")

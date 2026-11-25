@@ -74,10 +74,11 @@ local function fontByName(name)
     return known or nil
 end
 
--- The game font name for a size, from either a table of names or a name pattern.
-local function fontName(spec, size)
-    if type(spec) == "table" then return spec[size] end
-    return spec and spec:format(size)
+-- The game's font for a size, named by either a table of names or a name pattern, or nil if there is none.
+local function fontAt(spec, size)
+    local name = spec
+    if type(spec) == "table" then name = spec[size] elseif spec ~= nil then name = spec:format(size) end
+    return name and fontByName(name)
 end
 
 -- Finds the family's font closest to the wanted size and weight, falling back to the game's default font.
@@ -93,8 +94,7 @@ local function findFont(family, bold, wanted)
     end)
     for _, size in ipairs(sizes) do
         for weight = 1, 2 do -- Either weight may be missing, so ipairs can't be used.
-            local name = fontName(weight == 1 and first or second, size)
-            local font = name and fontByName(name)
+            local font = fontAt(weight == 1 and first or second, size)
             if font then return { id = font.id, config = font.config, size = size } end
         end
     end
@@ -124,8 +124,7 @@ end
 -- Whether the game has any of a family's fonts, so a family it drops leaves the menu.
 function Fonts.usable(family)
     for _, size in ipairs(family.sizes) do
-        local regular, bold = fontName(family.regular, size), fontName(family.bold, size)
-        if (regular and fontByName(regular)) or (bold and fontByName(bold)) then return true end
+        if fontAt(family.regular, size) or fontAt(family.bold, size) then return true end
     end
     return false
 end

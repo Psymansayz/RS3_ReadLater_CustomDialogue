@@ -44,7 +44,8 @@ cutscene hiding when what it depends on changes); delayed jobs (`Later`), and th
 `main.lua` has `local DEBUG = true`. When it's on, `Debug.install()` (`src/debug/debug.lua`) fills the one table
 of debug hooks, `src/dev.lua`, once the modules are loaded: `Dev.log(message)` (a console line, `[read_later] `
 first; dev logs put their tag first, `TAG|...`), and a table per module that needs more than a log: `Dev.capture`
-(capture's and documents' interface dumps: layouts, DOCLAYOUT, document parts), `Dev.optionButtons`
+(capture's and documents' interface dumps: layouts and document parts, plus DOCLAYOUT and LABELNAMES, which stay
+off until `logLayouts` or `logLabelNames` at the top of `src/debug/capture_debug.lua` is set), `Dev.optionButtons`
 (`showMoved`, BUTTONIDS, and OPTIONNAMES at install: which option parts each options box names) and `Dev.reader` (the debug controls on the Settings page). Every use looks its hook
 up where it would run, `if Dev.log then Dev.log(...) end`, so with no hooks set (a release build) no message is
 built and nothing runs. `src/dev.lua` itself ships on `main`: it is an empty table there.
@@ -231,7 +232,8 @@ the window being watched; an empty window is looked past soon after a click and 
 inside a document window also keeps what the document was opened from: the Fairy dossier has no title, so a
 page turned before the scan found it used to leave it nameless, and it wasn't saved. Whether a book has been
 read to the end is only told for the common windows: the rare ones come in too many layouts, many without page
-numbers, to tell reliably, so they are never marked incomplete. Documents are read once per tick only: some windows
+numbers, to tell reliably, so they are never marked incomplete. A common window whose next page arrow the game no
+longer names is still read (by its layout, if it has one) but is never marked incomplete either. Documents are read once per tick only: some windows
 skip pages that are clicked through too fast, which no reading speed can catch, so reading every frame wasn't
 worth it. The scan then turns itself off and the book goes back to its inactive sprite. A scan is usually started
 after the document is open, so the document is named after the last thing acted on, however long ago that was.

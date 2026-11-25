@@ -58,14 +58,13 @@ end
 
 require("tests/interface_names") -- (the game's interface ids by name)
 -- (the box names its option buttons 8, 13, 18, ..., as CHOICE_V2 does in game)
-id.Interface.FromID = function(i) return i == 1188 and "CHOICE_V2" or nil end
-for n = 1, 5 do id.Component["CHOICE_V2__OPTION_" .. n] = 1188 << 16 | (3 + n * 5) end
+local BUTTON_IDS = { 8, 13, 18, 23, 28 }
 local TEXT_IDS = { 6, 33, 35 }
 local B = require("src/game/option_buttons")
 B.setHeadParts(1188, { 40, 41 }) -- (its chat head parts, as capture tells them)
 B.enabled = true
 local line = { options = options }
-B.begin(1188, line, TEXT_IDS)
+B.begin(1188, line, TEXT_IDS, BUTTON_IDS)
 assert(B.isOpen(line) and B.isLive(line), "live at once: no fixed wait")
 
 -- The reader window, and option text rects inside it (2nd option wraps: two lines tall).
@@ -98,7 +97,7 @@ assert(x == 900 and y == 200 and w == 400 and h == 600, "follows the reader")
 B.cover(window)
 -- An options box opens: its buttons go under the lines as before; the chat area stays covered.
 local line = { options = options }
-B.begin(1188, line, TEXT_IDS)
+B.begin(1188, line, TEXT_IDS, BUTTON_IDS)
 local rects = { [1] = { x = 1224, y = 400, width = 150, height = 24 }, [2] = { x = 1224, y = 424, width = 230, height = 48 },
   [3] = { x = 1224, y = 472, width = 60, height = 24 } }
 B.cover(window)
@@ -121,7 +120,7 @@ assert(head.hidden == false and not B.hidesHead(1188, 40) and spareHead.hidden =
 B.showing(1188)
 B.cover(window)
 local line2 = { options = options }
-B.begin(1188, line2, TEXT_IDS)
+B.begin(1188, line2, TEXT_IDS, BUTTON_IDS)
 assert(B.placeAll(rects, window))
 B.enabled = false
 B.cover(window)

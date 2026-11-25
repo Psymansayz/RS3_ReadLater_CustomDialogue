@@ -158,15 +158,15 @@ local function layOut(flow, book, blank, shownKey, query)
             end
             previous = page.number
             for _, paragraph in ipairs(page.paragraphs) do
-                local heading = paragraph.heading == true
+                local isHeading = paragraph.heading == true
                 -- Each line the game broke the paragraph into becomes its own label.
                 local shown = (values.gameColours and paragraph.markup) or TextClean.escape(paragraph.text)
                 local first = true
                 for line in (shown .. "\n"):gmatch("(.-)\n") do
                     flow:Add(SearchText.highlight(line, query), {
-                        font = heading and headingFont or body,
-                        colour = heading and values.accentColour or values.textColour,
-                        gap = first and (heading and gap + 6 or gap) or 0,
+                        font = isHeading and headingFont or body,
+                        colour = isHeading and values.accentColour or values.textColour,
+                        gap = first and (isHeading and gap + 6 or gap) or 0,
                     })
                     first = false
                 end
@@ -190,9 +190,26 @@ local function layOut(flow, book, blank, shownKey, query)
     end
 end
 
+local comboWidth = nil -- The dropdown's width, narrowed to leave room for a separate panel's search.
+
+-- Creates the dropdown with the given entries and selection.
+local function makeCombo(entries, selectedID)
+    return BooksTab.page:AddComboBox({
+        width = comboWidth, widthAnchor = comboWidth and 1.0 or nil,
+        entries = entries, selectedID = selectedID,
+        onChange = function(_, entryID, _, eventType)
+            if not State.isSelected(eventType) then return end
+            local bookKey = entries[entryID] and entries[entryID].key
+            if bookKey ~= nil and bookKey ~= State.selectedBook then
+                State.selectedBook = bookKey
+                State.pending.books = true
+            end
+        end,
+    })
+end
+
 -- Redraws the Books tab, refreshing the dropdown and laying out the chosen book.
 local function renderBooks()
-
     -- Only books matching the search are listed, most recently read first.
     local query = SearchText.plain(State.search.books)
     local listed = {}
@@ -239,7 +256,7 @@ local function renderBooks()
     local signature = table.concat(parts, "\n")
     if signature ~= combo.readLaterEntries or combo:GetSelectedID() ~= selectedID then
         keptY = BooksTab.page._scroll.scrollY
-        combo = ViewLayout.replace(BooksTab.page, combo, function() return BooksTab.makeCombo(entries, selectedID) end)
+        combo = ViewLayout.replace(BooksTab.page, combo, function() return makeCombo(entries, selectedID) end)
         combo.readLaterEntries = signature
         BooksTab.combo = combo
     end
@@ -250,6 +267,7 @@ local function renderBooks()
         flow.shownBook = shownKey
         Flow.scrollNextFrame(flow, shownKey ~= nil and places[shownKey] or 0)
     end
+    -- The book is laid out again, and a remade dropdown's page goes back to where it was scrolled.
     flow:Clear()
     layOut(flow, book, blank, shownKey, query)
     if keptY ~= nil then flow.follow = flow.follow or { position = keptY } end
@@ -277,24 +295,10 @@ end
 
 -- Builds the Books tab on a page with the dropdown on top, leaving room beside it for a separate panel's search.
 function BooksTab.build(page, search)
-    local comboWidth = search and -(PRETTYUI_PADDING + SearchBar.BUTTON * 2 + SearchBar.GAP * 3) or nil
-    -- Creates the dropdown with the given entries and selection.
-    function BooksTab.makeCombo(entries, selectedID)
-        return page:AddComboBox({
-            width = comboWidth, widthAnchor = comboWidth and 1.0 or nil,
-            entries = entries, selectedID = selectedID,
-            onChange = function(_, entryID, _, eventType)
-                if not State.isSelected(eventType) then return end
-                local bookKey = entries[entryID] and entries[entryID].key
-                if bookKey ~= nil and bookKey ~= State.selectedBook then
-                    State.selectedBook = bookKey
-                    State.pending.books = true
-                end
-            end,
-        })
-    end
-    local combo = BooksTab.makeCombo({}, nil)
-    BooksTab.page, BooksTab.combo = page, combo
+    comboWidth = search and -(PRETTYUI_PADDING + SearchBar.BUTTON * 2 + SearchBar.GAP * 3) or nil
+    BooksTab.page = page
+    local combo = makeCombo({}, nil)
+    BooksTab.combo = combo
     State.flows.books = Flow.new(page, combo.root.y + combo.root.height + 12, true)
     if search ~= nil then
         search.bar:SetPos(-(search.width + SearchBar.GAP),
@@ -305,7 +309,7 @@ end
 -- Lets go of the tab's page once it is gone, remembering where the shown book was scrolled to.
 function BooksTab.forget()
     if State.flows.books ~= nil then keepPlace(State.flows.books) end
-    State.flows.books, BooksTab.combo, BooksTab.page, BooksTab.makeCombo = nil, nil, nil, nil
+    State.flows.books, BooksTab.combo, BooksTab.page = nil, nil, nil
 end
 
 return BooksTab

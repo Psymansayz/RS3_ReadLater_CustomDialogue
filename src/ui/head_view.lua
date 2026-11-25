@@ -24,31 +24,31 @@ local PLAYER_TILT = 1.3 -- the player's head tilts this much more when following
 function HeadView.placeCamera(slot)
     if slot.side == nil then return end -- there is no head yet
     local isPlayer = slot.modelType == ui.ModelType.PLAYER_HEAD
-    local camera = isPlayer and CAMERAS.player or CAMERAS.npc
+    local tuning = isPlayer and CAMERAS.player or CAMERAS.npc
     local side = SIDE[slot.side]
     local turn = slot.turn or side
     local tilt = (slot.tilt or 0) * (isPlayer and PLAYER_TILT or 1)
-    local yaw, pitch = math.rad((slot.yaw or camera.yaw) * turn), math.rad(camera.pitch + camera.yaw * tilt)
-    local distance = slot.view / camera.size * slot.fit / (slot.scale or 1)
+    local yaw, pitch = math.rad((slot.yaw or tuning.yaw) * turn), math.rad(tuning.pitch + tuning.yaw * tilt)
+    local distance = slot.viewDistance / tuning.size * slot.fit / (slot.scale or 1)
     slot.distance = distance
     -- The sideways shift that centres the head follows the turn, so it mirrors for a head turned the other way.
     local tunedSide = isPlayer and SIDE.player or SIDE.npc
-    local shift = camera.shift * turn / tunedSide
+    local shift = tuning.shift * turn / tunedSide
     local x, z = shift * math.cos(yaw), shift * math.sin(yaw)
     -- Lower the camera and its aim to lift the head higher in its box.
-    local height = camera.height
+    local height = tuning.height
     if (slot.lift or 0) ~= 0 then
         height = height - slot.lift * 2 * distance * math.tan(math.rad(FOV) / 2) / math.max(1, slot.boxHeight)
     end
-    local view = slot.camera
-    view:SetLookAt(Vector3.new(x, height, z), 0)
+    local camera = slot.camera
+    camera:SetLookAt(Vector3.new(x, height, z), 0)
     -- Orbit the camera as if the head had nodded and then turned, which is how the game's heads are posed.
-    view:SetPosition(Vector3.new(x + distance * math.sin(yaw),
+    camera:SetPosition(Vector3.new(x + distance * math.sin(yaw),
         height + distance * math.cos(yaw) * math.sin(pitch),
         z - distance * math.cos(yaw) * math.cos(pitch)), 0)
     -- A camera placed far back lost the head past its default far limit, so the clip planes are set around the head.
-    view:SetClipPlanes(distance * CLIP_NEAR, distance * CLIP_FAR + CLIP_MARGIN)
-    slot.group:UpdateCamera(slot.cameraID, view) -- the group keeps its own copy
+    camera:SetClipPlanes(distance * CLIP_NEAR, distance * CLIP_FAR + CLIP_MARGIN)
+    slot.group:UpdateCamera(slot.cameraID, camera) -- the group keeps its own copy
 end
 
 -- Makes a model in its own model group with a camera around it.
@@ -99,8 +99,8 @@ function HeadView.show(slot, values, side)
         model.orthographic = values.ortho
         slot.ortho = values.ortho
     end
-    if newType or slot.side ~= side or slot.view ~= values.view then
-        slot.side, slot.view = side, values.view
+    if newType or slot.side ~= side or slot.viewDistance ~= values.view then
+        slot.side, slot.viewDistance = side, values.view
         return true
     end
     return false

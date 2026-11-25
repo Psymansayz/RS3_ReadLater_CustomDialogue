@@ -1,5 +1,5 @@
 -- The plugin's settings, such as fonts, colours, what is captured and where windows sit, saved for each character.
--- Until the character is known the defaults are used and nothing is saved.
+-- main.lua loads them for the character as the plugin starts, before anything reads them.
 
 local Fonts = require("src/data/fonts")
 local Later = require("src/later")
@@ -10,7 +10,7 @@ local Settings = {}
 Settings.KEEP_MAX = 200
 
 local KEY_PREFIX = "settings:"
-local key = nil -- The current character's save key.
+local saveKey = nil -- The current character's save key.
 local SAVE_DELAY = 3.0 -- Seconds to wait after the last change before saving.
 
 -- The ways the game's dialogue box can be shown or replaced, in the order the Settings menu lists them.
@@ -105,7 +105,7 @@ end
 local function save()
     local data = copy(Settings.values)
     for _, key in ipairs(COLOUR_KEYS) do data[key] = colourForSaving(Settings.values[key]) end
-    local ok, err = pcall(function() PersistentDB:SetStructuredData(key, data) end)
+    local ok, err = pcall(function() PersistentDB:SetStructuredData(saveKey, data) end)
     if not ok then print("[read_later] could not save settings: " .. tostring(err)) end
 end
 
@@ -152,9 +152,9 @@ end
 
 -- Loads a character's saved settings on top of the defaults.
 function Settings.load(characterName)
-    key = KEY_PREFIX .. characterName
+    saveKey = KEY_PREFIX .. characterName
     local stored = nil
-    pcall(function() stored = PersistentDB:GetStructuredData(key) end)
+    pcall(function() stored = PersistentDB:GetStructuredData(saveKey) end)
     local values = copy(DEFAULTS)
     Settings.values = values
     if stored ~= nil then

@@ -9,7 +9,6 @@ local Rects = require("src/game/rects")
 local Settings = require("src/data/settings")
 local WindowStyle = require("src/ui/window_style")
 local State = require("src/ui/reader_state")
-local Reader = State.Reader
 
 local PassThrough = {}
 
@@ -69,6 +68,9 @@ end
 -- The blockers are kept between pass-throughs on the same window, and destroyed on release or for another window.
 local blockers, blockersRoot = {}, nil
 
+-- The pass-through in use: the window letting clicks through, its flow and the area it covers.
+local passThrough = nil
+
 -- Destroys the blockers past the first count.
 local function trimBlockers(count)
     for index = #blockers, count + 1, -1 do
@@ -78,10 +80,10 @@ local function trimBlockers(count)
 end
 
 local function stopPassThrough()
-    local current = State.passThrough
+    local current = passThrough
     if current == nil then return end
     for component, previous in pairs(current.changed) do component.clickthrough = previous end
-    State.passThrough = nil
+    passThrough = nil
 end
 
 local function overlaps(component, block)
@@ -133,7 +135,7 @@ local function startPassThrough(target, flow, rects, holder, shift)
     local position = root.xyGlobal
     local area = windowArea
     area.x, area.y, area.width, area.height = position.x, position.y, root.width, root.height
-    local current = State.passThrough
+    local current = passThrough
     if current ~= nil and current.root == root and current.flow == flow and current.holder == holder then
         if Rects.same(area, current.area) and Rects.sameSet(rects, current.rects) then return end
         current.area, current.rects = Rects.copyOne(area), Rects.copy(rects)
@@ -145,9 +147,9 @@ local function startPassThrough(target, flow, rects, holder, shift)
         trimBlockers(0)
         blockersRoot = root
     end
-    State.passThrough = { root = root, flow = flow, holder = holder, area = Rects.copyOne(area),
+    passThrough = { root = root, flow = flow, holder = holder, area = Rects.copyOne(area),
         rects = Rects.copy(rects), changed = {} }
-    local changed = State.passThrough.changed
+    local changed = passThrough.changed
     local function letThrough(component)
         if changed[component] == nil and component.clickthrough ~= true then
             changed[component] = component.clickthrough
@@ -227,51 +229,49 @@ end
 local continueRows, continueRect = {}, {}
 local function placeContinueButton(target, flow, bounds)
     local livePanel = flow and flow.livePanel or nil
-    if livePanel == nil then
-        OptionButtons.placeContinue(nil)
-        return false
-    end
-    local page = flow.page
-    local shift = scrollShift(page)
-    local rect
-    if target == State.active.window and Settings.nativePlus() then
+    local shift = livePanel and scrollShift(flow.page)
+    local rect = nil
+    if livePanel ~= nil and target == State.active.window and Settings.nativePlus() then
         -- Native + continues only from its own continue button, like the game's box, and from nothing until it shows.
         rect = NativePlus.continueRect()
-        if rect == nil then
-            OptionButtons.placeContinue(nil)
-            return false
+    elseif livePanel ~= nil then
+        -- Otherwise the panel of the conversation in progress continues it, once enough of it is in view.
+        local area, panel = State.viewArea(flow.page), livePanel.background
+        local position = panel.xyGlobal
+        local top = math.max(position.y - shift, area.xyGlobal.y)
+        local bottom = math.min(position.y - shift + panel.height, area.xyGlobal.y + area.height)
+        local inView = panel.visibleGlobal == true and bottom - top >= MIN_OPTION_HEIGHT
+        if inView and target == State.active.window then
+            -- Cover everything but a visible scrollbar, whose arrows must still scroll.
+            local scroll = target._scroll
+            local width = bounds.width - (scroll.scrollbarVisible and State.SCROLLBAR_RESERVE or 0)
+            rect = continueRect
+            rect.x, rect.y, rect.width, rect.height = math.floor(bounds.x), math.floor(bounds.y), math.floor(width),
+                math.floor(bounds.height)
+        elseif inView then
+            -- Elsewhere the panel is covered out to its continue arrow, which can reach past its right edge.
+            local right = position.x + panel.width
+            local arrow = livePanel.arrow
+            if arrow ~= nil then right = math.max(right, arrow.xyGlobal.x + arrow.width) end
+            rect = continueRect
+            rect.x, rect.y, rect.width, rect.height = math.floor(position.x), math.floor(top),
+                math.floor(right - position.x), math.floor(bottom - top)
         end
     end
-    local area, panel = State.viewArea(page), livePanel.background
-    local position = panel.xyGlobal
-    local top = math.max(position.y - shift, area.xyGlobal.y)
-    local bottom = math.min(position.y - shift + panel.height, area.xyGlobal.y + area.height)
-    if rect ~= nil then -- Native +'s button was found above
-    elseif panel.visibleGlobal ~= true or bottom - top < MIN_OPTION_HEIGHT then
+    if rect == nil then
         OptionButtons.placeContinue(nil)
         return false
-    elseif target == State.active.window then
-        -- Cover everything but a visible scrollbar, whose arrows must still scroll.
-        local scroll = target._scroll
-        local width = bounds.width - (scroll.scrollbarVisible and State.SCROLLBAR_RESERVE or 0)
-        rect = continueRect
-        rect.x, rect.y, rect.width, rect.height = math.floor(bounds.x), math.floor(bounds.y), math.floor(width),
-            math.floor(bounds.height)
-    else
-        local right = position.x + panel.width
-        local arrow = livePanel.arrow
-        if arrow ~= nil then right = math.max(right, arrow.xyGlobal.x + arrow.width) end
-        rect = continueRect
-        rect.x, rect.y, rect.width, rect.height = math.floor(position.x), math.floor(top),
-            math.floor(right - position.x), math.floor(bottom - top)
     end
-    if OptionButtons.placeContinue(rect, bounds) then
-        continueRows[1] = rect
-        startPassThrough(target, flow, continueRows, livePanel.background.parent, shift)
-        return true
-    end
-    return false
+    if not OptionButtons.placeContinue(rect, bounds) then return false end
+    continueRows[1] = rect
+    startPassThrough(target, flow, continueRows, livePanel.background.parent, shift)
+    return true
 end
+
+-- What was found of Quest Helper's highlights on the live options: the flow and options they belong to, the marks
+-- drawn over the options, their colours, Quest Helper's highlights, whether the marks are shown, and how long the
+-- game's box has been searched. It is forgotten when the options change or their flow is drawn again.
+local quest = {}
 
 -- Looks for Quest Helper's highlights on the live options, and marks the options it highlights.
 local function findQuestHighlights(flow, live, interfaceID, optionIDs)
@@ -289,12 +289,12 @@ local function findQuestHighlights(flow, live, interfaceID, optionIDs)
             colours[index], highlights[index] = nil, nil
         end
     end
-    live.questMarks, live.questColours, live.questHighlights, live.questShown = marks, colours, highlights, true
+    quest.marks, quest.colours, quest.highlights, quest.shown = marks, colours, highlights, true
 end
 
-local function showQuestMarks(live, shown)
-    live.questShown = shown
-    for _, mark in pairs(live.questMarks) do mark.hidden = not shown end
+local function showQuestMarks(shown)
+    quest.shown = shown
+    for _, mark in pairs(quest.marks) do mark.hidden = not shown end
 end
 
 -- Draws Quest Helper's highlights over the options in the reader, as it draws them on the game's box. Quest Helper
@@ -306,22 +306,23 @@ function PassThrough.tickQuestHighlights(dt)
     local flow = select(2, State.liveTarget())
     local live = flow and flow.liveOptions
     if live == nil then return end
+    if quest.options ~= live then quest = { flow = flow, options = live } end
     local interfaceID, optionIDs = nil, nil
     if Settings.values.showQuestHelper then interfaceID, optionIDs = OptionButtons.liveInterface(live.line) end
     if interfaceID == nil then
-        if live.questShown then showQuestMarks(live, false) end
+        if quest.shown then showQuestMarks(false) end
         return
     end
-    if live.questMarks == nil then
-        local looked = live.questLooked or 0
+    if quest.marks == nil then
+        local looked = quest.looked or 0
         if looked > QUEST_LOOK_SECONDS then return end
-        live.questLooked = looked + dt
+        quest.looked = looked + dt
         findQuestHighlights(flow, live, interfaceID, optionIDs)
         return
     end
-    if not live.questShown then showQuestMarks(live, true) end
-    local colours, marks = live.questColours, live.questMarks
-    for index, highlight in pairs(live.questHighlights) do
+    if not quest.shown then showQuestMarks(true) end
+    local colours, marks = quest.colours, quest.marks
+    for index, highlight in pairs(quest.highlights) do
         local colour = QuestHelper.colourOf(highlight)
         if colour ~= nil and colour ~= colours[index] then
             colours[index] = colour
@@ -368,9 +369,11 @@ function PassThrough.placeBox(target, flow, shown)
     if not placed then PassThrough.release() end
 end
 
--- Stops the pass-through on a flow before its lines are drawn again.
+-- Stops the pass-through on a flow before its lines are drawn again, and forgets the Quest Helper marks the drawing
+-- destroys, so the options drawn again are searched again.
 function PassThrough.beforeRender(flow)
-    if State.passThrough ~= nil and State.passThrough.flow == flow then stopPassThrough() end
+    if passThrough ~= nil and passThrough.flow == flow then stopPassThrough() end
+    if quest.flow == flow then quest = {} end
 end
 -- Puts everything back, so clicks and the game's buttons go back to normal.
 function PassThrough.release()

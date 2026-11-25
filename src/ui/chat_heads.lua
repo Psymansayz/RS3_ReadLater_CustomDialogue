@@ -102,41 +102,6 @@ local function applyTransparency(panel)
     refreshLabel(panel)
 end
 
-local watchPlace -- defined below
-
-local function create(kind)
-    -- The panels always go in the game area, never above the game's own interfaces.
-    local parent = WindowStyle.parentLayer()
-    local info = KINDS[kind]
-    -- Use where it was left last time, or a spot beside the reader.
-    local x, y, width, height = Settings.headRect(info.setting, parent.width, parent.height)
-    local panel = { kind = kind, shown = true, visible = true, parent = parent, slots = {} }
-    local ok, err = pcall(function()
-        panel.window = PrettyUI.Panel.new(parent, {
-            categoryID = "auto",
-            x = x, y = y, width = width, height = height,
-            minWidth = PANEL_MIN, minHeight = PANEL_MIN,
-            resizable = true,
-            scrollable = false,
-            -- A closed panel stays hidden until this side starts talking again.
-            onClose = function()
-                panel.dismissed, panel.shown, panel.visible = true, false, false
-                if ChatHeads.onClosed then ChatHeads.onClosed(kind) end
-            end,
-        })
-        addClose(panel.window)
-        panel.label = addLabel(panel.window, info.label)
-    end)
-    if not ok then
-        print("[read_later] could not open the " .. info.title .. " panel: " .. tostring(err))
-        return nil
-    end
-    WindowStyle.attachPlainPanel(panel.window)
-    applyTransparency(panel)
-    watchPlace(panel)
-    return panel
-end
-
 -- The panel's content size, read from PrettyUI's own numbers because the content lags behind a resize.
 local function contentSize(panel)
     local window = panel.window
@@ -235,7 +200,7 @@ local function placeChanged(panel)
 end
 
 -- Hooks into PrettyUI's drag and resize callbacks so a panel's place is followed without checking every frame.
-watchPlace = function(panel)
+local function watchPlace(panel)
     local bounds = panel.window.dockBounds
     local remember, onResize = bounds.RememberPosition, bounds.onResize
     bounds.RememberPosition = function(...)
@@ -246,6 +211,39 @@ watchPlace = function(panel)
         onResize(...)
         placeChanged(panel)
     end
+end
+
+local function create(kind)
+    -- The panels always go in the game area, never above the game's own interfaces.
+    local parent = WindowStyle.parentLayer()
+    local info = KINDS[kind]
+    -- Use where it was left last time, or a spot beside the reader.
+    local x, y, width, height = Settings.headRect(info.setting, parent.width, parent.height)
+    local panel = { kind = kind, shown = true, visible = true, parent = parent, slots = {} }
+    local ok, err = pcall(function()
+        panel.window = PrettyUI.Panel.new(parent, {
+            categoryID = "auto",
+            x = x, y = y, width = width, height = height,
+            minWidth = PANEL_MIN, minHeight = PANEL_MIN,
+            resizable = true,
+            scrollable = false,
+            -- A closed panel stays hidden until this side starts talking again.
+            onClose = function()
+                panel.dismissed, panel.shown, panel.visible = true, false, false
+                if ChatHeads.onClosed then ChatHeads.onClosed(kind) end
+            end,
+        })
+        addClose(panel.window)
+        panel.label = addLabel(panel.window, info.label)
+    end)
+    if not ok then
+        print("[read_later] could not open the " .. info.title .. " panel: " .. tostring(err))
+        return nil
+    end
+    WindowStyle.attachPlainPanel(panel.window)
+    applyTransparency(panel)
+    watchPlace(panel)
+    return panel
 end
 
 function ChatHeads.init(prettyui)
@@ -303,46 +301,45 @@ function ChatHeads.tick()
     if boxGone and pending == nil and next(current) ~= nil then
         pending = { dialogueShowing = false, npc = false, player = false }
     end
-    if pending ~= nil then
-        local now = pending
-        pending = nil
-        local enabled = Settings.chatHeadsOn()
-        for kind in pairs(KINDS) do
-            local always = enabled and Settings.values[KINDS[kind].always]
-            local heads = now[kind]
-            local panel = panels[kind]
-            if not heads and always then
-                -- The panel is kept up while nobody talks, so its last heads stay until the dialogue moves on.
-                panel = panelFor(kind)
-                if panel ~= nil then
-                    if current[kind] ~= nil and (now.dialogueShowing or boxGone) then
-                        clearHeads(panel)
-                    end
-                    panel.talking = false
-                    setShown(panel, panel.shown or not panel.dismissed)
-                end
-            elseif not heads then
-                current[kind] = nil
-                -- Only act once, so an empty hidden panel is left alone on later ticks.
-                local inUse = panel ~= nil
-                    and (panel.shown or panel.talking or panel.dismissed or (panel.layoutCount or 0) > 0)
-                if inUse then
-                    panel.dismissed, panel.talking = false, false
-                    setShown(panel, false)
-                    -- Empty it so old heads don't reappear if it is later shown with nobody talking.
-                    clearHeads(panel)
-                end
-            else
-                panel = panelFor(kind)
-                -- A panel that couldn't be made is retried only when the heads next change.
-                current[kind] = panel ~= nil and heads or nil
-                if panel ~= nil then
-                    -- A panel closed with its button comes back when this side next starts talking.
-                    if not panel.talking then panel.dismissed = false end
-                    panel.talking = true
-                    setShown(panel, panel.shown or not panel.dismissed)
-                    if not panel.dismissed then mirror(panel, heads) end
-                end
+    if pending == nil then return end
+    local now = pending
+    pending = nil
+    local enabled = Settings.chatHeadsOn()
+    for kind in pairs(KINDS) do
+        local always = enabled and Settings.values[KINDS[kind].always]
+        local heads = now[kind]
+        local panel = panels[kind]
+        if not heads and always then
+            -- The panel is kept up while nobody talks, so its last heads stay until the dialogue moves on.
+            panel = panelFor(kind)
+            if panel ~= nil then
+                if current[kind] ~= nil and (now.dialogueShowing or boxGone) then clearHeads(panel) end
+                panel.talking = false
+                setShown(panel, not panel.dismissed)
+            end
+        elseif not heads then
+            -- This side stopped talking, so its panel is hidden and emptied.
+            current[kind] = nil
+            -- Only act once, so an empty hidden panel is left alone on later ticks.
+            local inUse = panel ~= nil
+                and (panel.shown or panel.talking or panel.dismissed or (panel.layoutCount or 0) > 0)
+            if inUse then
+                panel.dismissed, panel.talking = false, false
+                setShown(panel, false)
+                -- Empty it so old heads don't reappear if it is later shown with nobody talking.
+                clearHeads(panel)
+            end
+        else
+            -- This side is talking, so its panel is made if needed and shows the new heads.
+            panel = panelFor(kind)
+            -- A panel that couldn't be made is retried only when the heads next change.
+            current[kind] = panel ~= nil and heads or nil
+            if panel ~= nil then
+                -- A panel closed with its button comes back when this side next starts talking.
+                if not panel.talking then panel.dismissed = false end
+                panel.talking = true
+                setShown(panel, not panel.dismissed)
+                if not panel.dismissed then mirror(panel, heads) end
             end
         end
     end

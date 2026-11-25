@@ -18,13 +18,18 @@ local TOOLTIP_WIDTH = State.TOOLTIP_WIDTH
 
 local SettingsPage = {}
 
+-- The two font choices, each with its labels, the settings it saves to, and its current family and font.
+local TEXT_FONT = { label = "Text font", sizeLabel = "Text size: ", key = "family", sizeKey = "size",
+    family = function() return Settings.family() end, font = function() return Settings.font(false) end }
+local NAME_FONT = { label = "Names and headings font", sizeLabel = "Names and headings size: ",
+    key = "nameFamily", sizeKey = "nameSize",
+    family = function() return Settings.nameFamily() end, font = function() return Settings.nameFont() end }
+
 -- The label above a size slider, which also says when the font is really shown at a different size.
-local function sizeNote(names)
-    local label = names and "Names and headings size: " or "Text size: "
-    local size = names and Settings.values.nameSize or Settings.values.size
-    local font = names and Settings.nameFont() or Settings.font(false)
-    local family = names and Settings.nameFamily() or Settings.family()
-    local note = label .. size
+local function sizeNote(spec)
+    local size = Settings.values[spec.sizeKey]
+    local font, family = spec.font(), spec.family()
+    local note = spec.sizeLabel .. size
     local low, high = Fonts.sizeRange(family)
     if low == high then
         note = note .. "   (" .. family.label .. " comes in one size)"
@@ -87,7 +92,7 @@ local NEEDS_REPLACE = "<br>Only available while the game's dialogue box is repla
     .. "behaviour)."
 
 -- Which categories are open, remembered while the plugin runs.
-local sections = { open = {} }
+local openSections = {}
 
 -- The grey used for a setting that can't apply right now.
 local GREY = 0x8B8882FF
@@ -217,10 +222,10 @@ end
 local function notReplacing() return not Settings.replacing() end
 
 -- Adds a font menu with a size slider limited to the sizes that font comes in.
-local function fontPicker(owner, label, key, sizeKey, names)
-    local family = names and Settings.nameFamily or Settings.family
+local function fontPicker(owner, spec)
+    local key, sizeKey, family = spec.key, spec.sizeKey, spec.family
     local note, slider
-    owner:AddText(label)
+    owner:AddText(spec.label)
     owner:AddComboBox({
         entries = menuEntries(),
         selectedID = Settings.values[key],
@@ -231,10 +236,10 @@ local function fontPicker(owner, label, key, sizeKey, names)
             local current = Settings.values[sizeKey]
             Settings.set(sizeKey, Fonts.snapSize(family(), current, current, true))
             setSizeRange(slider, family(), Settings.values[sizeKey])
-            relabel(owner, note, sizeNote(names))
+            relabel(owner, note, sizeNote(spec))
         end,
     })
-    note = owner:AddText(sizeNote(names))
+    note = owner:AddText(sizeNote(spec))
     slider = owner:AddSlider({
         min = 0, max = 1, step = 1, -- The real range is set below.
         -- Only sizes the font comes in can be chosen.
@@ -243,7 +248,7 @@ local function fontPicker(owner, label, key, sizeKey, names)
             if size ~= value then control:SetValue(size, false) end
             if size == Settings.values[sizeKey] then return end
             Settings.set(sizeKey, size)
-            note.content = sizeNote(names)
+            note.content = sizeNote(spec)
         end,
     })
     setSizeRange(slider, family(), Settings.values[sizeKey])
@@ -251,8 +256,8 @@ end
 
 local function buildText(owner)
     local values = Settings.values
-    fontPicker(owner, "Text font", "family", "size", false)
-    fontPicker(owner, "Names and headings font", "nameFamily", "nameSize", true)
+    fontPicker(owner, TEXT_FONT)
+    fontPicker(owner, NAME_FONT)
     local gap = owner:AddText("Paragraph spacing: " .. values.paragraphGap)
     owner:AddSlider({
         min = 0,
@@ -325,7 +330,8 @@ end
 local HEADS_OFF = "<br>Only available while chat heads are shown (Show chat heads during dialogue)."
 local function buildHeads(owner)
     local values = Settings.values
-    local function why()
+    -- Why the chat heads can't be shown right now, or nil if they can.
+    local function unavailable()
         if Settings.fullScreenDialogue then
             return "Not available while the game uses its full screen dialogue boxes, which show their own chat "
                 .. "heads."
@@ -334,13 +340,14 @@ local function buildHeads(owner)
         elseif not values.readDialogueBoxes then
             return NEEDS_BOXES
         end
-        return "The NPC's and your chat heads, each in a panel of its own, while a dialogue box is up."
+        return nil
     end
     settingCheckbox(owner, "Show chat heads during dialogue", "chatHeadPanels", {
-        infoNow = why,
-        off = function()
-            return Settings.fullScreenDialogue or Settings.nativePlus() or not values.readDialogueBoxes
+        infoNow = function()
+            return unavailable()
+                or "The NPC's and your chat heads, each in a panel of its own, while a dialogue box is up."
         end,
+        off = function() return unavailable() ~= nil end,
     })
     local headsOff = function() return not Settings.chatHeadsOn() end
     local ALWAYS = "Shown even with nobody talking, so you can move and resize the panels where you want them. "
@@ -381,14 +388,20 @@ local function buildHeads(owner)
 end
 
 local function buildInterfaces(owner)
+    -- Why the continue arrow isn't used right now, or nil if it is.
+    local function arrowUnused()
+        if not Settings.replacing() then return NEEDS_REPLACE end
+        if Settings.nativePlus() then
+            return "<br>Not used with Native +, which shows the game's own continue button."
+        end
+        return nil
+    end
     settingCheckbox(owner, "Hide continue arrow", "hideContinueArrow", {
         infoNow = function()
             return "With the game's dialogue box replaced, the arrow beside the dialogue in progress when you can "
-                .. "click it to continue." .. (not Settings.replacing() and NEEDS_REPLACE
-                or Settings.nativePlus() and "<br>Not used with Native +, which shows the game's own continue "
-                .. "button." or "")
+                .. "click it to continue." .. (arrowUnused() or "")
         end,
-        off = function() return Settings.nativePlus() or not Settings.replacing() end,
+        off = function() return arrowUnused() ~= nil end,
     })
     owner:AddTitle("Windows")
     settingCheckboxes(owner, {
@@ -399,7 +412,6 @@ local function buildInterfaces(owner)
 end
 
 local function buildCaptured(owner)
-    local values = Settings.values
     -- Reading dialogue boxes can't be switched while one is open, because other features depend on it.
     settingCheckbox(owner, "Dialogue boxes", "readDialogueBoxes", {
         info = "What NPCs and your character say in the game's dialogue boxes, the options you're offered (and "
@@ -517,10 +529,10 @@ local function buildBehaviour(owner)
         -- A closed menu doesn't show a selection made by code, so it is made again when the mode changes.
         local _, current = modeEntries()
         if menu:GetSelectedID() ~= current then menu = replace(owner, menu, makeMenu) end
-        menu:SetDisabled(State.dialogueMenuDisabled())
-        -- The explanation also says why the menu is greyed out, when that isn't a dialogue box being open.
+        -- The menu is greyed out while a dialogue box is up, and for the reasons the explanation adds.
         local why = Settings.fullScreenDialogue and FULL_SCREEN_NOTE
             or not Settings.values.readDialogueBoxes and NEEDS_BOXES or nil
+        menu:SetDisabled(State.replaceLocked or why ~= nil)
         local text = why and (MENU_INFO .. "<br>" .. why) or MENU_INFO
         if text ~= shownInfo then
             shownInfo = text
@@ -558,9 +570,9 @@ function SettingsPage.build(page)
     }) do
         local key = category[1]
         local header = page:AddCollapseButton(category[2], {
-            expanded = sections.open[key] == true,
+            expanded = openSections[key] == true,
             indent = 0,
-            onToggle = function(_, expanded) sections.open[key] = expanded end,
+            onToggle = function(_, expanded) openSections[key] = expanded end,
         })
         sizeSectionHeader(header)
         category[3](header)

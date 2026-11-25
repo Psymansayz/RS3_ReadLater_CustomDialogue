@@ -28,8 +28,6 @@ local ACTIVE_TITLE = "Dialogue" -- The title used when nobody named is speaking.
 local placeContent, keepDragArea
 local failed = false -- Whether making the window failed, which stops it being tried until the mode is turned back on.
 
--- The game's dialogue box can't be made invisible, so this window's backdrop is always opaque to hide it.
-
 local function savedRect()
     local saved = Settings.values.activeWindow
     return saved.x, saved.y, saved.width, saved.height
@@ -77,7 +75,7 @@ local function createActive()
             if not moved then State.refreshScroll(State.active.flow.page) end
             -- A new height only changes the text when Native + centres it vertically, or when the title's line
             -- limit depends on the window's height.
-            if widthChanged or moved or Settings.nativePlus() or WindowSizes.minHeightFor("active", 0) > 0 then
+            if widthChanged or moved or Settings.nativePlus() or State.replaceTarget() == "active" then
                 State.pending.active = true
             end
         end,
@@ -178,25 +176,20 @@ end
 -- PrettyUI's title bar would distort if stretched taller, so it is replaced by a banded copy of its pieces.
 local TITLE_RIGHT, TITLE_CLOSED_INNER = WindowStyle.TITLE_RIGHT, WindowStyle.TITLE_CLOSED_INNER
 local function makeTitleBands(window)
-    local pieces = {}
-    local layout = {
-        { sprite = window.titleLeft, x = 0, width = TITLE_LEFT },
-        { sprite = window.titleCentreLeft, x = TITLE_LEFT, width = TITLE_INNER },
-        { sprite = window.titleCentre, x = TITLE_LEFT + TITLE_INNER,
-            width = -(TITLE_LEFT + TITLE_INNER * 2 + TITLE_RIGHT), widthAnchor = 1.0 },
-        { sprite = window.titleCentreRight, x = -(TITLE_LEFT + TITLE_CLOSED_INNER), xAnchor = 1.0,
-            width = TITLE_CLOSED_INNER },
-        { sprite = window.titleRight, x = -TITLE_LEFT, xAnchor = 1.0, width = TITLE_LEFT },
-    }
-    for index, piece in ipairs(layout) do
-        pieces[index] = { spriteID = piece.sprite.spriteID, flipped = piece.sprite.isFlippedHorizontally == true,
-            tiling = piece.sprite.isTiling == true, x = piece.x, xAnchor = piece.xAnchor, width = piece.width,
-            widthAnchor = piece.widthAnchor }
+    -- Copies one of PrettyUI's title bar pieces for the bands at the given place, and hides the original.
+    local function piece(name, x, width, xAnchor, widthAnchor)
+        local sprite = window[name]
+        sprite.hidden = true
+        return { spriteID = sprite.spriteID, flipped = sprite.isFlippedHorizontally == true,
+            tiling = sprite.isTiling == true, x = x, xAnchor = xAnchor, width = width, widthAnchor = widthAnchor }
     end
-    local bands = BandedSprite.new(State.PrettyUI, window.root, pieces, TITLE_BAR)
-    for _, part in ipairs({ "titleLeft", "titleCentreLeft", "titleCentre", "titleCentreRight", "titleRight" }) do
-        window[part].hidden = true
-    end
+    local bands = BandedSprite.new(State.PrettyUI, window.root, {
+        piece("titleLeft", 0, TITLE_LEFT),
+        piece("titleCentreLeft", TITLE_LEFT, TITLE_INNER),
+        piece("titleCentre", TITLE_LEFT + TITLE_INNER, -(TITLE_LEFT + TITLE_INNER * 2 + TITLE_RIGHT), nil, 1.0),
+        piece("titleCentreRight", -(TITLE_LEFT + TITLE_CLOSED_INNER), TITLE_CLOSED_INNER, 1.0),
+        piece("titleRight", -TITLE_LEFT, TITLE_LEFT, 1.0),
+    }, TITLE_BAR)
     window.titleText:MoveToFront()
     return bands
 end
@@ -218,8 +211,10 @@ local function placeHeader(window, height)
     State.active.backing:SetPos(WINDOW_BORDER, height - BACKDROP_UNDER_TITLE)
     State.active.backing:SetSize(-WINDOW_BORDER * 2, -height + BACKDROP_UNDER_TITLE - WINDOW_BORDER, 1.0, 1.0)
     -- The smallest height fits the title bar, unless the game's dialogue box under the window sets it.
-    local minimum = WindowSizes.minHeightFor("active", 0)
-    if minimum == 0 then
+    local minimum
+    if State.replaceTarget() == "active" then
+        minimum = WindowSizes.minHeightFor("active", 0)
+    else
         minimum = math.max(WindowStyle.MIN_HEIGHT, height + WINDOW_BORDER + WindowStyle.MIN_CONTENT)
     end
     WindowSizes.keep(window, nil, minimum)
@@ -237,7 +232,7 @@ local function setActiveTitle(title, colour, markup)
     -- A long title is cut to fewer lines when the window can't grow, so the text keeps some room.
     local lines = Flow.TITLE_LINES
     local headerHeight = titleHeights(title, font)
-    if WindowSizes.minHeightFor("active", 0) > 0 then
+    if State.replaceTarget() == "active" then
         local textRoom = WindowStyle.MIN_CONTENT + (Settings.nativePlus() and NativePlus.CONTINUE_ROOM or 0)
         local room = math.max(TITLE_BAR, window.root.height - WINDOW_BORDER - textRoom)
         while lines > 1 and headerHeight(lines) > room do lines = lines - 1 end
@@ -248,18 +243,18 @@ local function setActiveTitle(title, colour, markup)
         State.active.header = height
         placeHeader(window, height)
     end
-    colour = colour or State.active.ownTitleColour
     local shown = markup or title
-    if shown == markup then colour = State.active.ownTitleColour end -- The colour for words between the names.
+    -- A markup title uses PrettyUI's own colour for the words between the names.
+    if markup ~= nil or colour == nil then colour = State.active.ownTitleColour end
     if shown ~= State.active.title then
         State.active.title = shown
-        State.active.window:SetTitle(shown)
+        window:SetTitle(shown)
     end
     if colour ~= State.active.titleColour then
         State.active.titleColour = colour
-        State.active.window.titleText.rgba = colour
+        window.titleText.rgba = colour
     end
-    WindowSizes.keep(State.active.window, WindowSizes.dialogueMinWidth(), nil)
+    WindowSizes.keep(window, WindowSizes.dialogueMinWidth(), nil)
 end
 
 -- Draws the newest dialogue line in the window, along with its title and background.
