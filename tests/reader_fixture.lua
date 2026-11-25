@@ -54,7 +54,7 @@ return function(opts)
     -- Sprites by name: each a number of its own (so the panels' icons are drawn).
     local spriteNames, nextSprite = {}, 0
     F.fontSize, F.spriteNames = fontSize, spriteNames
-    id = { Font = {}, Interface = {}, VarPlayer = {}, Sprite = setmetatable({}, { __index = function(t, k)
+    id = { Font = setmetatable({}, { __index = function() return -1 end }), Interface = {}, VarPlayer = {}, Sprite = setmetatable({}, { __index = function(t, k)
         nextSprite = nextSprite + 1 rawset(t, k, nextSprite) spriteNames[nextSprite] = k return nextSprite end }) }
     local function addFont(name, size) nextFont = nextFont + 1 id.Font[name] = nextFont fontSize[nextFont] = size end
     for line in io.lines(TESTS_DIR .. "/fonts.txt") do

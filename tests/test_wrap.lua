@@ -1,6 +1,6 @@
 -- Flow.WrappedWidth with a fixed-width font (10 units per character).
 ui = { AlignMode = {} }
-id = { Font = {} } config = { Font = {} }
+id = { Font = setmetatable({}, { __index = function() return -1 end }) } config = { Font = {} }
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
 local font = { size = 10, config = { GetStringWidth = function(_, text) return #text * 10 end } }
 package.loaded["src/data/settings"] = { values = {}, font = function() return font end }

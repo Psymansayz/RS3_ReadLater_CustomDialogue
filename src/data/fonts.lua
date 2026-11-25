@@ -48,8 +48,7 @@ Fonts.FAMILIES = {
     { id = 19, label = "Friends List", regular = { [11] = "FRIENDSLIST_FONT" }, sizes = { 11 } },
     { id = 20, label = "Surok", regular = { [14] = "SUROK_FONT" }, sizes = { 14 } },
     { id = 21, label = "Barbarian Assault", regular = { [21] = "BARBASSAULT_FONT" }, sizes = { 21 } },
-    { id = 22, label = "Scratched", regular = { [14] = "LUC2_FONT_SCRATCH", [20] = "LUC2_FONT_SCRATCH_LARGE" }, --SCRATCH_LARGE doesn't seem to really work?
-        sizes = { 14, 20 } },
+    { id = 22, label = "Scratched", regular = { [14] = "LUC2_FONT_SCRATCH" }, sizes = { 14 } },
 }
 
 -- Each family by its saved id.
@@ -63,9 +62,9 @@ local function fontByName(name)
     local font = fontsByName[name]
     if font == nil then
         font = false
-        -- The game gives -1 for an unknown name
+        -- The game gives -1 for an unknown name.
         local fontID = id.Font[name]
-        if fontID ~= nil and fontID >= 0 then
+        if fontID >= 0 then
             local ok, fontConfig = pcall(function() return config.Font.FromID(fontID) end)
             if ok and fontConfig ~= nil then font = { id = fontID, config = fontConfig } end
         end

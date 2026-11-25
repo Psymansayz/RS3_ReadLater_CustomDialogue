@@ -167,7 +167,7 @@ Event.ServerLogic.Subscribe("read_later_capture", function()
     documentsStep()
 end)
 
--- The work done every frame, which reads the dialogue box on screen and keeps the windows following the mouse.
+-- The work done every frame, which reads the dialogue box on screen and keeps the windows up to date.
 -- Each step is guarded separately, as on the server tick.
 local laterStep = guarded("draw: later", Later.tick)
 local boxStep = guarded("draw: dialogue box", Capture.onFrame)

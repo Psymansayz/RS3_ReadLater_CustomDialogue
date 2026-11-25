@@ -206,7 +206,7 @@ end
 
 -- Lays out a conversation's lines after those the writer has drawn, with speaker names, chosen options and any
 -- options still waiting to be picked. When the options are open in game, their labels are remembered so the game's
--- buttons can be placed over them.
+-- buttons can be placed under them.
 local function addLines(flow, conversation, style, layout, writer)
     writer = writer or newWriter()
     local firstRight, noNames, standIn = layout.firstRight or PANEL_PAD, layout.noNames, layout.standIn
@@ -288,7 +288,7 @@ local function addLines(flow, conversation, style, layout, writer)
                     addLabel(TextClean.escape(name), style.name, values.playerColour, speakerGap, nil, centreNames)
                     firstGap = 0
                 end
-                -- Options pickable here are coloured and remembered so the game's buttons can sit over them.
+                -- Options pickable here are coloured and remembered so the game's buttons can sit under them.
                 local pickable = look ~= false
                 local labels, textWidths = pickable and {} or nil, pickable and {} or nil
                 -- Native + draws the options on button pictures like the game's, with the number set apart.
@@ -435,7 +435,6 @@ local function addPanel(flow, conversation, style, layout)
     end
     -- Whether the panel can't be collapsed, checked at click time because it can change before the next render.
     local function cannotCollapse() return singleConversation() or standsInForBox(conversation) end
-    -- The icons come before the lines, so lines added later go at the end of the panel's components.
     local deleteX = x + width - PANEL_PAD - ICON_SIZE
     local iconY = y + PANEL_PAD
     local expandIconID = isOpen and SPRITES.expanded or SPRITES.collapsed
@@ -467,8 +466,7 @@ local function addPanel(flow, conversation, style, layout)
     -- The background takes the panel's clicks while its labels let them through.
     background.clickthrough = false
     if conversation == History.currentConversation() then
-        panel.livePanel = { background = background, arrow = panel.arrow }
-        flow.livePanel = panel.livePanel
+        flow.livePanel = panel
     end
     -- Only panels that can be collapsed light up when hovered.
     background:Subscribe(ui.Hook.ONMOUSEOVER, function()
@@ -506,10 +504,10 @@ local function addPanel(flow, conversation, style, layout)
 end
 
 -- Whether every choice in a panel still looks as its options were drawn.
-local function sameLooks(flow, panel, nativeOptions)
+local function sameLooks(flow, panel)
     local lines = panel.conversation.lines
     for _, mark in ipairs(panel.writer.choiceLooks) do
-        if optionLook(flow, lines[mark.index], nativeOptions) ~= mark.look then return false end
+        if optionLook(flow, lines[mark.index], false) ~= mark.look then return false end
     end
     return true
 end
@@ -562,7 +560,7 @@ end
 -- appears, the view sticks there; otherwise it keeps the panel at the top of the view in place, so new conversations
 -- don't move it.
 local function captureView(flow)
-    if select(2, Flow.scrollState(flow.page)) then return { stick = true } end
+    if Flow.atBottom(flow.page) then return { stick = true } end
     local scrollY = flow.page._scroll.scrollY
     for _, panel in ipairs(flow.panels) do
         if panel.bottom > scrollY then
@@ -655,9 +653,7 @@ local function placeKeptPanel(flow, panel, first)
     panel.top, panel.bottom = flow.top + top, flow.top + top + height
     flow.panels[#flow.panels + 1] = panel
     flow.y = top + height
-    if panel.livePanel ~= nil and panel.conversation == History.currentConversation() then
-        flow.livePanel = panel.livePanel
-    end
+    if panel.conversation == History.currentConversation() then flow.livePanel = panel end
 end
 
 -- Redraws the Dialogue tab, choosing which conversations to show and keeping the player's place.
@@ -713,7 +709,7 @@ local function renderDialogue()
         -- A panel in progress whose lines changed other than by new ones at the end, or whose options look
         -- different, is drawn again.
         if panel ~= nil and panel.writer ~= nil
-            and not (onlyAdded(panel) and sameLooks(flow, panel, style.nativeOptions)) then
+            and not (onlyAdded(panel) and sameLooks(flow, panel)) then
             panel = nil
         end
         if panel ~= nil then
@@ -776,8 +772,7 @@ function DialogueTab.continueChanged()
     local live = flow.livePanel
     if live ~= nil and live.arrow ~= nil then ContinueArrow.matchContinueButton(live.arrow) end
     for _, panel in ipairs(flow.panels) do
-        -- (The Dialogue tab never draws Native +'s option buttons.)
-        if panel.writer ~= nil and not sameLooks(flow, panel, false) then
+        if panel.writer ~= nil and not sameLooks(flow, panel) then
             State.pending.dialogue = true
             return
         end

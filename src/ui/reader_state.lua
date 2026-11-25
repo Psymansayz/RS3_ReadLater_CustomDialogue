@@ -128,7 +128,7 @@ function State.targetWindow()
     local panel = State.windowOf("separate:dialogue")
     local flow = State.flows.dialogue
     if panel ~= nil then return panel, flow, State.wantOpen and separateShown("dialogue") end
-    -- (the Dialogue tab closed with the reader's X: not shown; the game's box comes back)
+    -- A Dialogue tab closed with the reader's X isn't shown, so the game's box comes back.
     local reader = State.windowOf("reader")
     return reader, flow, State.wantOpen and not State.readerClosed and reader ~= nil and flow ~= nil
 end

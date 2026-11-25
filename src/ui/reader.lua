@@ -3,7 +3,6 @@
 -- the windows and decides when each tab is drawn again; the tabs' own modules draw their contents.
 
 local BoxState = require("src/game/box_state")
-local Dev = require("src/dev")
 local Capture = require("src/game/capture")
 local Cutscene = require("src/game/cutscene")
 local OptionButtons = require("src/game/option_buttons")
@@ -68,7 +67,6 @@ local function forgetTabState(key)
 end
 
 -- The cutscene state the windows were last hidden or shown for.
--- PrettyUI can only hide a separate panel by turning it off, so one hidden for a cutscene still counts as open.
 local followedCutscene = { playing = false, boxUp = false }
 
 -- Hides or shows a window again to suit the cutscene state.
@@ -104,6 +102,7 @@ local function showUnlessCutscene(key)
     end
 end
 
+-- PrettyUI can only hide a separate panel by turning it off, so one hidden for a cutscene still counts as open.
 local function anySeparateOpen()
     for _, record in pairs(State.windows) do
         if record.kind == "panel" and (record.window:IsActive() or record.cutsceneHidden) then return true end
@@ -253,8 +252,8 @@ local function createReader()
     local entries, openIndex = {}, 1
     for _, tab in ipairs(TABS) do
         if not (tab.separateSetting and Settings.values[tab.separateSetting]) and not Reader.closedTabs[tab.key] then
-            -- The hover cursor is turned off because PrettyUI's would be a misleading arrow.
             State.tabKeys[#State.tabKeys + 1] = tab.key
+            -- The hover cursor is turned off because PrettyUI's would be a misleading arrow.
             entries[#entries + 1] = { text = tab.label, hoverCursor = -1 }
             if tab.key == State.openTabKey then openIndex = #State.tabKeys end
         end
@@ -432,7 +431,7 @@ function Reader.rebuild()
     State.sinceRender = RENDER_INTERVAL
 end
 
--- Opens at login if it was open last time.
+-- Opens at load if it was open last time.
 function Reader.restore()
     if Settings.values.windowOpen then State.wantOpen = true end
 end
@@ -453,9 +452,7 @@ function Reader.destroy()
 end
 
 -- Updates the Settings page when the chat access permission changes.
-function Reader.chatAccessChanged()
-    SettingsPage.refresh()
-end
+Reader.chatAccessChanged = SettingsPage.refresh
 
 -- Follows the game's continue button appearing or going: the Dialogue tab shows or hides its continue arrow (drawn
 -- again only if its options changed with it), and the current dialogue's window is drawn again.

@@ -158,7 +158,7 @@ end
 
 -- Starts keeping the shared state for a newly made plain panel, which uses its own transparency.
 function WindowStyle.attachPlainPanel(panel)
-    windowStates[panel] = { plain = true, opaque = false, frameHidden = false }
+    windowStates[panel] = { frameHidden = false }
 end
 
 local TITLE_LEFT, TITLE_INNER = WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER

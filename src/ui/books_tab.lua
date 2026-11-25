@@ -1,7 +1,6 @@
 -- The Books tab, which shows the books the player has read in game. A dropdown picks the book and its saved pages
 -- are laid out below it, with notes for any pages or parts not read yet.
 
-local Dev = require("src/dev")
 local Documents = require("src/game/documents")
 local History = require("src/data/history")
 local Settings = require("src/data/settings")

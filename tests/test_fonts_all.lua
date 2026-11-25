@@ -1,7 +1,7 @@
 -- Every text font the game has is offered (the list read from the game: fonts.txt, "id NAME" lines),
 -- and every name the families use exists.
 local fontsFile = assert(io.open(FONTS_FILE or (TESTS_DIR .. "/fonts.txt")), "fonts.txt")
-id = { Font = {} }
+id = { Font = setmetatable({}, { __index = function() return -1 end }) }
 local heights = {}
 for line in fontsFile:lines() do
     local fontID, name = line:match("^(%d+) (%S+)")
@@ -55,6 +55,7 @@ end
 local leftOut = {
     "^MUSEO_SANS_CRITICAL_HIT_", "^MUSEO_SANS_15PT_BOLD_HITMARK$", "^LUNAR_ALPHABET", "^TZHAAR_NUMBERS$",
     "^CINZEL_18PT_BOLD_SYMBOL$", "_MULTILINE$", "^MUSEO_SANS_15PT_HEAVY_ITALIC_OTHER$", "_SERVER_TEXT_SPLIT$",
+    "^LUC2_FONT_SCRATCH_LARGE$",
     "^NOTOSANS_%d+$", -- sizes past the slider (51 to 70)
 }
 local missing = {}

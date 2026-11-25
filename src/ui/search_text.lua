@@ -56,7 +56,7 @@ function SearchText.highlight(text, query)
     return table.concat(out)
 end
 
--- Each entry's lower-cased searchable text, cached between searches and cleared once searching stops.
+-- Each entry's lower-cased searchable text, cached between searches and cleared 5 minutes after the last.
 local SEARCH_CACHE_IDLE = 300
 local searchCache = setmetatable({}, { __mode = "k" })
 local function dropSearchCache() searchCache = setmetatable({}, { __mode = "k" }) end

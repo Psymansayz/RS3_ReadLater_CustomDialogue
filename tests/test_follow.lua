@@ -1,5 +1,5 @@
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
-id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top" }, Font = {}, Interface = {}, VarPlayer = {} }
+id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top" }, Font = setmetatable({}, { __index = function() return -1 end }), Interface = {}, VarPlayer = {} }
 config = { Font = {} }
 local models = {}
 ui = { Interfaces = { GetComponent = function(_, c) return { name = c, width = 1000, height = 800 } end } }

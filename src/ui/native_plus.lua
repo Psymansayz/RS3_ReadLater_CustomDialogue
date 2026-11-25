@@ -22,13 +22,13 @@ local NativePlus = {}
 -- The ring's size and inset, and the gap before the text, taken from the game's box.
 local RING_SIZE = 134
 local RING_INSET = 2
+local TEXT_GAP = 2
 -- The least room kept above a ring that reaches up over the title bar.
 local RING_TOP_MARGIN = 12
 local HEAD_SCALE = 1.25 -- how much bigger a head's box is than its ring
 -- The player's head is framed more closely than an NPC's, so it is shrunk and nudged right to sit as the game's does.
 local PLAYER_HEAD_SCALE = 1 / 1.35
 local PLAYER_SHIFT = 0.12
-local TEXT_GAP = 2
 local MAX_RING_SHARE = 0.25
 -- The size and position of the game's continue button, which never scales.
 local CONTINUE = { width = 80, height = 19, bottom = 2, gap = 2 }
@@ -291,7 +291,7 @@ function NativePlus.addOption(flow, number, text, font, colour, width, ends, gap
     flow.y = y - flow.top + height
     row:SetSize(width, height)
     BandedSprite.place(button, height)
-    button.number, button.show = numberLabel, showOption
+    button.show = showOption
     return label, button, row
 end
 

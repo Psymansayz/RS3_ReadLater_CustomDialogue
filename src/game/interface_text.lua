@@ -1,5 +1,5 @@
--- Helpers for reading text from the game's interfaces, shared by dialogue capture (src/game/capture.lua) and document
--- reading (src/game/documents.lua). Parts that are missing, or belong to an interface that isn't loaded, read as nil.
+-- Helpers for reading text from the game's interfaces, shared by the modules in src/game.
+-- Parts that are missing, or belong to an interface that isn't loaded, read as nil.
 
 local GameIDs = require("src/game/game_ids")
 local TextClean = require("src/data/text_clean")

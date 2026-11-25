@@ -266,17 +266,15 @@ local function choose(line, index)
     if Capture.onLineChanged then Capture.onLineChanged(line) end
 end
 
--- The player's latest input since the last line, which decides whether the next box joins the conversation or starts
--- a new one.
-local inputSinceLine = nil
-local conversationNPC = nil -- first NPC to speak in the open conversation
+-- Whether the player did something other than continue dialogue since the last line, so the next box starts anew.
+local interactedSinceLine = false
 local conversationSpeakers = {}
 
 -- Whether new dialogue would join the conversation rather than start a new one. Only chatbox conversations can run
 -- alongside another, so the player doing something else in the game ends a dialogue box's conversation at once, even
 -- while its box is still up.
 function Capture.conversationGoing()
-    return conversationOpen and inputSinceLine ~= "interaction"
+    return conversationOpen and not interactedSinceLine
 end
 
 -- Whether a box's line joins the open conversation or starts a new one.
@@ -291,15 +289,11 @@ local function emit(interfaceID, signature, line, place)
     place = place or placement()
     if Dev.log and conversationOpen and place == "new" then Dev.log("new panel: " .. line.text) end
     local startNew = place == "new"
-    if startNew then
-        conversationNPC = nil
-        conversationSpeakers = {}
-    end
-    inputSinceLine = nil
+    if startNew then conversationSpeakers = {} end
+    interactedSinceLine = false
     if line.speaker ~= "" and line.role ~= "choice" then
         conversationSpeakers[line.speaker] = true
     end
-    if conversationNPC == nil and line.role == "npc" and line.speaker ~= "" then conversationNPC = line.speaker end
     if lastChoiceLine ~= nil and lastChoiceLine.chosen == nil and line.role == "player" then
         for index, option in ipairs(lastChoiceLine.options) do
             if option == line.text then choose(lastChoiceLine, index) break end
@@ -332,7 +326,7 @@ function Capture.onMiniMenuEntrySelected(entry)
         if pluginInterfaces[clickedInterface] then return end
         onDialogue = DIALOGUE_INTERFACES[clickedInterface] == true
     end
-    changingConversation(function() inputSinceLine = onDialogue and "continue" or "interaction" end)
+    changingConversation(function() interactedSinceLine = not onDialogue end)
     if Dev.log and conversationOpen then
         local text = TextClean.plain(entry.fullText)
         local where = ""
@@ -366,7 +360,7 @@ function Capture.onKeyDown(gameKey)
     if ticksSinceDialogue > 0 then return end
     local number = NUMBER_KEYS[gameKey]
     if gameKey == GameKey.SPACE or number ~= nil then
-        inputSinceLine = "continue"
+        interactedSinceLine = false
     end
     if openChoice == nil then return end
     if Dev.log then Dev.log("key while choosing: " .. gameKey) end
@@ -701,24 +695,19 @@ local function pollDialogue(onScreen)
     end
 end
 
--- Ends the conversation in progress so the next line starts a new one.
-local function endConversations()
-    conversationOpen, conversationNPC, conversationSpeakers = false, nil, {}
-    inputSinceLine, lastChoiceLine = nil, nil
-    ticksSinceDialogue = NEW_CONVERSATION_TICKS
-end
-
 -- Ends the conversation when a cutscene starts or ends, so the next line starts a new one.
 function Capture.cutsceneChanged(playing)
     changingConversation(function()
-        endConversations()
+        conversationOpen, conversationSpeakers = false, {}
+        interactedSinceLine, lastChoiceLine = false, nil
+        ticksSinceDialogue = NEW_CONVERSATION_TICKS
         inSubtitledScene = false
     end, inConversation(not playing))
 end
 
 -- Whether someone speaks in the conversation in progress.
 function Capture.isSpeaking(name)
-    return conversationSpeakers[name] == true or name == conversationNPC
+    return conversationSpeakers[name] == true
 end
 
 -- Counts server ticks, including the quiet time that ends a conversation, so the frame rate doesn't change them.

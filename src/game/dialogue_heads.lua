@@ -23,7 +23,6 @@ local boxKinds, boxNpcIDs, boxHeadValues = {}, {}, {} -- boxHeadValues holds FIE
 local frameHeads, frameCounts = { npc = {}, player = {} }, { npc = 0, player = 0 }
 local lastHeads, lastCounts = { npc = {}, player = {} }, { npc = 0, player = 0 }
 local lastDialogueShowing = nil
-local hasCompared = false -- whether the heads have been checked for a change before
 
 -- Reads the heads shown in a speech box, as plain values for the chat head panels and for naming the speakers.
 -- Copying the game's own objects onto the plugin's models crashed the game, so only plain values are passed on.
@@ -118,10 +117,10 @@ end
 -- Tells whether this frame's heads, or whether a dialogue box shows, have changed since the last change, so the
 -- panels only update on a change.
 function DialogueHeads.changed(dialogueShowing)
-    if hasCompared and dialogueShowing == lastDialogueShowing and samePanel("npc") and samePanel("player") then
+    if dialogueShowing == lastDialogueShowing and samePanel("npc") and samePanel("player") then
         return false
     end
-    hasCompared, lastDialogueShowing = true, dialogueShowing
+    lastDialogueShowing = dialogueShowing
     frameHeads, lastHeads = lastHeads, frameHeads
     frameCounts, lastCounts = lastCounts, frameCounts
     return true

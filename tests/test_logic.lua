@@ -3,7 +3,7 @@ PersistentDB = {
   GetStructuredData = function(_, k) return store[k] end,
   SetStructuredData = function(_, k, v) store[k] = v return true end,
 }
-id = { Interface = {}, Font = { NOTOSANS_16 = 211, NOTOSANS_BOLD_16 = 171 } }
+id = { Interface = {}, Font = setmetatable({ NOTOSANS_16 = 211, NOTOSANS_BOLD_16 = 171 }, { __index = function() return -1 end }) }
 config = { Font = { FromID = function(i) return { baseline = 18 } end } }
 local function show(s) return (tostring(s):gsub("[\128-\255]", function(c) return "\\" .. c:byte() end)) end
 local function eq(a, b, what) if a ~= b then error(what .. ": got [" .. show(a) .. "] want [" .. show(b) .. "]", 2) end end

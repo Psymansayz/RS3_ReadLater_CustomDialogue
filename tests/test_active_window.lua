@@ -41,7 +41,7 @@ Vector3 = { new = function(x, y, z) return { x = x, y = y, z = z } end }
 Vector4 = Vector4 or { new = function(x, y, z, w) return { x = x, y = y, z = z, w = w } end }
 -- Fonts: an id per name; a font's line is its size + 4 high.
 local fontSize, nextFont = {}, 1000
-id = { Font = {}, Interface = {}, VarPlayer = {}, Sprite = { BUTTON_ARROW_DIALOGUE_NEXT = 14966 } }
+id = { Font = setmetatable({}, { __index = function() return -1 end }), Interface = {}, VarPlayer = {}, Sprite = { BUTTON_ARROW_DIALOGUE_NEXT = 14966 } }
 local function addFont(name, size) nextFont = nextFont + 1 id.Font[name] = nextFont fontSize[nextFont] = size end
 for size = 10, 50 do addFont("NOTOSANS_" .. size, size) addFont("NOTOSANS_BOLD_" .. size, size) end
 addFont("MUSEO_SANS_15PT_REGULAR", 15) -- (the fallback font, always in the game)
@@ -784,17 +784,20 @@ assert(secondRow.height > 20 and second.middle.layer.hidden == false and second.
 assert(live.labels[2].height + 6 <= secondRow.height, "its lines fit")
 -- Each number at its button's left end (centred 25 in, as the game's), centred down the button (whatever lines its
 -- text takes); the text without it.
-assert(first.number.content == "1." and second.number.content == "2." and live.labels[1].content == "Yes.",
-    "the number on its own")
-for _, pair in ipairs({ { first, firstRow }, { second, secondRow } }) do
-    local number, row = pair[1].number, pair[2]
+local numbers = {}
+for _, c in ipairs(State.active.flow.components) do
+    if c.content == "1." or c.content == "2." then numbers[c.content] = c end
+end
+assert(numbers["1."] ~= nil and numbers["2."] ~= nil and live.labels[1].content == "Yes.", "the number on its own")
+for _, pair in ipairs({ { numbers["1."], firstRow }, { numbers["2."], secondRow } }) do
+    local number, row = pair[1], pair[2]
     -- (centred 25 in, or starting 16 in if it's wider: a bigger font's number clear of the end piece's edge)
     local wanted = math.max(row.x + 16, row.x + 25 - math.floor(number.width / 2))
     assert(number.x == wanted and number.x >= row.x + 16, ("the number placed: at %d, wanted %d"):format(number.x, wanted))
     assert(math.abs(number.y + number.height / 2 - (row.y + row.height / 2)) <= 1,
         ("centred down the button: %d in a %d-high button at %d"):format(number.y, row.height, row.y))
 end
-assert(live.labels[2].x >= second.number.x + second.number.width, "the text clear of the number")
+assert(live.labels[2].x >= numbers["2."].x + numbers["2."].width, "the text clear of the number")
 -- Pressed (the game's button laid under it says so): the game's pressed pieces; let go: lit again (the mouse still on it).
 OptionButtons.onHover(1, true)
 OptionButtons.onPress(1, true)

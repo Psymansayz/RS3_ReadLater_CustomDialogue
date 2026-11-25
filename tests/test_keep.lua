@@ -1,4 +1,4 @@
-id = { Font = {} }
+id = { Font = setmetatable({}, { __index = function() return -1 end }) }
 config = { Font = { FromID = function() return nil end } }
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end, Delete = function() end }
 local H = require("src/data/history")

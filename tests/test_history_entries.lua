@@ -1,4 +1,4 @@
-id = { Font = {} }
+id = { Font = setmetatable({}, { __index = function() return -1 end }) }
 config = { Font = { FromID = function() return nil end } }
 -- History saved as one entry per conversation and book plus an index: only what changed is written.
 local store, writes, deletes = {}, {}, {}

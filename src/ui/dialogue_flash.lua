@@ -119,7 +119,7 @@ function DialogueFlash.tick(dt, boxUp)
         flash.colour = kind == "tab" and flashed.label.rgba or flashed.rgba
         -- Clicking a flashing arrow scrolls straight to the waiting dialogue.
         -- Extra listeners on PrettyUI's arrow don't fire, so a layer of ours over the arrow takes the click. It is
-        -- raised once in the arrow's own parent, since PrettyUI never moves the arrow and the window carries both.
+        -- raised once in the arrow's own parent, since PrettyUI never raises the arrow and the window carries both.
         if kind == "arrow" then
             local up = flashed == State.flows.dialogue.page._scroll.upArrow
             local catcher = State.PrettyUI.NewComponent(ui.Layer, flashed.parent)

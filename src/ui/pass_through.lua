@@ -225,10 +225,11 @@ local function placeOptionButtons(target, flow, bounds)
     return false
 end
 
--- Lays the game's continue button under whatever continues the conversation in this window, returning true if it is
--- in place.
 -- Reused for each call, since what keeps them keeps its own copy.
 local continueRows, continueRect = {}, {}
+
+-- Lays the game's continue button under whatever continues the conversation in this window, returning true if it is
+-- in place.
 local function placeContinueButton(target, flow, bounds)
     local livePanel = flow and flow.livePanel or nil
     local shift = livePanel and scrollShift(flow.page)

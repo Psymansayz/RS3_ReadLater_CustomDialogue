@@ -84,7 +84,7 @@ end
 
 local isSelected = State.isSelected
 
--- Notes explaining why the Dialogue box menu is unavailable.
+-- Notes explaining why a setting is unavailable.
 local FULL_SCREEN_NOTE = "Not available while the game's \"Use full screen dialogue boxes\" setting is enabled."
 local NEEDS_BOXES = "Needs Dialogue boxes (Transcribed text) enabled."
 -- Added to the explanation of a setting that only works while the game's dialogue box is replaced.
@@ -248,7 +248,13 @@ local function fontPicker(owner, spec)
             if size ~= value then control:SetValue(size, false) end
             if size == Settings.values[sizeKey] then return end
             Settings.set(sizeKey, size)
-            note.content = sizeNote(spec)
+            -- Only lay the section out again when the note's bracketed part comes or goes.
+            local text = sizeNote(spec)
+            if (text:find("(", 1, true) == nil) ~= (note.content:find("(", 1, true) == nil) then
+                relabel(owner, note, text)
+            else
+                note.content = text
+            end
         end,
     })
     setSizeRange(slider, family(), Settings.values[sizeKey])

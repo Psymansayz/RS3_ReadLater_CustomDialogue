@@ -1,7 +1,6 @@
 -- Works out the smallest size each window may be resized to. When the game's dialogue box is shown in the reader,
 -- the window the player picks dialogue in must stay big enough for that box and the dialogue text; the other
--- windows keep their own minimums. The sizes are recalculated only when a setting they depend on changes or the
--- windows are made again.
+-- windows keep their own minimums.
 
 local Settings = require("src/data/settings")
 local WindowStyle = require("src/ui/window_style")

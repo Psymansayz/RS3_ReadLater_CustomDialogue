@@ -183,11 +183,10 @@ function Flow:Finish()
     end
 end
 
--- Whether a page is scrolled to its top and whether it is scrolled to its bottom.
-function Flow.scrollState(page)
+-- Whether a page is scrolled to its bottom.
+function Flow.atBottom(page)
     local scroll = page._scroll
-    local maxScroll = math.max(0, scroll.scrollHeight - scroll.height)
-    return scroll.scrollY <= 4, scroll.scrollY >= maxScroll - 4
+    return scroll.scrollY >= math.max(0, scroll.scrollHeight - scroll.height) - 4
 end
 
 -- Asks for a page to be scrolled to a position on the next frame, once its size and content are settled.

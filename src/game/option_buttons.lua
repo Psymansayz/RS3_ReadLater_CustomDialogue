@@ -22,6 +22,8 @@ OptionButtons.onHover = nil
 OptionButtons.onPress = nil
 -- Set by the reader so the scroll wheel over a button laid under it still scrolls the reader.
 OptionButtons.onWheel = nil
+-- Set by the reader to learn when the box on screen starts or stops being one to continue.
+OptionButtons.onContinueChanged = nil
 
 local MOUSE_HOOK = "read_later_option_hover"
 local WHEEL_HOOK = "read_later_option_wheel"
@@ -123,8 +125,7 @@ local function findChain(button)
     local screen = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
     if screen == nil then return nil end
     local ok, chain = pcall(walkChain, button, screen, coveredArea and coveredArea.host)
-    if not ok or chain == nil then return nil end
-    return chain
+    return ok and chain or nil
 end
 
 local function snapshotOf(control)
@@ -326,8 +327,7 @@ function OptionButtons.setShowing(interfaceID, continue, signature)
     end
 end
 
--- Whether the box on screen is one to continue, with a callback for when that changes.
-OptionButtons.onContinueChanged = nil
+-- Whether the box on screen is one to continue.
 function OptionButtons.continueShowing()
     return showingContinue
 end
@@ -469,7 +469,6 @@ end
 -- It does nothing while everything is still where it was put, and redoes the work if the game rebuilt the box.
 function OptionButtons.placeAll(rects, bounds)
     if session == nil or unmovable[session.interfaceID] or coveredArea == nil then return false end
-    -- Finds the options box's buttons, giving the box back to the game if they can't be found.
     if session.buttons == nil and not session.continue then
         -- Only boxes whose buttons the game names can be laid out, and one whose options never match its buttons is
         -- given back to the game after a while.

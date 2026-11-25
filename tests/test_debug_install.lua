@@ -10,7 +10,7 @@ PersistentDB = { Delete = function() end, GetStructuredData = function() return 
 -- The interface names' scans counted: one at install, for document windows missing from the list (DOCSCAN); the
 -- probe's when it's first used.
 local scans = 0
-id = { Interface = setmetatable({}, { __pairs = function(t) scans = scans + 1 return next, t, nil end }), Font = {},
+id = { Interface = setmetatable({}, { __pairs = function(t) scans = scans + 1 return next, t, nil end }), Font = setmetatable({}, { __index = function() return -1 end }),
     Component = {}, Sprite = {} }
 config = { Font = { FromID = function() return nil end } }
 ui = { Interfaces = { GetComponent = function() return nil end, GetInterface = function() return nil end },

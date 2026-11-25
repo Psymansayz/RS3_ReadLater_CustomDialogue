@@ -3,8 +3,8 @@
 -- box can show several heads side by side. The panels are thin PrettyUI frames that move with Alt held down, resize
 -- by their edges and have a small close button of ours.
 --
--- Capture reads the heads into plain values as it reads the box, and on the next frame the panels are built and
--- updated from them. The heads themselves are drawn by src/ui/head_view.lua.
+-- Capture reads the heads into plain values as it reads the box, and the panels' tick builds and updates them from
+-- those. The heads themselves are drawn by src/ui/head_view.lua.
 
 local BoxState = require("src/game/box_state")
 local Cutscene = require("src/game/cutscene")
@@ -251,9 +251,9 @@ function ChatHeads.init(prettyui)
     PrettyUI = prettyui
 end
 
-local pending = nil  -- the heads waiting to be applied on the next frame
+local pending = nil  -- the heads waiting for the tick
 
--- Stores new heads, and whether any dialogue box is up, to be applied on the next frame.
+-- Stores new heads, and whether any dialogue box is up, for the tick to apply.
 local lastHeads, lastShowing = {}, false
 function ChatHeads.headsChanged(heads, dialogueShowing)
     lastHeads, lastShowing = heads, dialogueShowing
@@ -354,7 +354,7 @@ function ChatHeads.rebuild()
     for kind in pairs(KINDS) do pending[kind] = heads[kind] or false end
 end
 
--- Destroys the panels on logout or shutdown.
+-- Destroys the panels.
 function ChatHeads.destroy()
     -- Forget the panels first so a failed Destroy can't leave a dead panel in use.
     local old = panels

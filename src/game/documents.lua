@@ -3,9 +3,8 @@
 -- only while the player has the Books tab's scan on. The scan goes on until it finds a document, and then until the
 -- player clicks outside the document or it closes.
 -- The windows and their layouts are listed in src/data/document_windows.lua. A few windows have a known layout and
--- are read part by part. Every other document window is read generically by
--- collecting its visible labels, leaving out the title and buttons, splitting them into left and right pages and
--- sorting them into lines from top to bottom.
+-- are read part by part. Every other document window is read generically by collecting its visible labels, leaving
+-- out the title and buttons, splitting them into left and right pages and sorting them into lines from top to bottom.
 
 local Dev = require("src/dev")
 local DocumentWindows = require("src/data/document_windows")
@@ -89,6 +88,11 @@ local function endScan()
     scanning, scanFound = false, false
     dropScanned()
     if Documents.onScanEnded then Documents.onScanEnded() end
+end
+
+-- Whether the player acted recently enough, or a scan is on, for the last thing acted on to name a document.
+local function actedRecently()
+    return scanning or ticks - lastActionAt <= SUBJECT_TICKS
 end
 
 local documentInterfaceIDs = {} -- The interface ids of the document windows, filled in once they're looked up.
@@ -240,9 +244,8 @@ local function isDocumentPlaceholder(text)
     return text == "Book Title" or text:match("^%l+%d+$") ~= nil
 end
 
--- Whether the document shows a next page arrow, or nil if that isn't known. The rare windows come in too many
--- layouts, many without page numbers, to tell reliably whether one has been read to the end, so it is never told
--- for them and they are never marked incomplete.
+-- Whether the document shows a next page arrow, or nil if that isn't known. Rare windows are never marked
+-- incomplete, even if given a next page arrow, as their many layouts can't reliably show a book's end.
 local function nextPageShown(spec)
     if spec.nextPageID == nil or not spec.common then return nil end
     return InterfaceText.shownComponent(spec.interfaceID, spec.nextPageID) ~= nil
@@ -339,7 +342,6 @@ local function documentTitle(title, lines, hasNumbers, subject)
 end
 
 -- Splits a document's lines into left and right pages and reports each page with text.
--- Views that were already reported are skipped early, so a book left open costs little.
 local function emitDocument(spec, title, lines, pageNumbers, subject, hasNextPage, source)
     if #lines == 0 then return end
     table.sort(pageNumbers, function(a, b) return a.x < b.x end)
@@ -417,8 +419,7 @@ end
 -- Starts tracking a document window that just opened, naming it after what the player recently acted on. A scan
 -- can start well after the document opened, so then the last thing acted on counts however long ago it was.
 local function startTracking(spec)
-    local recent = scanning or ticks - lastActionAt <= SUBJECT_TICKS
-    local subject = recent and lastSubject or nil
+    local subject = actedRecently() and lastSubject or nil
     if Dev.log then
         Dev.log("document " .. spec.name .. " opened from: "
             .. (subject and (subject.name .. " (" .. tostring(subject.source) .. ")") or "nothing"))
@@ -454,7 +455,7 @@ function Documents.poll()
     end
     -- RAND_BOOK stays loaded with nothing in it (seen in game), so an empty window is looked past soon after a click
     -- and all through a scan.
-    if openDocument == nil or (openDocument.empty and (scanning or ticks - lastActionAt <= SUBJECT_TICKS)) then
+    if openDocument == nil or (openDocument.empty and actedRecently()) then
         local spec = nextLoadedWindow()
         if spec ~= nil then openDocument = startTracking(spec) end
         if openDocument == nil then return end
