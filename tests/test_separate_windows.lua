@@ -73,13 +73,13 @@ local reader = live("Read Later")
 reader.options.onClose()
 reader.root.hidden = true
 assert(Settings.values.windowOpen == true, "the reader still wanted")
-local target, _, shown = State.liveTarget()
+local target, _, shown = State.targetWindow()
 assert(target == live("Dialogue"), "picked in the Dialogue window")
 assert(shown == true, "the Dialogue window counts as shown")
 Reader.rebuild()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(live("Read Later").root.hidden == true, "the reader stays hidden when made again")
-target, _, shown = State.liveTarget()
+target, _, shown = State.targetWindow()
 assert(target == live("Dialogue") and shown == true, "still picked in the Dialogue window")
 -- A cutscene meanwhile: the panels hidden (PrettyUI turns them off to hide them), but the reader not closed for good
 -- (it would be with no panel open), and the panels back after.
@@ -90,14 +90,14 @@ assert(Settings.values.windowOpen == true and State.wantOpen == true, "the reade
 require("src/game/cutscene").playing = false
 Reader.tick(0.5)
 assert(live("Dialogue"):IsActive() == true and live("Books"):IsActive() == true, "back after it")
-target, _, shown = State.liveTarget()
+target, _, shown = State.targetWindow()
 assert(target == live("Dialogue") and shown == true, "still picked in the Dialogue window after it")
 -- Then the last own window closed: the reader closed too.
 live("Books"):Close()
 assert(Settings.values.windowOpen == true, "one window still open")
 live("Dialogue"):Close()
 assert(Settings.values.windowOpen == false, "every window closed: the reader closed")
-assert(select(3, State.liveTarget()) == false, "nothing shown")
+assert(select(3, State.targetWindow()) == false, "nothing shown")
 -- The same with the panels turned off from their ribbon buttons (no onClose: PrettyUI only lets their content go).
 Reader.show()
 live("Read Later").options.onClose()
@@ -118,7 +118,7 @@ live("Dialogue"):Close()
 Reader.rebuild()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(live("Dialogue").root.hidden == true, "still closed when made again")
-assert(select(3, State.liveTarget()) == false, "nothing shown to pick the dialogue in")
+assert(select(3, State.targetWindow()) == false, "nothing shown to pick the dialogue in")
 Reader.show()
 assert(live("Dialogue").root.hidden ~= true, "back when the reader's opened")
 -- Destroyed while hidden for a cutscene (a reload or logout): turned back on first, so it isn't left off.

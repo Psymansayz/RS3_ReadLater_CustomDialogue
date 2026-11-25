@@ -7,7 +7,7 @@ local NameColours = {}
 -- The ranges a name's hue, saturation and brightness are picked from, kept to colours that read well on dark panels.
 local NAME_HUES = 360
 local NAME_SATURATION_MIN, NAME_SATURATION_MAX = 0.45, 1.00
-local NAME_VALUE_MIN, NAME_VALUE_MAX = 0.80, 1.00
+local NAME_BRIGHTNESS_MIN, NAME_BRIGHTNESS_MAX = 0.80, 1.00
 local NAME_STEPS = 2048 -- how many saturation and brightness levels there are
 -- Dark blues are too dark to read on the panels when strongly saturated, so they are held to this saturation.
 local DARK_BLUE_FIRST, DARK_BLUE_LAST = 220, 260
@@ -33,13 +33,15 @@ local function hueChannels(hue)
 end
 
 -- Turns a hue, saturation and brightness into a colour, toning down saturated dark blues.
-local function nameColour(hue, saturation, value)
+local function hsvToColour(hue, saturation, value)
     local r, g, b = hueChannels(hue)
     if hue >= DARK_BLUE_FIRST and hue <= DARK_BLUE_LAST then
         saturation = math.min(saturation, DARK_BLUE_SATURATION)
     end
-    local function byte(f) return math.floor(value * (1 - saturation + saturation * f) * 255 + 0.5) end
-    return (byte(r) << 24) | (byte(g) << 16) | (byte(b) << 8) | 0xFF
+    local function channelByte(channel)
+        return math.floor(value * (1 - saturation + saturation * channel) * 255 + 0.5)
+    end
+    return (channelByte(r) << 24) | (channelByte(g) << 16) | (channelByte(b) << 8) | 0xFF
 end
 
 -- An NPC's own colour, picked from a hash of its name so it never changes, or the accent colour if the setting is off.
@@ -47,12 +49,12 @@ function NameColours.npcColour(name)
     local values = Settings.values
     if not values.npcNameColours or name == nil or name == "" then return values.accentColour end
     local hash = nameHash(name:lower())
-    local rest = hash // NAME_HUES
-    local saturationPart = (rest % NAME_STEPS) / (NAME_STEPS - 1)
-    local valuePart = (rest // NAME_STEPS % NAME_STEPS) / (NAME_STEPS - 1)
+    local hashRest = hash // NAME_HUES
+    local saturationPart = (hashRest % NAME_STEPS) / (NAME_STEPS - 1)
+    local valuePart = (hashRest // NAME_STEPS % NAME_STEPS) / (NAME_STEPS - 1)
     local saturation = NAME_SATURATION_MIN + (NAME_SATURATION_MAX - NAME_SATURATION_MIN) * saturationPart
-    local value = NAME_VALUE_MIN + (NAME_VALUE_MAX - NAME_VALUE_MIN) * valuePart
-    return nameColour(hash % NAME_HUES, saturation, value)
+    local value = NAME_BRIGHTNESS_MIN + (NAME_BRIGHTNESS_MAX - NAME_BRIGHTNESS_MIN) * valuePart
+    return hsvToColour(hash % NAME_HUES, saturation, value)
 end
 
 return NameColours

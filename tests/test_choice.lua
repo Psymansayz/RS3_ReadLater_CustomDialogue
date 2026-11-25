@@ -11,9 +11,9 @@ C.onLineChanged = function() made = made + 1 end
 local function choice(opts)
   local t = { [3] = label("Select an Option", 0, 3) }
   for i, o in ipairs(opts) do t[4 + i * 2] = label(o, 20 * i, 4 + i * 2); t[5 + i * 2] = label(i .. ".", 20 * i, 5 + i * 2) end
-  interfaces[1188] = t; C.pollFast(C.boxOnScreen()) C.poll()
+  interfaces[1188] = t; C.readBox(C.boxOnScreen()) C.onServerTick()
 end
-local function close() interfaces[1188] = nil; C.pollFast(C.boxOnScreen()) C.poll() end
+local function close() interfaces[1188] = nil; C.readBox(C.boxOnScreen()) C.onServerTick() end
 
 -- 1. number key: the pick once the box goes (the game answering it), not at the key
 choice({ "Bank", "PIN", "Collect" }); C.onKeyDown(17)
@@ -22,7 +22,7 @@ close()
 assert(lines[1].chosen == 2 and lines[1].speaker == "Mage Lady", "key")
 -- A number typed into the chatbox (the game ignoring it): the options stay, and nothing is picked.
 choice({ "Fish", "Chips" }); C.onKeyDown(16)
-for _ = 1, 5 do C.pollFast(C.boxOnScreen()) C.poll() end
+for _ = 1, 5 do C.readBox(C.boxOnScreen()) C.onServerTick() end
 assert(lines[2].chosen == nil, "the box still up: not picked")
 -- ... the box left long after: not that key's doing.
 close()
@@ -36,7 +36,7 @@ choice({ "Collect my items", "History" })
 C.onMiniMenuEntrySelected({ actionEntryType = 1, componentData = { component = { interfaceID = 1188, xyGlobal = { x = 0, y = 0 }, height = 80, type = 99 } } })
 assert(lines[3].chosen == nil, "container must not guess")
 close()
-interfaces[1191] = { [4] = label("Mage Lady", 0), [10] = label("Collect my items", 20) }; C.pollFast(C.boxOnScreen()) C.poll(); interfaces[1191] = nil
+interfaces[1191] = { [4] = label("Mage Lady", 0), [10] = label("Collect my items", 20) }; C.readBox(C.boxOnScreen()) C.onServerTick(); interfaces[1191] = nil
 assert(lines[3].chosen == 1 and lines[4].role == "player", "next line")
 -- a key after the choice closed does nothing
 C.onKeyDown(16)

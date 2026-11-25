@@ -9,7 +9,7 @@ require("tests/box_fixture")({ boxes = function() return interfaces end, player 
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
-local function poll() C.pollFast(C.boxOnScreen()) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 local dialogue, chat, groups = {}, {}, {}
 C.onLine = function(line) dialogue[#dialogue + 1] = line end
 Chatbox.onChatLine = function(line, group)

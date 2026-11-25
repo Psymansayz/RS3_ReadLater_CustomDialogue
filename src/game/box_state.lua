@@ -33,7 +33,7 @@ function BoxState.lookNow()
 end
 
 -- Records the box on screen this frame, or nil.
-function BoxState.update(onScreen, dt)
+function BoxState.setOnScreen(onScreen, dt)
     BoxState.onScreen = onScreen
     BoxState.goneFor = onScreen ~= nil and 0 or BoxState.goneFor + dt
 end

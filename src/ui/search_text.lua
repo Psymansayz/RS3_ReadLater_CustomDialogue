@@ -35,21 +35,21 @@ function SearchText.highlight(text, query)
         end
     end
     local plain = table.concat(shown)
-    local colour = ("<col=%06x>"):format(Settings.values.searchColour >> 8)
+    local colourTag = ("<col=%06x>"):format(Settings.values.searchColour >> 8)
     local out, copied, from = {}, 0, 1
-    local current = nil -- The text's own colour where the last match ended.
+    local openColour = nil -- The text's own colour where the last match ended.
     while true do
         local first, last = plain:find(query, from, true)
         if first == nil then break end
-        local a, b = starts[first], ends[last]
-        out[#out + 1] = text:sub(copied + 1, a - 1)
-        out[#out + 1] = colour .. text:sub(a, b):gsub("</?[cC][oO][lL]=?%x*>", "") .. "</col>"
+        local matchStart, matchEnd = starts[first], ends[last]
+        out[#out + 1] = text:sub(copied + 1, matchStart - 1)
+        out[#out + 1] = colourTag .. text:sub(matchStart, matchEnd):gsub("</?[cC][oO][lL]=?%x*>", "") .. "</col>"
         -- Restore the text's own colour after the match.
-        for closing, hex in text:sub(copied + 1, b):gmatch("<(/?)[cC][oO][lL]=?(%x*)>") do
-            current = closing == "" and hex or nil
+        for closing, hex in text:sub(copied + 1, matchEnd):gmatch("<(/?)[cC][oO][lL]=?(%x*)>") do
+            openColour = closing == "" and hex or nil
         end
-        if current ~= nil then out[#out + 1] = "<col=" .. current .. ">" end
-        copied, from = b, last + 1
+        if openColour ~= nil then out[#out + 1] = "<col=" .. openColour .. ">" end
+        copied, from = matchEnd, last + 1
     end
     if copied == 0 then return text end
     out[#out + 1] = text:sub(copied + 1)
@@ -61,15 +61,15 @@ local SEARCH_CACHE_IDLE = 300
 local searchCache = setmetatable({}, { __mode = "k" })
 local function dropSearchCache() searchCache = setmetatable({}, { __mode = "k" }) end
 
--- Whether an entry's text contains the query, where parts lists the entry's pieces of text.
-function SearchText.entryMatches(entry, query, parts)
+-- Whether an entry's text contains the query, where textsOf returns the entry's pieces of text.
+function SearchText.entryMatches(entry, query, textsOf)
     local revision = History.revision(entry)
     local cached = searchCache[entry]
     if cached == nil or cached.revision ~= revision then
-        cached = { revision = revision, text = table.concat(parts(entry), "\n"):lower() }
+        cached = { revision = revision, text = table.concat(textsOf(entry), "\n"):lower() }
         searchCache[entry] = cached
     end
-    Later.run("search cache", SEARCH_CACHE_IDLE, dropSearchCache)
+    Later.schedule("search cache", SEARCH_CACHE_IDLE, dropSearchCache)
     return cached.text:find(query, 1, true) ~= nil
 end
 

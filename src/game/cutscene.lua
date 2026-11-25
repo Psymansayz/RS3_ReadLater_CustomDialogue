@@ -13,10 +13,10 @@ Cutscene.onChanged = nil -- called when a cutscene starts or ends
 -- pictures don't, so they count while their interface is open.
 local CUTSCENE_VAR, IMAGE_SEQUENCE = GameIDs.variable("CUTSCENE_VAR"), GameIDs.interface("IMAGE_SEQUENCE")
 
-local varSet, interfaceOpen = false, false
+local flaggedByVariable, pictureSceneOpen = false, false
 
-local function update()
-    local playing = varSet or interfaceOpen
+local function setPlaying()
+    local playing = flaggedByVariable or pictureSceneOpen
     if playing == Cutscene.playing then return end
     Cutscene.playing = playing
     if Cutscene.onChanged then Cutscene.onChanged(playing) end
@@ -27,12 +27,12 @@ function Cutscene.read()
     local status = GameIDs.playerValue("CUTSCENE_STATUS")
     local hidesInterface = GameIDs.playerValue("CUTSCENE_HIDETOPLEVELFEATURES")
     local keepsInterface = GameIDs.playerValue("CUTSCENE_KEEP_UI")
-    varSet = (status == 1 or hidesInterface == 1) and keepsInterface ~= 1
+    flaggedByVariable = (status == 1 or hidesInterface == 1) and keepsInterface ~= 1
     if Dev.log then
         Dev.log(("cutscene flags: status %s, hides the interface %s, keeps it %s"):format(tostring(status),
             tostring(hidesInterface), tostring(keepsInterface)))
     end
-    update()
+    setPlaying()
 end
 
 -- Reads the flags again when the game reports that their variable changed.
@@ -43,10 +43,10 @@ end
 -- Checks once per server tick whether a cutscene told in pictures is open.
 function Cutscene.poll()
     local open = IMAGE_SEQUENCE ~= nil and InterfaceText.isLoaded(IMAGE_SEQUENCE)
-    if open == interfaceOpen then return end
-    interfaceOpen = open
+    if open == pictureSceneOpen then return end
+    pictureSceneOpen = open
     if Dev.log then Dev.log("cutscene interface " .. (open and "open" or "closed")) end
-    update()
+    setPlaying()
 end
 
 return Cutscene

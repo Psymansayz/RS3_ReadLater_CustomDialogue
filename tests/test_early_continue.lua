@@ -61,11 +61,11 @@ local BoxState = require("src/game/box_state")
 B.enabled = true
 local window = { x = 1200, y = 300, width = 280, height = 500 }
 local panel = { x = 1210, y = 330, width = 260, height = 300 }
--- A frame as the plugin runs it: the look (BoxState), then capture's read (OptionButtons.showing: the box it read, or
+-- A frame as the plugin runs it: the look (BoxState), then capture's read (OptionButtons.setShowing: the box it read, or
 -- nil if it found nothing readable), then the reader's cover.
 local function frame(onScreen, read, key)
-  BoxState.update(onScreen, 0.016)
-  B.showing(read, read ~= nil, key)
+  BoxState.setOnScreen(onScreen, 0.016)
+  B.setShowing(read, read ~= nil, key)
   B.cover(window)
 end
 -- The player's box, read.

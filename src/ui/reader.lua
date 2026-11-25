@@ -27,10 +27,10 @@ local TABS_TOP = State.TABS_TOP
 -- The reader's tabs and the module that draws each one, with the settings that give a tab its own window.
 -- Every tab module offers the same functions to build, forget and draw its page.
 local TABS = {
-    { key = "dialogue", label = "Dialogue", module = DialogueTab, search = true,
-        setting = "separateDialogue", geometry = "dialogueWindow", windowKey = State.separateKey("dialogue") },
-    { key = "books", label = "Books", module = BooksTab, search = true,
-        setting = "separateBooks", geometry = "booksWindow", windowKey = State.separateKey("books") },
+    { key = "dialogue", label = "Dialogue", module = DialogueTab, search = true, separateSetting = "separateDialogue",
+        windowSetting = "dialogueWindow", windowKey = State.separateKey("dialogue") },
+    { key = "books", label = "Books", module = BooksTab, search = true, separateSetting = "separateBooks",
+        windowSetting = "booksWindow", windowKey = State.separateKey("books") },
     { key = "settings", label = "Settings", module = SettingsPage },
 }
 local TAB_BY_KEY = {}
@@ -142,17 +142,17 @@ local function readerResized(widthChanged, heightChanged)
     end
 end
 
-local applyOpacity
+local updateTargetOpacity
 
 -- Makes a tab's own window, a NIS panel whose place and size PrettyUI keeps from then on.
 local function createSeparate(tab)
     local key = tab.windowKey
     local parent = WindowStyle.parentLayer(key)
-    local saved = Settings.values[tab.geometry]
+    local saved = Settings.values[tab.windowSetting]
     local x, y, width, height = Settings.fitToScreen(saved.x, saved.y, saved.width, saved.height,
         parent.width, parent.height)
-    local own = { kind = "panel", tab = tab, top = WindowStyle.onTopLayer(key) }
-    own.window = State.PrettyUI.NisPanel.new(parent, {
+    local panelRecord = { kind = "panel", tab = tab, onTopLayer = WindowStyle.onTopLayer(key) }
+    panelRecord.window = State.PrettyUI.NisPanel.new(parent, {
         id = "read_later:" .. tab.key,
         tabText = tab.label,
         x = x, y = y, width = width, height = height,
@@ -161,20 +161,20 @@ local function createSeparate(tab)
             buildTab(tab.key, State.pageOver(panel), true)
             State.renderSoon(tab.key)
             return function()
-                SearchBar.forget(tab.key)
+                SearchBar.destroyFor(tab.key)
                 if tab.module.panelClosed then tab.module.panelClosed() end
                 forgetTabState(tab.key)
                 -- Closing the last open panel while the reader is hidden closes the reader too.
-                if State.windows[key] == own and State.readerClosed and not anySeparateOpen() then
+                if State.windows[key] == panelRecord and State.readerClosed and not anySeparateOpen() then
                     closeReader()
                 end
             end
         end,
     })
-    WindowStyle.attachPanel(own.window)
+    WindowStyle.attachPanel(panelRecord.window)
     -- Redraws the panel's text to fit when it is resized.
-    WindowStyle.follow(own.window, {
-        isCurrent = function() return State.windows[key] == own end,
+    WindowStyle.follow(panelRecord.window, {
+        isCurrent = function() return State.windows[key] == panelRecord end,
         resized = function(widthChanged, heightChanged)
             local page = pages[tab.key]
             if page == nil then return end
@@ -182,24 +182,25 @@ local function createSeparate(tab)
             if widthChanged or (heightChanged and followsHeight(tab.key)) then State.pending[tab.key] = true end
         end,
     })
-    State.windows[key] = own
-    followCutscene(key, own)
+    State.windows[key] = panelRecord
+    followCutscene(key, panelRecord)
 end
 
 local function destroySeparate(key)
-    local own = State.windows[key]
+    local panelRecord = State.windows[key]
     State.windows[key] = nil
-    if State.closeLocked == own.window then State.closeLocked = nil end
-    if own.cutsceneHidden then own.window:Show() end -- Turned back on first, so it isn't saved as off.
-    WindowStyle.destroy(own.window)
+    if State.closeHiddenWindow == panelRecord.window then State.closeHiddenWindow = nil end
+    if panelRecord.cutsceneHidden then panelRecord.window:Show() end -- Turned back on first, so it isn't saved as off.
+    WindowStyle.destroy(panelRecord.window)
 end
 
 -- Destroys the separate panels that are turned off or need to change layer, before the reader's tabs are built.
 local function dropSeparate()
     for _, tab in ipairs(TABS) do
         local key = tab.windowKey
-        local own = State.windows[key]
-        if own and (not Settings.values[tab.setting] or own.top ~= WindowStyle.onTopLayer(key)) then
+        local panelRecord = State.windows[key]
+        if panelRecord and (not Settings.values[tab.separateSetting]
+            or panelRecord.onTopLayer ~= WindowStyle.onTopLayer(key)) then
             destroySeparate(key)
         end
     end
@@ -209,7 +210,7 @@ end
 local function addSeparate()
     for _, tab in ipairs(TABS) do
         local key = tab.windowKey
-        if tab.setting and Settings.values[tab.setting] and State.windows[key] == nil then
+        if tab.separateSetting and Settings.values[tab.separateSetting] and State.windows[key] == nil then
             createSeparate(tab)
             if showWhenMade[tab.key] then showUnlessCutscene(key) end
         end
@@ -218,7 +219,7 @@ local function addSeparate()
 end
 
 -- Makes the reader window with its tabs.
-local function create()
+local function createReader()
     local window = WindowStyle.newWindow(State.PrettyUI, "reader", Settings.readerRect, {
         title = "Read Later",
         minHeight = WindowSizes.READER_MIN_HEIGHT,
@@ -251,7 +252,7 @@ local function create()
     -- Only the tabs that are neither closed nor in their own window go in the reader.
     local entries, openIndex = {}, 1
     for _, tab in ipairs(TABS) do
-        if not (tab.setting and Settings.values[tab.setting]) and not Reader.closedTabs[tab.key] then
+        if not (tab.separateSetting and Settings.values[tab.separateSetting]) and not Reader.closedTabs[tab.key] then
             -- The hover cursor is turned off because PrettyUI's would be a misleading arrow.
             State.tabKeys[#State.tabKeys + 1] = tab.key
             entries[#entries + 1] = { text = tab.label, hoverCursor = -1 }
@@ -273,8 +274,8 @@ local function create()
         onChange = function(_, index)
             local key = State.tabKeys[index]
             State.openTabKey = key
-            local shown = TAB_BY_KEY[key].module.shown
-            if shown then shown() end
+            local onOpened = TAB_BY_KEY[key].module.onOpened
+            if onOpened then onOpened() end
             drawIfChanged(key)
             SearchBar.showTab()
         end,
@@ -290,8 +291,8 @@ local function create()
         laidOut = function() drawIfChanged(State.openTabKey) end,
         resized = readerResized,
     })()
-    applyOpacity()
-    WindowSizes.apply()
+    updateTargetOpacity()
+    WindowSizes.applyMinimums()
     if State.readerClosed or State.swapping then window:Hide() end -- A replacement window is shown once drawn.
     followCutscene("reader", record)
 end
@@ -320,7 +321,7 @@ local DIALOGUE_VIEWS = { "dialogue", "active" }
 local LOOK = { restyle = ALL_VIEWS }
 local DIALOGUE_LOOK = { restyle = DIALOGUE_VIEWS }
 local IN_PROGRESS = { render = DIALOGUE_VIEWS }
-local MODE = { target = true, refresh = true, restyle = DIALOGUE_VIEWS }
+local MODE = { target = true, refreshSettings = true, restyle = DIALOGUE_VIEWS }
 local SHOWN = { render = { "dialogue" } }
 local REACTIONS = {
     size = LOOK, nameSize = LOOK, paragraphGap = LOOK, gameColours = LOOK,
@@ -328,19 +329,19 @@ local REACTIONS = {
     playerColour = DIALOGUE_LOOK, messageColour = DIALOGUE_LOOK, centreNamesReader = DIALOGUE_LOOK,
     optionColour = IN_PROGRESS, activeBackground = IN_PROGRESS, activeTextColour = IN_PROGRESS,
     hideContinueArrow = IN_PROGRESS,
-    gameBackground = { render = DIALOGUE_VIEWS, refresh = true },
-    npcNameColours = { restyle = DIALOGUE_VIEWS, refresh = true },
+    gameBackground = { render = DIALOGUE_VIEWS, refreshSettings = true },
+    npcNameColours = { restyle = DIALOGUE_VIEWS, refreshSettings = true },
     showMessages = SHOWN, showNarration = SHOWN, showChatbox = SHOWN,
     readDialogueBoxes = MODE, dialogueMode = MODE, fullScreenDialogue = MODE,
-    chatHeadPanels = { refresh = true },
+    chatHeadPanels = { refreshSettings = true },
     separateDialogue = { rebuild = true, panel = "dialogue" }, separateBooks = { rebuild = true, panel = "books" },
-    chatHeadsAlwaysNpc = { refresh = true }, chatHeadsAlwaysPlayer = { refresh = true },
+    chatHeadsAlwaysNpc = { refreshSettings = true }, chatHeadsAlwaysPlayer = { refreshSettings = true },
 }
 
 -- Updates the windows after a setting changes, given its key or nil when any may have changed.
 function Reader.settingsChanged(key)
-    if key == nil or WindowSizes.KEYS[key] then WindowSizes.apply() end
-    applyOpacity()
+    if key == nil or WindowSizes.DEPENDS_ON_SETTINGS[key] then WindowSizes.applyMinimums() end
+    updateTargetOpacity()
     local reaction = key ~= nil and REACTIONS[key] or nil
     if reaction == nil then return end
     if reaction.restyle then State.restyle(table.unpack(reaction.restyle)) end
@@ -348,19 +349,20 @@ function Reader.settingsChanged(key)
     if reaction.panel then showWhenMade[reaction.panel] = Settings.values[key] or nil end
     if reaction.target then Reader.targetChanged() end
     if reaction.rebuild then Reader.rebuildSoon() end
-    if reaction.refresh then SettingsPage.refresh() end
+    if reaction.refreshSettings then SettingsPage.refresh() end
 end
 -- Takes the reader, and the current dialogue's window if it can't stay, out of the state so they can be destroyed.
-local function takeWindows(all)
-    local active = (all or not ActiveWindow.canStay()) and State.active.window or nil
-    local taken = { window = State.windowOf("reader"), tabs = State.tabs, active = active, searchBars = {} }
+local function takeWindows(includeActive)
+    local active = (includeActive or not ActiveWindow.canStay()) and State.active.window or nil
+    local taken = { window = State.windowOf("reader"), tabs = State.tabs, active = active, searches = {} }
     for _, key in ipairs(State.tabKeys) do
-        taken.searchBars[key] = SearchBar.take(key)
+        taken.searches[key] = SearchBar.take(key)
         forgetTabState(key)
     end
     -- The hidden close button is forgotten only if its window is one being taken.
-    if State.closeLocked == taken.window or State.closeLocked == taken.active then State.closeLocked = nil end
-    State.windows.reader, State.tabs, State.settingsControls = nil, nil, nil
+    local hidden = State.closeHiddenWindow
+    if hidden == taken.window or hidden == taken.active then State.closeHiddenWindow = nil end
+    State.windows.reader, State.tabs, State.settingsUpdates = nil, nil, nil
     State.tabKeys = {}
     if active ~= nil then State.windows.active, State.active = nil, {} end
     return taken
@@ -368,7 +370,7 @@ end
 
 -- Destroys taken windows along with the tabs and search bars, which the windows don't own.
 local function destroyWindows(taken)
-    for _, entry in pairs(taken.searchBars) do SearchBar.destroy(entry) end
+    for _, search in pairs(taken.searches) do SearchBar.destroy(search) end
     if taken.tabs ~= nil then taken.tabs:Destroy() end
     if taken.window ~= nil then WindowStyle.destroy(taken.window) end
     if taken.active ~= nil then WindowStyle.destroy(taken.active) end
@@ -381,7 +383,7 @@ local SWAP_MIN_FRAMES, SWAP_MAX_FRAMES = 2, 10
 
 -- Whether a flow has finished scrolling to its place.
 local function settled(flow)
-    return flow == nil or flow.follow == nil
+    return flow == nil or flow.pendingScroll == nil
 end
 
 -- Finishes a rebuild once the new windows are drawn, or after a few frames at most.
@@ -406,7 +408,7 @@ end
 
 -- Makes the windows again on the next frame, since a click can't destroy the window it's in.
 function Reader.rebuildSoon()
-    Later.run("rebuild windows", 0, Reader.rebuild)
+    Later.schedule("rebuild windows", 0, Reader.rebuild)
 end
 
 -- Makes the windows again as they were, replacing any on screen without a gap.
@@ -500,13 +502,13 @@ Reader.scanEnded = BooksTab.scanEnded
 
 -- Shows the book whose page was just saved.
 function Reader.bookChanged(key)
-    State.selectedBook = key
+    State.selectedBookKey = key
     State.pending.books = true
 end
 
 -- Makes the window that the game's dialogue box sits under fully opaque, so the box can't show through.
-applyOpacity = function()
-    local target = Settings.replacing() and not Settings.activeWindowOn() and State.liveTarget() or nil
+updateTargetOpacity = function()
+    local target = Settings.replacing() and not Settings.activeWindowOn() and State.targetWindow() or nil
     for _, record in pairs(State.windows) do
         -- The current dialogue's window has its own opaque backdrop.
         if record.kind ~= "active" then WindowStyle.setOpaque(record.window, target == record.window) end
@@ -517,14 +519,14 @@ end
 local function tickReader()
     if State.windows.reader == nil then
         if not State.wantOpen then return end
-        if not State.makeWindow("reader", create) then
+        if not State.makeWindow("reader", createReader) then
             Reader.destroy() -- Stops trying until the reader is opened again.
             return
         end
     end
     for _, tab in ipairs(TABS) do
         local flow = State.flows[tab.key]
-        if flow ~= nil then Flow.ApplyFollow(flow) end
+        if flow ~= nil then Flow.ApplyPendingScroll(flow) end
     end
 end
 
@@ -559,9 +561,9 @@ function Reader.tick(dt)
     if swap ~= nil then
         -- While a rebuild is still swapping windows, the game's box is only put back if the setting was turned off.
         if not Settings.replacing() then OptionButtons.cover(nil) end
-    elseif (boxUp and Settings.replacing()) or OptionButtons.covering() or State.closeLocked ~= nil then
+    elseif (boxUp and Settings.replacing()) or OptionButtons.covering() or State.closeHiddenWindow ~= nil then
         -- Keeps the game's box under the window while it's up, and puts things back once after it goes.
-        PassThrough.placeBox(State.liveTarget())
+        PassThrough.placeBox(State.targetWindow())
     end
 
     -- Draws the views waiting to be drawn again, at most once per render interval.

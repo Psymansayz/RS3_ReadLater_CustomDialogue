@@ -30,14 +30,14 @@ interfaces[1188] = {
     [TEXT[4]] = label("Old option", 80, false), [TEXT[5]] = label("Older option", 100, false),
     [50] = label("Not an option", 120),
 }
-C.pollFast(C.boxOnScreen())
+C.readBox(C.boxOnScreen())
 assert(#lines == 1 and lines[1].role == "choice", "the options read")
 local options = lines[1].options
 assert(#options == 3 and options[1] == "Bank" and options[2] == "PIN" and options[3] == "Collect",
     "its shown option texts, in order: " .. table.concat(options, ", "))
 assert(reads[50] == nil, "the box's other parts aren't read")
 -- Its options read again (the same box): still only its named parts.
-C.pollFast(C.boxOnScreen())
+C.readBox(C.boxOnScreen())
 assert(#lines == 1 and reads[50] == nil, "the same box, its named parts only")
 -- Its option texts' ids given to the option buttons, for Quest Helper's highlights (OptionButtons.liveInterface).
 local OptionButtons = require("src/game/option_buttons")

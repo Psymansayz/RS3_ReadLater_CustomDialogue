@@ -44,7 +44,7 @@ function WindowSizes.minWidthFor(key)
 end
 
 -- PrettyUI has no call to change a window's minimum size, so this sets it directly and grows the window to fit.
-function WindowSizes.keep(window, minimumWidth, minimumHeight)
+function WindowSizes.setMinimumSize(window, minimumWidth, minimumHeight)
     if minimumWidth ~= nil and window.minWidth ~= minimumWidth then
         window.minWidth = minimumWidth
         window.resize.minWidth = minimumWidth
@@ -60,18 +60,18 @@ function WindowSizes.keep(window, minimumWidth, minimumHeight)
 end
 
 -- The settings the smallest sizes depend on.
-WindowSizes.KEYS = { size = true, dialogueMode = true,
+WindowSizes.DEPENDS_ON_SETTINGS = { size = true, dialogueMode = true,
     fullScreenDialogue = true, separateDialogue = true, readDialogueBoxes = true }
 
 -- The windows the game's dialogue box can sit under, with each one's own smallest height.
 local OWN_MIN_HEIGHT = { reader = WindowSizes.READER_MIN_HEIGHT, ["separate:dialogue"] = WindowStyle.MIN_HEIGHT }
 
 -- Applies the smallest sizes for the current settings to every window they concern.
-function WindowSizes.apply()
+function WindowSizes.applyMinimums()
     for key, ownHeight in pairs(OWN_MIN_HEIGHT) do
         local window = State.windowOf(key)
         if window ~= nil then
-            WindowSizes.keep(window, WindowSizes.minWidthFor(key), WindowSizes.minHeightFor(key, ownHeight))
+            WindowSizes.setMinimumSize(window, WindowSizes.minWidthFor(key), WindowSizes.minHeightFor(key, ownHeight))
         end
     end
 end

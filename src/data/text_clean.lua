@@ -15,16 +15,16 @@ local function isSafeTag(tag)
 end
 
 -- Tidies spaces and line breaks so the text can rewrap, and keeps all tags, only the safe ones, or none.
-local function clean(text, keep)
+local function clean(text, tagsKept)
     text = text:gsub("[\4-\7]", "")
     text = text:gsub(NBSP, " ")
     text = text:gsub("<[bB][rR] */?>", " ")
     text = text:gsub("<[lL][tT]>", "\4"):gsub("<[gG][tT]>", "\5")
-    if keep == "safe" then
+    if tagsKept == "safe" then
         -- Safe tags are set aside while every other tag and stray bracket is removed or escaped.
         text = text:gsub("<([^<>]*)>", function(tag) return isSafeTag(tag) and "\6" .. tag .. "\7" or "" end)
         text = text:gsub("<", "\4"):gsub(">", "\5"):gsub("\6", "<"):gsub("\7", ">")
-    elseif keep ~= "all" then
+    elseif tagsKept ~= "all" then
         text = text:gsub("<[^>]*>", "")
     end
     -- On some locales %s also matches Latin-1 letters, so the whitespace is spelt out.
@@ -38,9 +38,9 @@ function TextClean.plain(text)
     return (clean(text, "none"):gsub("\4", "<"):gsub("\5", ">"))
 end
 
-local function keepTags(text, keep)
+local function keepTags(text, tagsKept)
     if type(text) ~= "string" then return nil end
-    text = clean(text, keep)
+    text = clean(text, tagsKept)
     if not text:find("<[^>]+>") then return nil end
     return (text:gsub("\4", "<lt>"):gsub("\5", "<gt>"))
 end

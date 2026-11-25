@@ -16,7 +16,7 @@ local PassThrough = {}
 -- conversation in progress (flow.livePanel), so the game's buttons can be laid under them.
 
 -- A version of a colour that is easy to tell apart from it, darker for light colours and lighter for dark ones.
-local function shifted(colour)
+local function hoverShade(colour)
     local r, g, b = (colour >> 24) & 0xFF, (colour >> 16) & 0xFF, (colour >> 8) & 0xFF
     local light = State.brightness(colour) > 140
     local function channel(c)
@@ -36,9 +36,9 @@ end
 
 -- Highlights the option under the mouse by making it bold, or recolouring it in a font with no bold.
 OptionButtons.onHover = function(index, over)
-    local flow = select(2, State.liveTarget())
+    local flow = select(2, State.targetWindow())
     local button = nativeButton(flow, index)
-    if button ~= nil then NativePlus.setButton(button, "over", over) end
+    if button ~= nil then NativePlus.setButtonState(button, "over", over) end
     local liveOptions = flow and flow.liveOptions
     local label = liveOptions and liveOptions.labels[index]
     if label == nil then return end
@@ -46,14 +46,14 @@ OptionButtons.onHover = function(index, over)
         label.font = (over and liveOptions.bold or liveOptions.body).id
     else
         local colour = Settings.values.optionColour
-        label.rgba = over and shifted(colour) or colour
+        label.rgba = over and hoverShade(colour) or colour
     end
 end
 
 -- Shows Native +'s buttons pressed while the game's buttons under them are pressed.
 OptionButtons.onPress = function(index, pressed)
-    local button = nativeButton(select(2, State.liveTarget()), index)
-    if button ~= nil then NativePlus.setButton(button, "pressed", pressed) end
+    local button = nativeButton(select(2, State.targetWindow()), index)
+    if button ~= nil then NativePlus.setButtonState(button, "pressed", pressed) end
 end
 
 -- How far a scrolled page's content is drawn above where its components report themselves, since the positions
@@ -86,10 +86,10 @@ local function stopPassThrough()
     passThrough = nil
 end
 
-local function overlaps(component, block)
+local function overlaps(component, linesBounds)
     local position = component.xyGlobal
-    return position.x < block.x + block.width and block.x < position.x + component.width
-        and position.y < block.y + block.height and block.y < position.y + component.height
+    return position.x < linesBounds.x + linesBounds.width and linesBounds.x < position.x + component.width
+        and position.y < linesBounds.y + linesBounds.height and linesBounds.y < position.y + component.height
 end
 
 -- Places blockers behind the window everywhere except the given rows, reusing the ones already made.
@@ -116,13 +116,13 @@ local function placeBlockers(target, flow, area, rects)
     end
     local right, bottom = area.x + area.width, area.y + area.height
     local above = area.y
-    for _, r in ipairs(rows) do
-        blocker(area.x, above, area.width, r.y - above)               -- above this row (or between rows)
-        blocker(area.x, r.y, r.x - area.x, r.height)                   -- left of it
-        blocker(r.x + r.width, r.y, right - (r.x + r.width), r.height) -- right of it
-        above = math.max(above, r.y + r.height)
+    for _, row in ipairs(rows) do
+        blocker(area.x, above, area.width, row.y - above)                          -- above this row (or between rows)
+        blocker(area.x, row.y, row.x - area.x, row.height)                         -- left of it
+        blocker(row.x + row.width, row.y, right - (row.x + row.width), row.height) -- right of it
+        above = math.max(above, row.y + row.height)
     end
-    blocker(area.x, above, area.width, bottom - above)                 -- below the last
+    blocker(area.x, above, area.width, bottom - above)                             -- below the last
     trimBlockers(used)
     return made
 end
@@ -130,15 +130,16 @@ end
 -- Lets clicks through the window to the given areas, working out the components to change only when the lines'
 -- container changes, so scrolling just moves the blockers.
 local windowArea = {} -- reused every frame, and copied where it is kept
-local function startPassThrough(target, flow, rects, holder, shift)
+local function startPassThrough(target, flow, rects, linesContainer, shift)
     local root = target.root
     local position = root.xyGlobal
     local area = windowArea
     area.x, area.y, area.width, area.height = position.x, position.y, root.width, root.height
     local current = passThrough
-    if current ~= nil and current.root == root and current.flow == flow and current.holder == holder then
+    if current ~= nil and current.root == root and current.flow == flow
+        and current.linesContainer == linesContainer then
         if Rects.same(area, current.area) and Rects.sameSet(rects, current.rects) then return end
-        current.area, current.rects = Rects.copyOne(area), Rects.copy(rects)
+        current.area, current.rects = Rects.copyOne(area), Rects.copySet(rects)
         if placeBlockers(target, flow, area, rects) then target:Show() end
         return
     end
@@ -147,8 +148,8 @@ local function startPassThrough(target, flow, rects, holder, shift)
         trimBlockers(0)
         blockersRoot = root
     end
-    passThrough = { root = root, flow = flow, holder = holder, area = Rects.copyOne(area),
-        rects = Rects.copy(rects), changed = {} }
+    passThrough = { root = root, flow = flow, linesContainer = linesContainer, area = Rects.copyOne(area),
+        rects = Rects.copySet(rects), changed = {} }
     local changed = passThrough.changed
     local function letThrough(component)
         if changed[component] == nil and component.clickthrough ~= true then
@@ -159,7 +160,7 @@ local function startPassThrough(target, flow, rects, holder, shift)
 
     -- Let through every container from the line out to the window, and anything inside them covering the lines.
     local chain = {}
-    local component = holder
+    local component = linesContainer
     while component ~= nil do
         chain[#chain + 1] = component
         if component == root then break end
@@ -167,11 +168,12 @@ local function startPassThrough(target, flow, rects, holder, shift)
     end
     -- The content's own children report unscrolled positions, so they are compared with the unscrolled lines.
     local content = flow.page.content
-    local block = Rects.bounds(rects)
-    local unscrolled = { x = block.x, y = block.y + shift, width = block.width, height = block.height }
+    local linesBounds = Rects.bounds(rects)
+    local unscrolled = { x = linesBounds.x, y = linesBounds.y + shift, width = linesBounds.width,
+        height = linesBounds.height }
     for _, container in ipairs(chain) do
         letThrough(container)
-        local covered = container == content and unscrolled or block
+        local covered = container == content and unscrolled or linesBounds
         container:IterateDynamicComponents(function(child)
             if overlaps(child, covered) then letThrough(child) end
             return false
@@ -274,17 +276,17 @@ end
 local quest = {}
 
 -- Looks for Quest Helper's highlights on the live options, and marks the options it highlights.
-local function findQuestHighlights(flow, live, interfaceID, optionIDs)
+local function findQuestHighlights(flow, liveOptions, interfaceID, optionIDs)
     local colours, highlights = QuestHelper.highlights(interfaceID, optionIDs)
     if colours == nil then return end
     local marks = {}
     for index, colour in pairs(colours) do
-        local label = live.labels[index]
+        local label = liveOptions.labels[index]
         if label ~= nil then
-            local over = live.areas and live.areas[index] or label
-            local width = live.areas and over.width or live.textWidths[index]
-            marks[index] = flow:Rect(over.x, over.y, colour, false)
-            marks[index]:SetSize(width, over.height)
+            local covered = liveOptions.areas and liveOptions.areas[index] or label
+            local width = liveOptions.areas and covered.width or liveOptions.textWidths[index]
+            marks[index] = flow:Rect(covered.x, covered.y, colour, false)
+            marks[index]:SetSize(width, covered.height)
         else
             colours[index], highlights[index] = nil, nil
         end
@@ -303,21 +305,23 @@ end
 -- it pulses.
 local QUEST_LOOK_SECONDS = 1.5
 function PassThrough.tickQuestHighlights(dt)
-    local flow = select(2, State.liveTarget())
-    local live = flow and flow.liveOptions
-    if live == nil then return end
-    if quest.options ~= live then quest = { flow = flow, options = live } end
+    local flow = select(2, State.targetWindow())
+    local liveOptions = flow and flow.liveOptions
+    if liveOptions == nil then return end
+    if quest.options ~= liveOptions then quest = { flow = flow, options = liveOptions } end
     local interfaceID, optionIDs = nil, nil
-    if Settings.values.showQuestHelper then interfaceID, optionIDs = OptionButtons.liveInterface(live.line) end
+    if Settings.values.showQuestHelper then
+        interfaceID, optionIDs = OptionButtons.liveInterface(liveOptions.line)
+    end
     if interfaceID == nil then
         if quest.shown then showQuestMarks(false) end
         return
     end
     if quest.marks == nil then
-        local looked = quest.looked or 0
-        if looked > QUEST_LOOK_SECONDS then return end
-        quest.looked = looked + dt
-        findQuestHighlights(flow, live, interfaceID, optionIDs)
+        local searchSeconds = quest.searchSeconds or 0
+        if searchSeconds > QUEST_LOOK_SECONDS then return end
+        quest.searchSeconds = searchSeconds + dt
+        findQuestHighlights(flow, liveOptions, interfaceID, optionIDs)
         return
     end
     if not quest.shown then showQuestMarks(true) end
@@ -338,15 +342,15 @@ local BOX_TOP_INSET = 4
 local boxRect = {} -- reused every frame, and copied where it is kept
 local function boxBounds(target, shown)
     if not shown or target.root.hidden then return nil end
-    local inside, top = target._scroll.root, target.root.xyGlobal.y + BOX_TOP_INSET
+    local scrollRoot, top = target._scroll.root, target.root.xyGlobal.y + BOX_TOP_INSET
     -- Native + leaves room for its head rings and continue button, and the box goes under those too.
-    local room = target == State.active.window and State.active.content or nil
-    local left, right = room and room.left or 0, room and room.right or 0
-    local insidePosition = inside.xyGlobal
-    local bottom = insidePosition.y + inside.height + (room and room.bottom or 0)
+    local nativeRoom = target == State.active.window and State.active.contentInsets or nil
+    local left, right = nativeRoom and nativeRoom.left or 0, nativeRoom and nativeRoom.right or 0
+    local scrollRootPosition = scrollRoot.xyGlobal
+    local bottom = scrollRootPosition.y + scrollRoot.height + (nativeRoom and nativeRoom.bottom or 0)
     local bounds = boxRect
-    bounds.x, bounds.y = insidePosition.x - left, top
-    bounds.width, bounds.height = inside.width + left + right, bottom - top
+    bounds.x, bounds.y = scrollRootPosition.x - left, top
+    bounds.width, bounds.height = scrollRoot.width + left + right, bottom - top
     return bounds
 end
 
@@ -356,11 +360,11 @@ function PassThrough.placeBox(target, flow, shown)
     OptionButtons.cover(bounds)
     -- The game doesn't re-lay out a box moved away mid-dialogue, so the window's close button is hidden meanwhile.
     local onDialogue = target ~= State.windowOf("reader") or State.openTabKey == "dialogue"
-    local closeLocked = OptionButtons.covering() and onDialogue and target or nil
-    if closeLocked ~= State.closeLocked then
-        if State.closeLocked ~= nil then WindowStyle.setCloseHidden(State.closeLocked, false) end
-        if closeLocked ~= nil then WindowStyle.setCloseHidden(closeLocked, true) end
-        State.closeLocked = closeLocked
+    local closeHiddenWindow = OptionButtons.covering() and onDialogue and target or nil
+    if closeHiddenWindow ~= State.closeHiddenWindow then
+        if State.closeHiddenWindow ~= nil then WindowStyle.setCloseHidden(State.closeHiddenWindow, false) end
+        if closeHiddenWindow ~= nil then WindowStyle.setCloseHidden(closeHiddenWindow, true) end
+        State.closeHiddenWindow = closeHiddenWindow
     end
     -- Scrolling over a game button scrolls the window's text.
     OptionButtons.onWheel = flow and flow.page._onScrollWheel or nil

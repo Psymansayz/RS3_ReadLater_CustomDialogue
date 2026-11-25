@@ -13,27 +13,27 @@ C.onConversationEnded = function() ended = ended + 1 end
 local function choice(opts)
   local t = { [3] = label("Select an Option", 0, 3) }
   for i, o in ipairs(opts) do t[4 + i * 2] = label(o, 20 * i, 4 + i * 2); t[5 + i * 2] = label(i .. ".", 20 * i, 5 + i * 2) end
-  interfaces[1188] = t; C.pollFast(C.boxOnScreen()) C.poll()
+  interfaces[1188] = t; C.readBox(C.boxOnScreen()) C.onServerTick()
 end
-local function close() interfaces[1188] = nil; C.pollFast(C.boxOnScreen()) C.poll() end
-interfaces[1184] = { [4] = label("Bob", 0, 4), [10] = label("Hello.", 20, 10) }; C.pollFast(C.boxOnScreen()) C.poll()
+local function close() interfaces[1188] = nil; C.readBox(C.boxOnScreen()) C.onServerTick() end
+interfaces[1184] = { [4] = label("Bob", 0, 4), [10] = label("Hello.", 20, 10) }; C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(C.conversationGoing(), "talking")
-interfaces[1184] = nil; C.pollFast(C.boxOnScreen()) C.poll()
+interfaces[1184] = nil; C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(C.conversationGoing() and not C.inConversation() or C.conversationGoing(), "closed: still going for a while")
-C.pollFast(C.boxOnScreen()) C.poll() C.pollFast(C.boxOnScreen()) C.poll()
+C.readBox(C.boxOnScreen()) C.onServerTick() C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(C.conversationGoing() and ended == 0, "a few ticks on: still going")
 -- The player walks off: over at once.
 C.onMiniMenuEntrySelected({ actionEntryType = 0, actionType = 0, fullText = "Walk here" })
 assert(not C.conversationGoing() and ended == 1, "walked off: over")
 -- A new conversation; a click while the box is still up ends it at once (only chatbox conversations run alongside
 -- another), and the box going doesn't end it again.
-interfaces[1184] = { [4] = label("Ann", 0, 4), [10] = label("Hi.", 20, 10) }; C.pollFast(C.boxOnScreen()) C.poll()
+interfaces[1184] = { [4] = label("Ann", 0, 4), [10] = label("Hi.", 20, 10) }; C.readBox(C.boxOnScreen()) C.onServerTick()
 C.onMiniMenuEntrySelected({ actionEntryType = 0, actionType = 0, fullText = "Walk here" })
 assert(not C.conversationGoing() and ended == 2, "box still up: over")
-interfaces[1184] = nil; C.pollFast(C.boxOnScreen()) C.poll()
+interfaces[1184] = nil; C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(not C.conversationGoing() and ended == 2, "box gone after walking: still over, reported once")
 -- Quiet for long enough: over.
-interfaces[1184] = { [4] = label("Cy", 0, 4), [10] = label("Yo.", 20, 10) }; C.pollFast(C.boxOnScreen()) C.poll()
-interfaces[1184] = nil; C.pollFast(C.boxOnScreen()) C.poll() for i = 1, 10 do C.pollFast(C.boxOnScreen()) C.poll() end
+interfaces[1184] = { [4] = label("Cy", 0, 4), [10] = label("Yo.", 20, 10) }; C.readBox(C.boxOnScreen()) C.onServerTick()
+interfaces[1184] = nil; C.readBox(C.boxOnScreen()) C.onServerTick() for i = 1, 10 do C.readBox(C.boxOnScreen()) C.onServerTick() end
 assert(not C.conversationGoing() and ended == 3, "over after the wait, reported once: " .. ended)
 print("ok")

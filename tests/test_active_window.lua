@@ -65,7 +65,7 @@ package.loaded["src/game/option_buttons"] = {
     continueShowing = function() return CONTINUE_SHOWING == true end,
     continuePressed = function() return CONTINUE_PRESSED == true end, -- (the game's own continue button pressed)
     enabled = true,
-    isOpen = function() return true end, isLive = function() return true end,
+    isOpenAndEnabled = function() return true end, isLive = function() return true end,
     liveInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
     optionsOpen = function() return false end,
     placeAll = function() placed = placed + 1 return true end,
@@ -165,7 +165,7 @@ do -- a frame as main.lua's Draw runs it: what was put off (Later) first
     local BoxState = require("src/game/box_state")
     Reader.tick = function(dt, ...)
         Later.tick(dt)
-        BoxState.update(Reader.boxOnScreen and Reader.boxOnScreen() or nil, dt)
+        BoxState.setOnScreen(Reader.boxOnScreen and Reader.boxOnScreen() or nil, dt)
         return readerTick(dt, ...)
     end
 end
@@ -238,7 +238,7 @@ Settings.set("size", sizeWas)
 Reader.dialogueChanged()
 tick(0.3)
 -- The title bar in three bands of copies of its pieces; PrettyUI's own hidden.
-local bands = require("src/ui/reader_state").active.bands
+local bands = require("src/ui/reader_state").active.titleBands
 assert(bands and bands.top and bands.middle and bands.bottom, "three bands")
 assert(w.titleLeft.hidden == true and w.titleRight.hidden == true and w.titleCentre.hidden == true, "PrettyUI's pieces hidden")
 local function barHeight() return bands.bottom.layer.y + 16 end
@@ -585,8 +585,8 @@ for _ = 1, 10 do tick(0.05) end
 w = windows[#windows]
 local page = w._scroll.root
 assert(#rings() == 0 and page.x == 8, "no heads yet: no rings, the text the whole width")
-local npcHead = { modelType = 1, id = 77, anim = 9742, ortho = false, view = 2150 }
-local playerHead = { modelType = 2, id = -1, anim = 37902, ortho = true, view = 2150 }
+local npcHead = { modelType = 1, modelID = 77, animationID = 9742, orthographic = false, viewDistance = 2150 }
+local playerHead = { modelType = 2, modelID = -1, animationID = 37902, orthographic = true, viewDistance = 2150 }
 Reader.headsChanged({ npc = { npcHead } })
 tick(0.3)
 local shown = rings()
@@ -600,7 +600,7 @@ assert(back.height == back.width, "square")
 -- it; but it's cut off only at the window's top and the box's foot (here the ring, held to a quarter of the width, is
 -- smaller than the box): its box goes from the one to the other, the head lifted to stay where it was.
 local headSize = math.floor(back.height * 1.25)
-local areaBottom = State.active.header + w.root.height - State.active.header - 8
+local areaBottom = State.active.titleHeight + w.root.height - State.active.titleHeight - 8
 local headTop = back.y + back.height - headSize
 -- (kept to even sizes: at odd ones a dotted line showed along its top and right edges)
 assert(slot.y == 0 and slot.width == headSize - headSize % 2 and slot.width % 2 == 0 and slot.height % 2 == 0
@@ -611,7 +611,7 @@ local npcSlot = State.active.native.sides.npc.head
 assert(npcSlot.lift == ((areaBottom - (back.y + back.height)) - headTop) / 2, "the head lifted to stay where it was")
 -- As big as the box allows (from just under its top to its foot), at most a quarter of its width; here the width
 -- limits it, so it fits under the title bar, centred there, and the title stays where it is.
-local header = State.active.header
+local header = State.active.titleHeight
 local under = w.root.height - header - 8
 local size = math.floor(math.min(header + under - 12, (w.root.width - 16) * 0.25))
 assert(size <= under and back.height == size and back.y == header + math.floor((under - size) / 2),
@@ -641,7 +641,7 @@ local function textSpan()
 end
 local shortHeight = w.root.height
 w:SetSize(w.root.width, 700)
-w._scroll.root.height = 700 - State.active.header - 8 -- (the test components don't size it from the window)
+w._scroll.root.height = 700 - State.active.titleHeight - 8 -- (the test components don't size it from the window)
 State.restyle("dialogue", "books", "active")
 tick(0.3)
 local textTop, textBottom = textSpan()
@@ -649,12 +649,12 @@ local view = State.viewArea(State.active.flow.page).height
 assert(textTop > 40 and math.abs(textTop - (view - textBottom)) <= 13,
     ("centred down the box: %d above, %d below"):format(textTop, view - textBottom))
 w:SetSize(w.root.width, shortHeight)
-w._scroll.root.height = shortHeight - State.active.header - 8
+w._scroll.root.height = shortHeight - State.active.titleHeight - 8
 State.restyle("dialogue", "books", "active")
 tick(0.3)
 local ringRight = back.x + back.width
 -- (the page's width is set from its parent's, which the test components don't work out: the room the rings take)
-local room = State.active.content
+local room = State.active.contentInsets
 assert(page.x > ringRight and room.left == page.x - 8 and room.right == 0,
     ("the text right of it: page at %d, ring to %d"):format(page.x, ringRight))
 local inside = w.root.width - 16
@@ -664,7 +664,8 @@ assert(back.width <= inside * 0.25 + 1, "at most a quarter of the width")
 local cameraPlacements = 0
 local updateCamera = methods.UpdateCamera
 methods.UpdateCamera = function() cameraPlacements = cameraPlacements + 1 end
-Reader.headsChanged({ npc = { { modelType = 1, id = 78, anim = 9742, ortho = false, view = 1800 } } })
+Reader.headsChanged({ npc = { { modelType = 1, modelID = 78, animationID = 9742,
+    orthographic = false, viewDistance = 1800 } } })
 assert(cameraPlacements == 1, "the new head's camera placed once: " .. cameraPlacements)
 assert(not State.pending.active, "the same room: no render")
 w:SetSize(w.root.width + 40, w.root.height)
@@ -679,7 +680,7 @@ tick(0.3)
 local narrowWidth = w.root.width
 w:SetSize(1200, w.root.height)
 tick(0.3)
-header, under = State.active.header, w.root.height - State.active.header - 8
+header, under = State.active.titleHeight, w.root.height - State.active.titleHeight - 8
 size = header + under - 12
 assert(back.height == size and back.y == 12 and back.y < header,
     ("up over the title bar, the game's room above it: at %d, %d high"):format(back.y, back.height))
@@ -695,7 +696,7 @@ assert(#shown == 2, "both rings")
 local playerRing = shown[1] == npcRing and shown[2] or shown[1]
 local pBack = playerRing.children[1]
 assert(pBack.x + pBack.width < w.root.width - 8 and pBack.x > back.x, "on the right, inside the border")
-room = State.active.content
+room = State.active.contentInsets
 assert(w.root.width - 8 - room.right < pBack.x + 4, "the text left of the player's ring")
 assert(playerRing.children[2].children[1].modelType == 2, "the player's head")
 -- The player's head drawn smaller than the panels' camera frames it, and further right in its ring (the NPC's not).
@@ -752,7 +753,7 @@ assert(continueSprite.parent.hidden == true, "hidden with no box to continue")
 -- A message box (no heads): the rings hidden, the text the whole width again.
 Reader.headsChanged({})
 tick(0.3)
-assert(#rings() == 0 and page.x == 8 and State.active.content.right == 0, "no rings, the whole width")
+assert(#rings() == 0 and page.x == 8 and State.active.contentInsets.right == 0, "no rings, the whole width")
 -- An options box: each option on the game's option button (its three pieces, end pieces the game's 35 across), all
 -- as wide (the game's 253 at least), centred, the text centred on it; the game's button laid under the whole of it;
 -- lit with the mouse over it. A button taller than the game's 20 (text on more lines) is drawn banded: its top and
@@ -869,14 +870,14 @@ assert(live.buttons[2].top.sprites[1].spriteID == 9065 and live.buttons[1].top.s
     "the picked one pressed")
 -- ... and still once the game's box has closed with nothing after it (the conversation over): never the picked line.
 local optionButtons = package.loaded["src/game/option_buttons"]
-local isOpen = optionButtons.isOpen
-optionButtons.isOpen = function() return false end
+local isOpen = optionButtons.isOpenAndEnabled
+optionButtons.isOpenAndEnabled = function() return false end
 Reader.dialogueChanged()
 tick(0.3)
 live = State.active.flow.liveOptions
 assert(live ~= nil and live.buttons ~= nil and live.buttons[2].top.sprites[1].spriteID == 9065,
     "the box closed: the options still shown, the picked one pressed")
-optionButtons.isOpen = isOpen
+optionButtons.isOpenAndEnabled = isOpen
 -- Back to the custom dialogue box: no rings, whatever the heads.
 Reader.headsChanged({ npc = { npcHead } })
 Settings.set("dialogueMode", "window")

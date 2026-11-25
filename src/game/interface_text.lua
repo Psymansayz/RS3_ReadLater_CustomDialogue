@@ -17,8 +17,8 @@ end
 
 local MAX_SCAN_ID = 120
 
-local function get(interface, staticID)
-    return ui.Interfaces:GetComponent(interface, staticID)
+local function getComponent(interfaceID, staticID)
+    return ui.Interfaces:GetComponent(interfaceID, staticID)
 end
 
 local function isVisibleLabel(component)
@@ -54,8 +54,8 @@ local function dynamicChildren(component)
 end
 
 -- Returns the part if it is visible, or nil.
-local function shows(interface, staticID)
-    local component = get(interface, staticID)
+local function shownComponent(interfaceID, staticID)
+    local component = getComponent(interfaceID, staticID)
     if component ~= nil and component.visibleGlobal == true then return component end
     return nil
 end
@@ -69,8 +69,8 @@ local function childShown(layer)
 end
 
 -- Finds the visible label at a part or among its dynamic children.
-local function findLabel(interface, staticID)
-    local component = get(interface, staticID)
+local function findLabel(interfaceID, staticID)
+    local component = getComponent(interfaceID, staticID)
     if component == nil then return nil end
     if isVisibleLabel(component) then return component end
     local children = dynamicChildren(component)
@@ -95,8 +95,8 @@ local function plainOf(raw)
 end
 
 -- Returns a visible label's cleaned and raw text, or nil if there is nothing real to read.
-local function labelText(interface, staticID)
-    local label = findLabel(interface, staticID)
+local function labelText(interfaceID, staticID)
+    local label = findLabel(interfaceID, staticID)
     if label == nil then return nil end
     local raw = label.content
     local text = plainOf(raw)
@@ -104,17 +104,17 @@ local function labelText(interface, staticID)
     return text, raw
 end
 
-local function isLoaded(interface)
-    return ui.Interfaces:GetInterface(interface) ~= nil
+local function isLoaded(interfaceID)
+    return ui.Interfaces:GetInterface(interfaceID) ~= nil
 end
 
 -- Lists the part ids that exist in an interface, and whether it was loaded to look in.
-local function scanParts(interface, last, maxGap)
+local function scanParts(interfaceID, lastStaticID, maxGap)
     local parts = {}
-    local handle = ui.Interfaces:GetInterface(interface)
+    local handle = ui.Interfaces:GetInterface(interfaceID)
     if handle == nil then return parts, false end
     local gap = 0
-    for staticID = 0, last or MAX_SCAN_ID do
+    for staticID = 0, lastStaticID or MAX_SCAN_ID do
         if handle:GetComponent(staticID) ~= nil then
             parts[#parts + 1], gap = staticID, 0
         else
@@ -129,12 +129,12 @@ end
 -- while the plugin runs.
 local existingParts = {}
 
-local function partsOf(interface)
-    local parts = existingParts[interface]
+local function partsOf(interfaceID)
+    local parts = existingParts[interfaceID]
     if parts == nil then
         local loaded
-        parts, loaded = scanParts(interface)
-        if loaded then existingParts[interface] = parts end
+        parts, loaded = scanParts(interfaceID)
+        if loaded then existingParts[interfaceID] = parts end
     end
     return parts
 end
@@ -158,7 +158,7 @@ end
 
 -- Collects every visible label in an interface in reading order, apart from the parts to skip. A label that is a
 -- dynamic child of its part is marked `dynamic`.
-local function visibleLabels(interface, skip)
+local function visibleLabels(interfaceID, skip)
     local labels = {}
     local function add(component, staticID, dynamic)
         local entry = labelEntry(component, staticID)
@@ -167,9 +167,9 @@ local function visibleLabels(interface, skip)
             labels[#labels + 1] = entry
         end
     end
-    local handle = ui.Interfaces:GetInterface(interface)
+    local handle = ui.Interfaces:GetInterface(interfaceID)
     if handle == nil then return labels end
-    for _, staticID in ipairs(partsOf(interface)) do
+    for _, staticID in ipairs(partsOf(interfaceID)) do
         if not (skip and skip[staticID]) then
             local component = handle:GetComponent(staticID)
             if component ~= nil then
@@ -189,8 +189,8 @@ local function visibleLabels(interface, skip)
 end
 
 InterfaceText.partID = partID
-InterfaceText.get = get
-InterfaceText.shows = shows
+InterfaceText.getComponent = getComponent
+InterfaceText.shownComponent = shownComponent
 InterfaceText.childShown = childShown
 InterfaceText.visibleLabel = visibleLabel
 InterfaceText.dynamicChildren = dynamicChildren

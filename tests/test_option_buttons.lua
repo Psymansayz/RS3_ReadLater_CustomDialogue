@@ -58,8 +58,8 @@ local B = require("src/game/option_buttons")
 B.enabled = true
 local line = { options = options }
 B.begin(1188, line, TEXT_IDS, BUTTON_IDS)
-B.showing(1188, false, "options")
-assert(B.isOpen(line) and B.isLive(line), "live at once: no fixed wait")
+B.setShowing(1188, false, "options")
+assert(B.isOpenAndEnabled(line) and B.isLive(line), "live at once: no fixed wait")
 -- (as the reader does: the chat area laid under the window first, then the buttons in it)
 local function place(r, w) B.cover(w) return B.placeAll(r, w) end
 
@@ -163,7 +163,7 @@ assert(chatArea.position.x == 100 and chatArea.alpha == 1, "chat area restored o
 -- back after.
 local line3 = { options = options }
 B.begin(1188, line3, TEXT_IDS, BUTTON_IDS)
-B.showing(1188, false, "options")
+B.setShowing(1188, false, "options")
 assert(place({ [1] = rects[1] }, window))
 assert(statics[13].width == 0 and statics[18].width == 0, "options 2 and 3 can't be clicked")
 assert(statics[8].width == 150, "option 1 on its line")
@@ -178,7 +178,7 @@ B.finish()
 -- alone (the chat area itself stays under the reader, the cover's, for the box that comes next).
 local line2 = { options = options }
 B.begin(1188, line2, TEXT_IDS, BUTTON_IDS)
-B.showing(1188, false, "options")
+B.setShowing(1188, false, "options")
 assert(place(rects, window))
 -- Pressing a laid-out button tells the reader (Native + shows it pressed); the pick that follows unhooks it, but
 -- doesn't tell it let go: the press keeps showing until the box changes, as the game's does.
@@ -186,7 +186,7 @@ local pressed = {}
 B.onPress = function(i, down) pressed[i] = down end
 statics[13].hooks["clickread_later_option_hover"]()
 assert(pressed[2] == true, "option 2 pressed")
-B.picked(line2)
+B.optionPicked(line2)
 assert(pressed[2] == true, "still shown pressed after the pick")
 B.onPress = nil
 assert(chatArea.xyGlobal.x == 1200 and chatArea.alpha == 0, "the chat area stays under the reader")
@@ -203,7 +203,7 @@ end
 statics[5] = comp({ staticID = 5, type = LABEL, content = "1.", x = 0, y = 0, width = 1, height = 1 }, container)
 local named = { options = options }
 B.begin(1188, named, { 5, 6, 33, 35, 40 }, { 41, 42, 43, 44, 45 })
-B.showing(1188, false, "options")
+B.setShowing(1188, false, "options")
 assert(place(rects, window))
 for i, r in pairs(rects) do
   local bx, by = rectOf(statics[41 + i])

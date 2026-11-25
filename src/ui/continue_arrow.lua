@@ -11,12 +11,12 @@ local State = require("src/ui/reader_state")
 local ContinueArrow = {}
 
 -- The arrow's largest size in lines of text, its gaps from the panel's edges, and its opacity.
-local LINES, GAP, SPACE, ALPHA = 3, 10, 8, 0.5
-local SMALLEST = 8
+local MAX_LINES, RIGHT_GAP, EDGE_GAP, ALPHA = 3, 10, 8, 0.5
+local MIN_SIZE = 8
 
 local spriteID = nil -- The game's arrow sprite, looked up on first use.
 
-local function sprite()
+local function arrowSpriteID()
     if spriteID == nil then
         spriteID = GameIDs.sprite("BUTTON_ARROW_DIALOGUE_NEXT") or false
     end
@@ -24,38 +24,38 @@ local function sprite()
 end
 
 -- Whether a conversation's panel can show the arrow at all, which is when that dialogue is continued in this flow.
-function ContinueArrow.possible(flow, conversation, inBox)
-    return sprite() and Settings.replacing() and not Settings.values.hideContinueArrow
+function ContinueArrow.canShow(flow, conversation, inBox)
+    return arrowSpriteID() and Settings.replacing() and not Settings.values.hideContinueArrow
         and not (inBox and Settings.nativePlus())
-        and flow == select(2, State.liveTarget()) and (inBox or conversation == History.currentConversation())
+        and flow == select(2, State.targetWindow()) and (inBox or conversation == History.currentConversation())
 end
 
 -- Whether a conversation's panel should show the arrow, which is when the game is waiting to continue that dialogue.
 function ContinueArrow.wanted(flow, conversation, inBox)
-    return ContinueArrow.possible(flow, conversation, inBox) and OptionButtons.continueShowing()
+    return ContinueArrow.canShow(flow, conversation, inBox) and OptionButtons.continueShowing()
 end
 
 -- Shows the arrow while the game's continue button is up and hides it otherwise, so a panel that can show it keeps
 -- it ready instead of being drawn again each time the button comes and goes.
-function ContinueArrow.follow(arrow)
+function ContinueArrow.matchContinueButton(arrow)
     local hidden = not OptionButtons.continueShowing()
     if arrow.hidden ~= hidden then arrow.hidden = hidden end
 end
 
 -- Creates the arrow before the panel's text so it is drawn behind it, to be placed once the panel's size is known.
 function ContinueArrow.add(flow, x, y)
-    local arrow = flow:Sprite(sprite(), x, y, 0)
+    local arrow = flow:Sprite(arrowSpriteID(), x, y, 0)
     arrow.alpha = ALPHA
     return arrow
 end
 
 -- Sizes the arrow to fit its panel and pins it to the panel's right edge so it follows the window as it is resized.
-function ContinueArrow.place(flow, arrow, top, height, edge, lineHeight, centred)
-    local size = math.max(SMALLEST, math.min(math.floor(lineHeight * LINES), height - SPACE * 2))
-    local y = top + height - SPACE - size
+function ContinueArrow.place(flow, arrow, top, height, rightEdge, lineHeight, centred)
+    local size = math.max(MIN_SIZE, math.min(math.floor(lineHeight * MAX_LINES), height - EDGE_GAP * 2))
+    local y = top + height - EDGE_GAP - size
     if centred then y = math.floor(top + (height - size) / 2) end
     arrow:SetSize(size, size)
-    flow:KeepRight(arrow, edge - GAP - size, y)
+    flow:KeepRight(arrow, rightEdge - RIGHT_GAP - size, y)
 end
 
 return ContinueArrow

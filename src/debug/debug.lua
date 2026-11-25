@@ -31,7 +31,7 @@ function Debug.install()
             .. table.concat(unlisted, ", "))
     end
     -- Report names the game no longer knows, since those parts are skipped or read generically.
-    local unknown = require("src/game/game_ids").unknown or {}
+    local unknown = require("src/game/game_ids").unknownNames or {}
     if #unknown > 0 then Debug.log("names the game doesn't know: " .. table.concat(unknown, ", ")) end
 end
 

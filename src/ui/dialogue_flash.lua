@@ -28,8 +28,8 @@ local function stopWindowFlash()
 end
 
 -- Flashes the separate panel's frame while its dialogue is out of view and the player hasn't noticed it yet.
-local function tickWindowFlash(dt, own)
-    local window = own and own.window or nil
+local function tickWindowFlash(dt, separateWindow)
+    local window = separateWindow and separateWindow.window or nil
     if window == nil then windowFlash.noticed = nil end -- the flash may start again next time
     local wanted = window ~= nil and not windowFlash.noticed
     if windowFlash.window ~= nil and (not wanted or windowFlash.window ~= window) then
@@ -68,14 +68,14 @@ end
 local function unflash(flash)
     if flash.catcher ~= nil then flash.catcher:Destroy() end
     flash.catcher = nil
-    local was, colour = flash.thing, flash.colour
+    local component, colour = flash.component, flash.colour
     if flash.kind == "tab" then
-        was.label.rgba = colour
-        State.tabs:_UpdateTab(was)
+        component.label.rgba = colour
+        State.tabs:_UpdateTab(component)
     else
-        was.rgba = colour
+        component.rgba = colour
     end
-    flash.thing, flash.on = nil, false
+    flash.component, flash.on = nil, false
 end
 
 -- The tab or scrollbar arrow currently flashing.
@@ -84,19 +84,19 @@ local flash = {}
 -- Runs every frame to flash whatever leads to the waiting dialogue while it is out of sight.
 function DialogueFlash.tick(dt, boxUp)
     -- Nothing to do with no box up and nothing flashing or remembered.
-    if not boxUp and flash.thing == nil and windowFlash.window == nil
+    if not boxUp and flash.component == nil and windowFlash.window == nil
         and windowFlash.noticed == nil then
         return
     end
     -- Choose what to flash: the Dialogue tab when another tab is open, or the scrollbar arrow towards the panel.
-    local thing, kind = nil, nil
-    local target, own = State.targetKey(), State.windows["separate:dialogue"]
-    local _, _, shown = State.liveTarget()
-    local open = target ~= "active" and shown
-    if open and Settings.replacing() and State.flows.dialogue ~= nil and boxUp then
-        if target == "reader" and State.openTabKey ~= "dialogue" then
+    local flashed, kind = nil, nil
+    local targetKey, separateWindow = State.targetKey(), State.windows["separate:dialogue"]
+    local _, _, shown = State.targetWindow()
+    local liveInReader = targetKey ~= "active" and shown
+    if liveInReader and Settings.replacing() and State.flows.dialogue ~= nil and boxUp then
+        if targetKey == "reader" and State.openTabKey ~= "dialogue" then
             local index = State.dialogueTabIndex()
-            if index ~= nil then thing, kind = State.tabs:GetTab(index), "tab" end
+            if index ~= nil then flashed, kind = State.tabs:GetTab(index), "tab" end
         else
             local livePanel = State.flows.dialogue.livePanel
             if livePanel ~= nil then -- otherwise nothing is waiting in it
@@ -104,25 +104,25 @@ function DialogueFlash.tick(dt, boxUp)
                 local top, bottom = scroll.scrollY, scroll.scrollY + scroll.height
                 local visible = math.min(bottom, panel.y + panel.height) - math.max(top, panel.y)
                 if visible < math.min(panel.height, MIN_SEEN_HEIGHT) then
-                    thing, kind = panel.y < top and scroll.upArrow or scroll.downArrow, "arrow"
+                    flashed, kind = panel.y < top and scroll.upArrow or scroll.downArrow, "arrow"
                 end
             end
         end
     end
-    tickWindowFlash(dt, kind == "arrow" and target == "separate:dialogue" and own or nil)
+    tickWindowFlash(dt, kind == "arrow" and targetKey == "separate:dialogue" and separateWindow or nil)
     -- Put back whatever was flashing if it stopped or something else flashes now.
-    if flash.thing ~= nil and flash.thing ~= thing then unflash(flash) end
-    if thing == nil then return end
+    if flash.component ~= nil and flash.component ~= flashed then unflash(flash) end
+    if flashed == nil then return end
     -- Start a new flash, remembering the colour to put back afterwards.
-    if flash.thing == nil then
-        flash.thing, flash.kind, flash.time, flash.on = thing, kind, 0, false
-        flash.colour = kind == "tab" and thing.label.rgba or thing.rgba
+    if flash.component == nil then
+        flash.component, flash.kind, flash.time, flash.on = flashed, kind, 0, false
+        flash.colour = kind == "tab" and flashed.label.rgba or flashed.rgba
         -- Clicking a flashing arrow scrolls straight to the waiting dialogue.
         -- Extra listeners on PrettyUI's arrow don't fire, so a layer of ours over the arrow takes the click. It is
         -- raised once in the arrow's own parent, since PrettyUI never moves the arrow and the window carries both.
         if kind == "arrow" then
-            local up = thing == State.flows.dialogue.page._scroll.upArrow
-            local catcher = State.PrettyUI.NewComponent(ui.Layer, thing.parent)
+            local up = flashed == State.flows.dialogue.page._scroll.upArrow
+            local catcher = State.PrettyUI.NewComponent(ui.Layer, flashed.parent)
             catcher.clickthrough = false
             catcher:MoveToFront()
             State.bindWheel(catcher, State.flows.dialogue.page)
@@ -132,7 +132,7 @@ function DialogueFlash.tick(dt, boxUp)
                 if live == nil then return false end
                 -- The waiting dialogue is the newest, so below the view it is reached at the very bottom, past the
                 -- page's bottom margin.
-                State.flows.dialogue.follow = up and { position = math.max(0, math.floor(live.background.y)) }
+                State.flows.dialogue.pendingScroll = up and { position = math.max(0, math.floor(live.background.y)) }
                     or { toBottom = true }
                 return false
             end)
@@ -142,9 +142,9 @@ function DialogueFlash.tick(dt, boxUp)
     -- Keep the arrow's click catcher over the arrow as the window is resized.
     if flash.catcher ~= nil then
         local catcher = flash.catcher
-        if catcher.x ~= thing.x or catcher.y ~= thing.y then catcher:SetPos(thing.x, thing.y) end
-        if catcher.width ~= thing.width or catcher.height ~= thing.height then
-            catcher:SetSize(thing.width, thing.height)
+        if catcher.x ~= flashed.x or catcher.y ~= flashed.y then catcher:SetPos(flashed.x, flashed.y) end
+        if catcher.width ~= flashed.width or catcher.height ~= flashed.height then
+            catcher:SetSize(flashed.width, flashed.height)
         end
     end
     -- Blink between the flash colour and the tab's or arrow's own look.
@@ -153,19 +153,19 @@ function DialogueFlash.tick(dt, boxUp)
     if on == flash.on then return end
     flash.on = on
     if kind == "arrow" then
-        thing.rgba = on and FLASH_COLOUR or flash.colour
+        flashed.rgba = on and FLASH_COLOUR or flash.colour
     elseif on then
-        for part, sprite in pairs(CURRENT_TAB_SPRITES) do thing[part].spriteID = sprite end
-        thing.label.rgba, thing.label.alpha = FLASH_COLOUR, 1
+        for part, sprite in pairs(CURRENT_TAB_SPRITES) do flashed[part].spriteID = sprite end
+        flashed.label.rgba, flashed.label.alpha = FLASH_COLOUR, 1
     else
-        thing.label.rgba = flash.colour
-        State.tabs:_UpdateTab(thing)
+        flashed.label.rgba = flash.colour
+        State.tabs:_UpdateTab(flashed)
     end
 end
 
 -- Whether the Dialogue tab is flashing.
 function DialogueFlash.tabFlashing()
-    return flash.thing ~= nil and flash.kind == "tab"
+    return flash.component ~= nil and flash.kind == "tab"
 end
 
 -- Forgets the flashes when the windows are destroyed, restoring the separate panel's frame since it outlives its page.

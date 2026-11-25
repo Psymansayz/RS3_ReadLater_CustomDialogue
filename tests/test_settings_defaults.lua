@@ -140,7 +140,7 @@ store["settings:x"] = { family = 99, nameFamily = 98, size = 16, conversationsKe
 Settings.load("x")
 v = Settings.values
 assert(v.family == 1 and v.nameFamily == 7, "unlisted fonts: the defaults")
-assert(Settings.family().id == 1 and Settings.nameFamily().id == 7, "their families")
+assert(Settings.textFamily().id == 1 and Settings.nameFamily().id == 7, "their families")
 assert(v.size == 16 and v.conversationsKept == 150, "numbers as saved")
 assert(v.paragraphGap == 2.5, "a real fraction kept")
 assert(v.conversationsKept == 150, "conversations kept: as saved")

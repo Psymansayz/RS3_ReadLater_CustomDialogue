@@ -58,7 +58,7 @@ assert(scroll.content.clickthrough == true and scroll.viewport.clickthrough == t
 -- Once it's gone (the dialogue over), the page takes the mouse again (it has a scrollbar).
 CONTINUE_PLACED = false
 require("src/game/capture").inConversation = function() return false end
-OptionButtons.isOpen = function() return false end
+OptionButtons.isOpenAndEnabled = function() return false end
 Reader.dialogueChanged()
 for _ = 1, 5 do Reader.tick(0.2) end
 assert(scroll.root.clickthrough == false and scroll.content.clickthrough == false, "taken back after")
@@ -71,7 +71,7 @@ local function optionLabel()
     end
     return found
 end
-OptionButtons.isOpen = function() return true end
+OptionButtons.isOpenAndEnabled = function() return true end
 require("src/game/capture").inConversation = function() return true end
 History.addLine({ role = "choice", speaker = "", text = "Choose an option:", options = { "Hi.", "Bye." } }, false)
 Settings.values.dialogueMode = "reader"

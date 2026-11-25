@@ -289,7 +289,7 @@ refresh()
 local scroll = dialogueFlow.page._scroll
 local setScroll = own.SetScrollPosition
 own.SetScrollPosition = function(_, y) scroll.scrollY = y end
-dialogueFlow.follow = nil -- (the last render settled)
+dialogueFlow.pendingScroll = nil -- (the last render settled)
 scroll.scrollY, scroll.scrollHeight = 5, 1000 -- (scrolled, not at either end)
 buttons[#buttons].action()
 refresh()

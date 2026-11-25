@@ -25,9 +25,9 @@ function ViewLayout.replace(owner, old, make)
 end
 
 -- Changes a text's words and lays the page out again to fit them.
-function ViewLayout.relabel(owner, text, words)
-    if text.content == words then return end
-    text.content = words
+function ViewLayout.relabel(owner, label, words)
+    if label.content == words then return end
+    label.content = words
     owner:RefreshLayout()
 end
 

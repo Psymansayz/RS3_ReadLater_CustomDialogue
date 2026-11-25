@@ -6,12 +6,12 @@ local QuestHelper = {}
 
 local HIGHLIGHT_CATEGORY = 224
 
--- Quest Helper's highlight at an option text's place in the text's parent, and its colour, or nil.
+-- Quest Helper's highlight at an option label's place in the label's parent, and its colour, or nil.
 local function highlightAt(handle, staticID)
-    local text = handle:GetComponent(staticID)
-    if text == nil or text.visibleGlobal ~= true or text.parent == nil then return nil end
-    local x, y, found, colour = text.x, text.y, nil, nil
-    text.parent:IterateDynamicComponents(function(child)
+    local optionLabel = handle:GetComponent(staticID)
+    if optionLabel == nil or optionLabel.visibleGlobal ~= true or optionLabel.parent == nil then return nil end
+    local x, y, found, colour = optionLabel.x, optionLabel.y, nil, nil
+    optionLabel.parent:IterateDynamicComponents(function(child)
         if child.categoryID == HIGHLIGHT_CATEGORY and child.hidden ~= true and child.x == x and child.y == y then
             found, colour = child, child.rgba
             return true

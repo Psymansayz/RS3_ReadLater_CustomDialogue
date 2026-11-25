@@ -30,25 +30,25 @@ end
 
 -- Lays the bands out down the parent to fill the given height.
 function BandedSprite.place(banded, height)
-    local art = banded.artHeight
-    local edge = art / 2
+    local artHeight = banded.artHeight
+    local edge = artHeight / 2
     local middle = math.max(0, height - edge * 2)
-    local middleSprite = math.max(art, math.floor(middle * art / MIDDLE_ROWS))
+    local middleSpriteHeight = math.max(artHeight, math.floor(middle * artHeight / MIDDLE_ROWS))
     local layout = {
-        top = { y = 0, height = edge, spriteY = 0, spriteHeight = art },
-        middle = { y = edge, height = middle, spriteY = -math.floor((middleSprite - middle) / 2),
-            spriteHeight = middleSprite },
-        bottom = { y = height - edge, height = edge, spriteY = -edge, spriteHeight = art },
+        top = { y = 0, height = edge, spriteY = 0, spriteHeight = artHeight },
+        middle = { y = edge, height = middle, spriteY = -math.floor((middleSpriteHeight - middle) / 2),
+            spriteHeight = middleSpriteHeight },
+        bottom = { y = height - edge, height = edge, spriteY = -edge, spriteHeight = artHeight },
     }
     for _, name in ipairs(BANDS) do
-        local band, at = banded[name], layout[name]
-        band.layer.hidden = at.height <= 0
-        band.layer:SetPos(0, at.y)
-        band.layer:SetSize(0, math.max(1, at.height), 1.0)
+        local band, bandLayout = banded[name], layout[name]
+        band.layer.hidden = bandLayout.height <= 0
+        band.layer:SetPos(0, bandLayout.y)
+        band.layer:SetSize(0, math.max(1, bandLayout.height), 1.0)
         for index, piece in ipairs(banded.pieces) do
             local sprite = band.sprites[index]
-            sprite:SetPos(piece.x, at.spriteY, piece.xAnchor or 0)
-            sprite:SetSize(piece.width, at.spriteHeight, piece.widthAnchor or 0)
+            sprite:SetPos(piece.x, bandLayout.spriteY, piece.xAnchor or 0)
+            sprite:SetSize(piece.width, bandLayout.spriteHeight, piece.widthAnchor or 0)
         end
     end
 end

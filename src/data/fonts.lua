@@ -60,18 +60,18 @@ for _, family in ipairs(Fonts.FAMILIES) do Fonts.familyByID[family.id] = family 
 local fontsByName = {}
 
 local function fontByName(name)
-    local known = fontsByName[name]
-    if known == nil then
-        known = false
+    local font = fontsByName[name]
+    if font == nil then
+        font = false
         -- The game gives -1 for an unknown name
         local fontID = id.Font[name]
         if fontID ~= nil and fontID >= 0 then
             local ok, fontConfig = pcall(function() return config.Font.FromID(fontID) end)
-            if ok and fontConfig ~= nil then known = { id = fontID, config = fontConfig } end
+            if ok and fontConfig ~= nil then font = { id = fontID, config = fontConfig } end
         end
-        fontsByName[name] = known
+        fontsByName[name] = font
     end
-    return known or nil
+    return font or nil
 end
 
 -- The game's font for a size, named by either a table of names or a name pattern, or nil if there is none.
@@ -82,19 +82,19 @@ local function fontAt(spec, size)
 end
 
 -- Finds the family's font closest to the wanted size and weight, falling back to the game's default font.
-local function findFont(family, bold, wanted)
-    local first, second = family.regular, family.bold
-    if bold then first, second = family.bold, family.regular end
+local function findFont(family, bold, wantedSize)
+    local preferredNames, fallbackNames = family.regular, family.bold
+    if bold then preferredNames, fallbackNames = family.bold, family.regular end
     local sizes = {}
     for _, size in ipairs(family.sizes) do sizes[#sizes + 1] = size end
     table.sort(sizes, function(a, b)
-        local da, db = math.abs(a - wanted), math.abs(b - wanted)
-        if da ~= db then return da < db end
+        local distanceA, distanceB = math.abs(a - wantedSize), math.abs(b - wantedSize)
+        if distanceA ~= distanceB then return distanceA < distanceB end
         return a < b
     end)
     for _, size in ipairs(sizes) do
         for weight = 1, 2 do -- Either weight may be missing, so ipairs can't be used.
-            local font = fontAt(weight == 1 and first or second, size)
+            local font = fontAt(weight == 1 and preferredNames or fallbackNames, size)
             if font then return { id = font.id, config = font.config, size = size } end
         end
     end
@@ -106,17 +106,17 @@ end
 local fontsFound = {}
 
 -- Returns the family's font closest to the wanted size, in regular or bold.
-function Fonts.inFamily(family, bold, wanted)
+function Fonts.inFamily(family, bold, wantedSize)
     bold = bold == true
     local byWeight = fontsFound[family]
     if byWeight == nil then
         byWeight = { [true] = {}, [false] = {} }
         fontsFound[family] = byWeight
     end
-    local font = byWeight[bold][wanted]
+    local font = byWeight[bold][wantedSize]
     if font == nil then
-        font = findFont(family, bold, wanted)
-        byWeight[bold][wanted] = font
+        font = findFont(family, bold, wantedSize)
+        byWeight[bold][wantedSize] = font
     end
     return font
 end
@@ -136,21 +136,24 @@ function Fonts.sizeRange(family)
 end
 
 -- Moves a size slider's value onto a size the family actually has.
-function Fonts.snapSize(family, value, old, dragging)
+function Fonts.snapSize(family, value, previousSize, dragging)
     local sizes = family.sizes
-    local up = value > old
-    if not dragging and math.abs(value - old) == 1 then
+    local up = value > previousSize
+    if not dragging and math.abs(value - previousSize) == 1 then
         if up then
-            for _, size in ipairs(sizes) do if size > old then return size end end
+            for _, size in ipairs(sizes) do if size > previousSize then return size end end
             return sizes[#sizes]
         end
-        for index = #sizes, 1, -1 do if sizes[index] < old then return sizes[index] end end
+        for index = #sizes, 1, -1 do if sizes[index] < previousSize then return sizes[index] end end
         return sizes[1]
     end
     local best = sizes[1]
     for _, size in ipairs(sizes) do
-        local d, bestD = math.abs(size - value), math.abs(best - value)
-        if d < bestD or (d == bestD and ((up and size > best) or (not up and size < best))) then best = size end
+        local distance, bestDistance = math.abs(size - value), math.abs(best - value)
+        if distance < bestDistance
+            or (distance == bestDistance and ((up and size > best) or (not up and size < best))) then
+            best = size
+        end
     end
     return best
 end

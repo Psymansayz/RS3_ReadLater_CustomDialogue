@@ -77,7 +77,7 @@ return function(opts)
         continueShowing = function() return CONTINUE_SHOWING == true end,
         continuePressed = function() return CONTINUE_PRESSED == true end, -- (the game's own continue button pressed)
         enabled = true,
-        isOpen = function() return true end, isLive = function() return true end,
+        isOpenAndEnabled = function() return true end, isLive = function() return true end,
         liveInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
         optionsOpen = function() return false end,
         placeAll = function() F.placed = F.placed + 1 return true end,
@@ -417,7 +417,7 @@ return function(opts)
         local BoxState = require("src/game/box_state")
         Reader.tick = function(dt, ...)
             Later.tick(dt)
-            BoxState.update(Reader.boxOnScreen and Reader.boxOnScreen() or nil, dt)
+            BoxState.setOnScreen(Reader.boxOnScreen and Reader.boxOnScreen() or nil, dt)
             return readerTick(dt, ...)
         end
     end

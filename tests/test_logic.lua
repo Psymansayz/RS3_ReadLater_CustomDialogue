@@ -23,19 +23,19 @@ Player = { GetEntity = function() return { displayName = "" } end }
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
-local function poll() C.pollFast(C.boxOnScreen()) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 -- (each line as capture gives it: { text, markup })
 local function asLines(texts)
   local out = {}
   for i, text in ipairs(texts) do out[i] = { text = text } end
   return out
 end
-local p = Documents.paragraphs(asLines{"-- Ticker --", "", "Tick! This device can count", "whatever you want; just tick", "it, check the count whenever",
+local p = Documents.joinParagraphs(asLines{"-- Ticker --", "", "Tick! This device can count", "whatever you want; just tick", "it, check the count whenever",
   "you like and announce it to", "your friends when you need", "to. You must reset the ticker", "before you put it in your", "bank.", "", ""})
 eq(#p, 2, "ticker paragraphs")
 eq(p[1].text, "Ticker", "heading text"); eq(p[1].heading, true, "heading flag")
 eq(p[2].text, "Tick! This device can count whatever you want; just tick it, check the count whenever you like and announce it to your friends when you need to. You must reset the ticker before you put it in your bank.", "body")
-local q = Documents.paragraphs(asLines{"-- Voting Hat and Counting", "Orb --", "You can change the hat", "colour of a well-", "known hat."})
+local q = Documents.joinParagraphs(asLines{"-- Voting Hat and Counting", "Orb --", "You can change the hat", "colour of a well-", "known hat."})
 eq(q[1].text, "Voting Hat and Counting Orb", "wrapped heading"); eq(q[2].text, "You can change the hat colour of a well-known hat.", "hyphen join")
 
 local S = require("src/data/settings")

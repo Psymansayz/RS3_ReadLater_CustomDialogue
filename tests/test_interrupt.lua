@@ -5,8 +5,8 @@ require("tests/box_fixture")({ boxes = function() return interfaces end, player 
 local C = require("src/game/capture")
 local got = {}
 C.onLine = function(line, startNew, separate) got[#got + 1] = (startNew and "NEW " or separate and "SEP " or "") .. line.text end
-local function speak(who, text) interfaces = { [1184] = { [4] = label(who, 0), [10] = label(text, 20) } }; C.pollFast(C.boxOnScreen()) C.poll() end
-local function msg(text) interfaces = { [1189] = { [3] = label(text, 0) } }; C.pollFast(C.boxOnScreen()) C.poll() end
+local function speak(who, text) interfaces = { [1184] = { [4] = label(who, 0), [10] = label(text, 20) } }; C.readBox(C.boxOnScreen()) C.onServerTick() end
+local function msg(text) interfaces = { [1189] = { [3] = label(text, 0) } }; C.readBox(C.boxOnScreen()) C.onServerTick() end
 local function continue(onID) C.onMiniMenuEntrySelected({ actionEntryType = 1, actionType = 30, fullText = "Continue", componentData = { component = { interfaceID = onID or 1184 } } }) end
 local function talkTo() C.onMiniMenuEntrySelected({ actionEntryType = 4, actionType = 9, fullText = "Talk to Bob" }) end
 local function space() C.onKeyDown(83) end

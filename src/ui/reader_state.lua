@@ -21,21 +21,22 @@ State.PrettyUI = nil
 State.windows = {}
 State.tabs = nil             -- The reader's tabs.
 State.tabKeys = {}           -- The key of each of the reader's tabs, in order.
-State.closeLocked = nil     -- The window whose close button is hidden while the game's dialogue box is under it.
+-- The window whose close button is hidden while the game's dialogue box is under it.
+State.closeHiddenWindow = nil
 State.openTabKey = "dialogue" -- The reader's tab on show.
 State.wantOpen = false       -- Whether the reader should be open.
 State.readerClosed = false   -- Whether only the reader is hidden while a tab's own panel stays open.
 State.swapping = false       -- Whether new windows are being made to replace the old ones.
 
 -- The search text each page is filtered by.
-State.search = { dialogue = "", books = "" }
+State.searchText = { dialogue = "", books = "" }
 
 -- The flow or scroll state of each tab while its page exists.
 State.flows = {}
 State.frame = 0              -- A frame counter, used to put a scroll off until the next frame.
-State.selectedBook = nil     -- The key of the book shown on the Books tab.
+State.selectedBookKey = nil  -- The key of the book shown on the Books tab.
 -- The Settings page's update functions, rerun when what its controls depend on changes.
-State.settingsControls = nil
+State.settingsUpdates = nil
 State.nativeHeads = nil -- The dialogue box's chat heads, for the Native + style.
 State.replaceLocked = false  -- Whether a dialogue box is up, which stops the dialogue box mode being changed.
 
@@ -122,7 +123,7 @@ function State.replaceTarget()
 end
 
 -- Returns the window the dialogue in progress is picked in, its flow and whether it is on screen.
-function State.liveTarget()
+function State.targetWindow()
     if activeWindowOn() then return State.active.window, State.active.flow, State.active.shown == true end
     local panel = State.windowOf("separate:dialogue")
     local flow = State.flows.dialogue
@@ -146,7 +147,7 @@ function State.viewArea(page)
     return page._scroll.root
 end
 
-function State.noMatches(flow, query, what)
+function State.addNoMatches(flow, query, what)
     flow:Add("No " .. what .. " with \"" .. TextClean.escape(query) .. "\".",
         { font = Settings.font(false), colour = State.dimmed(Settings.values.textColour), indent = State.PAD })
 end

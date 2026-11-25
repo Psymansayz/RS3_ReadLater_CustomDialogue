@@ -22,7 +22,7 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
-local function poll() C.pollFast(C.boxOnScreen()) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 local Settings = require("src/data/settings")
 local function saved() return Settings.values.chatIcon end -- (saved as a setting, per character)
 local chat = {}
@@ -35,7 +35,7 @@ end
 -- Read once at load (plugins only start in game): an icon before the name (seen in game) is known at once, before
 -- anything is sent.
 inputText = "<img=11>Psyman Plays <col=fadc02>the Totally Quackers</col><img=3>:"
-Chatbox.checkChatInput()
+Chatbox.detectIconInChatInput()
 assert(saved(), "the icon in the chat input: known")
 -- So an icon-less line of theirs is scripted, taken even with no scene or dialogue going.
 say("Well, I never.", "Psyman Plays <col=fadc02>the Totally Quackers</col>")
@@ -69,6 +69,6 @@ me = "Magelady1000"
 Settings.values.chatIcon = false -- (that character's own settings, loaded fresh)
 C, Chatbox = require("src/game/capture"), require("src/game/chatbox")
 inputText = "Magelady1000<img=3>:"
-Chatbox.checkChatInput()
+Chatbox.detectIconInChatInput()
 assert(not saved(), "no icon before the name: not known")
 print("ok")

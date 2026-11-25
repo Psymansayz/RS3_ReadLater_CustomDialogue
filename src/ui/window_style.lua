@@ -9,7 +9,7 @@ local Settings = require("src/data/settings")
 
 local WindowStyle = {}
 
-local windows = setmetatable({}, { __mode = "k" }) -- The extra state kept for each attached window.
+local windowStates = setmetatable({}, { __mode = "k" }) -- The extra state kept for each attached window.
 
 -- The sizes of PrettyUI's window frame and title bar pieces, kept here for every module that lays things out by them.
 WindowStyle.TITLE_BAR, WindowStyle.BORDER, WindowStyle.CORNER = 32, 8, 16
@@ -26,11 +26,11 @@ WindowStyle.MIN_HEIGHT = WindowStyle.TITLE_BAR + WindowStyle.BORDER + WindowStyl
 WindowStyle.TITLED_EDGES = { left = 2, top = 0, right = 2, bottom = 2 }
 
 -- Set by main.lua at load to say whether the window with a given key should sit above the game's interfaces.
-WindowStyle.onTop = nil
+WindowStyle.isKeptOnTop = nil
 
 -- Whether the window with this key goes in the top plugin layer.
 function WindowStyle.onTopLayer(key)
-    return key ~= nil and WindowStyle.onTop(key)
+    return key ~= nil and WindowStyle.isKeptOnTop(key)
 end
 
 -- The layer a window is made in, which is above the game's interfaces for the window kept on top and below otherwise.
@@ -45,9 +45,9 @@ local PLAIN_FRAME = { "background", "top", "bottom", "left", "right", "topLeft",
     "bottomRight" }
 
 -- Hides or shows a plain panel's frame and locks it while hidden, since there is nothing left to take hold of.
-local function applyPlainGhost(panel, state, on)
-    if state.ghost == on then return end
-    state.ghost = on
+local function setPlainFrameHidden(panel, state, on)
+    if state.frameHidden == on then return end
+    state.frameHidden = on
     for _, name in ipairs(PLAIN_FRAME) do panel.dock[name].hidden = on end
     if panel.closeButton ~= nil then panel.closeButton.hidden = on end
     if on then
@@ -85,27 +85,27 @@ function WindowStyle.follow(window, options)
 end
 
 -- Makes a titled, resizable window on screen in the right layer.
-function WindowStyle.newWindow(prettyui, key, rect, options)
+function WindowStyle.newWindow(prettyui, key, rectFor, options)
     local parent = WindowStyle.parentLayer(key)
-    local x, y, width, height = rect(parent.width, parent.height)
+    local x, y, width, height = rectFor(parent.width, parent.height)
     x, y, width, height = Settings.fitToScreen(x, y, width, height, parent.width, parent.height,
         WindowStyle.TITLED_EDGES)
-    local settings = {
+    local windowOptions = {
         categoryID = "auto",
         x = x, y = y, width = width, height = height,
         minWidth = WindowStyle.MIN_WIDTH, minHeight = WindowStyle.MIN_HEIGHT,
         resizable = true,
         useNativeTransparency = true,
     }
-    for name, value in pairs(options) do settings[name] = value end
-    local window = prettyui.Window.new(parent, settings)
+    for name, value in pairs(options) do windowOptions[name] = value end
+    local window = prettyui.Window.new(parent, windowOptions)
     WindowStyle.attach(window)
     return window
 end
 
 -- Makes a window fully opaque, or lets it follow the game's transparency setting again.
 function WindowStyle.setOpaque(window, on)
-    local state = windows[window]
+    local state = windowStates[window]
     if state.opaque == on then return end
     state.opaque = on
     if state.nis then
@@ -118,27 +118,27 @@ end
 -- Sets a plain panel's own transparency, hiding everything but its contents when fully transparent, and returns
 -- whether it is now invisible.
 function WindowStyle.setPanelTransparency(panel, amount, keepFrame)
-    local state = windows[panel]
+    local state = windowStates[panel]
     if state.transparency ~= amount then
         state.transparency = amount
         panel.backgroundAlpha = 1 - amount
         panel:_SetBackgroundTransparency(0) -- Makes PrettyUI apply the new backgroundAlpha.
     end
     local invisible = amount >= 1 and not keepFrame
-    applyPlainGhost(panel, state, invisible)
+    setPlainFrameHidden(panel, state, invisible)
     return invisible
 end
 
 -- Starts keeping the shared state for a newly made window.
 function WindowStyle.attach(window)
-    windows[window] = { opaque = false, closeHidden = false }
+    windowStates[window] = { opaque = false, closeHidden = false }
 end
 
 -- Starts keeping the shared state for a newly made NIS panel. PrettyUI resets a panel's frame whenever it lays it
 -- out, so the panel's methods are wrapped to apply the hidden close button and opacity again afterwards.
 function WindowStyle.attachPanel(panel)
     local state = { nis = true, opaque = false, closeHidden = false, transparency = 1 - panel.transparencyScale }
-    windows[panel] = state
+    windowStates[panel] = state
     local syncChrome = panel._SyncChrome
     panel._SyncChrome = function(self, ...)
         syncChrome(self, ...)
@@ -158,7 +158,7 @@ end
 
 -- Starts keeping the shared state for a newly made plain panel, which uses its own transparency.
 function WindowStyle.attachPlainPanel(panel)
-    windows[panel] = { plain = true, opaque = false, ghost = false }
+    windowStates[panel] = { plain = true, opaque = false, frameHidden = false }
 end
 
 local TITLE_LEFT, TITLE_INNER = WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER
@@ -190,7 +190,7 @@ end
 
 -- Hides or shows a window's close button and its frame.
 function WindowStyle.setCloseHidden(window, on)
-    local state = windows[window]
+    local state = windowStates[window]
     if state == nil or window.closeButton == nil or state.closeHidden == on then return end
     state.closeHidden = on
     -- A NIS panel's close button has no frame to swap, so its wrapped layout hides it.
@@ -201,7 +201,7 @@ end
 
 -- Forgets a window and destroys it along with everything inside it.
 function WindowStyle.destroy(window)
-    windows[window] = nil
+    windowStates[window] = nil
     window:Destroy()
 end
 
@@ -210,7 +210,7 @@ local PLAIN_CLICK_THROUGH = { "root", "background", "container" }
 
 -- Lets clicks on a plain panel pass through to the game, or makes it take them.
 function WindowStyle.setClickThrough(panel, on)
-    local state = windows[panel]
+    local state = windowStates[panel]
     if state.clickThrough == on then return end
     state.clickThrough = on
     panel.dock.scroll:SetClickthrough(on)

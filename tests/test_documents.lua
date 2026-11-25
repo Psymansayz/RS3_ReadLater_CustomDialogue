@@ -54,7 +54,7 @@ local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
 -- (as main.lua's server tick; documents twice, as a window's first view after it opens is skipped)
-local function pollOnce() C.pollFast(C.boxOnScreen()) C.poll() Chatbox.tick() Documents.poll() end
+local function pollOnce() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end
 local function poll() pollOnce() Documents.poll() end
 -- (a click, as main.lua passes it on)
 local function act(entry) if C.onMiniMenuEntrySelected(entry) then Documents.acted(entry) end end

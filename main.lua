@@ -5,7 +5,7 @@
 -- Whether this is a debug build, which installs the extra tools in src/debug; the release has neither.
 local DEBUG = true
 -- Debug builds collect the names the game doesn't recognise.
-if DEBUG then require("src/game/game_ids").unknown = {} end
+if DEBUG then require("src/game/game_ids").unknownNames = {} end
 
 local Settings = require("src/data/settings")
 local History = require("src/data/history")
@@ -46,20 +46,20 @@ local launcher = nil
 local character = GamePlayer.name
 Settings.load(character)
 History.load(character)
-guarded("chat input", Chatbox.checkChatInput)()
+guarded("chat input", Chatbox.detectIconInChatInput)()
 
 -- Deletes the oldest finished conversations beyond the number the player keeps, then saves the ones that have ended.
 -- Pruning first means a conversation that won't be kept is never written.
 local function pruneAndSave(isGoing)
-    local keep = Settings.values.conversationsKept
-    if keep < Settings.KEEP_MAX and #History.conversations > keep and History.prune(keep, isGoing) then
+    local keepCount = Settings.values.conversationsKept
+    if keepCount < Settings.KEEP_MAX and #History.conversations > keepCount and History.prune(keepCount, isGoing) then
         Reader.dialogueChanged()
     end
     History.save(isGoing)
 end
 local function saveEnded() pruneAndSave(ReaderState.stillGoing) end
 -- Stopping ends every conversation, including one that new dialogue could still have joined.
-local function nothingGoing() return false end
+local function noneStillGoing() return false end
 
 -- Connects the modules: lines read from the game are saved and shown, and books are saved page by page.
 Capture.onLine = function(line, startNew)
@@ -73,7 +73,7 @@ Capture.onLine = function(line, startNew)
 end
 
 Capture.onLineChanged = function(line)
-    History.touch(line)
+    History.lineChanged(line)
     Reader.dialogueChanged()
 end
 
@@ -81,7 +81,7 @@ Capture.onConversationChanged = function() Reader.conversationChanged() end
 Capture.onConversationEnded = saveEnded
 -- Tells the windows that show chat heads when the heads on screen change.
 Capture.onHeadsChanged = function(heads, dialogueShowing)
-    ChatHeads.update(heads, dialogueShowing)
+    ChatHeads.headsChanged(heads, dialogueShowing)
     Reader.headsChanged(heads)
 end
 
@@ -116,7 +116,7 @@ Documents.onRead = History.saveBooks
 Documents.onScanEnded = Reader.scanEnded
 
 -- Whether a window should sit above the game's interfaces, which is true for the one the player picks dialogue in.
-WindowStyle.onTop = function(key) return key == Reader.replaceTarget() end
+WindowStyle.isKeptOnTop = function(key) return key == Reader.replaceTarget() end
 
 Reader.init(PrettyUI)
 ChatHeads.init(PrettyUI)
@@ -154,7 +154,7 @@ Settings.onChanged = syncModules
 syncModules()
 
 -- The work done once per server tick, each step guarded separately so one module's error doesn't stop the others.
-local captureStep = guarded("capture", Capture.poll)
+local captureStep = guarded("capture", Capture.onServerTick)
 local cutsceneStep = guarded("cutscene", Cutscene.poll)
 local chatboxStep = guarded("chatbox", Chatbox.tick)
 local documentsStep = guarded("documents", Documents.poll)
@@ -170,16 +170,16 @@ end)
 -- The work done every frame, which reads the dialogue box on screen and keeps the windows following the mouse.
 -- Each step is guarded separately, as on the server tick.
 local laterStep = guarded("draw: later", Later.tick)
-local boxStep = guarded("draw: dialogue box", Capture.frame)
+local boxStep = guarded("draw: dialogue box", Capture.onFrame)
 local readerStep = guarded("draw: reader", Reader.tick)
-local chatHeadsTickStep = guarded("draw: chat heads", ChatHeads.tick)
+local chatHeadsStep = guarded("draw: chat heads", ChatHeads.tick)
 
 Event.Draw.Subscribe("read_later_draw", function(event)
     local deltaSeconds = event.timeDeltaSecs
     laterStep(deltaSeconds) -- Runs first, so work asked for during this frame waits for the next one.
     boxStep(deltaSeconds)
     readerStep(deltaSeconds)
-    chatHeadsTickStep()
+    chatHeadsStep()
 end)
 
 -- Notes which dialogue option was picked, or what was acted on in case it opens a book.
@@ -223,7 +223,7 @@ end
 Event.VarTransmit.Subscribe("read_later_vars", guarded("vars", function(event)
     local variable = event.var.id
     Cutscene.onVarTransmit(variable)
-    if variable == DialogueStyle.VARIABLE then checkFullScreenSetting() end
+    if variable == DialogueStyle.VARIABLE_ID then checkFullScreenSetting() end
 end))
 
 -- The plugin's page in the client's Plugins window, which offers a way back to the reader after closing it.
@@ -254,7 +254,7 @@ function PluginShutdown()
     Event.VarTransmit.Unsubscribe("read_later_vars")
     Event.ContentLayerReady.Unsubscribe("read_later_content")
     -- Saves everything, ending every conversation, and closes the windows.
-    pruneAndSave(nothingGoing)
+    pruneAndSave(noneStillGoing)
     Settings.flush()
     Reader.destroy()
     ChatHeads.destroy()

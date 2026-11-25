@@ -65,13 +65,13 @@ B.setHeadParts(1188, { 40, 41 }) -- (its chat head parts, as capture tells them)
 B.enabled = true
 local line = { options = options }
 B.begin(1188, line, TEXT_IDS, BUTTON_IDS)
-assert(B.isOpen(line) and B.isLive(line), "live at once: no fixed wait")
+assert(B.isOpenAndEnabled(line) and B.isLive(line), "live at once: no fixed wait")
 
 -- The reader window, and option text rects inside it (2nd option wraps: two lines tall).
 local function rectOf(c) local g = c.xyGlobal return g.x, g.y, c.width, c.height end
 local window = { x = 1200, y = 300, width = 280, height = 500 }
 -- A speech box (interface 1188 here too) shows: laid under the reader, hidden.
-B.showing(1188)
+B.setShowing(1188)
 B.cover(window)
 local x, y, w, h = rectOf(chatArea)
 assert(x == 1200 and y == 300 and w == 280 and h == 500 and chatArea.alpha == 0, "under the reader")
@@ -104,7 +104,7 @@ B.cover(window)
 assert(B.placeAll(rects, window), "placed")
 assert(statics[8].xyGlobal.y == 400 and statics[8].hooks["overread_later_option_hover"] ~= nil, "button on its line")
 -- Picked: the buttons go back into the box, but the box stays under the reader.
-B.picked(line)
+B.optionPicked(line)
 assert(statics[8].position.y == 0 and container.position.x == 10, "buttons and containers back")
 x, y, w, h = rectOf(chatArea)
 assert(x == 1200 and y == 300 and w == 280 and chatArea.alpha == 0, "still under the reader after the pick")
@@ -112,12 +112,12 @@ B.finish()
 B.cover(window)
 assert(chatArea.xyGlobal.x == 1200, "still covered while dialogue shows")
 -- The dialogue ends: back in its own place.
-B.showing(nil)
+B.setShowing(nil)
 B.cover(window)
 assert(chatArea.position.x == 100 and chatArea.position.y == 700 and chatArea.width == 500 and chatArea.alpha == 1, "restored")
 assert(head.hidden == false and not B.hidesHead(1188, 40) and spareHead.hidden == true, "head shown again")
 -- Setting off mid-options: everything back.
-B.showing(1188)
+B.setShowing(1188)
 B.cover(window)
 local line2 = { options = options }
 B.begin(1188, line2, TEXT_IDS, BUTTON_IDS)
@@ -138,12 +138,12 @@ B.finish(true)
 assert(chatArea.position.x == 100 and chatArea.alpha == 1, "shutdown: back")
 print("ok")
 -- A box on screen before capture reads it: covered at once; for a while only.
--- (a frame as the plugin runs it: the look, BoxState, then capture's read, OptionButtons.showing: the box it read, or
+-- (a frame as the plugin runs it: the look, BoxState, then capture's read, OptionButtons.setShowing: the box it read, or
 -- nil if it found nothing readable, then the reader's cover)
 local BoxState = require("src/game/box_state")
 local function frame(onScreen, read, key)
-  BoxState.update(onScreen, 0.016)
-  B.showing(read, false, key)
+  BoxState.setOnScreen(onScreen, 0.016)
+  B.setShowing(read, false, key)
   B.cover(window)
 end
 B.enabled = true

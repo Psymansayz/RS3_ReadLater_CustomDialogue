@@ -18,7 +18,7 @@ function Rects.copyOne(rect)
 end
 
 -- A copy of a set of rectangles with its count, kept to compare against later.
-function Rects.copy(rects)
+function Rects.copySet(rects)
     local copy, count = {}, 0
     for key, rect in pairs(rects) do
         copy[key] = Rects.copyOne(rect)

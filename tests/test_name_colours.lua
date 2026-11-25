@@ -3,8 +3,8 @@ local a = src:find("local NAME_HUES", 1, true)
 local b = src:find("return NameColours", 1, true)
 Settings = { values = { npcNameColours = true, accentColour = 0x11223344 } }
 local chunk = "local Settings = Settings\nlocal NameColours = {}\n" .. src:sub(a, b - 1)
-    .. "\nreturn NameColours.npcColour, nameColour"
-local npcColour, nameColour = assert(load(chunk))()
+    .. "\nreturn NameColours.npcColour, hsvToColour"
+local npcColour, hsvToColour = assert(load(chunk))()
 local c1, c2 = npcColour("Lumbridge Sage"), npcColour("Lumbridge Sage")
 assert(c1 == c2, "same name, same colour")
 assert(npcColour("lumbridge sage") == c1, "case doesn't matter")
@@ -35,13 +35,13 @@ assert(levelCount > 30 and lowest <= 0.82 * 255 and lowest >= 0.8 * 255 - 1 and 
 -- Dark blues held to 75% saturation at any brightness; other hues go to full.
 for _, value in ipairs({ 0.8, 1 }) do
   for _, hue in ipairs({ 220, 240, 260 }) do
-    assert(nameColour(hue, 1, value) == nameColour(hue, 0.75, value), "dark blue held to 75% at " .. hue)
+    assert(hsvToColour(hue, 1, value) == hsvToColour(hue, 0.75, value), "dark blue held to 75% at " .. hue)
   end
 end
-assert(nameColour(240, 0.65, 1) ~= nameColour(240, 0.75, 1), "lower saturations left alone")
-assert(nameColour(270, 1, 0.8) ~= nameColour(270, 0.75, 0.8), "purple goes to full")
-assert(nameColour(0, 1, 0.8) == 0xCC0000FF, "full red untouched")
-assert(nameColour(120, 1, 1) == 0x00FF00FF, "full green untouched")
+assert(hsvToColour(240, 0.65, 1) ~= hsvToColour(240, 0.75, 1), "lower saturations left alone")
+assert(hsvToColour(270, 1, 0.8) ~= hsvToColour(270, 0.75, 0.8), "purple goes to full")
+assert(hsvToColour(0, 1, 0.8) == 0xCC0000FF, "full red untouched")
+assert(hsvToColour(120, 1, 1) == 0x00FF00FF, "full green untouched")
 Settings.values.npcNameColours = false
 assert(npcColour("Hans") == 0x11223344, "off: accent")
 Settings.values.npcNameColours = true

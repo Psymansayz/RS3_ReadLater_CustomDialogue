@@ -20,16 +20,16 @@ local BandedSprite = require("src/ui/banded_sprite")
 local NativePlus = {}
 
 -- The ring's size and inset, and the gap before the text, taken from the game's box.
-local RING = 134
+local RING_SIZE = 134
 local RING_INSET = 2
 -- The least room kept above a ring that reaches up over the title bar.
-local RING_TOP = 12
+local RING_TOP_MARGIN = 12
 local HEAD_SCALE = 1.25 -- how much bigger a head's box is than its ring
 -- The player's head is framed more closely than an NPC's, so it is shrunk and nudged right to sit as the game's does.
-local PLAYER_SCALE = 1 / 1.35
+local PLAYER_HEAD_SCALE = 1 / 1.35
 local PLAYER_SHIFT = 0.12
 local TEXT_GAP = 2
-local MAX_SHARE = 0.25
+local MAX_RING_SHARE = 0.25
 -- The size and position of the game's continue button, which never scales.
 local CONTINUE = { width = 80, height = 19, bottom = 2, gap = 2 }
 -- The room the text leaves free for the continue button at the foot of the box.
@@ -46,14 +46,15 @@ end
 local continueSprites = nil
 
 -- Shows the continue button in the right look, including when the player continues with the keyboard.
-local function showContinue(part)
+local function showContinue(continueButton)
     if continueSprites == nil then
         continueSprites = { normal = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_0"),
             over = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_1"),
             pressed = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_2") }
     end
-    local spriteID = continueSprites[buttonState(part, OptionButtons.continuePressed())]
-    if spriteID ~= nil and part.sprite.spriteID ~= spriteID then part.sprite.spriteID = spriteID end
+    local spriteID = continueSprites[buttonState(continueButton, OptionButtons.continuePressed())]
+    local sprite = continueButton.sprite
+    if spriteID ~= nil and sprite.spriteID ~= spriteID then sprite.spriteID = spriteID end
 end
 
 -- The ring's image, loaded on first use, or false if it couldn't be loaded.
@@ -88,55 +89,58 @@ end
 -- Makes one side's ring with a head drawn over it.
 local function makeSide(window)
     local layer = newLayer(window)
-    local part = { layer = layer }
-    part.ring = newSprite(layer)
+    local sidePart = { layer = layer }
+    sidePart.ring = newSprite(layer)
     local image = headRing()
-    if image ~= nil then part.ring.sprite = image end
-    part.head = HeadView.newSlot(State.PrettyUI, layer)
-    return part
+    if image ~= nil then sidePart.ring.sprite = image end
+    sidePart.head = HeadView.newSlot(State.PrettyUI, layer)
+    return sidePart
 end
 
 -- Places a side's ring and its head, and returns whether the head's camera needs placing again.
 -- The head's box is stretched up to the window's top and down to the box's foot, so the head is only cut off there.
-local function placeSide(part, x, y, size, shift, bottom)
-    if part.x == x and part.y == y and part.size == size and part.shift == shift and part.bottom == bottom then
+local function placeSide(sidePart, x, y, size, shift, bottom)
+    if sidePart.x == x and sidePart.y == y and sidePart.size == size and sidePart.shift == shift
+        and sidePart.bottom == bottom then
         return false
     end
-    part.x, part.y, part.size, part.shift, part.bottom = x, y, size, shift, bottom
-    part.ring:SetPos(x, y)
-    part.ring:SetSize(size, size)
+    sidePart.x, sidePart.y, sidePart.size, sidePart.shift, sidePart.bottom = x, y, size, shift, bottom
+    sidePart.ring:SetPos(x, y)
+    sidePart.ring:SetSize(size, size)
     local headSize = math.min(math.floor(size * HEAD_SCALE), y + size)
     local headX = x - math.floor((headSize - size) / 2) + math.floor(size * shift)
     local headTop = y + size - headSize
     local above, below = headTop, math.max(0, bottom - (y + size))
-    return HeadView.place(part.head, headX, 0, headSize, above + headSize + below, (below - above) / 2)
+    return HeadView.place(sidePart.head, headX, 0, headSize, above + headSize + below, (below - above) / 2)
 end
 
-local function setShown(part, shown)
-    if part.layer.hidden ~= not shown then part.layer.hidden = not shown end
+local function setShown(group, shown)
+    if group.layer.hidden ~= not shown then group.layer.hidden = not shown end
 end
 
 -- Shows the continue button centred at the foot of the given area while the box can be continued, or hides it.
 local function placeContinue(native, window, x, y, width, height, continueShown)
-    local part = native.continue
+    local continueButton = native.continue
     if not continueShown then
-        if part ~= nil then
-            part.over, part.pressed = false, false -- a new box starts with the mouse off the button
-            setShown(part, false)
+        if continueButton ~= nil then
+            -- A new box starts with the mouse off the button.
+            continueButton.over, continueButton.pressed = false, false
+            setShown(continueButton, false)
         end
         return
     end
-    if part == nil then
+    if continueButton == nil then
         local layer = newLayer(window)
-        part = { layer = layer, sprite = newSprite(layer), show = showContinue }
-        part.sprite:SetSize(CONTINUE.width, CONTINUE.height)
-        native.continue = part
+        continueButton = { layer = layer, sprite = newSprite(layer), show = showContinue }
+        continueButton.sprite:SetSize(CONTINUE.width, CONTINUE.height)
+        native.continue = continueButton
     end
-    showContinue(part)
+    showContinue(continueButton)
     local left = x + math.floor((width - CONTINUE.width) / 2)
     local top = y + height - CONTINUE.bottom - CONTINUE.height
-    if part.sprite.x ~= left or part.sprite.y ~= top then part.sprite:SetPos(left, top) end
-    setShown(part, true)
+    local sprite = continueButton.sprite
+    if sprite.x ~= left or sprite.y ~= top then sprite:SetPos(left, top) end
+    setShown(continueButton, true)
 end
 
 -- The continue button, or nil before it has been made.
@@ -146,22 +150,22 @@ function NativePlus.continueButton()
 end
 
 -- Updates one of our buttons when the mouse moves over, presses or releases the game's button laid under it.
-function NativePlus.setButton(button, key, value)
-    button[key] = value
+function NativePlus.setButtonState(button, state, on)
+    button[state] = on
     button.show(button)
 end
 
 -- Keeps the continue button looking pressed while the game shows its own pressed, since no event reports that.
 function NativePlus.followContinuePress()
-    local part = NativePlus.continueButton()
-    if part ~= nil and not part.layer.hidden then showContinue(part) end
+    local continueButton = NativePlus.continueButton()
+    if continueButton ~= nil and not continueButton.layer.hidden then showContinue(continueButton) end
 end
 
 -- Where the continue button is on screen, or nil while it is hidden, so the game's own button can be laid under it.
 function NativePlus.continueRect()
-    local part = NativePlus.continueButton()
-    if part == nil or part.layer.hidden then return nil end
-    local sprite = part.sprite
+    local continueButton = NativePlus.continueButton()
+    if continueButton == nil or continueButton.layer.hidden then return nil end
+    local sprite = continueButton.sprite
     local at = sprite.xyGlobal
     return { x = math.floor(at.x), y = math.floor(at.y), width = sprite.width, height = sprite.height }
 end
@@ -172,7 +176,7 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
     local native = State.active.native
     if not Settings.nativePlus() then
         if native ~= nil then
-            for _, part in pairs(native.sides) do setShown(part, false) end
+            for _, sidePart in pairs(native.sides) do setShown(sidePart, false) end
             if native.continue ~= nil then setShown(native.continue, false) end
         end
         return 0, 0, 0
@@ -185,33 +189,33 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
     local heads = State.nativeHeads or {}
     -- Make the ring as big as the area allows, centred below the title bar if it fits or reaching up over it if not.
     local bottom = y + height
-    local size = math.floor(math.min(bottom - RING_TOP, width * MAX_SHARE))
-    local inset = math.floor(RING_INSET * size / RING)
+    local size = math.floor(math.min(bottom - RING_TOP_MARGIN, width * MAX_RING_SHARE))
+    local inset = math.floor(RING_INSET * size / RING_SIZE)
     local top = size <= height and y + math.floor((height - size) / 2) or bottom - size
     local room = { npc = 0, player = 0 }
     for _, side in ipairs(SIDES) do
-        local head = heads[side] and heads[side][1] or nil -- the game's box shows one head per side
-        local part = native.sides[side]
-        if head ~= nil and size > 0 then
-            if part == nil then
-                part = makeSide(window)
-                native.sides[side] = part
+        local headModel = heads[side] and heads[side][1] or nil -- the game's box shows one head per side
+        local sidePart = native.sides[side]
+        if headModel ~= nil and size > 0 then
+            if sidePart == nil then
+                sidePart = makeSide(window)
+                native.sides[side] = sidePart
             end
             -- The player's head is drawn smaller and further right, whichever side it is on.
-            local isPlayer = head.modelType == ui.ModelType.PLAYER_HEAD
-            local scale = isPlayer and PLAYER_SCALE or 1
+            local isPlayer = headModel.modelType == ui.ModelType.PLAYER_HEAD
+            local scale = isPlayer and PLAYER_HEAD_SCALE or 1
             local yaw = isPlayer and HeadView.CAMERAS.npc.yaw or nil
             -- Update the head and its box first, then move the camera once if anything changed.
-            local turned = part.head.scale ~= scale or part.head.yaw ~= yaw
-            part.head.scale, part.head.yaw = scale, yaw
-            local changed = HeadView.show(part.head, head, side)
-            local moved = placeSide(part, side == "npc" and x + inset or x + width - inset - size, top, size,
+            local turned = sidePart.head.scale ~= scale or sidePart.head.yaw ~= yaw
+            sidePart.head.scale, sidePart.head.yaw = scale, yaw
+            local changed = HeadView.show(sidePart.head, headModel, side)
+            local moved = placeSide(sidePart, side == "npc" and x + inset or x + width - inset - size, top, size,
                 isPlayer and PLAYER_SHIFT or 0, bottom)
-            if turned or changed or moved then HeadView.placeCamera(part.head) end
-            setShown(part, true)
-            room[side] = inset + size + math.floor(TEXT_GAP * size / RING)
-        elseif part ~= nil then
-            setShown(part, false)
+            if turned or changed or moved then HeadView.placeCamera(sidePart.head) end
+            setShown(sidePart, true)
+            room[side] = inset + size + math.floor(TEXT_GAP * size / RING_SIZE)
+        elseif sidePart ~= nil then
+            setShown(sidePart, false)
         end
     end
     return room.npc, room.player, continueShown and NativePlus.CONTINUE_ROOM or 0

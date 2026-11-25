@@ -29,7 +29,7 @@ local C = require("src/game/capture")
 local lines, changed = {}, 0
 C.onLine = function(line) lines[#lines + 1] = line end
 C.onLineChanged = function() changed = changed + 1 end
-local function read() C.pollFast(C.boxOnScreen()) C.poll() end
+local function read() C.readBox(C.boxOnScreen()) C.onServerTick() end
 
 local function choice(options)
     local box = { [3] = label("Select an Option", 0) }

@@ -106,16 +106,16 @@ assert(flow.liveOptions ~= nil and flow.liveOptions.line == choice, "the options
 matchesFullDraw("options waiting")
 assert(flow.liveOptions ~= nil and flow.liveOptions.line == choice, "still pickable after a whole draw")
 -- The game's options box goes (the continue button back): the options are no longer pickable here.
-OptionButtons.isOpen = function(line) return line ~= choice end
+OptionButtons.isOpenAndEnabled = function(line) return line ~= choice end
 State.pending.dialogue = false
 OptionButtons.onContinueChanged()
 assert(State.pending.dialogue, "options no longer pickable: drawn again")
 settle()
 assert(flow.liveOptions == nil, "no options pickable")
 matchesFullDraw("options no longer pickable")
-OptionButtons.isOpen = function() return true end
+OptionButtons.isOpenAndEnabled = function() return true end
 choice.chosen = 2
-History.touch(choice)
+History.lineChanged(choice)
 Reader.dialogueChanged()
 settle()
 local picked = false
@@ -139,7 +139,7 @@ addLine({ role = "npc", speaker = "", text = "Who said that?" })
 settle()
 local late = conversation.lines[#conversation.lines]
 late.speaker = "Bob"
-History.touch(late)
+History.lineChanged(late)
 Reader.dialogueChanged()
 settle()
 matchesFullDraw("a line named late")

@@ -23,7 +23,7 @@ local TITLE_BAR = State.TITLE_BAR
 
 local ActiveWindow = {}
 
-local ACTIVE_TITLE = "Dialogue" -- The title used when nobody named is speaking.
+local DEFAULT_TITLE = "Dialogue" -- The title used when nobody named is speaking.
 
 local placeContent, keepDragArea
 local failed = false -- Whether making the window failed, which stops it being tried until the mode is turned back on.
@@ -36,33 +36,34 @@ end
 local function createActive()
     -- It has no close button because it comes and goes with the dialogue box.
     local window = WindowStyle.newWindow(State.PrettyUI, "active", savedRect, {
-        title = ACTIVE_TITLE,
+        title = DEFAULT_TITLE,
         scrollable = true,
         hideCloseButton = true,
     })
     State.active.window, State.active.kind = window, "active"
-    State.active.top = WindowStyle.onTopLayer("active")
+    State.active.onTopLayer = WindowStyle.onTopLayer("active")
     State.windows.active = State.active
     State.active.ownTitleColour = window.titleText.rgba -- Remembers PrettyUI's own title colour.
     if State.swapping then window:Hide() end -- A replacement window stays hidden until drawn.
     -- PrettyUI's background can't be lightened by a tint, so it's replaced by a solid rectangle and an optional
     -- picture. They share a layer of their own because moving them behind separately got their order wrong.
-    local backing = State.PrettyUI.NewComponent(ui.Layer, window.root)
-    backing.clickthrough = true
-    backing:MoveToBack()
-    local backdrop = State.PrettyUI.NewComponent(ui.Rectangle, backing)
-    backdrop.fill = true
-    backdrop.rgba = (State.boxBackground())
-    backdrop.clickthrough = true
-    local picture = State.PrettyUI.NewComponent(ui.Sprite, backing)
-    picture.isTiling = false -- Stretched to the window, as the game stretches it.
-    picture.clickthrough = true
-    picture.hidden = true
-    for _, part in ipairs({ backdrop, picture }) do
+    local backgroundLayer = State.PrettyUI.NewComponent(ui.Layer, window.root)
+    backgroundLayer.clickthrough = true
+    backgroundLayer:MoveToBack()
+    local backgroundFill = State.PrettyUI.NewComponent(ui.Rectangle, backgroundLayer)
+    backgroundFill.fill = true
+    backgroundFill.rgba = (State.boxBackground())
+    backgroundFill.clickthrough = true
+    local backgroundPicture = State.PrettyUI.NewComponent(ui.Sprite, backgroundLayer)
+    backgroundPicture.isTiling = false -- Stretched to the window, as the game stretches it.
+    backgroundPicture.clickthrough = true
+    backgroundPicture.hidden = true
+    for _, part in ipairs({ backgroundFill, backgroundPicture }) do
         part:SetPos(0, 0)
         part:SetSize(0, 0, 1.0, 1.0)
     end
-    State.active.backing, State.active.backdrop, State.active.picture = backing, backdrop, picture
+    State.active.backgroundLayer, State.active.backgroundFill = backgroundLayer, backgroundFill
+    State.active.backgroundPicture = backgroundPicture
     window.background.hidden = true
     State.active.flow = Flow.new(State.pageOver(window), TEXT_MARGIN, nil, TEXT_MARGIN)
     -- Saves the window's place and redraws its text when it is resized.
@@ -71,7 +72,7 @@ local function createActive()
         save = "activeWindow",
         laidOut = function() keepDragArea(window) end,
         resized = function(widthChanged)
-            local moved = State.active.header ~= nil and placeContent(window, State.active.header)
+            local moved = State.active.titleHeight ~= nil and placeContent(window, State.active.titleHeight)
             if not moved then State.refreshScroll(State.active.flow.page) end
             -- A new height only changes the text when Native + centres it vertically, or when the title's line
             -- limit depends on the window's height.
@@ -80,7 +81,7 @@ local function createActive()
             end
         end,
     })
-    State.active.shown, State.active.title = false, ACTIVE_TITLE
+    State.active.shown, State.active.title = false, DEFAULT_TITLE
 end
 
 local function showActive()
@@ -112,7 +113,7 @@ local function boxTitle(conversation, line)
     end
     local kind = DialogueTab.lineKind(line)
     if kind ~= nil and kind ~= "message" then return DialogueTab.KIND_TITLES[kind], values.messageColour end
-    if line.role == "npc" or isPlayer then return ACTIVE_TITLE, nil end
+    if line.role == "npc" or isPlayer then return DEFAULT_TITLE, nil end
     return DialogueTab.KIND_TITLES.message, values.messageColour
 end
 
@@ -124,19 +125,19 @@ local BACKDROP_UNDER_TITLE = 8 -- How far the background reaches up behind the t
 
 -- Places the text area under the title bar, leaving room for Native +'s heads and continue button.
 -- Returns whether its place changed, which means the text needs drawing again.
-placeContent = function(window, header)
+placeContent = function(window, titleHeight)
     local width = window.root.width - WINDOW_BORDER * 2
-    local height = window.root.height - header - WINDOW_BORDER
-    local left, right, bottom = NativePlus.layout(window, WINDOW_BORDER, header, width, height,
+    local height = window.root.height - titleHeight - WINDOW_BORDER
+    local left, right, bottom = NativePlus.layout(window, WINDOW_BORDER, titleHeight, width, height,
         State.active.continueShown)
-    local placed = State.active.content
-    if placed ~= nil and placed.header == header and placed.left == left and placed.right == right
+    local placed = State.active.contentInsets
+    if placed ~= nil and placed.titleHeight == titleHeight and placed.left == left and placed.right == right
         and placed.bottom == bottom then
         return false
     end
-    State.active.content = { header = header, left = left, right = right, bottom = bottom }
-    window._scroll.root:SetPos(WINDOW_BORDER + left, header)
-    window._scroll:SetSize(-WINDOW_BORDER * 2 - left - right, -header - WINDOW_BORDER - bottom, 1.0, 1.0)
+    State.active.contentInsets = { titleHeight = titleHeight, left = left, right = right, bottom = bottom }
+    window._scroll.root:SetPos(WINDOW_BORDER + left, titleHeight)
+    window._scroll:SetSize(-WINDOW_BORDER * 2 - left - right, -titleHeight - WINDOW_BORDER - bottom, 1.0, 1.0)
     State.refreshScroll(State.active.flow.page)
     return true
 end
@@ -166,7 +167,7 @@ end
 
 -- Makes the whole of a taller title bar drag the window, since PrettyUI keeps resetting it to its normal height.
 keepDragArea = function(window)
-    local height = State.active.header or TITLE_BAR
+    local height = State.active.titleHeight or TITLE_BAR
     local drag = window.titleDrag
     if window.dragFeedback ~= nil then return end -- The drag area covers the screen during a drag.
     local width = window.root.width
@@ -197,8 +198,8 @@ end
 -- Resizes the title bar to a new height and moves the window's frame and contents down to match.
 -- PrettyUI only lays its title bar out once at a fixed height, so its parts are placed again here.
 local function placeHeader(window, height)
-    if State.active.bands == nil then State.active.bands = makeTitleBands(window) end
-    BandedSprite.place(State.active.bands, height)
+    if State.active.titleBands == nil then State.active.titleBands = makeTitleBands(window) end
+    BandedSprite.place(State.active.titleBands, height)
     window.titleText:SetSize(-TITLE_TEXT_NARROWER, height - TITLE_TEXT_Y * 2, 1.0)
     window.titleText:SetPos(TITLE_TEXT_X, TITLE_TEXT_Y)
     window.background:SetPos(WINDOW_BORDER, height)
@@ -208,8 +209,8 @@ local function placeHeader(window, height)
     window.rightBorder:SetPos(-WINDOW_BORDER, height, 1.0)
     window.rightBorder:SetSize(WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
     -- The background starts behind the title bar, whose artwork isn't solid all the way down.
-    State.active.backing:SetPos(WINDOW_BORDER, height - BACKDROP_UNDER_TITLE)
-    State.active.backing:SetSize(-WINDOW_BORDER * 2, -height + BACKDROP_UNDER_TITLE - WINDOW_BORDER, 1.0, 1.0)
+    State.active.backgroundLayer:SetPos(WINDOW_BORDER, height - BACKDROP_UNDER_TITLE)
+    State.active.backgroundLayer:SetSize(-WINDOW_BORDER * 2, -height + BACKDROP_UNDER_TITLE - WINDOW_BORDER, 1.0, 1.0)
     -- The smallest height fits the title bar, unless the game's dialogue box under the window sets it.
     local minimum
     if State.replaceTarget() == "active" then
@@ -217,7 +218,7 @@ local function placeHeader(window, height)
     else
         minimum = math.max(WindowStyle.MIN_HEIGHT, height + WINDOW_BORDER + WindowStyle.MIN_CONTENT)
     end
-    WindowSizes.keep(window, nil, minimum)
+    WindowSizes.setMinimumSize(window, nil, minimum)
     keepDragArea(window)
 end
 
@@ -239,8 +240,8 @@ local function setActiveTitle(title, colour, markup)
     end
     if window.titleText.maxLines ~= lines then window.titleText.maxLines = lines end
     local height = headerHeight(lines)
-    if height ~= State.active.header then
-        State.active.header = height
+    if height ~= State.active.titleHeight then
+        State.active.titleHeight = height
         placeHeader(window, height)
     end
     local shown = markup or title
@@ -254,7 +255,7 @@ local function setActiveTitle(title, colour, markup)
         State.active.titleColour = colour
         window.titleText.rgba = colour
     end
-    WindowSizes.keep(window, WindowSizes.dialogueMinWidth(), nil)
+    WindowSizes.setMinimumSize(window, WindowSizes.dialogueMinWidth(), nil)
 end
 
 -- Draws the newest dialogue line in the window, along with its title and background.
@@ -262,20 +263,20 @@ local function renderActive()
     local flow = State.active.flow
     -- The background is updated here because changing its colour asks for a render.
     local colour, sprite = State.boxBackground()
-    if State.active.backdrop.rgba ~= colour then State.active.backdrop.rgba = colour end
-    local picture = State.active.picture
-    if sprite ~= nil and picture.spriteID ~= sprite then picture.spriteID = sprite end
-    if picture.hidden ~= (sprite == nil) then picture.hidden = sprite == nil end
+    if State.active.backgroundFill.rgba ~= colour then State.active.backgroundFill.rgba = colour end
+    local backgroundPicture = State.active.backgroundPicture
+    if sprite ~= nil and backgroundPicture.spriteID ~= sprite then backgroundPicture.spriteID = sprite end
+    if backgroundPicture.hidden ~= (sprite == nil) then backgroundPicture.hidden = sprite == nil end
     flow.background = colour
     flow.liveOptions, flow.livePanel = nil, nil
     -- Only a conversation from the game's dialogue boxes is shown, not a chatbox scene.
     local conversation = Capture.inConversation() and History.currentConversation() or nil
     local newest = conversation and conversation.lines[#conversation.lines] or nil
     -- The title goes first because its height decides the room left for the text.
-    if newest ~= nil then setActiveTitle(boxTitle(conversation, newest)) else setActiveTitle(ACTIVE_TITLE) end
+    if newest ~= nil then setActiveTitle(boxTitle(conversation, newest)) else setActiveTitle(DEFAULT_TITLE) end
     -- Whether Native + shows the game's continue button.
     State.active.continueShown = newest ~= nil and Settings.replacing() and OptionButtons.continueShowing()
-    placeContent(State.active.window, State.active.header)
+    placeContent(State.active.window, State.active.titleHeight)
     -- Lets the click pass-through forget the components about to be destroyed.
     PassThrough.beforeRender(flow)
     flow:Clear()
@@ -302,14 +303,14 @@ local function renderActive()
     end
     flow:Finish()
     -- A new box starts at its top, while the same box drawn again keeps its place.
-    flow.follow = newest ~= State.active.shownLine and { position = 0 } or nil
-    flow:FollowNow()
+    flow.pendingScroll = newest ~= State.active.shownLine and { position = 0 } or nil
+    flow:ScrollNow()
     State.active.shownLine = newest
 end
 
 -- Destroys the window when its mode is turned off, so nothing of it keeps running.
 local function destroyActive()
-    if State.closeLocked == State.active.window then State.closeLocked = nil end
+    if State.closeHiddenWindow == State.active.window then State.closeHiddenWindow = nil end
     WindowStyle.destroy(State.active.window)
     State.windows.active, State.active = nil, {}
 end
@@ -317,7 +318,7 @@ end
 -- Whether the window can be kept when the reader's windows are made again.
 function ActiveWindow.canStay()
     local window = State.active.window
-    if window == nil or State.active.top ~= WindowStyle.onTopLayer("active") then return false end
+    if window == nil or State.active.onTopLayer ~= WindowStyle.onTopLayer("active") then return false end
     local saved, root = Settings.values.activeWindow, window.root
     return saved.x == root.x and saved.y == root.y and saved.width == root.width and saved.height == root.height
 end
@@ -345,7 +346,7 @@ local function tickActive()
         end
     end
     showActive()
-    State.active.flow:ApplyFollow()
+    State.active.flow:ApplyPendingScroll()
     NativePlus.followContinuePress()
 end
 
@@ -353,8 +354,8 @@ ActiveWindow.renderActive = renderActive
 
 -- Places Native +'s head rings again when the heads change, redrawing the text only if its room changed.
 function ActiveWindow.headsChanged()
-    local window, header = State.active.window, State.active.header
-    if window ~= nil and header ~= nil and placeContent(window, header) then State.pending.active = true end
+    local window, titleHeight = State.active.window, State.active.titleHeight
+    if window ~= nil and titleHeight ~= nil and placeContent(window, titleHeight) then State.pending.active = true end
 end
 
 ActiveWindow.tickActive = tickActive

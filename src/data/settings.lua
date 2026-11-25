@@ -82,10 +82,10 @@ local COLOUR_KEYS = { "textColour", "accentColour", "playerColour", "messageColo
 
 Settings.values = {}
 
-local function copy(value)
+local function deepCopy(value)
     if type(value) ~= "table" then return value end
     local result = {}
-    for k, v in pairs(value) do result[k] = copy(v) end
+    for k, v in pairs(value) do result[k] = deepCopy(v) end
     return result
 end
 
@@ -103,9 +103,9 @@ end
 -- Loading and saving
 
 local function save()
-    local data = copy(Settings.values)
-    for _, key in ipairs(COLOUR_KEYS) do data[key] = colourForSaving(Settings.values[key]) end
-    local ok, err = pcall(function() PersistentDB:SetStructuredData(saveKey, data) end)
+    local savedValues = deepCopy(Settings.values)
+    for _, key in ipairs(COLOUR_KEYS) do savedValues[key] = colourForSaving(Settings.values[key]) end
+    local ok, err = pcall(function() PersistentDB:SetStructuredData(saveKey, savedValues) end)
     if not ok then print("[read_later] could not save settings: " .. tostring(err)) end
 end
 
@@ -155,11 +155,11 @@ function Settings.load(characterName)
     saveKey = KEY_PREFIX .. characterName
     local stored = nil
     pcall(function() stored = PersistentDB:GetStructuredData(saveKey) end)
-    local values = copy(DEFAULTS)
+    local values = deepCopy(DEFAULTS)
     Settings.values = values
     if stored ~= nil then
         for k, v in pairs(stored) do
-            if DEFAULTS[k] ~= nil then values[k] = copy(v) end
+            if DEFAULTS[k] ~= nil then values[k] = deepCopy(v) end
         end
         for _, key in ipairs(COLOUR_KEYS) do
             values[key] = storedColour(stored[key]) or DEFAULTS[key]
@@ -173,38 +173,38 @@ function Settings.load(characterName)
     if not offered(values.family) then values.family = DEFAULTS.family end
     if not offered(values.nameFamily) then values.nameFamily = DEFAULTS.nameFamily end
     -- Each size is moved to one its font actually has, once here rather than wherever it is shown.
-    values.size = Fonts.snapSize(Settings.family(), values.size, values.size, true)
+    values.size = Fonts.snapSize(Settings.textFamily(), values.size, values.size, true)
     values.nameSize = Fonts.snapSize(Settings.nameFamily(), values.nameSize, values.nameSize, true)
 end
 
 -- Settings are saved a moment after the last change instead of on every change, so dragging a slider or a window
 -- doesn't write to disk every frame.
 local SAVE_JOB = "settings save"
-local pending = false -- Whether a change is waiting to be saved.
+local savePending = false -- Whether a change is waiting to be saved.
 
 function Settings.flush()
-    if not pending then return end
-    pending = false
+    if not savePending then return end
+    savePending = false
     Later.cancel(SAVE_JOB)
     save()
 end
 
 local function saveSoon()
-    pending = true
-    Later.run(SAVE_JOB, SAVE_DELAY, Settings.flush)
+    savePending = true
+    Later.schedule(SAVE_JOB, SAVE_DELAY, Settings.flush)
 end
 
 -- Puts every setting back to its default and saves at once, optionally keeping the dialogue box mode.
-function Settings.restoreDefaults(keepReplace)
+function Settings.restoreDefaults(keepDialogueMode)
     local kept = {}
     for key in pairs(KEPT_ON_RESTORE) do kept[key] = Settings.values[key] end
-    if keepReplace then
+    if keepDialogueMode then
         kept.dialogueMode = Settings.values.dialogueMode
         kept.readDialogueBoxes = Settings.values.readDialogueBoxes
     end
-    Settings.values = copy(DEFAULTS)
+    Settings.values = deepCopy(DEFAULTS)
     for key, value in pairs(kept) do Settings.values[key] = value end
-    pending = true
+    savePending = true
     Settings.flush()
     if Settings.onChanged then Settings.onChanged() end
 end
@@ -265,7 +265,7 @@ end
 -- Fonts
 
 -- The dialogue text's font family.
-function Settings.family()
+function Settings.textFamily()
     return Fonts.familyByID[Settings.values.family]
 end
 
@@ -276,7 +276,7 @@ end
 
 -- The dialogue text's font, in bold for an option under the mouse.
 function Settings.font(bold)
-    return Fonts.inFamily(Settings.family(), bold, Settings.values.size)
+    return Fonts.inFamily(Settings.textFamily(), bold, Settings.values.size)
 end
 
 -- The font for names and headings, in bold where the family has one.

@@ -57,7 +57,7 @@ flush()
 reset()
 local choice = new.lines[2]
 choice.chosen = 1
-H.touch(choice)
+H.lineChanged(choice)
 flush()
 assert(#writes == 1 and writes[1] == "history:Zez:c:4", "touched: its conversation")
 
@@ -90,7 +90,7 @@ assert(#writes == 1 and writes[1] == "history:Zez", "only the index: " .. table.
 
 -- A changed line no longer in the history: nothing written.
 reset()
-H.touch({ role = "choice", options = { "a" }, chosen = 1 })
+H.lineChanged({ role = "choice", options = { "a" }, chosen = 1 })
 flush()
 assert(#writes == 0, "a line not stored: nothing to save")
 
@@ -220,7 +220,7 @@ local unnamed = { role = "npc", speaker = "", text = "Yes!" }
 local paired = H.addLine(unnamed, true)
 assert(paired.title == nil, "no name yet: no title")
 unnamed.speaker = "Snotgut and Scrambles"
-H.touch(unnamed)
+H.lineChanged(unnamed)
 assert(paired.title == "Snotgut and Scrambles", "titled once named: " .. tostring(paired.title))
 -- A saved size the font doesn't come in (Cinzel has 13 and 15, not 14): the nearest one it has, at load.
 store["settings:x"] = { nameSize = 14 }

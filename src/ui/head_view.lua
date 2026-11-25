@@ -7,8 +7,8 @@
 
 local HeadView = {}
 
--- The camera settings for each kind of head, matched to the game's by eye, and the way each side's heads turn.
-local SIDE = { npc = -1, player = 1 }
+-- The camera settings for each kind of head, matched to the game's by eye, and the way each kind's heads turn.
+local TURN_SIGN = { npc = -1, player = 1 }
 HeadView.CAMERAS = {
     npc = { yaw = 30, pitch = 10, size = 0.5, shift = -200, height = 100 },
     player = { yaw = 23, pitch = 5, size = 0.65, shift = 250, height = 200 },
@@ -22,18 +22,18 @@ local PLAYER_TILT = 1.3 -- the player's head tilts this much more when following
 -- Places a slot's camera so its head is seen from the game's angle, sized to fit its box.
 -- Optional fields on the slot can scale, lift, turn or tilt the head away from its usual view.
 function HeadView.placeCamera(slot)
-    if slot.side == nil then return end -- there is no head yet
+    if slot.kind == nil then return end -- there is no head yet
     local isPlayer = slot.modelType == ui.ModelType.PLAYER_HEAD
     local tuning = isPlayer and CAMERAS.player or CAMERAS.npc
-    local side = SIDE[slot.side]
-    local turn = slot.turn or side
+    local turnSign = TURN_SIGN[slot.kind]
+    local turn = slot.turn or turnSign
     local tilt = (slot.tilt or 0) * (isPlayer and PLAYER_TILT or 1)
     local yaw, pitch = math.rad((slot.yaw or tuning.yaw) * turn), math.rad(tuning.pitch + tuning.yaw * tilt)
     local distance = slot.viewDistance / tuning.size * slot.fit / (slot.scale or 1)
     slot.distance = distance
     -- The sideways shift that centres the head follows the turn, so it mirrors for a head turned the other way.
-    local tunedSide = isPlayer and SIDE.player or SIDE.npc
-    local shift = tuning.shift * turn / tunedSide
+    local tunedSign = isPlayer and TURN_SIGN.player or TURN_SIGN.npc
+    local shift = tuning.shift * turn / tunedSign
     local x, z = shift * math.cos(yaw), shift * math.sin(yaw)
     -- Lower the camera and its aim to lift the head higher in its box.
     local height = tuning.height
@@ -83,24 +83,24 @@ function HeadView.place(slot, x, y, width, height, lift)
 end
 
 -- Shows a head in the slot, writing only what changed, and returns whether its camera needs placing again.
-function HeadView.show(slot, values, side)
+function HeadView.show(slot, head, kind)
     local model = slot.model
-    local newType = values.modelType ~= slot.modelType
-    if newType or values.id ~= slot.id then
+    local newType = head.modelType ~= slot.modelType
+    if newType or head.modelID ~= slot.id then
         -- The secondary id only matters for PLAYER_HEAD_NOWORN, so it is left out.
-        model:SetModel(values.modelType, values.id)
-        slot.modelType, slot.id, slot.animationID = values.modelType, values.id, nil
+        model:SetModel(head.modelType, head.modelID)
+        slot.modelType, slot.id, slot.animationID = head.modelType, head.modelID, nil
     end
-    if values.anim ~= slot.animationID then
-        model.animID = values.anim
-        slot.animationID = values.anim
+    if head.animationID ~= slot.animationID then
+        model.animID = head.animationID
+        slot.animationID = head.animationID
     end
-    if values.ortho ~= slot.ortho then
-        model.orthographic = values.ortho
-        slot.ortho = values.ortho
+    if head.orthographic ~= slot.orthographic then
+        model.orthographic = head.orthographic
+        slot.orthographic = head.orthographic
     end
-    if newType or slot.side ~= side or slot.viewDistance ~= values.view then
-        slot.side, slot.viewDistance = side, values.view
+    if newType or slot.kind ~= kind or slot.viewDistance ~= head.viewDistance then
+        slot.kind, slot.viewDistance = kind, head.viewDistance
         return true
     end
     return false

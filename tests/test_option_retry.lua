@@ -45,7 +45,7 @@ local line = { options = { "Yes", "No" } }
 B.begin(1188, line, { 6, 33 }, BUTTON_IDS)
 local window = { x = 1000, y = 200, width = 300, height = 400 }
 local rects = { [1] = { x = 1020, y = 300, width = 40, height = 20 }, [2] = { x = 1020, y = 320, width = 40, height = 20 } }
-B.showing(1188, false, "options")
+B.setShowing(1188, false, "options")
 B.cover(window) -- (as the reader does: the chat area under the window first)
 assert(not B.placeAll(rects, window), "not yet: option 2 has no button")
 assert(statics[8].position.y == 0, "no button moved")
@@ -59,7 +59,7 @@ B.finish()
 -- Options that never show their labels: the box is given back to the game after a while.
 local stuck = { options = { "Yes", "Maybe" } }
 B.begin(1188, stuck, { 6, 33 }, BUTTON_IDS)
-B.showing(1188, false, "stuck")
+B.setShowing(1188, false, "stuck")
 B.cover(window)
 assert(box.alpha == 0, "covered while its buttons are looked for")
 for _ = 1, 180 do assert(not B.placeAll(rects, window)) B.cover(window) end
@@ -72,7 +72,7 @@ B.finish()
 -- A box whose buttons the game doesn't name is left in its own place at once.
 local unnamed = { options = { "Yes", "No" } }
 B.begin(1188, unnamed)
-B.showing(1188, false, "unnamed")
+B.setShowing(1188, false, "unnamed")
 B.cover(window)
 assert(not B.placeAll(rects, window))
 B.cover(window)

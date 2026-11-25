@@ -45,7 +45,7 @@ second.selected = notesID
 second.options.onChange(second, notesID, nil, "SELECTED")
 frames(2)
 assert(BooksTab.combo == second and not second.destroyed, "kept for the player's pick")
-assert(require("src/ui/reader_state").selectedBook == "Notes", "the pick shown")
+assert(require("src/ui/reader_state").selectedBookKey == "Notes", "the pick shown")
 -- Another book opened in game later: made again.
 History.setBookPage("Prifddinas Report", 3, { { text = "Still more city." } })
 Reader.bookChanged("Prifddinas Report")

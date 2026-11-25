@@ -19,9 +19,10 @@ ChatHeads.onClosed = nil -- called with the panel's kind when the player closes 
 
 -- Each panel's name, its placeholder text, the setting that remembers its place and the setting that keeps it shown.
 local KINDS = {
-    npc = { title = "NPC chat head", label = "NPC Chathead", setting = "npcHeadWindow", always = "chatHeadsAlwaysNpc" },
-    player = { title = "Your chat head", label = "Your Chathead", setting = "playerHeadWindow",
-        always = "chatHeadsAlwaysPlayer" },
+    npc = { title = "NPC chat head", label = "NPC Chathead", placeSetting = "npcHeadWindow",
+        alwaysSetting = "chatHeadsAlwaysNpc" },
+    player = { title = "Your chat head", label = "Your Chathead", placeSetting = "playerHeadWindow",
+        alwaysSetting = "chatHeadsAlwaysPlayer" },
 }
 local PLAYER_HEAD = ui.ModelType.PLAYER_HEAD
 -- PrettyUI's panel border, and the smallest size a panel can be.
@@ -86,7 +87,7 @@ end
 
 -- Shows the placeholder text only while the panel is empty and not fully transparent.
 local function refreshLabel(panel)
-    local hidden = #panel.slots > 0 or panel.invisible
+    local hidden = #panel.slots > 0 or panel.fullyTransparent
     if panel.label.hidden ~= hidden then panel.label.hidden = hidden end
 end
 
@@ -94,10 +95,10 @@ end
 -- A fully opaque panel takes clicks, while any see-through one lets them through to the game.
 local function applyTransparency(panel)
     local transparency = Settings.values.chatHeadTransparency / 100
-    local keepFrame = Settings.values[KINDS[panel.kind].always]
+    local keepFrame = Settings.values[KINDS[panel.kind].alwaysSetting]
     if transparency == panel.transparency and keepFrame == panel.keepFrame then return end
     panel.transparency, panel.keepFrame = transparency, keepFrame
-    panel.invisible = WindowStyle.setPanelTransparency(panel.window, transparency, keepFrame)
+    panel.fullyTransparent = WindowStyle.setPanelTransparency(panel.window, transparency, keepFrame)
     WindowStyle.setClickThrough(panel.window, transparency > 0)
     refreshLabel(panel)
 end
@@ -121,10 +122,10 @@ local function layoutModels(panel, count)
     local width, height = contentSize(panel)
     if count == panel.layoutCount and width == panel.layoutWidth and height == panel.layoutHeight then return false end
     panel.layoutCount, panel.layoutWidth, panel.layoutHeight = count, width, height
-    local share = width / count
+    local slotWidth = width / count
     local refit = false
     for index, slot in ipairs(slots) do
-        refit = HeadView.place(slot, math.floor((index - 1) * share), 0, math.floor(share), height) or refit
+        refit = HeadView.place(slot, math.floor((index - 1) * slotWidth), 0, math.floor(slotWidth), height) or refit
     end
     return refit
 end
@@ -140,7 +141,7 @@ local function towards(start, size, whole)
 end
 
 -- Rounds a turn to a hundredth so the cameras move only when it really changes.
-local function stepped(t) return math.floor(t * 100 + 0.5) / 100 end
+local function stepped(turn) return math.floor(turn * 100 + 0.5) / 100 end
 
 -- How far a panel's heads should turn and tilt for where it is on screen, or nil for straight ahead when that
 -- setting is off.
@@ -160,17 +161,17 @@ local function turnSlot(slot, turn, tilt)
 end
 
 -- Shows the given heads in the panel, turned to suit its place on screen, placing each camera once if needed.
-local function mirror(panel, heads)
+local function showHeads(panel, heads)
     local refit = layoutModels(panel, #heads)
     local turn, tilt = screenTurn(panel)
-    for index, values in ipairs(heads) do
+    for index, head in ipairs(heads) do
         local slot = panel.slots[index]
-        local newHead = HeadView.show(slot, values, panel.kind)
+        local newHead = HeadView.show(slot, head, panel.kind)
         if turnSlot(slot, turn, tilt) or refit or newHead then HeadView.placeCamera(slot) end
         if newHead and Dev.log then
             Dev.log(("chat heads: camera for %s %s: the game's view distance %s, ours %d"):format(
-                values.modelType == PLAYER_HEAD and "player" or "NPC",
-                tostring(values.id), tostring(values.view), math.floor(slot.distance)))
+                head.modelType == PLAYER_HEAD and "player" or "NPC",
+                tostring(head.modelID), tostring(head.viewDistance), math.floor(slot.distance)))
         end
     end
 end
@@ -183,17 +184,17 @@ local function followScreen(panel)
     end
 end
 
-local current = {} -- the heads last shown in each kind's panel
+local shownHeads = {} -- the heads last shown in each kind's panel
 
 -- Saves a panel's new place and refits or turns its heads after it is moved or resized.
 local function placeChanged(panel)
     local kind = panel.kind
     if panels[kind] ~= panel then return end -- the panel is being destroyed
-    Settings.trackWindow(KINDS[kind].setting, panel.window.root)
-    local heads = current[kind]
+    Settings.trackWindow(KINDS[kind].placeSetting, panel.window.root)
+    local heads = shownHeads[kind]
     local width, height = contentSize(panel)
     if heads ~= nil and (width ~= panel.layoutWidth or height ~= panel.layoutHeight) then
-        mirror(panel, heads)
+        showHeads(panel, heads)
     else
         followScreen(panel)
     end
@@ -213,12 +214,12 @@ local function watchPlace(panel)
     end
 end
 
-local function create(kind)
+local function createPanel(kind)
     -- The panels always go in the game area, never above the game's own interfaces.
     local parent = WindowStyle.parentLayer()
-    local info = KINDS[kind]
+    local kindInfo = KINDS[kind]
     -- Use where it was left last time, or a spot beside the reader.
-    local x, y, width, height = Settings.headRect(info.setting, parent.width, parent.height)
+    local x, y, width, height = Settings.headRect(kindInfo.placeSetting, parent.width, parent.height)
     local panel = { kind = kind, shown = true, visible = true, parent = parent, slots = {} }
     local ok, err = pcall(function()
         panel.window = PrettyUI.Panel.new(parent, {
@@ -234,10 +235,10 @@ local function create(kind)
             end,
         })
         addClose(panel.window)
-        panel.label = addLabel(panel.window, info.label)
+        panel.label = addLabel(panel.window, kindInfo.label)
     end)
     if not ok then
-        print("[read_later] could not open the " .. info.title .. " panel: " .. tostring(err))
+        print("[read_later] could not open the " .. kindInfo.title .. " panel: " .. tostring(err))
         return nil
     end
     WindowStyle.attachPlainPanel(panel.window)
@@ -254,7 +255,7 @@ local pending = nil  -- the heads waiting to be applied on the next frame
 
 -- Stores new heads, and whether any dialogue box is up, to be applied on the next frame.
 local lastHeads, lastShowing = {}, false
-function ChatHeads.update(heads, dialogueShowing)
+function ChatHeads.headsChanged(heads, dialogueShowing)
     lastHeads, lastShowing = heads, dialogueShowing
     local enabled = Settings.chatHeadsOn()
     if not enabled and next(panels) == nil then
@@ -273,18 +274,18 @@ function ChatHeads.settingsChanged()
         applyTransparency(panel)
         followScreen(panel)
     end
-    ChatHeads.update(lastHeads, lastShowing)
+    ChatHeads.headsChanged(lastHeads, lastShowing)
 end
 
 -- Empties a panel that stays up while nobody is talking.
 local function clearHeads(panel)
     layoutModels(panel, 0)
-    current[panel.kind] = nil
+    shownHeads[panel.kind] = nil
 end
 
 -- The kind's panel, made if needed, or nil if it can't be made.
 local function panelFor(kind)
-    panels[kind] = panels[kind] or create(kind)
+    panels[kind] = panels[kind] or createPanel(kind)
     return panels[kind]
 end
 
@@ -298,28 +299,28 @@ end
 function ChatHeads.tick()
     local boxGone = not BoxState.recentlyUp()
     -- Once the box has been gone a moment nobody is talking, and no read will say so.
-    if boxGone and pending == nil and next(current) ~= nil then
+    if boxGone and pending == nil and next(shownHeads) ~= nil then
         pending = { dialogueShowing = false, npc = false, player = false }
     end
     if pending == nil then return end
-    local now = pending
+    local reading = pending
     pending = nil
     local enabled = Settings.chatHeadsOn()
     for kind in pairs(KINDS) do
-        local always = enabled and Settings.values[KINDS[kind].always]
-        local heads = now[kind]
+        local always = enabled and Settings.values[KINDS[kind].alwaysSetting]
+        local heads = reading[kind]
         local panel = panels[kind]
         if not heads and always then
             -- The panel is kept up while nobody talks, so its last heads stay until the dialogue moves on.
             panel = panelFor(kind)
             if panel ~= nil then
-                if current[kind] ~= nil and (now.dialogueShowing or boxGone) then clearHeads(panel) end
+                if shownHeads[kind] ~= nil and (reading.dialogueShowing or boxGone) then clearHeads(panel) end
                 panel.talking = false
                 setShown(panel, not panel.dismissed)
             end
         elseif not heads then
             -- This side stopped talking, so its panel is hidden and emptied.
-            current[kind] = nil
+            shownHeads[kind] = nil
             -- Only act once, so an empty hidden panel is left alone on later ticks.
             local inUse = panel ~= nil
                 and (panel.shown or panel.talking or panel.dismissed or (panel.layoutCount or 0) > 0)
@@ -333,13 +334,13 @@ function ChatHeads.tick()
             -- This side is talking, so its panel is made if needed and shows the new heads.
             panel = panelFor(kind)
             -- A panel that couldn't be made is retried only when the heads next change.
-            current[kind] = panel ~= nil and heads or nil
+            shownHeads[kind] = panel ~= nil and heads or nil
             if panel ~= nil then
                 -- A panel closed with its button comes back when this side next starts talking.
                 if not panel.talking then panel.dismissed = false end
                 panel.talking = true
                 setShown(panel, not panel.dismissed)
-                if not panel.dismissed then mirror(panel, heads) end
+                if not panel.dismissed then showHeads(panel, heads) end
             end
         end
     end
@@ -347,7 +348,7 @@ end
 
 -- Remakes the panels in the current parent layer, keeping the heads they had.
 function ChatHeads.rebuild()
-    local heads = current
+    local heads = shownHeads
     ChatHeads.destroy()
     pending = { dialogueShowing = true }
     for kind in pairs(KINDS) do pending[kind] = heads[kind] or false end
@@ -357,7 +358,7 @@ end
 function ChatHeads.destroy()
     -- Forget the panels first so a failed Destroy can't leave a dead panel in use.
     local old = panels
-    pending, current, panels = nil, {}, {}
+    pending, shownHeads, panels = nil, {}, {}
     for _, panel in pairs(old) do WindowStyle.destroy(panel.window) end
 end
 

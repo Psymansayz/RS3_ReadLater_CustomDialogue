@@ -1,11 +1,12 @@
 -- Windows are made in the game area (under the game's interfaces, its dialogue box among them), all but the
--- one kept on top (WindowStyle.onTop): the window the dialogue is picked in, with "replace native dialogue
--- UI" on (none with the game's full-screen dialogue boxes, which aren't replaced: main.lua's onTop then answers no).
+-- one kept on top (WindowStyle.isKeptOnTop): the window the dialogue is picked in, with "replace native dialogue
+-- UI" on (none with the game's full-screen dialogue boxes, which aren't replaced: main.lua's isKeptOnTop then
+-- answers no).
 id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top", TOPLEVEL_V2__GAME_AREA = "game" } }
 ui = { Interfaces = { GetComponent = function(_, c) return { name = c } end } }
 local WindowStyle = require("src/ui/window_style")
 local onTop = nil
-WindowStyle.onTop = function(key) return key == onTop end
+WindowStyle.isKeptOnTop = function(key) return key == onTop end
 
 assert(WindowStyle.parentLayer().name == "game", "no key: the game area")
 assert(WindowStyle.parentLayer("head:npc").name == "game", "nothing on top: the game area")

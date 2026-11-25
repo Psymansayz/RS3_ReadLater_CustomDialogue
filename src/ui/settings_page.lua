@@ -19,10 +19,10 @@ local TOOLTIP_WIDTH = State.TOOLTIP_WIDTH
 local SettingsPage = {}
 
 -- The two font choices, each with its labels, the settings it saves to, and its current family and font.
-local TEXT_FONT = { label = "Text font", sizeLabel = "Text size: ", key = "family", sizeKey = "size",
-    family = function() return Settings.family() end, font = function() return Settings.font(false) end }
+local TEXT_FONT = { label = "Text font", sizeLabel = "Text size: ", familyKey = "family", sizeKey = "size",
+    family = function() return Settings.textFamily() end, font = function() return Settings.font(false) end }
 local NAME_FONT = { label = "Names and headings font", sizeLabel = "Names and headings size: ",
-    key = "nameFamily", sizeKey = "nameSize",
+    familyKey = "nameFamily", sizeKey = "nameSize",
     family = function() return Settings.nameFamily() end, font = function() return Settings.nameFont() end }
 
 -- The label above a size slider, which also says when the font is really shown at a different size.
@@ -47,7 +47,7 @@ end
 
 
 -- The font menu's entries, listing each usable font with its sizes.
-local function menuEntries()
+local function fontMenuEntries()
     local list = {}
     for _, family in ipairs(Fonts.FAMILIES) do
         if Fonts.usable(family) then
@@ -99,7 +99,7 @@ local GREY = 0x8B8882FF
 
 -- Brings every control that depends on other settings or the game up to date after something changes.
 local function refresh()
-    local controls = State.settingsControls
+    local controls = State.settingsUpdates
     if controls == nil then return end
     for _, update in ipairs(controls.updates) do update() end
 end
@@ -107,18 +107,18 @@ SettingsPage.refresh = refresh
 
 -- Updates only the controls locked while a dialogue box is up, since that happens often, and only while the tab shows.
 local function refreshLocked()
-    local controls = State.settingsControls
+    local controls = State.settingsUpdates
     if controls == nil then return end
     for _, update in ipairs(controls.lockUpdates) do update() end
 end
 function SettingsPage.lockChanged()
     if State.openTabKey == "settings" then refreshLocked() end
 end
-SettingsPage.shown = refreshLocked
+SettingsPage.onOpened = refreshLocked
 
 -- Registers a control's update function to rerun on changes, and runs it once now.
 local function track(update, locked)
-    local controls = State.settingsControls
+    local controls = State.settingsUpdates
     controls.updates[#controls.updates + 1] = update
     if locked then controls.lockUpdates[#controls.lockUpdates + 1] = update end
     update()
@@ -167,12 +167,12 @@ end
 
 -- Adds an information icon at the category's right edge so all the icons line up.
 local INFO_SIZE, INFO_ROOM = 20, 28 -- The icon's size, and the room it takes with its gap.
-local function info(owner, text)
+local function addInfoIcon(owner, text)
     return owner:AddSpriteButton("INFO", nil, { inline = true, size = INFO_SIZE, offsetY = 1,
         x = -(owner._flowLayout.paddingRight + INFO_SIZE), xAnchor = 1.0, tooltip = tooltip(text) })
 end
 -- Makes a control as wide as its category while leaving room for an information icon.
-local function beside(owner, options)
+local function leaveInfoRoom(owner, options)
     local layout = owner._flowLayout
     options.width = -(layout.paddingLeft + layout.paddingRight + INFO_ROOM)
     options.widthAnchor = 1.0
@@ -181,34 +181,34 @@ end
 -- Adds one or more checkboxes with an optional information icon, and returns both.
 local function checkbox(owner, items, options, explanation)
     options.maxLines = Flow.TITLE_LINES
-    if explanation ~= nil then beside(owner, options) end
+    if explanation ~= nil then leaveInfoRoom(owner, options) end
     local control = owner:AddCheckboxButton(items, options)
-    return control, explanation ~= nil and info(owner, explanation) or nil
+    return control, explanation ~= nil and addInfoIcon(owner, explanation) or nil
 end
 -- Adds checkboxes for on-off settings, greyed out whenever they can't apply or can't be changed right now.
 -- Returns the checkboxes and their information icon.
-local function settingCheckboxes(owner, settings, how)
+local function settingCheckboxes(owner, settings, conditions)
     local items = {}
     for index, setting in ipairs(settings) do
         items[index] = { text = setting[1], value = setting[2], selected = Settings.values[setting[2]] }
     end
     local control, icon = checkbox(owner, items, {
         onChange = function(_, _, key, on) Settings.set(key, on) end,
-    }, how.info or (how.infoNow and how.infoNow()))
-    if how.off or how.locked then
+    }, conditions.info or (conditions.infoNow and conditions.infoNow()))
+    if conditions.off or conditions.locked then
         track(function()
-            local off = how.off ~= nil and how.off()
-            control:SetDisabled(off or (how.locked ~= nil and how.locked()))
+            local off = conditions.off ~= nil and conditions.off()
+            control:SetDisabled(off or (conditions.locked ~= nil and conditions.locked()))
             for _, setting in ipairs(settings) do
                 control:SetSelected(setting[2], Settings.values[setting[2]] and not off, false)
             end
-            if how.infoNow then icon:SetTooltip(tooltip(how.infoNow())) end
-        end, how.locked ~= nil)
+            if conditions.infoNow then icon:SetTooltip(tooltip(conditions.infoNow())) end
+        end, conditions.locked ~= nil)
     end
     return control, icon
 end
-local function settingCheckbox(owner, text, key, how)
-    return settingCheckboxes(owner, { { text, key } }, how)
+local function settingCheckbox(owner, text, key, conditions)
+    return settingCheckboxes(owner, { { text, key } }, conditions)
 end
 -- Returns a function that greys a text out or gives it back its own colour.
 local function greyWith(text)
@@ -216,23 +216,23 @@ local function greyWith(text)
     return function(off) text.rgba = off and GREY or ownColour end
 end
 -- An explanation that adds a note when the setting needs the game's dialogue box to be replaced.
-local function unlessReplacing(text)
+local function withReplaceNote(text)
     return function() return text .. (Settings.replacing() and "" or NEEDS_REPLACE) end
 end
 local function notReplacing() return not Settings.replacing() end
 
 -- Adds a font menu with a size slider limited to the sizes that font comes in.
 local function fontPicker(owner, spec)
-    local key, sizeKey, family = spec.key, spec.sizeKey, spec.family
+    local familyKey, sizeKey, family = spec.familyKey, spec.sizeKey, spec.family
     local note, slider
     owner:AddText(spec.label)
     owner:AddComboBox({
-        entries = menuEntries(),
-        selectedID = Settings.values[key],
+        entries = fontMenuEntries(),
+        selectedID = Settings.values[familyKey],
         onChange = function(_, entryID, _, eventType)
-            if not isSelected(eventType) or entryID == Settings.values[key] then return end
+            if not isSelected(eventType) or entryID == Settings.values[familyKey] then return end
             -- Snap the size to one the new font has, saving the font and size as a single change.
-            Settings.values[key] = entryID
+            Settings.values[familyKey] = entryID
             local current = Settings.values[sizeKey]
             Settings.set(sizeKey, Fonts.snapSize(family(), current, current, true))
             setSizeRange(slider, family(), Settings.values[sizeKey])
@@ -258,7 +258,7 @@ local function buildText(owner)
     local values = Settings.values
     fontPicker(owner, TEXT_FONT)
     fontPicker(owner, NAME_FONT)
-    local gap = owner:AddText("Paragraph spacing: " .. values.paragraphGap)
+    local gapLabel = owner:AddText("Paragraph spacing: " .. values.paragraphGap)
     owner:AddSlider({
         min = 0,
         max = 24,
@@ -266,7 +266,7 @@ local function buildText(owner)
         value = values.paragraphGap,
         onChange = function(_, value)
             Settings.set("paragraphGap", value)
-            gap.content = "Paragraph spacing: " .. value
+            gapLabel.content = "Paragraph spacing: " .. value
         end,
     })
     settingCheckbox(owner, "Centre names in the reader", "centreNamesReader", {})
@@ -305,7 +305,7 @@ local function buildText(owner)
         local text = owner:AddText({ text = label, inline = true, x = x,
             width = -(x + layout.paddingRight + INFO_ROOM), widthAnchor = 1.0, maxLines = Flow.TITLE_LINES })
         if entry.off then
-            local icon, grey, infoNow = info(owner, entry.info), greyWith(text), unlessReplacing(entry.info)
+            local icon, grey, infoNow = addInfoIcon(owner, entry.info), greyWith(text), withReplaceNote(entry.info)
             track(function()
                 local off = entry.off()
                 picker:SetDisabled(off)
@@ -317,7 +317,7 @@ local function buildText(owner)
         end
     end
     settingCheckbox(owner, "Use the game's dialogue background", "gameBackground", {
-        infoNow = unlessReplacing("The game's own dialogue box background picture behind the dialogue, in "
+        infoNow = withReplaceNote("The game's own dialogue box background picture behind the dialogue, in "
             .. "place of the colour above, wherever the game's dialogue box is replaced."),
         off = notReplacing,
     })
@@ -331,7 +331,7 @@ local HEADS_OFF = "<br>Only available while chat heads are shown (Show chat head
 local function buildHeads(owner)
     local values = Settings.values
     -- Why the chat heads can't be shown right now, or nil if they can.
-    local function unavailable()
+    local function unavailableReason()
         if Settings.fullScreenDialogue then
             return "Not available while the game uses its full screen dialogue boxes, which show their own chat "
                 .. "heads."
@@ -344,10 +344,10 @@ local function buildHeads(owner)
     end
     settingCheckbox(owner, "Show chat heads during dialogue", "chatHeadPanels", {
         infoNow = function()
-            return unavailable()
+            return unavailableReason()
                 or "The NPC's and your chat heads, each in a panel of its own, while a dialogue box is up."
         end,
-        off = function() return unavailable() ~= nil end,
+        off = function() return unavailableReason() ~= nil end,
     })
     local headsOff = function() return not Settings.chatHeadsOn() end
     local ALWAYS = "Shown even with nobody talking, so you can move and resize the panels where you want them. "
@@ -360,7 +360,7 @@ local function buildHeads(owner)
         return "Chat head panel transparency: " .. value .. "%"
             .. (value >= 100 and " (hides panel borders, unless always shown)" or "")
     end
-    local transparency = owner:AddText(transparencyText(values.chatHeadTransparency))
+    local transparencyLabel = owner:AddText(transparencyText(values.chatHeadTransparency))
     local slider = owner:AddSlider({
         min = 0,
         max = 100,
@@ -371,13 +371,13 @@ local function buildHeads(owner)
             Settings.set("chatHeadTransparency", value)
             -- Only lay the section out again when the label's extra note comes or goes.
             if (value >= 100) ~= wasFull then
-                relabel(owner, transparency, transparencyText(value))
+                relabel(owner, transparencyLabel, transparencyText(value))
             else
-                transparency.content = transparencyText(value)
+                transparencyLabel.content = transparencyText(value)
             end
         end,
     })
-    local grey = greyWith(transparency)
+    local grey = greyWith(transparencyLabel)
     track(function()
         local off = headsOff()
         grey(off)
@@ -389,7 +389,7 @@ end
 
 local function buildInterfaces(owner)
     -- Why the continue arrow isn't used right now, or nil if it is.
-    local function arrowUnused()
+    local function arrowUnusedReason()
         if not Settings.replacing() then return NEEDS_REPLACE end
         if Settings.nativePlus() then
             return "<br>Not used with Native +, which shows the game's own continue button."
@@ -399,9 +399,9 @@ local function buildInterfaces(owner)
     settingCheckbox(owner, "Hide continue arrow", "hideContinueArrow", {
         infoNow = function()
             return "With the game's dialogue box replaced, the arrow beside the dialogue in progress when you can "
-                .. "click it to continue." .. (arrowUnused() or "")
+                .. "click it to continue." .. (arrowUnusedReason() or "")
         end,
-        off = function() return arrowUnused() ~= nil end,
+        off = function() return arrowUnusedReason() ~= nil end,
     })
     owner:AddTitle("Windows")
     settingCheckboxes(owner, {
@@ -472,7 +472,7 @@ local function buildCaptured(owner)
             if DialogueTab.singleConversation() ~= wasSingle then State.renderSoon("dialogue") end
         end,
     })
-    info(owner, "0 deletes each conversation when it ends; at most " .. Settings.KEEP_MAX
+    addInfoIcon(owner, "0 deletes each conversation when it ends; at most " .. Settings.KEEP_MAX
         .. ", after which the oldest goes. Saved separately for each character.")
     owner:AddSimpleButton("Clear dialogue", function()
         confirm("Clear dialogue", "Delete all saved dialogue for this character? (Any conversation still going "
@@ -484,8 +484,8 @@ local function buildCaptured(owner)
     owner:AddSimpleButton("Clear books", function()
         confirm("Clear books", "Delete all saved books for this character?", function()
             History.clearBooks()
-            State.selectedBook = nil
-            BooksTab.forgetPlaces()
+            State.selectedBookKey = nil
+            BooksTab.forgetScrollPositions()
             State.renderSoon("books")
         end)
     end, { inline = true, columnGap = 8 })
@@ -506,7 +506,7 @@ local function buildBehaviour(owner)
     -- Creates the menu choosing what replaces the game's dialogue box.
     local function makeMenu()
         local entries, current = modeEntries()
-        return owner:AddComboBox(beside(owner, {
+        return owner:AddComboBox(leaveInfoRoom(owner, {
             entries = entries,
             selectedID = current,
             onChange = function(_, entryID, _, eventType)
@@ -524,16 +524,16 @@ local function buildBehaviour(owner)
         .. "the same, in a window of its own titled with who is speaking.<br>Native +: that window laid out like "
         .. "the game's box, with the chat heads in it.<br>Number keys and the space bar still "
         .. "work.<br>Cannot be changed while a dialogue box is open."
-    local menuInfo, shownInfo = info(owner, MENU_INFO), MENU_INFO
+    local menuInfo, shownInfo = addInfoIcon(owner, MENU_INFO), MENU_INFO
     track(function()
         -- A closed menu doesn't show a selection made by code, so it is made again when the mode changes.
         local _, current = modeEntries()
         if menu:GetSelectedID() ~= current then menu = replace(owner, menu, makeMenu) end
         -- The menu is greyed out while a dialogue box is up, and for the reasons the explanation adds.
-        local why = Settings.fullScreenDialogue and FULL_SCREEN_NOTE
+        local disabledReason = Settings.fullScreenDialogue and FULL_SCREEN_NOTE
             or not Settings.values.readDialogueBoxes and NEEDS_BOXES or nil
-        menu:SetDisabled(State.replaceLocked or why ~= nil)
-        local text = why and (MENU_INFO .. "<br>" .. why) or MENU_INFO
+        menu:SetDisabled(State.replaceLocked or disabledReason ~= nil)
+        local text = disabledReason and (MENU_INFO .. "<br>" .. disabledReason) or MENU_INFO
         if text ~= shownInfo then
             shownInfo = text
             menuInfo:SetTooltip(tooltip(text))
@@ -545,7 +545,7 @@ local function buildBehaviour(owner)
         off = function() return not Settings.activeWindowOn() end,
     })
     settingCheckbox(owner, "Show Quest Helper highlights", "showQuestHelper", {
-        infoNow = unlessReplacing("The option Quest Helper highlights for your quest, highlighted on the options you "
+        infoNow = withReplaceNote("The option Quest Helper highlights for your quest, highlighted on the options you "
             .. "pick from in place of the game's box, in Quest Helper's colour.<br>Requires the Quest Helper plugin, "
             .. "with its dialogue highlighting on."),
         off = notReplacing,
@@ -559,7 +559,7 @@ local keptScroll = nil -- Where the page was scrolled to, kept while the windows
 function SettingsPage.build(page)
     local scroll = { page = page }
     State.flows.settings = scroll
-    State.settingsControls = { updates = {}, lockUpdates = {} }
+    State.settingsUpdates = { updates = {}, lockUpdates = {} }
     -- Each category's settings are made once and shown or hidden as it opens and closes.
     for _, category in ipairs({
         { "text", "Text", buildText },
@@ -583,7 +583,7 @@ function SettingsPage.build(page)
         confirm("Restore default settings", "Put every setting back to its default? Saved dialogue and books are kept.",
             function()
                 Settings.restoreDefaults(State.replaceLocked)
-                Later.run("rebuild all", 0, function()
+                Later.schedule("rebuild all", 0, function()
                     Reader.rebuild()
                     ChatHeads.rebuild()
                 end)

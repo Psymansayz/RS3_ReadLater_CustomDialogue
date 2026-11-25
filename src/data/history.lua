@@ -48,7 +48,7 @@ function History.revision(entry)
 end
 
 -- Marks a conversation or book to be written.
-local function changedEntry(entry)
+local function markChanged(entry)
     revisions[entry] = (revisions[entry] or 0) + 1
     if entry.id == nil then
         entry.id = nextID
@@ -58,11 +58,11 @@ local function changedEntry(entry)
 end
 
 -- Drops an entry from the saving, deleting it from PersistentDB only if it was ever written there.
-local function forget(entry, entryKey)
+local function forget(entry, keyFor)
     changed[entry] = nil
     if not written[entry] or (History.sessionOnly and entry.pages == nil) then return end
     written[entry] = nil
-    removed[entryKey(entry.id)] = true
+    removed[keyFor(entry.id)] = true
     indexChanged = true
 end
 
@@ -76,13 +76,13 @@ local function dropConversation(index)
     forgetConversation(conversation)
 end
 
-local function get(entryKey)
+local function readStored(entryKey)
     local ok, value = pcall(function() return PersistentDB:GetStructuredData(entryKey) end)
     return ok and value or nil
 end
 
-local function loadEntry(entryID, entryKey)
-    local entry = get(entryKey(entryID))
+local function loadEntry(entryID, keyFor)
+    local entry = readStored(keyFor(entryID))
     if entry == nil then return nil end
     entry.id = entryID
     written[entry], loaded[entry] = true, true
@@ -90,9 +90,9 @@ local function loadEntry(entryID, entryKey)
 end
 
 -- Loads the entries an index lists, skipping any that are missing.
-local function loadList(entryIDs, entryKey)
+local function loadList(entryIDs, keyFor)
     local list = {}
-    for _, entryID in ipairs(entryIDs) do list[#list + 1] = loadEntry(entryID, entryKey) end
+    for _, entryID in ipairs(entryIDs) do list[#list + 1] = loadEntry(entryID, keyFor) end
     return list
 end
 
@@ -100,7 +100,7 @@ end
 function History.load(characterName)
     indexKey = KEY_PREFIX .. characterName
     History.sessionOnly = Settings.values.sessionOnlyDialogue == true
-    local stored = get(indexKey) or { conversations = {}, books = {} }
+    local stored = readStored(indexKey) or { conversations = {}, books = {} }
     storedConversationIDs = stored.conversations
     -- New ids follow every saved one, so a conversation from this session never takes a saved one's id.
     for _, list in ipairs({ stored.conversations, stored.books }) do
@@ -146,13 +146,13 @@ function History.save(isGoing)
     if failed ~= nil then print("[read_later] could not save history: " .. tostring(failed)) end
 end
 
-local function stillGoing() return true end
+local function allStillGoing() return true end
 
 -- Writes everything except the conversations, whose end isn't known here.
-local function saveNow() History.save(stillGoing) end
+local function saveAllButConversations() History.save(allStillGoing) end
 
 -- Writes the books changed by the last read of a document window.
-History.saveBooks = saveNow
+History.saveBooks = saveAllButConversations
 
 -- Turns "this session's dialogue only" on, hiding the saved conversations, or off, bringing them back with this
 -- session's after them, to be saved as they end.
@@ -198,7 +198,7 @@ local function appendLine(conversation, line)
     local lines = conversation.lines
     lines[#lines + 1] = line
     if #lines > MAX_LINES_PER_CONVERSATION then table.remove(lines, 1) end
-    changedEntry(conversation)
+    markChanged(conversation)
 end
 
 -- Adds a dialogue line to the current conversation, a new one, or a separate panel that doesn't interrupt it.
@@ -228,7 +228,7 @@ function History.appendTo(conversation, line)
     return conversation
 end
 
-local function samePage(a, b)
+local function sameParagraphs(a, b)
     if #a ~= #b then return false end
     for i = 1, #a do
         if a[i].text ~= b[i].text or a[i].markup ~= b[i].markup or (a[i].heading == true) ~= (b[i].heading == true) then
@@ -254,11 +254,11 @@ local PART_PATTERNS = {
 local function splitPart(title)
     local lower = title:lower()
     for _, pattern in ipairs(PART_PATTERNS) do
-        local base, numberStart, number, numberEnd = lower:match(pattern)
-        if base ~= nil and base ~= "" then
-            local format = title:sub(1, numberStart - 1):gsub("%%", "%%%%") .. "%d"
+        local bookTitle, numberStart, number, numberEnd = lower:match(pattern)
+        if bookTitle ~= nil and bookTitle ~= "" then
+            local partTitleFormat = title:sub(1, numberStart - 1):gsub("%%", "%%%%") .. "%d"
                 .. title:sub(numberEnd):gsub("%%", "%%%%")
-            return title:sub(1, #base), math.tointeger(tonumber(number)), format
+            return title:sub(1, #bookTitle), math.tointeger(tonumber(number)), partTitleFormat
         end
     end
     return nil
@@ -285,17 +285,17 @@ end
 -- Finds the page of a book with a given number, or with the same text when the number is nil. A page without a
 -- number whose text isn't saved yet gets the number after the book's last page, so a document without page numbers
 -- never replaces a page read before. Returns the page found, if any, and the page's number.
-local function placePage(book, number, part, paragraphs)
-    local last = 0
+local function findPage(book, number, part, paragraphs)
+    local lastNumber = 0
     for _, page in ipairs(book.pages) do
         if page.part == part then
-            if (number == nil and samePage(page.paragraphs, paragraphs)) or page.number == number then
+            if (number == nil and sameParagraphs(page.paragraphs, paragraphs)) or page.number == number then
                 return page, page.number
             end
-            last = math.max(last, page.number)
+            lastNumber = math.max(lastNumber, page.number)
         end
     end
-    return nil, number or last + 1
+    return nil, number or lastNumber + 1
 end
 
 -- Stores one page of a book and moves the book to the top, returning whether anything changed and the book's key.
@@ -303,19 +303,20 @@ end
 -- written by History.saveBooks.
 function History.setBookPage(title, number, paragraphs, more, source)
     -- Every part of a book is saved under the book's own title, with no source, so they all go into one book.
-    local base, part, partFormat = splitPart(title)
-    if base ~= nil then title, source = base, nil end
-    local index, adopted = findBook(title, source)
-    if adopted then History.books[index].source = source end
+    local bookTitle, part, partFormat = splitPart(title)
+    if bookTitle ~= nil then title, source = bookTitle, nil end
+    local index, gainsSource = findBook(title, source)
+    if gainsSource then History.books[index].source = source end
     local book = index and History.books[index] or { title = title, source = source, pages = {} }
-    local bookID = History.bookKey(book)
-    local newFormat = partFormat ~= nil and book.partFormat ~= partFormat
+    local bookKey = History.bookKey(book)
+    local formatChanged = partFormat ~= nil and book.partFormat ~= partFormat
     if partFormat ~= nil then book.partFormat = partFormat end
 
     local page
-    page, number = placePage(book, number, part, paragraphs)
-    local unchanged = page ~= nil and samePage(page.paragraphs, paragraphs) and page.more == more and not newFormat
-    if unchanged and index == 1 and not adopted then return false, bookID end
+    page, number = findPage(book, number, part, paragraphs)
+    local unchanged = page ~= nil and sameParagraphs(page.paragraphs, paragraphs) and page.more == more
+        and not formatChanged
+    if unchanged and index == 1 and not gainsSource then return false, bookKey end
 
     if page == nil then
         book.pages[#book.pages + 1] = { number = number, paragraphs = paragraphs, more = more, part = part }
@@ -330,8 +331,8 @@ function History.setBookPage(title, number, paragraphs, more, source)
     end
     if #History.books > MAX_BOOKS then forgetBook(table.remove(History.books)) end
     -- An unchanged page only moves its book to the top, so just the index needs writing.
-    if not unchanged or adopted then changedEntry(book) end
-    return true, bookID
+    if not unchanged or gainsSource then markChanged(book) end
+    return true, bookKey
 end
 
 local function dropBook(book)
@@ -348,21 +349,21 @@ function History.retitleBook(oldTitle, newTitle, source)
     local fromIndex = findBook(oldTitle, source)
     if fromIndex == nil then return end
     local from = History.books[fromIndex]
-    local toIndex, adopted = findBook(newTitle, source)
+    local toIndex, gainsSource = findBook(newTitle, source)
     if toIndex == nil then
         from.title = newTitle
-        changedEntry(from)
+        markChanged(from)
         return
     end
     local to = History.books[toIndex]
-    if adopted then to.source = source end
+    if gainsSource then to.source = source end
     local held = {}
     for _, page in ipairs(to.pages) do held[(page.part or 0) .. ":" .. page.number] = true end
     for _, page in ipairs(from.pages) do
         if not held[(page.part or 0) .. ":" .. page.number] then to.pages[#to.pages + 1] = page end
     end
     table.sort(to.pages, pageOrder)
-    changedEntry(to)
+    markChanged(to)
     dropBook(from)
 end
 
@@ -376,12 +377,12 @@ local function holds(conversation, line)
 end
 
 -- Saves the conversation of a line that was changed in place, such as a choice getting its chosen option.
-function History.touch(line)
+function History.lineChanged(line)
     for index = #History.conversations, 1, -1 do
         local conversation = History.conversations[index]
         if holds(conversation, line) then
             nameAfter(conversation, line) -- The line may have been given its speaker after it was added.
-            changedEntry(conversation)
+            markChanged(conversation)
             return
         end
     end
@@ -390,22 +391,22 @@ end
 function History.removeConversation(conversation)
     local index = indexOf(History.conversations, conversation)
     if index ~= nil then dropConversation(index) end
-    saveNow()
+    saveAllButConversations()
 end
 
 -- Deletes the oldest finished conversations beyond the number to keep, returning whether any were deleted.
-function History.prune(keep, isGoing)
-    local finished, any = 0, false
+function History.prune(keepCount, isGoing)
+    local finished, deletedAny = 0, false
     for index = #History.conversations, 1, -1 do
         if not isGoing(History.conversations[index]) then
             finished = finished + 1
-            if finished > keep then
+            if finished > keepCount then
                 dropConversation(index)
-                any = true
+                deletedAny = true
             end
         end
     end
-    return any
+    return deletedAny
 end
 
 -- The conversation new lines go to, if any.
@@ -418,19 +419,19 @@ function History.clearDialogue(isGoing)
     for index = #History.conversations, 1, -1 do
         if not isGoing(History.conversations[index]) then dropConversation(index) end
     end
-    saveNow()
+    saveAllButConversations()
 end
 
 -- Deletes one book.
 function History.removeBook(book)
     dropBook(book)
-    saveNow()
+    saveAllButConversations()
 end
 
 function History.clearBooks()
     for _, book in ipairs(History.books) do forgetBook(book) end
     History.books = {}
-    saveNow()
+    saveAllButConversations()
 end
 
 return History

@@ -53,19 +53,19 @@ local H = require("src/ui/chat_heads")
 -- (the box on screen each frame, as main.lua keeps it: BoxState)
 local BoxState = require("src/game/box_state")
 local function tick(dt, boxShown)
-    BoxState.update(boxShown and 1 or nil, dt)
+    BoxState.setOnScreen(boxShown and 1 or nil, dt)
     H.tick()
 end
 -- A box head as capture passes it on: plain values (the player's own head as -1).
 local function head(c, speaker)
-  return { modelType = c.modelType, id = c.modelType == 3 and -1 or c.modelID1, anim = c.animID,
-    view = c.viewDistance, ortho = c.orthographic == true, speaker = speaker }
+  return { modelType = c.modelType, modelID = c.modelType == 3 and -1 or c.modelID1, animationID = c.animID,
+    viewDistance = c.viewDistance, orthographic = c.orthographic == true, speaker = speaker }
 end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 PrettyUI.Panel = require("tests/panel_stub")(PrettyUI, windows) -- (the chat head panels)
 H.init(PrettyUI)
 -- Reading on the tick creates nothing; the frame after does.
-H.update({ npc = { head({ modelType = 2, modelID1 = 1, animID = 1, viewDistance = 2150 }, "X") } })
+H.headsChanged({ npc = { head({ modelType = 2, modelID1 = 1, animID = 1, viewDistance = 2150 }, "X") } })
 assert(#windows == 0, "nothing built on the server tick")
 tick(0, true)
 assert(#windows == 1)
@@ -74,7 +74,7 @@ H.destroy() for i = #windows, 1, -1 do windows[i] = nil end models = {} groups =
 -- The game's rotation is a list of three numbers (a sol container: get, size), not x, y and z.
 local rot = setmetatable({}, { __index = { get = function(_, i) return ({ 0.1, 0.2, 0 })[i] end } })
 local elen = { modelType = 2, modelID1 = 19785, modelID2 = -1, animID = 9848, rotation = rot, viewDistance = 2150, orthographic = false }
-H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
+H.headsChanged({ npc = { head(elen, "Elen") } }) tick(0, true)
 assert(#windows == 1 and windows[1].plain and windows[1].closeButton ~= nil,
     "NPC panel opens: a PrettyUI panel, with an X")
 -- Its text (its name and how to move it) only while it holds no heads.
@@ -100,45 +100,45 @@ assert(windows[1].root.clickthrough == false and windows[1].dock.background.clic
 assert(windows[1].closeButton.clickthrough == false, "its X still takes them")
 elen.animID = 9847
 local made = #models
-H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
+H.headsChanged({ npc = { head(elen, "Elen") } }) tick(0, true)
 assert(m.animID == 9847, "follows the animation")
 assert(#models == made and live(m), "the same model kept (no rebuild for an animation)")
 local me = { modelType = 3, modelID1 = 8, modelID2 = 0, animID = 37930, orthographic = true, viewDistance = 2150 }
-H.update({ player = { head(me, "Mage Lady") } }) tick(0, true)
+H.headsChanged({ player = { head(me, "Mage Lady") } }) tick(0, true)
 assert(windows[1].root.hidden == true, "NPC panel hides when the NPC stops talking")
 assert(#windows == 2 and models[2].set[2] == -1 and models[2].orthographic == true, "your panel: the local player's head, orthographic")
-H.update({}) tick(0, true)
+H.headsChanged({}) tick(0, true)
 assert(windows[2].root.hidden == true, "nobody talking: both hidden")
-H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
+H.headsChanged({ npc = { head(elen, "Elen") } }) tick(0, true)
 assert(windows[1].root.hidden == false and #windows == 2, "reused when the NPC talks again")
 -- Two NPC heads at once (CHAT_V2_PAIR): side by side.
 local other = { modelType = 2, modelID1 = 200, animID = 5, viewDistance = 2150 }
-H.update({ npc = { head(elen, "Snotgut"), head(other, "Scrambles") } }) tick(0, true)
+H.headsChanged({ npc = { head(elen, "Snotgut"), head(other, "Scrambles") } }) tick(0, true)
 local npcModels = 0
 for _, mm in ipairs(models) do if live(mm) and mm.set and mm.set[1] == 2 then npcModels = npcModels + 1 end end
 assert(npcModels == 2, "both heads")
-H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
+H.headsChanged({ npc = { head(elen, "Elen") } }) tick(0, true)
 -- Always visible: up with nobody talking, keeping the last heads; closed panels back when that side talks.
 -- A second NPC in the player's panel keeps its own id (only a player head becomes the local player).
-H.update({ player = { head(other, "Scrambles") } }) tick(0, true)
+H.headsChanged({ player = { head(other, "Scrambles") } }) tick(0, true)
 local found = false
 for _, mm in ipairs(models) do if live(mm) and mm.set and mm.set[1] == 2 and mm.set[2] == 200 then found = true end end
 assert(found, "Scrambles' head in the player's panel, not replaced by yours")
 Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = true, true
-H.update({}) tick(0, true)
+H.headsChanged({}) tick(0, true)
 assert(windows[1].root.hidden == false and windows[2].root.hidden == false, "both up with nobody talking")
 local kept = 0
 for _, mm in ipairs(models) do if live(mm) and mm.set then kept = kept + 1 end end
 assert(kept >= 1, "the last heads stay")
 windows[1].closeButton.hooks.ONCLICK() -- closed with its X
-H.update({}) tick(0, true)
+H.headsChanged({}) tick(0, true)
 assert(windows[1].root.hidden == true, "stays closed while nobody talks")
-H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
+H.headsChanged({ npc = { head(elen, "Elen") } }) tick(0, true)
 assert(windows[1].root.hidden == false, "back when the NPC talks again")
 -- After the talking stops the heads stay while the box does and a moment more (as the current dialogue's
 -- window), then go (the panels stay up).
-H.update({ npc = { head(elen, "Elen") } }) tick(0.1, true)
-H.update({}) tick(0.01, true)
+H.headsChanged({ npc = { head(elen, "Elen") } }) tick(0.1, true)
+H.headsChanged({}) tick(0.01, true)
 local function liveNPCModels() local n = 0 for _, mm in ipairs(models) do if live(mm) and mm.set and mm.set[2] == 19785 then n = n + 1 end end return n end
 assert(liveNPCModels() >= 1, "still there just after")
 tick(0.5, true)
@@ -147,16 +147,16 @@ tick(0.1, false)
 assert(liveNPCModels() >= 1, "still there 0.1 s after the box went")
 tick(0.1, false)
 assert(liveNPCModels() == 0 and windows[1].root.hidden == false, "gone 0.15 s after the box went, panel still up")
-H.update({ npc = { head(elen, "Elen") } }) tick(0.1, true)
+H.headsChanged({ npc = { head(elen, "Elen") } }) tick(0.1, true)
 assert(liveNPCModels() == 1, "back when the NPC talks again")
 -- The dialogue goes on in a box without the NPC (your line): the NPC's head goes at once.
-H.update({ player = { head(me, "Mage Lady") } }, true) tick(0.01, true)
+H.headsChanged({ player = { head(me, "Mage Lady") } }, true) tick(0.01, true)
 assert(liveNPCModels() == 0, "cleared at once when another box shows")
 Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false
-H.update({}) tick(0, true)
+H.headsChanged({}) tick(0, true)
 assert(windows[1].root.hidden == true and windows[2].root.hidden == true, "off again: hidden")
 -- The dialogue box gone (checked every frame): hidden after 0.15 s, without waiting for the server tick.
-H.update({ npc = { head(elen, "Elen") } }) tick(0.01, true)
+H.headsChanged({ npc = { head(elen, "Elen") } }) tick(0.01, true)
 assert(windows[1].root.hidden == false, "shown while the box is up")
 tick(0.1, false)
 assert(windows[1].root.hidden == false, "still shown 0.1 s after the box went")
@@ -165,7 +165,7 @@ assert(windows[1].root.hidden == true, "hidden 0.15 s after the box went, before
 -- Turned on again with nobody talking: the panels come up empty, not with the last heads (the bug:
 -- they stayed until the next dialogue).
 Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = true, true
-H.update({}) tick(0, true)
+H.headsChanged({}) tick(0, true)
 assert(windows[1].root.hidden == false and liveNPCModels() == 0, "up again, empty")
 assert(npcLabel.hidden == false and windows[2].root.texts[1].content:find("Your Chathead", 1, true)
     and windows[2].root.texts[1].hidden == false, "empty: each shows its text")
@@ -175,9 +175,9 @@ H.onClosed = function(kind) closed[#closed + 1] = kind end
 windows[1].closeButton.hooks.ONCLICK() -- (its X)
 assert(#closed == 1 and closed[1] == "npc", "the NPC panel's X reported: " .. tostring(closed[1]))
 Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false
-H.update({}) tick(0, true)
+H.headsChanged({}) tick(0, true)
 Settings.values.chatHeadPanels = false
-H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
+H.headsChanged({ npc = { head(elen, "Elen") } }) tick(0, true)
 assert(windows[1].root.hidden == true, "setting off: hidden")
 H.destroy()
 assert(windows[1].destroyed and windows[2].destroyed)
@@ -186,7 +186,7 @@ assert(windows[1].destroyed and windows[2].destroyed)
 -- resized meanwhile (locked, not following the game's lock setting), unless it's always shown. Back at 0.
 Settings.values.chatHeadPanels = true
 Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false H.settingsChanged()
-H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
+H.headsChanged({ npc = { head(elen, "Elen") } }) tick(0, true)
 local plain = windows[#windows]
 assert(plain.nativeTransparency ~= true and plain.dock.background.alpha == 1, "not the game's transparency")
 assert(not plain.dock.background.clickthrough and not plain.root.clickthrough, "opaque: takes clicks")
@@ -204,10 +204,10 @@ Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = true
 tick(0, true)
 assert(not plain.dock.top.hidden and not plain.closeButton.hidden and not plain.locked
     and plain.dock.background.alpha == 0, "always shown: frame and X kept at 100%, no background")
-H.update({}) tick(0, true) tick(0.2, false) tick(0, false) -- (the box gone: the heads go)
+H.headsChanged({}) tick(0, true) tick(0.2, false) tick(0, false) -- (the box gone: the heads go)
 assert(plain.root.hidden == false and plain.root.texts[1].hidden == false, "always shown, empty: its text shows")
 Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false H.settingsChanged()
-H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
+H.headsChanged({ npc = { head(elen, "Elen") } }) tick(0, true)
 assert(not plain.destroyed and plain.content.clickthrough == true, "the same panel, still click-through")
 Settings.values.chatHeadTransparency = 0 H.settingsChanged() -- (as main.lua's syncModules does on a setting change)
 tick(0, true)
@@ -220,10 +220,10 @@ H.destroy()
 -- show") is hidden till it ends, then shown again.
 Settings.values.chatHeadPanels = true
 Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false H.settingsChanged()
-H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
+H.headsChanged({ npc = { head(elen, "Elen") } }) tick(0, true)
 local npcPanel = windows[#windows]
 Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, true -- (made one at a time, so each is known)
-H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
+H.headsChanged({ npc = { head(elen, "Elen") } }) tick(0, true)
 local playerPanel = windows[#windows]
 assert(playerPanel ~= npcPanel, "the player's panel made")
 assert(npcPanel.root.hidden == false and playerPanel.root.hidden == false, "both up before the cutscene")
@@ -231,7 +231,7 @@ require("src/game/cutscene").playing = true H.cutsceneChanged() -- (as main.lua 
 tick(0, true)
 assert(npcPanel.root.hidden == false, "the NPC talking in a dialogue box: stays")
 assert(playerPanel.root.hidden == true, "kept up with nobody talking: hidden for the cutscene")
-H.update({}) tick(0, false) tick(0.2, false) tick(0, false) -- (the box gone)
+H.headsChanged({}) tick(0, false) tick(0.2, false) tick(0, false) -- (the box gone)
 assert(npcPanel.root.hidden == true, "nobody talking any more: hidden too")
 require("src/game/cutscene").playing = false H.cutsceneChanged()
 tick(0, false)
@@ -247,7 +247,7 @@ PrettyUI.Panel.new = function() error("no panel") end
 local printedLines = 0
 local realPrint = print
 print = function() printedLines = printedLines + 1 end
-H.update({ npc = { head(elen, "Elen") } }) tick(0.01, true)
+H.headsChanged({ npc = { head(elen, "Elen") } }) tick(0.01, true)
 for _ = 1, 10 do tick(0.1, false) end
 print = realPrint
 PrettyUI.Panel.new = makePanel

@@ -216,7 +216,7 @@ assert(arrow.anchorX ~= nil and arrow.anchorX[2] == 1.0
 History.addLine({ role = "choice", speaker = "Zezima", text = "Select an Option", options = { "Yes.", "No." } }, false)
 local choice = History.currentConversation().lines[#History.currentConversation().lines]
 choice.chosen = 1
-History.touch(choice)
+History.lineChanged(choice)
 Reader.dialogueChanged()
 OptionButtons.onContinueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
@@ -296,7 +296,7 @@ assert(COVER_CALLS == calls + 10, "a box up: laid every frame: " .. (COVER_CALLS
 Reader.boxOnScreen = function() return nil end
 local coveringWas = OptionButtons.covering
 OptionButtons.covering = function() return false end
-for _ = 1, 3 do Reader.tick(0.02) end -- (the window's X shown again: closeLocked let go)
+for _ = 1, 3 do Reader.tick(0.02) end -- (the window's X shown again: closeHiddenWindow let go)
 calls = COVER_CALLS
 for _ = 1, 10 do Reader.tick(0.02) end
 assert(COVER_CALLS == calls, "no box: nothing laid")

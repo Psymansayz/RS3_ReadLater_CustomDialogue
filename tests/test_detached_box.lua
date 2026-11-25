@@ -19,15 +19,15 @@ end })
 local C = require("src/game/capture")
 
 interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Hi.", 20) }
-C.pollFast(C.boxOnScreen()) C.poll()
+C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(C.boxOnScreen() == 1184, "attached: on screen")
 assert(C.dialogueShowing == true, "attached: read")
 
 attached = false -- closed, left loaded and detached
-C.pollFast(C.boxOnScreen()) C.poll()
+C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(C.boxOnScreen() == nil, "detached: not on screen")
 assert(C.dialogueShowing == false, "detached: not read")
-C.pollFast(C.boxOnScreen()) C.poll()
+C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(C.inConversation() == false, "detached: the conversation ends")
 
 -- As big as the screen: a box the game opened without showing doesn't count, but a full-screen box (CHAT_V3) does.

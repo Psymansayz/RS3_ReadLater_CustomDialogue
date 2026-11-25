@@ -7,12 +7,12 @@ local Later = {}
 local jobs = {} -- Waiting jobs by key, each with its seconds left and the function to run.
 
 -- Schedules a function to run after a delay, restarting the wait if the same key is already waiting.
-function Later.run(key, seconds, run)
-    local job = jobs[key]
-    if job == nil then
-        jobs[key] = { left = seconds, run = run }
+function Later.schedule(key, seconds, job)
+    local waiting = jobs[key]
+    if waiting == nil then
+        jobs[key] = { secondsLeft = seconds, run = job }
     else
-        job.left, job.run = seconds, run
+        waiting.secondsLeft, waiting.run = seconds, job
     end
 end
 
@@ -24,8 +24,8 @@ function Later.tick(dt)
     if next(jobs) == nil then return end
     local due = nil
     for key, job in pairs(jobs) do
-        job.left = job.left - dt
-        if job.left <= 0 then
+        job.secondsLeft = job.secondsLeft - dt
+        if job.secondsLeft <= 0 then
             due = due or {}
             due[#due + 1] = key
         end
@@ -33,10 +33,10 @@ function Later.tick(dt)
     if due == nil then return end
     -- Each job is removed before it runs, so a failing job doesn't repeat and a job can schedule itself again.
     for _, key in ipairs(due) do
-        local job = jobs[key]
-        if job ~= nil and job.left <= 0 then
+        local waiting = jobs[key]
+        if waiting ~= nil and waiting.secondsLeft <= 0 then
             jobs[key] = nil
-            job.run()
+            waiting.run()
         end
     end
 end
