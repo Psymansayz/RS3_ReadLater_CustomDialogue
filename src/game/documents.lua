@@ -16,7 +16,7 @@ local TextClean = require("src/data/text_clean")
 local Documents = {}
 
 Documents.enabled = true
--- Called with each newly read page of a book.
+-- Called with each newly read page of a book and its number, which is nil when the page shows none.
 Documents.onBookPage = nil
 -- Called when a book saved under a stand-in title turns out to have a title of its own.
 Documents.onRetitle = nil
@@ -132,29 +132,13 @@ local BUTTON_TEXT = {
 }
 local SHORT_TITLE_LENGTH = 40
 
-local function countedPage(entries)
-    local texts = {}
-    for _, entry in ipairs(entries) do texts[#texts + 1] = entry.text end
-    local key = table.concat(texts, "\n")
-    local counted = open.counted
-    if counted == nil then
-        counted = { count = 0 }
-        open.counted = counted
-    end
-    if counted[key] == nil then
-        counted.count = counted.count + 1
-        counted[key] = counted.count
-    end
-    return counted[key]
-end
-
 -- Builds the list of document windows to look for, using the ids the game currently gives their names.
 local function buildDocuments()
     local listed = {}
     local function list(name, common)
         local layout = DocumentWindows.layouts[name] or {}
-        listed[#listed + 1] = { name = name, common = common, parts = layout.parts, countPages = layout.countPages,
-            rightFirst = layout.rightFirst, nextPage = layout.nextPage }
+        listed[#listed + 1] = { name = name, common = common, parts = layout.parts, rightFirst = layout.rightFirst,
+            nextPage = layout.nextPage }
     end
     for _, name in ipairs(DocumentWindows.common) do list(name, true) end
     for _, name in ipairs(DocumentWindows.scanned) do list(name, nil) end
@@ -414,11 +398,10 @@ local function emitDocument(spec, title, lines, numbers, subject, more, source)
     for index, texts in ipairs(pageTexts) do
         local pageParagraphs = paragraphs(texts)
         if #pageParagraphs > 0 then
-            -- Unnumbered pages are stored as page 0 and replaced by the next unnumbered view.
+            -- A page without a number is reported with none, and the history adds it unless its text is saved.
             local number = numbers[index] and numbers[index].number
-                or (spec.countPages and countedPage(texts)) or 0
             if Dev.log then
-                Dev.log("captured '" .. title .. "' page " .. tostring(number) .. " from " .. spec.name)
+                Dev.log("captured '" .. title .. "' page " .. (number or "without a number") .. " from " .. spec.name)
             end
             open.savedTitle, open.ownTitle = title, ownTitle
             if Documents.onBookPage then Documents.onBookPage(title, number, pageParagraphs, more, source) end

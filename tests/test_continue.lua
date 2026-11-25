@@ -75,7 +75,6 @@ assert(hoveredTarget == "continue" and continueOver == true, "its hover told as 
 statics[15].hooks["leaveread_later_option_hover"]()
 assert(continueOver == false, "and the mouse leaving it")
 B.onHover = nil
-assert(B.indexOf(statics[15]) == nil, "never taken for an option")
 assert(chatArea.xyGlobal.x == 1200 and chatArea.alpha == 0, "box under the reader")
 -- Scrolled: the panel's part in view changes; the button follows.
 assert(B.placeContinue({ x = 1210, y = 300, width = 260, height = 120 }, window))

@@ -46,8 +46,7 @@ local launcher = nil
 local character = GamePlayer.name
 Settings.load(character)
 History.load(character)
-if History.chatIcon then Chatbox.knowChatIcon() end
-local inGame = false -- Whether the game screen is up, so the windows have somewhere to show.
+guarded("chat input", Chatbox.checkChatInput)()
 
 -- Deletes the oldest finished conversations beyond the number the player keeps, then saves the ones that have ended.
 -- Pruning first means a conversation that won't be kept is never written.
@@ -85,8 +84,6 @@ Cutscene.onChanged = function(playing)
     Chatbox.endScene()
     saveEnded()
 end
-
-Chatbox.onChatIconSeen = function() History.setChatIcon() end
 
 Chatbox.onChatLine = function(line, group)
     if Dev.log then
@@ -165,24 +162,6 @@ local function saveAndClose()
     ChatHeads.destroy()
 end
 
--- Reads the game's state and reopens the reader when the game screen comes up.
-local function enterGame()
-    inGame = true
-    checkFullScreenSetting()
-    Cutscene.read()
-    Reader.restore()
-end
-
--- Closes the windows while the game screen is away and brings them back when it returns.
-Event.GameStateChanged.Subscribe("read_later_state", guarded("game state", function(event)
-    if event.newState == GameState.GAME then
-        enterGame()
-    elseif event.oldState == GameState.GAME then
-        inGame = false
-        saveAndClose()
-    end
-end))
-
 -- The work done once per server tick, each step guarded separately so one module's error doesn't stop the others.
 local captureStep = guarded("capture", Capture.poll)
 local cutsceneStep = guarded("cutscene", Cutscene.poll)
@@ -196,7 +175,6 @@ Capture.onHeadsChanged = function(heads, dialogueShowing)
 end
 
 Event.ServerLogic.Subscribe("read_later_capture", function()
-    if not inGame then return end
     BoxState.serverTick()
     captureStep()
     cutsceneStep()
@@ -214,9 +192,9 @@ local chatHeadsTickStep = guarded("draw: chat heads", ChatHeads.tick)
 Event.Draw.Subscribe("read_later_draw", function(event)
     local deltaSeconds = event.timeDeltaSecs
     laterStep(deltaSeconds) -- Runs first, so work asked for during this frame waits for the next one.
-    boxStep(deltaSeconds, inGame)
-    readerStep(deltaSeconds, inGame)
-    if inGame then chatHeadsTickStep() end
+    boxStep(deltaSeconds)
+    readerStep(deltaSeconds)
+    chatHeadsTickStep()
 end)
 
 -- Notes which dialogue option was picked, or what was acted on in case it opens a book.
@@ -268,10 +246,12 @@ Event.ContentLayerReady.Subscribe("read_later_content", guarded("ribbon page", f
     launcher:AddSimpleButton("Open reader", function() Reader.show() end)
 end))
 
-enterGame() -- The plugin only runs while a character is logged in.
+-- Plugins only start in game, so the game's state is read and the reader reopened once, at load.
+checkFullScreenSetting()
+Cutscene.read()
+Reader.restore()
 
 function PluginShutdown()
-    Event.GameStateChanged.Unsubscribe("read_later_state")
     Event.ServerLogic.Unsubscribe("read_later_capture")
     Event.Draw.Unsubscribe("read_later_draw")
     Event.MiniMenuEntrySelected.Unsubscribe("read_later_choice")

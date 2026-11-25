@@ -36,14 +36,12 @@ for _ = 1, 60 do poll() end -- (past the scene's 50 quiet ticks)
 msg("hello")
 assert(#chat == 2, "not taken")
 -- A later session: the saved flag says typed chat has an icon, so the first icon-less line counts.
-local saved = false
-Chatbox.onChatIconSeen = function() saved = true end
+local Settings = require("src/data/settings")
 Chatbox.onChatMessage({ chatType = 2, chatMessage = "typed", senderNameSimple = me, senderNameUnfiltered = me,
   senderNameFiltered = "<sprite=1234,0> Hardcore Ironwoman " .. me })
-assert(saved and #chat == 2, "typed chat: flag saved, line not taken")
+assert(Settings.values.chatIcon and #chat == 2, "typed chat: flag saved, line not taken")
 package.loaded["src/game/capture"], package.loaded["src/game/chatbox"] = nil, nil
 C, Chatbox = require("src/game/capture"), require("src/game/chatbox")
-if saved then Chatbox.knowChatIcon() end -- (as main.lua gives it back from the saved history)
 Chatbox.onChatLine = function(line, group) chat[#chat + 1] = line return group or {} end
 msg("Puuuunch!")
 assert(#chat == 3, "known scripted from the saved flag")

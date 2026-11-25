@@ -8,7 +8,7 @@ F.init()
 -- selection made by code), where the old one was; the old one destroyed. Not again when nothing changed, nor for
 -- the player's own pick, which it shows already.
 History.setBookPage("Prifddinas Report", 1, { { text = "The city stands." } })
-History.setBookPage("Notes", 0, { { text = "Some notes." } })
+History.setBookPage("Notes", nil, { { text = "Some notes." } })
 Reader.show()
 local function frames(n) for _ = 1, n do Reader.tick(0.5) end end
 frames(1)

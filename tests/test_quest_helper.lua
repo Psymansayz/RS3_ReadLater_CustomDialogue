@@ -55,14 +55,14 @@ assert(QuestHelper.highlights(580, nil) == nil and QuestHelper.highlights(nil) =
 box[6].IterateDynamicComponents = nil
 box[6].parent = { interfaceID = 1188, staticID = 2, IterateDynamicComponents = function() error("gone") end }
 assert(QuestHelper.highlights(1188, ids)[2] == 0xFFD70040, "one unreadable: the rest still read")
--- The options sharing a parent: that parent searched once for all of them.
+-- Each shown option's parent searched once for it (options 2 and 3 here).
 local searches, iterate = 0, container.IterateDynamicComponents
 container.IterateDynamicComponents = function(self, fn)
     searches = searches + 1
     return iterate(self, fn)
 end
 QuestHelper.highlights(1188, ids)
-assert(searches == 1, "one search for the options sharing a parent")
+assert(searches == 2, "one search per shown option: " .. searches)
 -- The highlight found, its colour read again as it pulses; a highlight that can't be read gives none.
 local _, highlights = QuestHelper.highlights(1188, ids)
 mark.rgba = 0xFFD70020

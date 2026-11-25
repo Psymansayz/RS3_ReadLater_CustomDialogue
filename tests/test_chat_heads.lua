@@ -46,6 +46,8 @@ Settings.values.dialogueMode = "reader" -- (the chat head panels are off with Na
 -- (the chat head panels shown only while someone talks, turned by the game's angle, until a test says otherwise)
 Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false
 Settings.values.chatHeadsFollow = false
+assert(Settings.values.chatHeadTransparency == 100, "fully transparent by default")
+Settings.values.chatHeadTransparency = 0 -- (opaque panels, with their frames and texts, until tested below)
 require("tests/interface_names") -- (the game's constants by name)
 local H = require("src/ui/chat_heads")
 -- (the box on screen each frame, as main.lua keeps it: BoxState)
@@ -92,10 +94,9 @@ windows[1].dockBounds:RememberPosition()
 assert(math.abs(away(cam) - 2150 / 0.5 * 400 / 80) < 0.01, "further as it narrows: " .. away(cam))
 windows[1].content.width, windows[1].content.height = 160, 180
 assert(windows[1].nativeTransparency ~= true, "its own transparency, not the game's setting")
--- Clicks go through it to the game (a dialogue's buttons under it); its X still takes them.
-assert(windows[1].root.clickthrough == true and windows[1].dock.background.clickthrough == true
-    and windows[1].dock.container.clickthrough == true and windows[1].content.clickthrough == true,
-    "clicks go through the panel")
+-- Opaque, it takes clicks (a see-through one lets them through to the game: tested below).
+assert(windows[1].root.clickthrough == false and windows[1].dock.background.clickthrough == false
+    and windows[1].dock.container.clickthrough == false, "opaque: clicks taken")
 assert(windows[1].closeButton.clickthrough == false, "its X still takes them")
 elen.animID = 9847
 local made = #models
@@ -188,10 +189,12 @@ Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = fals
 H.update({ npc = { head(elen, "Elen") } }) tick(0, true)
 local plain = windows[#windows]
 assert(plain.nativeTransparency ~= true and plain.dock.background.alpha == 1, "not the game's transparency")
+assert(not plain.dock.background.clickthrough and not plain.root.clickthrough, "opaque: takes clicks")
 Settings.values.chatHeadTransparency = 40 H.settingsChanged() -- (as main.lua's syncModules does on a setting change)
 tick(0, true)
 assert(math.abs(plain.dock.background.alpha - 0.6) < 1e-9 and not plain.dock.background.hidden
     and not plain.closeButton.hidden and not plain.locked, "40%: the background fades, the frame and X stay")
+assert(plain.dock.background.clickthrough and plain.root.clickthrough, "see-through: clicks pass to the game")
 Settings.values.chatHeadTransparency = 100 H.settingsChanged() -- (as main.lua's syncModules does on a setting change)
 tick(0, true)
 assert(plain.dock.background.hidden and plain.dock.topLeft.hidden and plain.closeButton.hidden
@@ -210,6 +213,7 @@ Settings.values.chatHeadTransparency = 0 H.settingsChanged() -- (as main.lua's s
 tick(0, true)
 assert(not plain.dock.background.hidden and not plain.closeButton.hidden and not plain.locked
     and plain.respectLock and plain.dock.background.alpha == 1, "0%: back, following the game's lock again")
+assert(not plain.dock.background.clickthrough, "0%: takes clicks again")
 Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false H.settingsChanged()
 H.destroy()
 -- A cutscene: a panel stays only while its side talks in a dialogue box; one kept up with nobody talking ("always

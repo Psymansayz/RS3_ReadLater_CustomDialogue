@@ -1,4 +1,5 @@
--- Matching waits until every option has a button (the box is still being laid out), then places.
+-- Finding the buttons waits until every option's label shows (the box is still being laid out), then places. A box
+-- whose options never show, or whose buttons the game doesn't name, is left in its own place.
 local LABEL = 4
 ui = { ComponentType = { LABEL = LABEL }, Interfaces = {}, Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave" },
   Pos = { new = function(p) return { x = p.x, y = p.y } end }, Size = { new = function(s) return { w = s.w, h = s.h } end } }
@@ -26,14 +27,15 @@ local box = comp({ staticID = 0, type = 0, x = 300, y = 700, width = 500, height
 local statics = { [0] = box }
 statics[8] = comp({ staticID = 8, type = 20, x = 0, y = 0, width = 300, height = 18 }, box)
 statics[6] = comp({ staticID = 6, type = LABEL, content = "Yes", x = 10, y = 2, width = 280, height = 14 }, box)
--- "No" isn't laid out yet: its label sits below every button, and its button isn't shown. (A box's parts all exist
--- once it's loaded: only their layout comes later.)
-statics[33] = comp({ staticID = 33, type = LABEL, content = "No", x = 10, y = 90, width = 280, height = 14 }, box)
+-- "No" isn't shown yet. (A box's parts all exist once it's loaded: only their layout comes later.)
+statics[33] = comp({ staticID = 33, type = LABEL, content = "No", x = 10, y = 22, width = 280, height = 14 }, box)
+statics[33].visibleGlobal = false
 statics[13] = comp({ staticID = 13, type = 20, x = 0, y = 20, width = 300, height = 18 }, box)
-statics[13].visibleGlobal = false
 id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
 function ui.Interfaces:GetComponent(i, s) if i == "game area" then return screen end return i == 1188 and statics[s] or nil end
 require("tests/interface_names") -- (the game's interface ids by name)
+id.Interface.FromID = function(i) return i == 1188 and "CHOICE_V2" or nil end
+for n = 1, 5 do id.Component["CHOICE_V2__OPTION_" .. n] = 1188 << 16 | (3 + n * 5) end
 -- (the interface's parts read through it, as the game's are)
 function ui.Interfaces:GetInterface(i)
     return { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end }
@@ -41,7 +43,7 @@ end
 local B = require("src/game/option_buttons")
 B.enabled = true
 local line = { options = { "Yes", "No" } }
-B.begin(1188, line)
+B.begin(1188, line, { 6, 33 })
 local window = { x = 1000, y = 200, width = 300, height = 400 }
 local rects = { [1] = { x = 1020, y = 300, width = 40, height = 20 }, [2] = { x = 1020, y = 320, width = 40, height = 20 } }
 B.showing(1188, false, "options")
@@ -49,10 +51,32 @@ B.cover(window) -- (as the reader does: the chat area under the window first)
 assert(not B.placeAll(rects, window), "not yet: option 2 has no button")
 assert(statics[8].position.y == 0, "no button moved")
 -- The box finishes its layout.
-statics[13].visibleGlobal = true
-statics[33].position = { x = 10, y = 22 }
+statics[33].visibleGlobal = true
 -- Looked for again the next frame.
 assert(B.placeAll(rects, window), "placed once complete")
 assert(statics[13].xyGlobal.y == 320 and statics[8].xyGlobal.y == 300)
 B.finish()
+
+-- Options that never show their labels: the box is given back to the game after a while.
+local stuck = { options = { "Yes", "Maybe" } }
+B.begin(1188, stuck, { 6, 33 })
+B.showing(1188, false, "stuck")
+B.cover(window)
+assert(box.alpha == 0, "covered while its buttons are looked for")
+for _ = 1, 180 do assert(not B.placeAll(rects, window)) B.cover(window) end
+assert(box.alpha == 0, "still covered within the time allowed")
+assert(not B.placeAll(rects, window))
+B.cover(window)
+assert(box.alpha == 1 and box.position.x == 300 and not B.covering(), "back in its own place")
+B.finish()
+
+-- A box whose buttons the game doesn't name is left in its own place at once.
+local unnamed = { options = { "Yes", "No" } }
+B.begin(1188, unnamed)
+B.showing(1188, false, "unnamed")
+B.cover(window)
+assert(not B.placeAll(rects, window))
+B.cover(window)
+assert(box.alpha == 1 and not B.covering(), "unnamed: never laid under the reader")
+B.finish(true)
 print("ok")

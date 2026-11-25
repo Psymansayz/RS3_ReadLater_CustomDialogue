@@ -51,10 +51,14 @@ function ui.Interfaces:GetComponent(i, s)
 end
 
 require("tests/interface_names") -- (the game's interface ids by name)
+-- (the box names its option buttons 8, 13, 18, ..., as CHOICE_V2 does in game)
+id.Interface.FromID = function(i) return i == 1188 and "CHOICE_V2" or nil end
+for n = 1, 5 do id.Component["CHOICE_V2__OPTION_" .. n] = 1188 << 16 | (3 + n * 5) end
+local TEXT_IDS = { 6, 33, 35 }
 local B = require("src/game/option_buttons")
 B.enabled = true
 local line = { options = options }
-B.begin(1188, line)
+B.begin(1188, line, TEXT_IDS)
 B.showing(1188, false, "options")
 assert(B.isOpen(line) and B.isLive(line), "live at once: no fixed wait")
 -- (as the reader does: the chat area laid under the window first, then the buttons in it)
@@ -69,6 +73,15 @@ local rects = {
 }
 assert(place(rects, window), "placed")
 local function rectOf(c) local g = c.xyGlobal return g.x, g.y, c.width, c.height end
+-- (the option a button tells the reader the mouse is over, or nil if it isn't hooked)
+local function optionOf(c)
+  local over, told, was = c.hooks["overread_later_option_hover"], nil, B.onHover
+  if over == nil then return nil end
+  B.onHover = function(i) told = i end
+  over()
+  B.onHover = was
+  return told
+end
 -- Chat area: exactly the window. Box: offset 0,0 in it. Container: offset 10,20 (the header above it), to the far edges.
 local x, y, w, h = rectOf(chatArea)
 assert(x == 1200 and y == 300 and w == 280 and h == 500, "chat area is the reader window")
@@ -81,11 +94,9 @@ for i, r in pairs(rects) do
   local b = statics[8 + (i - 1) * 5]
   local bx, by, bw, bh = rectOf(b)
   assert(bx == r.x and by == r.y and bw == r.width and bh == r.height, "button " .. i .. " on its text")
-  assert(B.indexOf(b) == i)
+  assert(optionOf(b) == i)
 end
-assert(B.indexOf({ interfaceID = 1188, staticID = 13 }) == 2,
-  "another handle of option 2's button (as a click gives it, no dynamic id): still option 2")
-assert(B.indexOf({ interfaceID = 1188, staticID = 14, dynamicID = -1 }) == nil, "its artwork isn't an option")
+assert(optionOf(statics[14]) == nil, "its artwork isn't an option")
 assert(statics[9].xyGlobal.y == 400, "artwork moves with its button")
 -- Hovering a laid-out button tells the reader.
 local hovered = {}
@@ -102,7 +113,7 @@ assert(place(rects, window) and statics[13].xyGlobal.y == 424, "button put back 
 -- Option 3's line scrolls out of view: its button shrunk to nothing (in the box, now under the reader,
 -- it could be under another option's line and take its click).
 assert(place({ [1] = rects[1], [2] = rects[2] }, window))
-assert(statics[18].width == 0 and statics[18].height == 0 and B.indexOf(statics[18]) == nil, "shrunk to nothing")
+assert(statics[18].width == 0 and statics[18].height == 0 and optionOf(statics[18]) == nil, "shrunk to nothing")
 assert(statics[18].hooks["overread_later_option_hover"] == nil, "its hover hook is gone")
 -- The game moves the chat area back after a server tick: laid over the window again.
 local Ticks = require("src/game/box_state")
@@ -132,7 +143,7 @@ require("src/game/box_state").serverTick()
 require("src/game/box_state").newFrame()
 assert(place(rects, moved), "laid out again")
 assert(not B.rebuilt(line), "laid out: no longer")
-assert(statics[13].xyGlobal.y == 424 and statics[13].width == 230 and B.indexOf(statics[13]) == 2,
+assert(statics[13].xyGlobal.y == 424 and statics[13].width == 230 and optionOf(statics[13]) == 2,
   "the new button on its line")
 
 B.clear() B.cover(nil)
@@ -152,7 +163,7 @@ assert(chatArea.position.x == 100 and chatArea.alpha == 1, "chat area restored o
 -- Lines out of view from the start (never laid out): their buttons shrunk to nothing too, and put
 -- back after.
 local line3 = { options = options }
-B.begin(1188, line3)
+B.begin(1188, line3, TEXT_IDS)
 B.showing(1188, false, "options")
 assert(place({ [1] = rects[1] }, window))
 assert(statics[13].width == 0 and statics[18].width == 0, "options 2 and 3 can't be clicked")
@@ -167,7 +178,7 @@ B.finish()
 -- After a pick: everything inside the chat area goes back to the game's layout at once, and the box is left
 -- alone (the chat area itself stays under the reader, the cover's, for the box that comes next).
 local line2 = { options = options }
-B.begin(1188, line2)
+B.begin(1188, line2, TEXT_IDS)
 B.showing(1188, false, "options")
 assert(place(rects, window))
 -- Pressing a laid-out button tells the reader (Native + shows it pressed); the pick that follows unhooks it, but
@@ -182,13 +193,11 @@ B.onPress = nil
 assert(chatArea.xyGlobal.x == 1200 and chatArea.alpha == 0, "the chat area stays under the reader")
 assert(container.position.x == 10 and statics[13].position.y == 20 and statics[13].width == 300, "inside back")
 assert(not B.isLive(line2), "no longer live: nothing will move it again")
-assert(B.indexOf(statics[13]) == nil)
+assert(optionOf(statics[13]) == nil)
 B.finish()
 
--- A box whose buttons the game names: each option takes the button numbered like the text label reading it, found by
--- name rather than by layout (here parts the layout match wouldn't pick), with a first label saying nothing left out
--- of the options.
-id.Interface.FromID = function(i) return i == 1188 and "CHOICE_V2" or nil end
+-- Each option takes the button numbered like the text label reading it, with a first label saying nothing left out of
+-- the options.
 for n = 1, 5 do
   id.Component["CHOICE_V2__OPTION_" .. n] = 1188 << 16 | (40 + n)
   statics[40 + n] = comp({ staticID = 40 + n, type = 20, x = 0, y = 0, width = 1, height = 1 }, container)
@@ -200,7 +209,7 @@ B.showing(1188, false, "options")
 assert(place(rects, window))
 for i, r in pairs(rects) do
   local bx, by = rectOf(statics[41 + i])
-  assert(bx == r.x and by == r.y and B.indexOf(statics[41 + i]) == i, "named button " .. i .. " on its text")
+  assert(bx == r.x and by == r.y and optionOf(statics[41 + i]) == i, "named button " .. i .. " on its text")
 end
 B.finish(true)
 print("ok")

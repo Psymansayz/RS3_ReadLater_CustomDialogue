@@ -40,7 +40,9 @@ local READER_WINDOWS = { "reader", "separate:dialogue", "separate:books" }
 
 local pages = {} -- The page each tab's contents are built on.
 local madeOnTop = nil -- The key of the window that was made to sit on top, if any.
-local opening = { wait = 0 } -- The retry timer for making the reader.
+-- The tabs whose separate panel is shown once made, because its setting was just turned on. A panel made at start-up
+-- or by another rebuild keeps the state PrettyUI remembers for it, so one the player closed stays closed.
+local showWhenMade = {}
 
 -- The tabs the player closed, which stay out of the reader until it's next opened.
 Reader.closedTabs = {}
@@ -202,16 +204,19 @@ local function dropSeparate()
     end
 end
 
--- Makes the separate panels that are turned on but don't exist yet.
+-- Makes the separate panels that are turned on but don't exist yet, showing those whose setting was just turned on.
 local function addSeparate()
     for _, tab in ipairs(TABS) do
-        if tab.setting and Settings.values[tab.setting] and State.windows["separate:" .. tab.key] == nil then
+        local key = "separate:" .. tab.key
+        if tab.setting and Settings.values[tab.setting] and State.windows[key] == nil then
             createSeparate(tab)
+            if showWhenMade[tab.key] then showUnlessCutscene(key) end
         end
+        showWhenMade[tab.key] = nil
     end
 end
 
--- Makes the reader window with its tabs, returning false while it can't be made yet.
+-- Makes the reader window with its tabs.
 local function create()
     local window = WindowStyle.newWindow(State.PrettyUI, "reader", Settings.readerRect, {
         title = "Read Later",
@@ -237,7 +242,6 @@ local function create()
             closeReader()
         end,
     })
-    if window == nil then return false end
     local record = { window = window, kind = "reader" }
     State.windows.reader = record
     madeOnTop = State.replaceTarget()
@@ -289,14 +293,13 @@ local function create()
     WindowSizes.apply()
     if State.readerClosed or State.swapping then window:Hide() end -- A replacement window is shown once drawn.
     followCutscene("reader", record)
-    return true
 end
 
 function Reader.init(prettyui)
     State.PrettyUI = prettyui
 end
 
--- Opens the window now, or as soon as the game interface exists.
+-- Opens the reader, which is made on the next frame if it doesn't exist yet.
 function Reader.show()
     State.wantOpen, State.readerClosed = true, false
     Settings.set("windowOpen", true)
@@ -307,9 +310,7 @@ function Reader.show()
     end
     if State.windows.reader ~= nil then
         for _, key in ipairs(READER_WINDOWS) do showUnlessCutscene(key) end
-        return
     end
-    opening.wait = 0
 end
 
 -- What each setting's change requires of the windows, such as redrawing some views or making the windows again.
@@ -331,8 +332,8 @@ local REACTIONS = {
     showMessages = SHOWN, showNarration = SHOWN, showChatbox = SHOWN,
     readDialogueBoxes = MODE, dialogueMode = MODE, fullScreenDialogue = MODE,
     chatHeadPanels = { refresh = true },
-    separateDialogue = { rebuild = true }, separateBooks = { rebuild = true },
-    chatHeadsAlwaysNpc = { checkbox = "headsAlways" }, chatHeadsAlwaysPlayer = { checkbox = "headsAlways" },
+    separateDialogue = { rebuild = true, panel = "dialogue" }, separateBooks = { rebuild = true, panel = "books" },
+    chatHeadsAlwaysNpc = { refresh = true }, chatHeadsAlwaysPlayer = { refresh = true },
 }
 
 -- Updates the windows after a setting changes, given its key or nil when any may have changed.
@@ -343,13 +344,10 @@ function Reader.settingsChanged(key)
     if reaction == nil then return end
     if reaction.restyle then State.restyle(table.unpack(reaction.restyle)) end
     for _, view in ipairs(reaction.render or {}) do State.renderSoon(view) end
+    if reaction.panel then showWhenMade[reaction.panel] = Settings.values[key] or nil end
     if reaction.target then Reader.targetChanged() end
     if reaction.rebuild then Reader.rebuildSoon() end
     if reaction.refresh then SettingsPage.refresh() end
-    local controls = State.settingsControls
-    if reaction.checkbox and controls ~= nil then
-        controls[reaction.checkbox]:SetSelected(key, Settings.values[key], false)
-    end
 end
 -- Takes the reader, and the current dialogue's window if it can't stay, out of the state so they can be destroyed.
 local function takeWindows(all)
@@ -428,16 +426,12 @@ function Reader.rebuild()
         Reader.destroy()
         State.wantOpen = open
     end
-    opening.wait = 0
     State.sinceRender = RENDER_INTERVAL
 end
 
 -- Opens at login if it was open last time.
 function Reader.restore()
-    if Settings.values.windowOpen then
-        State.wantOpen = true
-        opening.wait = 0
-    end
+    if Settings.values.windowOpen then State.wantOpen = true end
 end
 
 -- Destroys every window, which stay closed until the reader is restored or shown.
@@ -515,12 +509,13 @@ applyOpacity = function()
 end
 
 -- Runs every frame to make the reader when it's wanted and to finish the tabs' scrolling.
-local function tickReader(dt)
+local function tickReader()
     if State.windows.reader == nil then
         if not State.wantOpen then return end
-        local made, failed = State.openWhenPossible(opening, dt, "reader", create)
-        if failed then Reader.destroy() end
-        if not made then return end
+        if not State.makeWindow("reader", create) then
+            Reader.destroy() -- Stops trying until the reader is opened again.
+            return
+        end
     end
     for _, tab in ipairs(TABS) do
         local flow = State.flows[tab.key]
@@ -539,23 +534,22 @@ end
 Reader.replaceTarget = State.replaceTarget
 
 -- Runs every frame to keep the windows, the game's dialogue box under them and the pending redraws up to date.
-function Reader.tick(dt, inGame)
+function Reader.tick(dt)
     State.frame = State.frame + 1
     local boxUp = BoxState.onScreen ~= nil
     -- The dialogue box mode is locked while a box is up, because changing it would move the box mid-line.
     local recentlyUp = BoxState.recentlyUp()
     Reader.setReplaceLocked(recentlyUp)
-    tickReader(dt)
+    tickReader()
     -- During a cutscene, a box coming or going shows or hides the window the dialogue is picked in.
     local boxDuringCutscene = Cutscene.playing and recentlyUp
     if Cutscene.playing ~= followedCutscene.playing or boxDuringCutscene ~= followedCutscene.boxUp then
         followedCutscene.playing, followedCutscene.boxUp = Cutscene.playing, boxDuringCutscene
         followCutscenes()
     end
-    -- The current dialogue's window is left alone outside the game, where it has nowhere to show.
-    if inGame ~= false then ActiveWindow.tickActive(dt) end
+    ActiveWindow.tickActive()
     DialogueFlash.tick(dt, boxUp)
-    if OptionButtons.optionsOpen() then PassThrough.tickQuestHighlights() end
+    if OptionButtons.optionsOpen() then PassThrough.tickQuestHighlights(dt) end
     if swap ~= nil then tickSwap() end
     if swap == nil then
         -- Keeps the game's box under the window while it's up, and puts things back once after it goes.

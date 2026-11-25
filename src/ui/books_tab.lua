@@ -28,7 +28,7 @@ local function incompletePages(book)
     end
     local found = {}
     for _, page in ipairs(book.pages) do
-        if page.more == true and page.number > 0 and not read[page.part or 0][page.number + 1] then
+        if page.more == true and not read[page.part or 0][page.number + 1] then
             found[page] = true
         end
     end
@@ -140,6 +140,8 @@ local function layOut(flow, book, blank, shownKey, query)
         -- Pages followed by unread pages get an arrow whose tooltip explains how to save the rest.
         local incomplete = SPRITES.expanded ~= nil and incompletePages(book) or {}
         local previous, part = nil, nil
+        -- A book of just its first page needs no page number.
+        local numbered = #book.pages > 1 or book.pages[1].number > 1
         for _, page in ipairs(book.pages) do
             -- A book in parts gets a title for each part, after a note on any parts skipped.
             if page.part ~= nil and page.part ~= part then
@@ -147,9 +149,9 @@ local function layOut(flow, book, blank, shownKey, query)
                 heading(book.partFormat:format(page.part), sectionGap)
                 part, previous = page.part, nil
             end
-            if page.number > 0 then
+            if numbered then
                 local label = "Page " .. page.number
-                if previous ~= nil and previous > 0 and page.number > previous + 1 then
+                if previous ~= nil and page.number > previous + 1 then
                     label = "Pages " .. (previous + 1) .. "-" .. (page.number - 1) .. " not read yet  |  " .. label
                 end
                 note(label)

@@ -105,7 +105,6 @@ function History.load(characterName)
     indexKey = KEY_PREFIX .. characterName
     History.sessionOnly = Settings.values.sessionOnlyDialogue == true
     local stored = get(indexKey) or { conversations = {}, books = {} }
-    History.chatIcon = stored.chatIcon == true
     storedConversationIDs = stored.conversations
     -- New ids follow every saved one, so a conversation from this session never takes a saved one's id.
     for _, list in ipairs({ stored.conversations, stored.books }) do
@@ -143,7 +142,7 @@ function History.save(isGoing)
     if indexChanged then
         indexChanged = false
         local conversations = History.sessionOnly and storedConversationIDs or ids(History.conversations)
-        local index = { conversations = conversations, books = ids(History.books), chatIcon = History.chatIcon }
+        local index = { conversations = conversations, books = ids(History.books) }
         store(function() PersistentDB:SetStructuredData(indexKey, index) end)
     end
     for entryKey in pairs(removed) do store(function() PersistentDB:Delete(entryKey) end) end
@@ -188,24 +187,6 @@ function History.setSessionOnly(on)
     History.conversations = merged
     while #merged > Settings.KEEP_MAX do dropConversation(1) end
     changedIndex()
-end
-
--- Whether this character's typed chat carries an icon.
-History.chatIcon = false
-
-function History.setChatIcon()
-    if History.chatIcon then return end
-    History.chatIcon = true
-    changedIndex()
-    saveNow()
-end
-
--- Forgets the chat icon when the settings are restored to defaults.
-function History.clearChatIcon()
-    if not History.chatIcon then return end
-    History.chatIcon = false
-    changedIndex()
-    saveNow()
 end
 
 -- A conversation takes its title from the first named NPC.
@@ -312,8 +293,25 @@ local function bookPlace(title, source)
     return title, source, nil, nil
 end
 
+-- Finds the page of a book with a given number, or with the same text when the number is nil. A page without a
+-- number whose text isn't saved yet gets the number after the book's last page, so a document without page numbers
+-- never replaces a page read before. Returns the page found, if any, and the page's number.
+local function placePage(book, number, part, paragraphs)
+    local last = 0
+    for _, page in ipairs(book.pages) do
+        if page.part == part then
+            if (number == nil and samePage(page.paragraphs, paragraphs)) or page.number == number then
+                return page, page.number
+            end
+            last = math.max(last, page.number)
+        end
+    end
+    return nil, number or last + 1
+end
+
 -- Stores one page of a book and moves the book to the top, returning whether anything changed and the book's key.
--- The change is written by History.saveBooks.
+-- A page without a number (nil) is added after the book's pages unless its text is already saved. The change is
+-- written by History.saveBooks.
 function History.setBookPage(title, number, paragraphs, more, source)
     local part, partFormat
     title, source, part, partFormat = bookPlace(title, source)
@@ -324,10 +322,8 @@ function History.setBookPage(title, number, paragraphs, more, source)
     local newFormat = partFormat ~= nil and book.partFormat ~= partFormat
     if partFormat ~= nil then book.partFormat = partFormat end
 
-    local page = nil
-    for _, existing in ipairs(book.pages) do
-        if existing.number == number and existing.part == part then page = existing break end
-    end
+    local page
+    page, number = placePage(book, number, part, paragraphs)
     local unchanged = page ~= nil and samePage(page.paragraphs, paragraphs) and page.more == more and not newFormat
     if unchanged and index == 1 and not adopted then return false, bookID end
 

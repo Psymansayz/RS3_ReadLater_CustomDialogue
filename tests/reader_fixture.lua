@@ -92,11 +92,6 @@ return function(opts)
     F.screen = screen
     package.loaded["src/ui/window_style"] = require("tests/window_style_mock")({ hoverSprite = function() end,
         onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
-        -- (as WindowStyle: fn run as PrettyUI lays the window out, shown, moved or resized)
-        onLaidOut = function(window, fn)
-            local sync = window._SyncOverlays
-            window._SyncOverlays = function(self, hidden) sync(self, hidden) if not hidden then fn() end end
-        end,
         parentLayer = function() return screen end,
         bringToFront = function() end, attach = function() end, detach = function() end,
         destroy = function(window) window:Destroy() end,
@@ -397,7 +392,7 @@ return function(opts)
     package.loaded["src/game/capture"] = { inConversation = function() return false end,
         conversationGoing = function() return false end }
     package.loaded["src/game/chatbox"] = { hasAccess = false, conversation = function() end,
-        lastConversation = function() end, forgetChatIcon = function() end }
+        lastConversation = function() end }
     package.loaded["src/ui/chat_heads"] = { rebuild = function() end } -- (made again with the settings restored)
     -- (the Books tab's scan, off)
     package.loaded["src/game/documents"] = package.loaded["src/game/documents"]

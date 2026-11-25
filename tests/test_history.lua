@@ -24,3 +24,22 @@ local numbers = {}
 for _, page in ipairs(H.books[1].pages) do numbers[#numbers + 1] = page.number end
 assert(table.concat(numbers, ",") == "1,2,9", "its pages and the ones it lacked: " .. table.concat(numbers, ","))
 print("ok")
+
+-- Pages without numbers (nil): each new text added after the book's pages, the same text seen again adding
+-- nothing; a numbered page still replaces the page of its number.
+H.clearBooks()
+local function pageList()
+    local t = {}
+    for _, page in ipairs(H.books[1].pages) do t[#t + 1] = page.number .. "=" .. page.paragraphs[1].text end
+    return table.concat(t, ", ")
+end
+assert(H.setBookPage("Scroll", nil, { { text = "First." } }), "the first view saved")
+H.setBookPage("Scroll", nil, { { text = "Second." } })
+assert(pageList() == "1=First., 2=Second.", "two views, two pages: " .. pageList())
+assert(not H.setBookPage("Scroll", nil, { { text = "First." } }), "seen again: nothing changed")
+assert(pageList() == "1=First., 2=Second.", "nothing added: " .. pageList())
+H.setBookPage("Scroll", 2, { { text = "Second, revised." } })
+assert(pageList() == "1=First., 2=Second, revised.", "a numbered page replaces: " .. pageList())
+H.setBookPage("Scroll", nil, { { text = "Third." } })
+assert(pageList() == "1=First., 2=Second, revised., 3=Third.", "after the last: " .. pageList())
+print("ok")

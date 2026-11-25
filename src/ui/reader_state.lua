@@ -7,7 +7,6 @@ local State = {}
 State.Reader = {}
 
 State.RENDER_INTERVAL = 0.15 -- The shortest time between redraws of a tab, in seconds.
-State.OPEN_RETRY = 1.0       -- How long to wait before trying again to make a window that can't be made yet.
 
 State.PrettyUI = nil
 -- The open windows by key, each with a record saying what kind of window it is.
@@ -27,7 +26,7 @@ State.search = { dialogue = "", books = "" }
 State.flows = {}
 State.frame = 0              -- A frame counter, used to put a scroll off until the next frame.
 State.selectedBook = nil     -- The key of the book shown on the Books tab.
--- The Settings page's controls that other code needs to update.
+-- The Settings page's update functions, rerun when what its controls depend on changes.
 State.settingsControls = nil
 State.nativeHeads = nil -- The dialogue box's chat heads, for the Native + style.
 State.replaceLocked = false  -- Whether a dialogue box is up, which stops the dialogue box mode being changed.
@@ -168,25 +167,11 @@ function State.pageOver(owner)
     end })
 end
 
--- Tries now and then to make a window until it can be made, and stops trying after an error.
--- Returns whether it was made and whether it failed.
-function State.openWhenPossible(opening, dt, what, make)
-    if opening.wait > 0 then
-        opening.wait = opening.wait - dt
-        return false, false
-    end
-    local ok, made = pcall(make)
-    if ok and made then return true, false end
-    if ok then
-        -- TEMPORARY (WINDOWNIL): shows whether a window is ever put off because its parent layer is missing.
-        print("[read_later] WINDOWNIL|" .. what .. ": no parent layer yet, trying again in "
-            .. State.OPEN_RETRY .. " s")
-        opening.wait = State.OPEN_RETRY
-        return false, false
-    end
-    print("[read_later] could not open the " .. what .. ": " .. tostring(made))
-    opening.wait = math.huge
-    return false, true
+-- Makes a window through PrettyUI, printing the error and returning false if that fails.
+function State.makeWindow(what, make)
+    local ok, problem = pcall(make)
+    if not ok then print("[read_later] could not open the " .. what .. ": " .. tostring(problem)) end
+    return ok
 end
 
 -- The Dialogue tab's place among the reader's tabs, or nil if it isn't one of them.
@@ -226,10 +211,6 @@ local function restyle(...)
     for _, what in ipairs({ ... }) do State.pending[what] = true end
 end
 
-local function requestRenderAll()
-    restyle("dialogue", "books", "active")
-end
-
 State.ICON_SIZE = ICON_SIZE
 State.OPTION_HIT_PAD = OPTION_HIT_PAD
 State.PAD = PAD
@@ -262,7 +243,6 @@ State.targetKey = targetKey
 State.replaceTarget = replaceTarget
 State.renderSoon = renderSoon
 State.restyle = restyle
-State.requestRenderAll = requestRenderAll
 
 -- Whether the dialogue box mode menu should be greyed out.
 function State.dialogueMenuDisabled()

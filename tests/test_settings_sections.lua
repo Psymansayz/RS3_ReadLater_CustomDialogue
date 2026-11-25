@@ -127,18 +127,22 @@ local replaceBox = modeMenu()
 assert(replaceBox.disabledNow == true and modeAt(replaceBox) == "native", "the game's own with the boxes not read")
 assert(Settings.values.dialogueMode == "window", "its setting kept")
 assert(latest("activeWindowAlways").disabled == true, "always show greyed out with it")
+-- (whether the menu's "i", the newest one explaining the modes, says why it's greyed out)
 local function noteShown()
-    for i = textStart, #texts do
-        if texts[i].content == "Needs Dialogue boxes (Transcribed text) enabled." and not texts[i].destroyed then return true end
+    for i = #infoIcons, 1, -1 do
+        local tip = infoIcons[i].tooltip or (infoIcons[i].options or {}).tooltip
+        if tip and tip.text:find("Game's own:", 1, true) then
+            return tip.text:find("Needs Dialogue boxes (Transcribed text) enabled.", 1, true) ~= nil
+        end
     end
 end
-assert(noteShown(), "the note says why")
+assert(noteShown(), "its i says why")
 boxesBox.options.onChange(boxesBox, nil, "readDialogueBoxes", true)
 Reader.tick(0.1)
 replaceBox = modeMenu()
 assert(replaceBox.disabledNow == false and modeAt(replaceBox) == "window", "back as it was")
 assert(latest("activeWindowAlways").disabled == false, "always show free again")
-assert(not noteShown(), "the note gone")
+assert(not noteShown(), "its i no longer says it")
 for _, h in ipairs(headers) do
     for _, entry in ipairs(h._managedFlowEntries) do
         assert(not entry.component.destroyed, "nothing destroyed left in a category's layout")

@@ -7,9 +7,9 @@ local CaptureDebug = {}
 
 -- Words that make an interface name look like a document, used to spot new books after a game update.
 local DOCUMENT_WORDS = { "BOOK", "SCROLL", "PARCHMENT", "LETTER", "JOURNAL", "DIARY", "TOME" }
--- Names that contain those words but aren't books, so they aren't reported.
+-- Names that contain those words but aren't books or hold no text, so they aren't reported.
 local DOCUMENT_EXCLUDE = { "ABILITY_BOOK", "SPELLBOOK", "TOPLEVEL", "DROPDOWN", "TOOLTIP", "BOOKCASE", "SCROLLBAR",
-    "ARCH_JOURNAL", "FMC_JOURNAL" }
+    "ARCH_JOURNAL", "FMC_JOURNAL", "NXTWT_BOOK" }
 
 local function containsAny(name, words)
     for _, word in ipairs(words) do

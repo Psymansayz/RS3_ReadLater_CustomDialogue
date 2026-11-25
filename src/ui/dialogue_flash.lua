@@ -114,19 +114,22 @@ function DialogueFlash.tick(dt, boxUp)
         flash.thing, flash.kind, flash.time, flash.on = thing, kind, 0, false
         flash.colour = kind == "tab" and thing.label.rgba or thing.rgba
         -- Clicking a flashing arrow scrolls straight to the waiting dialogue.
-        -- Extra listeners on PrettyUI's arrow don't fire, so a layer of ours over the arrow takes the click.
+        -- Extra listeners on PrettyUI's arrow don't fire, so a layer of ours over the arrow takes the click. It is
+        -- raised once in the arrow's own parent, since PrettyUI never moves the arrow and the window carries both.
         if kind == "arrow" then
             local up = thing == State.flows.dialogue.page._scroll.upArrow
             local catcher = State.PrettyUI.NewComponent(ui.Layer, thing.parent)
             catcher.clickthrough = false
+            catcher:MoveToFront()
             State.bindWheel(catcher, State.flows.dialogue.page)
             catcher:Subscribe(ui.Hook.ONCLICK, function()
                 -- The dialogue may have stopped waiting since the flash started.
                 local live = State.flows.dialogue.livePanel
                 if live == nil then return false end
-                local scroll, panel = State.flows.dialogue.page._scroll, live.background
-                local position = up and panel.y or panel.y + panel.height - scroll.height
-                State.flows.dialogue.follow = { position = math.max(0, math.floor(position)) }
+                -- The waiting dialogue is the newest, so below the view it is reached at the very bottom, past the
+                -- page's bottom margin.
+                State.flows.dialogue.follow = up and { position = math.max(0, math.floor(live.background.y)) }
+                    or { toBottom = true }
                 return false
             end)
             flash.catcher = catcher
@@ -138,7 +141,6 @@ function DialogueFlash.tick(dt, boxUp)
         if catcher.width ~= thing.width or catcher.height ~= thing.height then
             catcher:SetSize(thing.width, thing.height)
         end
-        catcher:MoveToFront()
     end
     flash.time = flash.time + dt
     local on = math.floor(flash.time / FLASH_EVERY) % 2 == 0

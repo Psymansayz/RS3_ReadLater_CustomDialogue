@@ -1,5 +1,5 @@
--- Helpers that change a PrettyUI page or settings category after it has been built, such as moving, replacing or
--- removing a control and changing a text's words. Each takes the page or category the control belongs to.
+-- Helpers that change a PrettyUI page or settings category after it has been built, such as moving or replacing a
+-- control and changing a text's words. Each takes the page or category the control belongs to.
 
 local ViewLayout = {}
 
@@ -13,16 +13,6 @@ function ViewLayout.placeAfter(owner, after)
             break
         end
     end
-    owner:RefreshLayout()
-end
-
--- PrettyUI doesn't forget a text when it is destroyed, so this removes it from the page's layout first.
-function ViewLayout.removeText(owner, text)
-    local entries = owner._managedFlowEntries
-    for index = #entries, 1, -1 do
-        if entries[index].component == text then table.remove(entries, index) end
-    end
-    text:Destroy()
     owner:RefreshLayout()
 end
 

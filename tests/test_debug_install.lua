@@ -32,8 +32,7 @@ print = realPrint
 assert(type(Dev.log) == "function", "the log")
 assert(type(Dev.capture.layout) == "function"
     and type(Dev.capture.documentParts) == "function", "capture's hooks")
-assert(type(Dev.optionButtons.buttonIDs) == "function" and Dev.optionButtons.showMoved == false,
-    "the option buttons' hooks")
+assert(Dev.optionButtons.showMoved == false, "the option buttons' settings")
 assert(type(Dev.reader.settings) == "function", "the reader's hooks")
 assert(next(subscribed) == nil, "no events subscribed until the probe watches")
 assert(scans == 1, "the interface names scanned once at install, for unlisted documents")

@@ -109,11 +109,11 @@ end
 -- pressed layer that are laid under the reader.
 for _, list in ipairs({ DIALOGUE, NARRATION }) do
     for _, spec in ipairs(list) do
-        spec.continueButtonID = GameIDs.staticID(spec.name .. "__CLICK_CONTINUE_BUTTON", true)
-        local clickID = GameIDs.staticID(spec.name .. "__CLICK_CONTINUE", true)
+        spec.continueButtonID = GameIDs.staticID(spec.name .. "__CLICK_CONTINUE_BUTTON")
+        local clickID = GameIDs.staticID(spec.name .. "__CLICK_CONTINUE")
         if clickID ~= nil then
             OptionButtons.setContinuePart(spec.interfaceID, clickID,
-                GameIDs.staticID(spec.name .. "__CLICK_CONTINUE_BUTTON_HIT", true))
+                GameIDs.staticID(spec.name .. "__CLICK_CONTINUE_BUTTON_HIT"))
         end
     end
 end
@@ -353,7 +353,8 @@ function Capture.onMiniMenuEntrySelected(entry)
         Dev.log((onDialogue and "continue" or "interaction") .. ": " .. text
             .. " (type " .. tostring(entryType) .. ")" .. where)
     end
-    if onDialogue and openChoice ~= nil then
+    -- A box that shows its pressed button reveals the pick by itself, even for a button moved under the reader.
+    if onDialogue and openChoice ~= nil and openChoice.pressedIDs == nil then
         local index = OptionPicks.fromClick(entry, openChoice)
         if index ~= nil then choose(openChoice.line, index) end
     end
@@ -405,7 +406,7 @@ local function logLabelNames(interface, allLabels, labels)
     for _, label in ipairs(allLabels) do
         local name = constantName(id.Component, (interface << 16) | label.staticID)
             or (interfaceName .. " static " .. label.staticID)
-        print(("[read_later] LABELNAMES|%s|%s|static %d|%s|%s"):format(interfaceName,
+        Dev.log(("LABELNAMES|%s|%s|static %d|%s|%s"):format(interfaceName,
             label.dynamic and ("dynamic child of " .. name) or name, label.staticID,
             isContent(label.text) and "read" or "skipped", label.text:sub(1, 40)))
     end
@@ -418,7 +419,7 @@ local function contentLabels(interface, skip)
     for _, label in ipairs(allLabels) do
         if isContent(label.text) then labels[#labels + 1] = label end
     end
-    logLabelNames(interface, allLabels, labels)
+    if Dev.log then logLabelNames(interface, allLabels, labels) end
     return labels
 end
 
@@ -458,8 +459,6 @@ local function readGenericSpeech(spec)
     return speaker, joinedText(labels), labels
 end
 
--- The dialogue box's chat heads for the chat head panels to copy, made again whenever they change.
-Capture.heads = {}
 Capture.dialogueShowing = false -- whether any dialogue box was shown at the last read
 
 -- Names a line's speakers from its box's chat heads, keeping each of a pair separately so the reader can colour them.
@@ -723,8 +722,7 @@ local function pollDialogue(onScreen)
     OptionButtons.showing(shownInterface, shownContinue, shownLine and shownLine.signature)
     if anyOpen then changingConversation(dialogueUp) end
     if DialogueHeads.changed(anyOpen) then
-        Capture.heads = DialogueHeads.panels()
-        if Capture.onHeadsChanged then Capture.onHeadsChanged(Capture.heads, anyOpen) end
+        if Capture.onHeadsChanged then Capture.onHeadsChanged(DialogueHeads.panels(), anyOpen) end
     end
 end
 
@@ -762,15 +760,15 @@ function Capture.pollFast(onScreen)
 end
 
 -- Looks for the box on screen when one could have changed and reads it, returning true if it read the dialogue.
-function Capture.frame(dt, inGame)
+function Capture.frame(dt)
     BoxState.newFrame()
     local onScreen = nil
-    if inGame and Capture.enabled and BoxState.lookNow() then
+    if Capture.enabled and BoxState.lookNow() then
         if Dev.capture then debugBoxLayouts(Dev.capture) end
         onScreen = Capture.boxOnScreen()
     end
     BoxState.update(onScreen, dt)
-    return inGame and Capture.pollFast(onScreen)
+    return Capture.pollFast(onScreen)
 end
 
 return Capture

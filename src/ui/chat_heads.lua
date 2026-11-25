@@ -91,12 +91,14 @@ local function refreshLabel(panel)
 end
 
 -- Applies the panels' own transparency setting, keeping the frame visible on always-shown panels so they can be found.
+-- A fully opaque panel takes clicks, while any see-through one lets them through to the game.
 local function applyTransparency(panel)
     local transparency = Settings.values.chatHeadTransparency / 100
     local keepFrame = Settings.values[KINDS[panel.kind].always]
     if transparency == panel.transparency and keepFrame == panel.keepFrame then return end
     panel.transparency, panel.keepFrame = transparency, keepFrame
     panel.invisible = WindowStyle.setPanelTransparency(panel.window, transparency, keepFrame)
+    WindowStyle.setClickThrough(panel.window, transparency > 0)
     refreshLabel(panel)
 end
 
@@ -130,8 +132,6 @@ local function create(kind)
         return nil
     end
     WindowStyle.attachPlainPanel(panel.window)
-    -- Clicks pass through to the game, while the close button and resize edges still take them.
-    WindowStyle.setClickThrough(panel.window)
     applyTransparency(panel)
     watchPlace(panel)
     return panel

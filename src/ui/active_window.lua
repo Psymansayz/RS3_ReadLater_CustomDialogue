@@ -26,7 +26,7 @@ local ActiveWindow = {}
 local ACTIVE_TITLE = "Dialogue" -- The title used when nobody named is speaking.
 
 local placeContent, keepDragArea
-local opening = { wait = 0 } -- The retry timer for making the window.
+local failed = false -- Whether making the window failed, which stops it being tried until the mode is turned back on.
 
 -- The game's dialogue box can't be made invisible, so this window's backdrop is always opaque to hide it.
 
@@ -42,7 +42,6 @@ local function createActive()
         scrollable = true,
         hideCloseButton = true,
     })
-    if window == nil then return false end
     State.active.window, State.active.kind = window, "active"
     State.active.top = WindowStyle.onTopLayer("active")
     State.windows.active = State.active
@@ -84,7 +83,6 @@ local function createActive()
         end,
     })
     State.active.shown, State.active.title = false, ACTIVE_TITLE
-    return true
 end
 
 local function showActive()
@@ -329,12 +327,12 @@ function ActiveWindow.canStay()
     return saved.x == root.x and saved.y == root.y and saved.width == root.width and saved.height == root.height
 end
 
--- Runs every frame to make, show or hide the window as dialogue boxes come and go.
-local function tickActive(dt)
+-- Runs every frame in game to make, show or hide the window as dialogue boxes come and go.
+local function tickActive()
     local values = Settings.values
     if not Settings.activeWindowOn() then
         if State.active.window ~= nil then destroyActive() end
-        opening.wait = 0 -- A failed window is tried again when the mode is turned back on.
+        failed = false
         return
     end
     local wanted = (values.activeWindowAlways or BoxState.recentlyUp())
@@ -344,9 +342,12 @@ local function tickActive(dt)
         return
     end
     if State.active.window == nil then
-        local made, failed = State.openWhenPossible(opening, dt, "current dialogue window", createActive)
-        if failed and State.active.window ~= nil then destroyActive() end -- Cleans up a window made only in part.
-        if not made then return end
+        if failed then return end
+        if not State.makeWindow("current dialogue window", createActive) then
+            failed = true
+            if State.active.window ~= nil then destroyActive() end -- Cleans up a window made only in part.
+            return
+        end
     end
     showActive()
     State.active.flow:ApplyFollow()

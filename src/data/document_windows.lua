@@ -84,7 +84,7 @@ return {
         RAND_BOOK = { parts = { title = "BOOK_TITLE", pageNumbers = { "PAGENUM_RIGHT", "PAGENUM_LEFT" },
             firstLine = "LINE1A", lastLine = "LINE1V", nextPage = "RIGHT_ARROW" } },
         BOOK_INDEXED = { nextPage = "RIGHT_ARROW" },
-        -- A dossier whose pages have no numbers, so they are numbered as they're first seen, its right side first.
-        FT3_DOSSIER = { countPages = true, rightFirst = true },
+        -- A dossier whose sheets are read from the right side first.
+        FT3_DOSSIER = { rightFirst = true },
     },
 }

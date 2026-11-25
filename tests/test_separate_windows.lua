@@ -188,4 +188,30 @@ assert(tabPage("settings").scrolledTo == 130, "Settings scrolled back in its old
 openTab("books")
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(tabPage("books").scrolledTo == 300, "the book where the panel left it: " .. tostring(tabPage("books").scrolledTo))
+-- Turned on, a panel is shown even if PrettyUI remembers it turned off (it would wait for its ribbon button);
+-- made again at start-up, one the player turned off stays off.
+local newPanel = PrettyUI.NisPanel.new
+PrettyUI.NisPanel.new = function(parent, o)
+    local remembered = {}
+    for k, v in pairs(o) do remembered[k] = v end
+    remembered.active = false -- (as PrettyUI restores a panel last turned off)
+    return newPanel(parent, remembered)
+end
+separate("separateDialogue", true)
+assert(live("Dialogue"):IsActive() == true and live("Dialogue").root.hidden == false, "shown as it's turned on")
+live("Dialogue"):Hide()
+Reader.destroy()
+Reader.show()
+for _ = 1, 3 do Reader.tick(0.5) end
+assert(live("Dialogue"):IsActive() == false, "turned off, it stays off when made again")
+-- Turned on during a cutscene: kept hidden until it ends.
+require("src/game/cutscene").playing = true
+for _ = 1, 3 do Reader.tick(0.5) end
+separate("separateBooks", true)
+assert(live("Books"):IsActive() == false, "hidden during the cutscene")
+require("src/game/cutscene").playing = false
+Reader.tick(0.5)
+assert(live("Books"):IsActive() == true, "shown once it ends")
+assert(live("Dialogue"):IsActive() == false, "the one turned off still off")
+PrettyUI.NisPanel.new = newPanel
 print("ok")

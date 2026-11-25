@@ -2,8 +2,6 @@
 -- game's own option and continue buttons are laid under the lines that show them, and clicks on those lines are let
 -- through to the game.
 
-local Dev = require("src/dev")
-local BoxState = require("src/game/box_state")
 local OptionButtons = require("src/game/option_buttons")
 local QuestHelper = require("src/game/quest_helper")
 local NativePlus = require("src/ui/native_plus")
@@ -214,13 +212,6 @@ local function placeOptionButtons(target, flow, bounds)
             rect.height = math.floor(bottom - top)
             rects[index] = rect
             anyLabel = anyLabel or label
-        elseif Dev.log and not (liveOptions.reported and liveOptions.reported[index]) then
-            liveOptions.reported = liveOptions.reported or {}
-            liveOptions.reported[index] = true
-            Dev.log(("option buttons: option %d line not in view: line %s,%s %sx%s visible=%s; "
-                .. "view %s..%s; scrolled %s (subtracted %s)"):format(index, tostring(x), tostring(y),
-                tostring(width), tostring(height), tostring(label.visibleGlobal), tostring(viewTop),
-                tostring(viewBottom), tostring(page._scroll.scrollY), tostring(shift)))
         end
     end
     if anyLabel ~= nil and OptionButtons.placeAll(rects, bounds) then
@@ -285,8 +276,6 @@ end
 -- Looks for Quest Helper's highlights on the live options, and marks the options it highlights.
 local function findQuestHighlights(flow, live, interfaceID, optionIDs)
     local colours, highlights = QuestHelper.highlights(interfaceID, optionIDs)
-    live.questLooks = (live.questLooks or 0) + 1
-    live.questLookFrame = State.frame
     if colours == nil then return end
     local marks = {}
     for index, colour in pairs(colours) do
@@ -308,12 +297,12 @@ local function showQuestMarks(live, shown)
     for _, mark in pairs(live.questMarks) do mark.hidden = not shown end
 end
 
--- Draws Quest Helper's highlights over the options in the reader, as it draws them on the game's box. The game's box
--- is searched when new options come, and once more after the next server tick if nothing was found then, since
--- Quest Helper may not have drawn its highlight yet. What was found stays marked until the options change, its
--- colour following the highlight's as it pulses.
-local QUEST_LOOKS = 2
-function PassThrough.tickQuestHighlights()
+-- Draws Quest Helper's highlights over the options in the reader, as it draws them on the game's box. Quest Helper
+-- draws its highlight a little after the options show, so the game's box is searched every frame for a while after
+-- new options come. What was found stays marked until the options change, its colour following the highlight's as
+-- it pulses.
+local QUEST_LOOK_SECONDS = 1.5
+function PassThrough.tickQuestHighlights(dt)
     local flow = select(2, State.liveTarget())
     local live = flow and flow.liveOptions
     if live == nil then return end
@@ -324,12 +313,9 @@ function PassThrough.tickQuestHighlights()
         return
     end
     if live.questMarks == nil then
-        local looks = live.questLooks or 0
-        if looks >= QUEST_LOOKS then return end
-        -- A frame near a server tick more than TICK_FRAMES frames after the last look comes after a tick since then.
-        if looks > 0 and not (BoxState.nearTick() and State.frame - live.questLookFrame > BoxState.TICK_FRAMES) then
-            return
-        end
+        local looked = live.questLooked or 0
+        if looked > QUEST_LOOK_SECONDS then return end
+        live.questLooked = looked + dt
         findQuestHighlights(flow, live, interfaceID, optionIDs)
         return
     end

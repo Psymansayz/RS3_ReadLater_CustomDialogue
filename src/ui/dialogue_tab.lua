@@ -199,8 +199,8 @@ local function optionLook(flow, line, nativeOptions)
 end
 
 -- The layout carried from one line to the next: the lines drawn, the labels added, the last speaker, the lines' end
--- below the panel's top, and a mark where each choice line starts, so a panel can later add only its new lines or
--- draw again from a choice whose options changed. `base` (the flow's components before the panel's) and `top` (the
+-- below the panel's top, and each choice line's look, so a panel can later add only its new lines, or be drawn again
+-- when a choice's options look different. `base` (the flow's components before the panel's) and `top` (the
 -- panel's top in the flow) are set before each use.
 local function newWriter()
     return { drawn = 0, added = 0, lastSpeaker = nil, y = 0, marks = {}, base = 0, top = 0 }
@@ -267,8 +267,7 @@ local function addLines(flow, conversation, style, options, writer)
             -- Already shown as the chosen option.
         elseif line.role == "choice" then
             local look = optionLook(flow, line, style.nativeOptions)
-            marks[#marks + 1] = { index = index, look = look, count = #flow.components - writer.base,
-                y = flow.y - writer.top, added = writer.added, lastSpeaker = writer.lastSpeaker }
+            marks[#marks + 1] = { index = index, look = look }
             -- Native + keeps showing the options with the picked one pressed, as the game's box does.
             local held = look == "held"
             local chosen = not held and line.chosen and line.options[line.chosen]
@@ -319,9 +318,8 @@ local function addLines(flow, conversation, style, options, writer)
                     end
                 end
                 if labels then
-                    writer.liveOptions, writer.liveOptionsAt = { line = line, labels = labels,
-                        textWidths = textWidths, body = style.body, bold = style.bold, buttons = buttons,
-                        areas = areas }, index
+                    writer.liveOptions = { line = line, labels = labels, textWidths = textWidths,
+                        body = style.body, bold = style.bold, buttons = buttons, areas = areas }
                     flow.liveOptions = writer.liveOptions
                 end
                 if held and buttons ~= nil and buttons[line.chosen] ~= nil then
@@ -507,21 +505,13 @@ local function addPanel(flow, conversation, style, options)
     flow.panels[#flow.panels + 1] = panel
 end
 
--- Takes a panel back to where a choice line started, destroying what was drawn from there on, so it can be drawn
--- again with its options' new look.
-local function rewind(flow, panel, mark)
-    local writer, components = panel.writer, panel.components
-    for index = #components, mark.count + 1, -1 do
-        components[index]:Destroy()
-        components[index] = nil
-        flow.components[writer.base + index] = nil
+-- Whether every choice in a panel still looks as its options were drawn.
+local function sameLooks(flow, panel, nativeOptions)
+    local lines = panel.conversation.lines
+    for _, mark in ipairs(panel.writer.marks) do
+        if optionLook(flow, lines[mark.index], nativeOptions) ~= mark.look then return false end
     end
-    writer.drawn, writer.y, writer.added, writer.lastSpeaker = mark.index - 1, mark.y, mark.added, mark.lastSpeaker
-    local marks = writer.marks
-    while #marks > 0 and marks[#marks].index >= mark.index do marks[#marks] = nil end
-    if writer.liveOptionsAt ~= nil and writer.liveOptionsAt >= mark.index then
-        writer.liveOptions, writer.liveOptionsAt = nil, nil
-    end
+    return true
 end
 
 -- Whether a reused panel of the conversation in progress can be brought up to date by adding lines, which is when
@@ -535,17 +525,11 @@ local function onlyAdded(panel)
         and playerNameIn(conversation) == writer.playerName
 end
 
--- Brings a reused panel of the conversation in progress up to date: draws it again from the first choice whose
--- options now look different, adds the lines that came since it was drawn, and sizes it again.
+-- Brings a reused panel of the conversation in progress up to date: adds the lines that came since it was drawn,
+-- and sizes it again.
 local function extendPanel(flow, panel, style, fill)
     local writer, conversation, components = panel.writer, panel.conversation, panel.components
     writer.base, writer.top = #flow.components - #components, panel.top - flow.top
-    for _, mark in ipairs(writer.marks) do
-        if optionLook(flow, conversation.lines[mark.index], style.nativeOptions) ~= mark.look then
-            rewind(flow, panel, mark)
-            break
-        end
-    end
     -- The kept options are given again as a whole draw gives them, without what the last render's laying out added
     -- to them (Quest Helper's marks, destroyed with that render).
     local drawn = writer.liveOptions
@@ -736,8 +720,12 @@ local function renderDialogue()
         local inProgress = conversation == going or isLiveChat(conversation)
         local key = keepKey(flow, conversation, position == 1, style, inProgress, fill)
         local panel = key and kept[key]
-        -- A panel in progress whose lines changed other than by new ones at the end is drawn again.
-        if panel ~= nil and panel.writer ~= nil and not onlyAdded(panel) then panel = nil end
+        -- A panel in progress whose lines changed other than by new ones at the end, or whose options look
+        -- different, is drawn again.
+        if panel ~= nil and panel.writer ~= nil
+            and not (onlyAdded(panel) and sameLooks(flow, panel, style.nativeOptions)) then
+            panel = nil
+        end
         if panel ~= nil then
             kept[key] = nil
             placeKeptPanel(flow, panel, position == 1)
@@ -796,14 +784,10 @@ function DialogueTab.continueChanged()
     local live = flow.livePanel
     if live ~= nil and live.arrow ~= nil then ContinueArrow.follow(live.arrow) end
     for _, panel in ipairs(flow.panels) do
-        if panel.writer ~= nil then
-            -- (The Dialogue tab never draws Native +'s option buttons.)
-            for _, mark in ipairs(panel.writer.marks) do
-                if optionLook(flow, panel.conversation.lines[mark.index], false) ~= mark.look then
-                    State.pending.dialogue = true
-                    return
-                end
-            end
+        -- (The Dialogue tab never draws Native +'s option buttons.)
+        if panel.writer ~= nil and not sameLooks(flow, panel, false) then
+            State.pending.dialogue = true
+            return
         end
     end
 end

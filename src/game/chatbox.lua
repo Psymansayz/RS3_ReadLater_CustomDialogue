@@ -11,6 +11,7 @@ local Dev = require("src/dev")
 local GameIDs = require("src/game/game_ids")
 local GamePlayer = require("src/game/player")
 local TextClean = require("src/data/text_clean")
+local Settings = require("src/data/settings")
 
 local Chatbox = {}
 
@@ -37,13 +38,9 @@ local function npcLine(text)
     return nil
 end
 
--- Whether the player's typed chat carries an icon, which means their lines without one are scripted by the game.
-Chatbox.onChatIconSeen = nil -- Called when the player's typed chat is first seen with an icon.
-local playerHasIcon = false
-
--- Remembers that the character's typed chat carries an icon, as saved from an earlier session.
-function Chatbox.knowChatIcon()
-    playerHasIcon = true
+-- The player's typed chat carrying an icon means their lines without one are scripted by the game.
+local function iconSeen()
+    if not Settings.values.chatIcon then Settings.set("chatIcon", true) end
 end
 
 -- Whether a tagged name has a chat icon before the player's name, or nil if the name isn't in it.
@@ -56,26 +53,13 @@ local function hasIcon(tagged, name)
 end
 
 -- The chat input line shows the player's name as their chat will carry it, so an icon there is known before they type.
--- Some icons don't show there, and those are learned from the first typed line instead.
-local CHAT_INPUT_NAME = GameIDs.component("CHATDEFAULT__PLAYER_NAME")
-local chatInputChecked = false -- Whether the chat input has shown the player's name, so it needn't be read again.
-
--- Forgets the chat icon so it is looked for again, used when the settings are restored to defaults.
-function Chatbox.forgetChatIcon()
-    playerHasIcon, chatInputChecked = false, false
-end
-local function checkChatInputIcon()
-    if CHAT_INPUT_NAME == nil or playerHasIcon or chatInputChecked then return end
-    local label = ui.Interfaces:GetComponent(CHAT_INPUT_NAME)
-    if label == nil or type(label.content) ~= "string" then return end
-    local icon = hasIcon(label.content, playerName)
-    if icon == nil then return end -- The input line isn't showing their name yet.
-    chatInputChecked = true
-    if icon then
-        if Chatbox.onChatIconSeen then Chatbox.onChatIconSeen() end
-        playerHasIcon = true
-        if Dev.log then Dev.log("chat icon shown in the chat input: your icon-less lines are scripted") end
-    end
+-- Some icons don't show there, and those are learned from the first typed line instead. Plugins only start in game,
+-- so the input line is read once, at load.
+function Chatbox.checkChatInput()
+    local inputID = GameIDs.component("CHATDEFAULT__PLAYER_NAME")
+    if inputID == nil or Settings.values.chatIcon then return end
+    local label = ui.Interfaces:GetComponent(inputID)
+    if label ~= nil and hasIcon(label.content, playerName) then iconSeen() end
 end
 
 local lastChatConversation = nil -- The latest scene's conversation, kept after it ends.
@@ -90,9 +74,8 @@ function Chatbox.lastConversation()
     return lastChatConversation
 end
 
--- Runs every server tick to check the chat input for an icon and to end a scene that has gone quiet.
+-- Runs every server tick to end a scene that has gone quiet.
 function Chatbox.tick()
-    checkChatInputIcon()
     if chatGroup == nil then return end
     chatGroup.quiet = chatGroup.quiet + 1
     if chatGroup.quiet >= CHAT_GROUP_TICKS then
@@ -125,12 +108,11 @@ function Chatbox.onChatMessage(event)
     elseif chatType == CHAT_PUBLIC and sender ~= "" and sender == playerName then
         -- The event doesn't say whether the player typed a line, so a chat icon is taken to mean it was typed.
         if hasIcon(filtered, sender) then
-            if not playerHasIcon and Chatbox.onChatIconSeen then Chatbox.onChatIconSeen() end
-            playerHasIcon = true
+            iconSeen()
             return
         end
         -- Without a known icon, typed and scripted lines look the same, so they are only taken during a scene.
-        if not (playerHasIcon or chatGroup ~= nil) then return end
+        if not (Settings.values.chatIcon or chatGroup ~= nil) then return end
         line = { role = "player", speaker = sender, text = text, source = "chat" }
     else
         return

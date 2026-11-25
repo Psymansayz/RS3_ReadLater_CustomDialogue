@@ -8,7 +8,7 @@ F.init()
 
 -- Books with pages not read yet: "(incomplete)" after their title in the dropdown (and the title laid
 -- over it), and an arrow at the end whose hover says to flip through all the pages.
-History.setBookPage("Note", 0, { { text = "A single note." } })
+History.setBookPage("Note", nil, { { text = "A single note." } })
 History.setBookPage("Late", 3, { { text = "Page three." } })
 History.setBookPage("Late", 4, { { text = "Page four." } })
 History.setBookPage("Gappy", 1, { { text = "One." } })

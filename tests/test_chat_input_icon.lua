@@ -1,4 +1,4 @@
--- The chat icon read from the chatbox's input line at login (CHATDEFAULT__PLAYER_NAME), before the player sends
+-- The chat icon read once at load from the chatbox's input line (CHATDEFAULT__PLAYER_NAME), before the player sends
 -- anything; and the icon check only looking before the player's name.
 local LABEL = 4
 ui = { ComponentType = { LABEL = LABEL, MODEL = 5 }, Interfaces = {} }
@@ -23,8 +23,8 @@ local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
 local function poll() C.pollFast(C.boxOnScreen()) C.poll() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
-local saved = false
-Chatbox.onChatIconSeen = function() saved = true end
+local Settings = require("src/data/settings")
+local function saved() return Settings.values.chatIcon end -- (saved as a setting, per character)
 local chat = {}
 Chatbox.onChatLine = function(line, group) chat[#chat + 1] = line return group or {} end
 local function say(text, filtered)
@@ -32,17 +32,11 @@ local function say(text, filtered)
         senderNameFiltered = filtered })
 end
 
--- Not loaded yet: nothing known, tried again on the next tick.
-poll()
-assert(not saved, "no input line yet")
--- Loaded, but not showing the name yet: read again on the next tick.
-inputText = ""
-poll()
-assert(not saved, "a blank input line")
--- The input line with an icon before the name (seen in game): known at once, before anything is sent.
+-- Read once at load (plugins only start in game): an icon before the name (seen in game) is known at once, before
+-- anything is sent.
 inputText = "<img=11>Psyman Plays <col=fadc02>the Totally Quackers</col><img=3>:"
-poll()
-assert(saved, "the icon in the chat input: known")
+Chatbox.checkChatInput()
+assert(saved(), "the icon in the chat input: known")
 -- So an icon-less line of theirs is scripted, taken even with no scene or dialogue going.
 say("Well, I never.", "Psyman Plays <col=fadc02>the Totally Quackers</col>")
 assert(#chat == 1 and chat[1].text == "Well, I never.", "scripted, taken")
@@ -53,29 +47,28 @@ assert(#chat == 1, "typed, not taken")
 say("Hm.", "Psyman Plays <col=fadc02>the Totally Quackers</col><img=3>")
 assert(#chat == 2, "an image after the name: still scripted")
 
--- "Restore default settings" forgets it: the input line read again on the next tick (still showing the icon here).
-saved = false
-Chatbox.forgetChatIcon()
-poll()
-assert(saved, "read again after being forgotten")
+-- "Restore default settings" forgets it, and the next typed line teaches it again.
+Settings.restoreDefaults()
+assert(not saved(), "forgotten with the other settings")
+say("hi", "<img=11>Psyman Plays")
+assert(saved() and #chat == 2, "learned again from a typed line")
 
--- Once read, the input line isn't read again for this character.
+-- The server tick never reads the input line.
 local reads = 0
 local get = ui.Interfaces.GetComponent
 ui.Interfaces.GetComponent = function(self, i, s) if i == INPUT then reads = reads + 1 end return get(self, i, s) end
 poll()
 poll()
-assert(reads == 0, "read once only")
+assert(reads == 0, "not read on the tick")
 ui.Interfaces.GetComponent = get
 -- Another character, whose input line shows only the image every account has (after the name): not known for them.
--- (a new session: the lobby restarts the plugin)
+-- (a new session: the plugin starts again once in game)
 package.loaded["src/game/capture"], package.loaded["src/game/chatbox"] = nil, nil
 package.loaded["src/game/player"] = nil
 me = "Magelady1000"
+Settings.values.chatIcon = false -- (that character's own settings, loaded fresh)
 C, Chatbox = require("src/game/capture"), require("src/game/chatbox")
-saved = false
-Chatbox.onChatIconSeen = function() saved = true end
 inputText = "Magelady1000<img=3>:"
-poll()
-assert(not saved, "no icon before the name: not known")
+Chatbox.checkChatInput()
+assert(not saved(), "no icon before the name: not known")
 print("ok")

@@ -167,4 +167,22 @@ assert(store["settings:Alice"].conversationsKept == 0, "Alice's saved under her 
 assert(Settings.values.conversationsKept == Settings.KEEP_MAX, "Bob's his own: the default")
 Settings.load("Alice")
 assert(Settings.values.conversationsKept == 0, "Alice's back")
+-- Saves wait until the delay goes by without another change; a flush saves at once, and with nothing waiting saves
+-- nothing.
+local Later = require("src/later")
+local saves = 0
+PersistentDB.SetStructuredData = function(_, k, v) store[k] = v saves = saves + 1 return true end
+Settings.set("paragraphGap", 4)
+Later.tick(2)
+Settings.set("paragraphGap", 5)
+Later.tick(2)
+assert(saves == 0, "still changing")
+Later.tick(1.5)
+assert(saves == 1, "saved once quiet")
+Settings.set("paragraphGap", 6)
+Settings.flush()
+assert(saves == 2 and store["settings:Alice"].paragraphGap == 6, "flushed")
+Later.tick(5)
+Settings.flush()
+assert(saves == 2, "nothing more to save")
 print("ok")

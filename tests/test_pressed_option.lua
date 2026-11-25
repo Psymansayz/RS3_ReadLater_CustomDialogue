@@ -92,4 +92,16 @@ box = choice({ "Yes", "No", "Maybe" })
 press(box, 3)
 read()
 assert(lines[#lines].chosen == 3, "a click's pressed button: picked")
+interfaces[1188] = nil
+read()
+
+-- A click on a button moved under the reader, at a row where another option's label sits in the moved box: left to
+-- the pressed button, never taken from the row.
+box = choice({ "Up", "Down" })
+C.onMiniMenuEntrySelected({ actionEntryType = 1, fullText = "Continue", componentData = { component = {
+    interfaceID = 1188, staticID = 13, xyGlobal = { x = 0, y = 15 }, height = 20, type = 20 } } })
+assert(lines[#lines].chosen == nil, "not picked from the row")
+press(box, 2)
+read()
+assert(lines[#lines].chosen == 2, "picked from the pressed button")
 print("ok")

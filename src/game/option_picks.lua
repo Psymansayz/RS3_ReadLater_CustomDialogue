@@ -1,8 +1,7 @@
--- Works out which option the player picked from an options box, whether by clicking it in the game's box, clicking one
--- of its buttons moved under the reader, or pressing a number key.
+-- Works out which option the player picked from an options box without pressed buttons to show it, whether by
+-- clicking it in the game's box or pressing a number key.
 
 local Dev = require("src/dev")
-local OptionButtons = require("src/game/option_buttons")
 local TextClean = require("src/data/text_clean")
 
 local OptionPicks = {}
@@ -21,11 +20,7 @@ function OptionPicks.fromClick(entry, openChoice)
     end
     text = text and TextClean.plain(text)
 
-    -- First, one of the game's option buttons moved into the reader.
-    local moved = OptionButtons.indexOf(clicked)
-    if moved then return moved end
-
-    -- Next, an option named by the click, preferring the longest so that "No" doesn't beat "Not now".
+    -- First, an option named by the click, preferring the longest so that "No" doesn't beat "Not now".
     local options = openChoice.line.options
     local named, namedLength = nil, 0
     for index, option in ipairs(options) do

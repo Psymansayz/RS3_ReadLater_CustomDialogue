@@ -78,11 +78,6 @@ local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = require("tests/window_style_mock")({ hoverSprite = function() end,
     onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
-    -- (as WindowStyle: fn run as PrettyUI lays the window out, shown, moved or resized)
-    onLaidOut = function(window, fn)
-        local sync = window._SyncOverlays
-        window._SyncOverlays = function(self, hidden) sync(self, hidden) if not hidden then fn() end end
-    end,
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end, destroy = function(window) window:Destroy() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
@@ -153,7 +148,7 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
 package.loaded["src/game/capture"] = { inConversation = function() return false end,
     conversationGoing = function() return false end }
 package.loaded["src/game/chatbox"] = { hasAccess = false, conversation = function() end,
-    lastConversation = function() end, forgetChatIcon = function() end }
+    lastConversation = function() end }
 package.loaded["src/ui/chat_heads"] = { rebuild = function() end } -- (made again with the settings restored)
 package.loaded["src/game/documents"] = { scanning = function() return false end } -- (the Books tab's scan, off)
 local Settings = require("src/data/settings")
@@ -306,7 +301,7 @@ tick(0.05)
 -- A different colour picked, even a see-through one: opaque (on the render the colour picker asks for).
 local State = require("src/ui/reader_state")
 Settings.set("activeBackground", 0x20304080)
-State.requestRenderAll()
+State.restyle("dialogue", "books", "active")
 tick(0.3)
 assert(backdrop.rgba == 0x203040FF, ("colour changed, opaque: %08X"):format(backdrop.rgba))
 -- The game's background picture instead: its sprite stretched over the backdrop (in front of it, behind the
@@ -314,7 +309,7 @@ assert(backdrop.rgba == 0x203040FF, ("colour changed, opaque: %08X"):format(back
 assert(picture.hidden == true, "a picture, hidden while the colour is used")
 id.Sprite.RS3_UI_DIALOGUE_BACKGROUND = 6963
 Settings.set("gameBackground", true)
-State.requestRenderAll()
+State.restyle("dialogue", "books", "active")
 tick(0.3)
 assert(picture.hidden == false and picture.spriteID == 6963 and picture.isTiling == false, "the game's picture shown")
 -- Nothing over it: the dialogue's panel in this window has no fill of its own (see-through, still taking clicks).
@@ -325,11 +320,11 @@ assert(panelFill ~= nil and panelFill.rgba & 0xFF == 0 and panelFill.clickthroug
 assert(backdrop.hidden ~= true and backdrop.rgba == Settings.GAME_BACKGROUND_TONE,
     ("the backdrop kept behind it (the picture is see-through in places), in its tone: %08X"):format(backdrop.rgba))
 Settings.set("gameBackground", false)
-State.requestRenderAll()
+State.restyle("dialogue", "books", "active")
 tick(0.3)
 assert(picture.hidden == true and backdrop.rgba == 0x203040FF, "the colour again")
 Settings.set("activeBackground", 0xCCBA9AFF)
-State.requestRenderAll()
+State.restyle("dialogue", "books", "active")
 tick(0.3)
 assert(w.titleText.rgba == Settings.values.accentColour, "an NPC's name colour in the title")
 Settings.set("npcNameColours", true)
@@ -647,7 +642,7 @@ end
 local shortHeight = w.root.height
 w:SetSize(w.root.width, 700)
 w._scroll.root.height = 700 - State.active.header - 8 -- (the test components don't size it from the window)
-State.requestRenderAll()
+State.restyle("dialogue", "books", "active")
 tick(0.3)
 local textTop, textBottom = textSpan()
 local view = State.viewArea(State.active.flow.page).height
@@ -655,7 +650,7 @@ assert(textTop > 40 and math.abs(textTop - (view - textBottom)) <= 13,
     ("centred down the box: %d above, %d below"):format(textTop, view - textBottom))
 w:SetSize(w.root.width, shortHeight)
 w._scroll.root.height = shortHeight - State.active.header - 8
-State.requestRenderAll()
+State.restyle("dialogue", "books", "active")
 tick(0.3)
 local ringRight = back.x + back.width
 -- (the page's width is set from its parent's, which the test components don't work out: the room the rings take)
@@ -818,10 +813,9 @@ OptionButtons.onHover(2, false)
 assert(second.middle.sprites[1].spriteID == 9059, "back off")
 -- Quest Helper's highlight ("Show Quest Helper highlights", on by default): the option it highlights in the game's box
 -- marked on ours (in Native +, over its button), in its colour as it pulses; kept until the options change, hidden
--- with the setting off. The game's box is searched when the options come, and once more after the next server tick
--- if nothing was found then (Quest Helper may not have drawn yet).
+-- with the setting off. The game's box is searched every frame for a while after the options come (Quest Helper
+-- draws a little later), and no longer once found.
 local QuestHelperModule = require("src/game/quest_helper")
-local BoxStateModule = require("src/game/box_state")
 local realHighlights = QuestHelperModule.highlights
 local optionButtonsStub = package.loaded["src/game/option_buttons"]
 local highlight = { rgba = 0xFFD70080 }
@@ -837,14 +831,12 @@ tick(0.05)
 live = State.active.flow.liveOptions
 assert(searches == 1 and live.questMarks == nil, "searched as the options come: nothing yet")
 tick(0.5)
-assert(searches == 1, "not searched again before a server tick")
+assert(searches == 11, "searched every frame while nothing is found")
 quest = { [2] = 0xFFD70080 }
-BoxStateModule.serverTick()
 tick(0.05)
-for _ = 1, BoxStateModule.TICK_FRAMES + 1 do BoxStateModule.newFrame() end -- (the tick long gone again)
 local marks = live.questMarks
-assert(searches == 2 and marks ~= nil and marks[2] ~= nil and marks[1] == nil and marks[2].hidden == false
-    and marks[2].rgba == 0xFFD70080, "after the tick: option 2 marked, in Quest Helper's colour")
+assert(searches == 12 and marks ~= nil and marks[2] ~= nil and marks[1] == nil and marks[2].hidden == false
+    and marks[2].rgba == 0xFFD70080, "once drawn: option 2 marked, in Quest Helper's colour")
 local markedRow = live.areas[2]
 assert(marks[2].x == markedRow.x and marks[2].y == markedRow.y and marks[2].width == markedRow.width
     and marks[2].height == markedRow.height, "over its button")
@@ -853,13 +845,13 @@ tick(0.05)
 assert(marks[2].rgba == 0xFFD70030, "its colour followed as it pulses")
 quest = nil
 tick(0.5)
-assert(searches == 2 and marks[2].hidden == false, "not searched again: kept until the options change")
+assert(searches == 12 and marks[2].hidden == false, "not searched again: kept until the options change")
 Settings.values.showQuestHelper = false
 tick(0.05)
 assert(marks[2].hidden == true, "not with the setting off")
 Settings.values.showQuestHelper = true
 tick(0.05)
-assert(marks[2].hidden == false and searches == 2, "back with the setting on, from what was found")
+assert(marks[2].hidden == false and searches == 12, "back with the setting on, from what was found")
 QuestHelperModule.highlights = realHighlights
 optionButtonsStub.liveInterface = function() return nil end
 -- An option picked while the game's options box is still open (until the next box comes): the options kept on their

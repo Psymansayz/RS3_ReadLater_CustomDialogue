@@ -1,6 +1,5 @@
--- Work put off to a later frame (src/later.lua), and the delayed saves made on it (src/data/delayed_save.lua).
+-- Work put off to a later frame (src/later.lua).
 local Later = require("src/later")
-local DelayedSave = require("src/data/delayed_save")
 
 -- Next frame: not on the frame it's asked for (main.lua ticks Later first), on the one after.
 local ran = 0
@@ -35,20 +34,4 @@ Later.tick(0.1)
 Later.tick(0.1)
 assert(count == 3, "until it stops asking")
 
--- Delayed saves: once the delay goes by without another change; flushed at once; nothing to flush, nothing saved.
-local saves = 0
-local saver = DelayedSave.new("test save", function() saves = saves + 1 end, 3)
-saver.mark()
-Later.tick(2)
-saver.mark()
-Later.tick(2)
-assert(saves == 0, "still changing")
-Later.tick(1.5)
-assert(saves == 1, "saved once quiet")
-saver.mark()
-saver.flush()
-assert(saves == 2, "flushed")
-Later.tick(5)
-saver.flush()
-assert(saves == 2, "nothing more to save")
 print("ok")

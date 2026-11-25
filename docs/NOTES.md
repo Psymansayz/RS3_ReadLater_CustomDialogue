@@ -8,7 +8,7 @@ game's plugin API, measurements, and problems that are still open.
 | Folder | What it holds | Review |
 |---|---|---|
 | `src/game/` | Reads from the game: the dialogue boxes (`capture`, with `interface_text` for reading interfaces, `dialogue_heads` for their chat heads, `option_picks` for which option was picked, `box_state` for whether a box is on screen), books (`documents`), chatbox dialogue (`chatbox`), cutscenes (`cutscene`), the game's dialogue style (`dialogue_style`), the game's dialogue buttons moved under our windows (`option_buttons`, with `rects`), Quest Helper's highlights (`quest_helper`), the player (`player`), and the game's constants by name (`game_ids`). The game's components are read directly where they're known to exist; `pcall` guards only what can fail. | Depends on the game's interface ids and behaviour (by the game's names, seen in game). |
-| `src/data/` | Saved state and fixed data: `history`, `settings` (with `fonts`, the font families), `delayed_save`, text cleaning (`text_clean`), the options boxes' prompts (`option_prompts`), and the document windows with their layouts (`document_windows`). | |
+| `src/data/` | Saved state and fixed data: `history`, `settings` (with `fonts`, the font families, and its delayed save), text cleaning (`text_clean`), the options boxes' prompts (`option_prompts`), and the document windows with their layouts (`document_windows`). | |
 | `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab` (with `continue_arrow`), `books_tab`, `settings_page` (both with `view_layout`, for changing a PrettyUI page after it is made), `search_bar`, `search_text`, `name_colours`, `dialogue_flash`, `window_sizes` (the windows' smallest sizes), `active_window` (the current dialogue's own window, with `native_plus` and `banded_sprite`) and `pass_through` (the game's box laid under a window, and clicks let through to its buttons). The three tab modules have one shape (`build(page, search)`, `forget()`, `render()` for Dialogue and Books, their flow or scroll state in `State.flows`), so `reader.lua` builds, forgets and draws them by looping over its tab list; a page's place is restored on the next frame with `Flow.scrollNextFrame`, and a page laid out again (a new line followed at the newest end) is scrolled in the same frame too (`Flow:FollowNow`), so no frame shows the taller content at the old scroll position. There are also `chat_heads` (with `head_view`) and `window_style` (shared window behaviour: the layer, opaque windows, invisible panels, click-through; PrettyUI 1.4.0 does the lock, transparency, showing and hiding). | |
 | `src/debug/` | Debug-only tools: logging, the interface probe, and debug settings, hooked in through `src/dev.lua` (empty without them). | Never on `main` (`src/dev.lua` is). |
 
@@ -45,7 +45,7 @@ cutscene hiding when what it depends on changes); delayed jobs (`Later`), and th
 of debug hooks, `src/dev.lua`, once the modules are loaded: `Dev.log(message)` (a console line, `[read_later] `
 first; dev logs put their tag first, `TAG|...`), and a table per module that needs more than a log: `Dev.capture`
 (capture's and documents' interface dumps: layouts, DOCLAYOUT, document parts), `Dev.optionButtons`
-(`showMoved`, BUTTONIDS) and `Dev.reader` (the debug controls on the Settings page). Every use looks its hook
+(`showMoved`, BUTTONIDS, and OPTIONNAMES at install: which option parts each options box names) and `Dev.reader` (the debug controls on the Settings page). Every use looks its hook
 up where it would run, `if Dev.log then Dev.log(...) end`, so with no hooks set (a release build) no message is
 built and nothing runs. `src/dev.lua` itself ships on `main`: it is an empty table there.
 
@@ -78,7 +78,10 @@ The main groups:
 |---|---|---|
 | CHAT_V2_LEFT (NPC line) | 1184 | 4 speaker, 10 text, 8 head model, 15 continue button (CLICK_CONTINUE); 11-14 the button's art: CLICK_CONTINUE_BUTTON, _ON, _OVER, _HIT (pressed: its sprite shows) |
 | CHAT_V2_RIGHT (player line) | 1191 | as 1184 |
-| CHOICE_V2 (options) | 1188 | 3 title (a dynamic child). Each option has five same-sized components (8-12, 13-17, ...): OPTION_1 (the button), OPTION_1_ON, _OVER, _HIT (pressed), OPTION_1_TEXT; its text label is OPTION_TEXT_1. The option buttons are found by these names (by layout only in boxes without them). |
+| CHOICE_V2 (options) | 1188 | 3 title (a dynamic child). Each option has five same-sized components (8-12, 13-17, ...): OPTION_1 (the button), OPTION_1_ON, _OVER, _HIT (pressed), OPTION_1_TEXT; its text label is OPTION_TEXT_1. The option buttons are found by these names. Seen in game: CHOICE_V2, CHOICE_V2_OVERLAY and CHOICE_V2_FREM
+name OPTION_1-5 and OPTION_TEXT_1-5 (FREM has OPTION_n_HIT only for 1-4); CHAT_V3_CHOICE and MULTICHOICE name none.
+A box without named buttons (MULTICHOICE; the full-screen box is never replaced) stays in its own place, and one
+whose options don't match its buttons within about 3 seconds (180 frames) is given back to the game. A pick, by key or click (on the game's box or on a button moved under the reader), is read from the _HIT layer showing; only boxes without pressed layers take it from the click's text or row (`OptionPicks`). |
 | CHAT_V2_PAIR | 1187 | two heads, no speaker label |
 | MESBOX_V2 / OBJBOX_V2 / OBJBOX_OVERLAY_V2 | 1186 / 1189 / 1190 | 1189: continue button 20 |
 | CHAT_V3 / CHAT_V3_CHOICE / CHAT_V3_OVERLAY (full-screen) | 327 / 387 / 416 | 387: 8 prompt, 19 player name, 22 options |
@@ -161,8 +164,8 @@ adds only the new lines at its end, grows its background and places the arrow ag
 made before its lines, so the lines are always the end of its components. It is made again when its lines changed
 other than by new ones at the end (`onlyAdded`): `History.touch` (a pick, a line named late) and dropping the
 oldest line both bump `History.revision` without adding a line, so the revision is compared with the line count.
-Options whose look can change without their line changing (pickable here or not) leave a mark where their line
-starts: if the look changed, the panel is cut back to that mark and drawn on from there. tests/test_dialogue_append.lua
+Options whose look can change without their line changing (pickable here or not) record their look, and the panel
+is made again if any look changed. tests/test_dialogue_append.lua
 checks that each new line makes only its own labels and that the result matches drawing the tab whole.
 
 ## Open problems
@@ -201,6 +204,17 @@ Two causes, both seen in the saved books:
 - A document window still shows the page it was left on when it opens, until the game fills it a tick later (seen
   with FT3_DOSSIER: its last sheet, then its first with no click between). Read, that view numbered the dossier's
   last sheet as its first pages, so it never counted as complete; a window's first view is now skipped.
+
+### Pages without page numbers
+
+Many documents show no page numbers. Such a page used to be saved as page 0, so each new view replaced the last,
+and only the Fairy dossier numbered its sheets as first seen while open (which started again each time it opened,
+so a sheet seen first on a later opening took a number already used). Now Documents reports such a page with no
+number, and `History.setBookPage` adds it after the book's pages unless the same paragraphs are already saved in
+that book, in which case nothing changes. A numbered page still replaces the page of its number. Two sides of a
+sheet without numbers are still joined into one page first. A book of just its first page shows no "Page 1" label.
+`History.retitleBook` still merges by page number, so when both books were read without numbers, a page of the
+renamed book whose number the other already has is dropped even if its text differs.
 
 ### Which document windows are watched
 

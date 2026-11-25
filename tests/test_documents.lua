@@ -247,10 +247,26 @@ assert(#paras == 2 and paras[1].text == "Day one, the first line.\nThe second li
   "a line break kept, uncoloured: " .. tostring(paras[1] and paras[1].text))
 assert(paras[2].text == "Day two: beware the dark." and paras[2].markup == "Day two: <col=ff0000>beware</col> the dark.",
   "a blank line: a new paragraph, its colour kept: " .. tostring(paras[2] and paras[2].markup))
--- A document whose pages have no numbers but are flipped through (FT3_DOSSIER): each page numbered as it's first
--- seen while open, one seen again keeping its number. A rare window: whether more follow is never told.
+-- A document whose pages have no numbers but are flipped through (FT3_DOSSIER): each page reported without a number,
+-- and saved by the history after the pages it has unless its text is saved already. A rare window: whether more
+-- follow is never told.
 interfaces[637] = nil
 poll()
+PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end,
+  Delete = function() end }
+local History = require("src/data/history")
+History.load("x")
+local function dossierPages()
+  local book = History.books[1]
+  local t = {}
+  for _, p in ipairs(book.pages) do t[#t + 1] = p.number .. "=" .. p.paragraphs[1].text:match("^[^:]+") end
+  return table.concat(t, ", ")
+end
+local reportPage = Documents.onBookPage
+Documents.onBookPage = function(title, number, paragraphs, more, source)
+  reportPage(title, number, paragraphs, more, source)
+  History.setBookPage(title, number, paragraphs, more, source)
+end
 readItem("Fairy dossier", 18675)
 Documents.setScanning(true) -- (the Books tab's scan: a quest's window)
 local dossier = {}
@@ -260,19 +276,20 @@ dossier[9] = label("Her bragging is well known throughout Zanaris, so she is eas
 interfaces[972] = dossier
 got = {}
 poll()
-assert(got[1] and got[1].title == "Fairy dossier" and got[1].number == 1 and got[1].more == nil, "the first page: 1")
+assert(got[1] and got[1].title == "Fairy dossier" and got[1].number == nil and got[1].more == nil, "no number")
+assert(dossierPages() == "1=Bre'egth", "saved as page 1: " .. dossierPages())
 dossier[8].content = "Grubfoot: A young goblin, last seen near the market of Zanaris at dusk."
 dossier[2].visibleGlobal = false -- (the last page: no next button)
 got = {}
 poll()
-assert(got[1] and got[1].number == 2 and got[1].more == nil, "flipped: page 2, not page 1 replaced")
+assert(dossierPages() == "1=Bre'egth, 2=Grubfoot", "flipped: page 2, not page 1 replaced: " .. dossierPages())
 dossier[8].content = "Bre'egth: Aggressive female ork found patrolling Zanaris near the windmill."
 dossier[2].visibleGlobal = true
 got = {}
 poll()
-assert(got[1] and got[1].number == 1, "back to the first: still page 1")
+assert(#got == 1 and dossierPages() == "1=Bre'egth, 2=Grubfoot", "back to the first: nothing added")
 -- Opened again: its window still shows the page it was left on (the last) until the game fills it a tick later
--- (seen in game). That first view is skipped, so the first page is still page 1 and the last page 2.
+-- (seen in game). That first view is skipped; then each page seen again adds nothing.
 interfaces[972] = nil
 poll()
 readItem("Fairy dossier", 18675)
@@ -286,11 +303,24 @@ assert(#got == 0, "the view left from last time: skipped")
 dossier[8].content = "Bre'egth: Aggressive female ork found patrolling Zanaris near the windmill."
 dossier[2].visibleGlobal = true
 pollOnce()
-assert(#got == 1 and got[1].number == 1, "then its first page: page 1")
+assert(#got == 1 and dossierPages() == "1=Bre'egth, 2=Grubfoot", "then its first page: nothing added")
 dossier[8].content = "Grubfoot: A young goblin, last seen near the market of Zanaris at dusk."
 dossier[2].visibleGlobal = false
 pollOnce()
-assert(#got == 2 and got[2].number == 2, "its last page: page 2")
+assert(#got == 2 and dossierPages() == "1=Bre'egth, 2=Grubfoot", "its last page: nothing added")
+-- Opened again on a sheet not seen yet: added after the others, the first page not overwritten.
+interfaces[972] = nil
+poll()
+readItem("Fairy dossier", 18675)
+Documents.setScanning(true) -- (the Books tab's scan: a quest's window)
+dossier[8].content = "Snothead: An ork with a loud voice, seen near the cosmic altar."
+interfaces[972] = dossier
+got = {}
+poll()
+assert(#got == 1 and dossierPages() == "1=Bre'egth, 2=Grubfoot, 3=Snothead", "a new sheet first: " .. dossierPages())
+dossier[8].content = "Bre'egth: Aggressive female ork found patrolling Zanaris near the windmill."
+poll()
+assert(dossierPages() == "1=Bre'egth, 2=Grubfoot, 3=Snothead", "then the first: kept: " .. dossierPages())
 -- A sheet with text on both sides: one page, its right side (the heading) first, then the left.
 interfaces[972] = nil
 poll()
@@ -301,9 +331,10 @@ dossier[9] = label("Snothead:", 400, 50)
 interfaces[972] = dossier
 got = {}
 poll()
-assert(#got == 1 and got[1].number == 1 and got[1].paragraphs[1].text == "Snothead:",
+assert(#got == 1 and got[1].number == nil and got[1].paragraphs[1].text == "Snothead:",
   "one page, the right side first: " .. tostring(got[1] and got[1].paragraphs[1].text))
 assert(got[1].paragraphs[2].text:find("^Body text"), "then the left")
+Documents.onBookPage = reportPage
 -- A window's own title showing a tick after its text (seen in game): the pages saved under the item's name meanwhile
 -- moved under its title (Documents.onRetitle), once.
 interfaces[972] = nil
@@ -331,7 +362,7 @@ Documents.onRetitle = nil
 interfaces[220] = nil
 poll()
 -- A sheet written on both halves, with no page numbers and no pages to turn (the clockwork book, its layout as seen
--- in game): one page, its left side then its right; not two page 0s, the right replacing the left.
+-- in game): one page, its left side then its right; not two pages without numbers.
 interfaces[972] = nil
 poll()
 readItem("Clockwork book", 10594)
@@ -344,7 +375,7 @@ interfaces[503] = {
 }
 got = {}
 poll()
-assert(#got == 1 and got[1].title == "Clockwork book" and got[1].number == 0, "one page: " .. #got)
+assert(#got == 1 and got[1].title == "Clockwork book" and got[1].number == nil, "one page: " .. #got)
 local sheet = {}
 for _, paragraph in ipairs(got[1].paragraphs) do sheet[#sheet + 1] = paragraph.text end
 sheet = table.concat(sheet, " | ")

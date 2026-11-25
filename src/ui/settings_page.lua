@@ -80,7 +80,7 @@ end
 local isSelected = State.isSelected
 
 -- Notes explaining why the Dialogue box menu is unavailable.
-local FULL_SCREEN_NOTE = "Not available while the game's \"Use full screen dialogue boxes\" setting is enabled"
+local FULL_SCREEN_NOTE = "Not available while the game's \"Use full screen dialogue boxes\" setting is enabled."
 local NEEDS_BOXES = "Needs Dialogue boxes (Transcribed text) enabled."
 -- Added to the explanation of a setting that only works while the game's dialogue box is replaced.
 local NEEDS_REPLACE = "<br>Only available while the game's dialogue box is replaced (Dialogue box, in Plugin "
@@ -119,7 +119,6 @@ local function track(update, locked)
     update()
 end
 
-local placeAfter, removeText = ViewLayout.placeAfter, ViewLayout.removeText
 local replace, relabel = ViewLayout.replace, ViewLayout.relabel
 
 -- PrettyUI's slider has no way to change its range, so its limits are set directly and it is redrawn.
@@ -346,14 +345,13 @@ local function buildHeads(owner)
     local headsOff = function() return not Settings.chatHeadsOn() end
     local ALWAYS = "Shown even with nobody talking, so you can move and resize the panels where you want them. "
         .. "Closing a panel with its X disables this setting."
-    local always = settingCheckboxes(owner, {
+    settingCheckboxes(owner, {
         { "Always show the NPC chat head panel", "chatHeadsAlwaysNpc" },
         { "Always show your chat head panel", "chatHeadsAlwaysPlayer" },
     }, { infoNow = function() return ALWAYS .. (headsOff() and HEADS_OFF or "") end, off = headsOff })
-    State.settingsControls.headsAlways = always
     local transparencyText = function(value)
         return "Chat head panel transparency: " .. value .. "%"
-            .. (value >= 100 and " (only the heads show, unless always shown)" or "")
+            .. (value >= 100 and " (hides panel borders, unless always shown)" or "")
     end
     local transparency = owner:AddText(transparencyText(values.chatHeadTransparency))
     local slider = owner:AddSlider({
@@ -432,8 +430,8 @@ local function buildCaptured(owner)
         .. "searching finds them." })
     owner:AddTitle("History")
     settingCheckbox(owner, "This session's dialogue only", "sessionOnlyDialogue", {
-        info = "Shows only the conversations since the plugin started (logging in, a world hop or the lobby starts "
-            .. "it again), and saves none of them. Dialogue saved before is kept and comes back when this is turned "
+        info = "Shows only the conversations since the plugin started (it starts again when you log in or hop "
+            .. "worlds), and saves none of them. Dialogue saved before is kept and comes back when this is turned "
             .. "off, along with this session's. Books are saved either way.",
     })
     -- How many finished conversations to keep, applied only once the player finishes typing so that a half-typed
@@ -509,44 +507,37 @@ local function buildBehaviour(owner)
         }))
     end
     local menu = makeMenu()
-    info(owner, "Game's own: the game's dialogue box, left as it is.<br>In the reader: the game's box is hidden, and "
-        .. "you pick options and continue conversations by clicking them in the reader.<br>Custom dialogue box: "
+    local MENU_INFO = "Game's own: the game's dialogue box, left as it is.<br>In the reader: the game's box is hidden, "
+        .. "and you pick options and continue conversations by clicking them in the reader.<br>Custom dialogue box: "
         .. "the same, in a window of its own titled with who is speaking.<br>Native +: that window laid out like "
         .. "the game's box, with the chat heads in it.<br>Number keys and the space bar still "
-        .. "work.<br>Cannot be changed while a dialogue box is open.")
+        .. "work.<br>Cannot be changed while a dialogue box is open."
+    local menuInfo, shownInfo = info(owner, MENU_INFO), MENU_INFO
     track(function()
         -- A closed menu doesn't show a selection made by code, so it is made again when the mode changes.
         local _, current = modeEntries()
         if menu:GetSelectedID() ~= current then menu = replace(owner, menu, makeMenu) end
         menu:SetDisabled(State.dialogueMenuDisabled())
+        -- The explanation also says why the menu is greyed out, when that isn't a dialogue box being open.
+        local why = Settings.fullScreenDialogue and FULL_SCREEN_NOTE
+            or not Settings.values.readDialogueBoxes and NEEDS_BOXES or nil
+        local text = why and (MENU_INFO .. "<br>" .. why) or MENU_INFO
+        if text ~= shownInfo then
+            shownInfo = text
+            menuInfo:SetTooltip(tooltip(text))
+        end
     end, true)
     settingCheckbox(owner, "Always show dialogue box", "activeWindowAlways", {
         info = "Keeps the dialogue box window up with no dialogue going on, so you can move and resize it. Only with "
             .. "\"Custom dialogue box\" and \"Native +\".",
         off = function() return not Settings.activeWindowOn() end,
     })
-    local _, questHelperInfo = settingCheckbox(owner, "Show Quest Helper highlights", "showQuestHelper", {
+    settingCheckbox(owner, "Show Quest Helper highlights", "showQuestHelper", {
         infoNow = unlessReplacing("The option Quest Helper highlights for your quest, highlighted on the options you "
             .. "pick from in place of the game's box, in Quest Helper's colour.<br>Requires the Quest Helper plugin, "
             .. "with its dialogue highlighting on."),
         off = notReplacing,
     })
-    -- A note explaining why the menu is greyed out, shown only while it is.
-    local note
-    track(function()
-        local values = Settings.values
-        local words = Settings.fullScreenDialogue and FULL_SCREEN_NOTE
-            or not values.readDialogueBoxes and NEEDS_BOXES or nil
-        if words ~= nil and note == nil then
-            note = owner:AddText(words)
-            placeAfter(owner, questHelperInfo)
-        elseif words ~= nil then
-            relabel(owner, note, words)
-        elseif note ~= nil then
-            removeText(owner, note)
-            note = nil
-        end
-    end)
     if Dev.reader then Dev.reader.settings(owner) end
 end
 
@@ -580,8 +571,6 @@ function SettingsPage.build(page)
         confirm("Restore default settings", "Put every setting back to its default? Saved dialogue and books are kept.",
             function()
                 Settings.restoreDefaults(State.replaceLocked)
-                History.clearChatIcon()
-                Chatbox.forgetChatIcon()
                 Later.run("rebuild all", 0, function()
                     Reader.rebuild()
                     ChatHeads.rebuild()

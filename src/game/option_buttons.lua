@@ -10,7 +10,6 @@
 -- its boxes out again at any time, so moved components are checked every frame and placed again.
 
 local Rects = require("src/game/rects")
-local TextClean = require("src/data/text_clean")
 local InterfaceText = require("src/game/interface_text")
 local BoxState = require("src/game/box_state")
 local GameIDs = require("src/game/game_ids")
@@ -29,10 +28,9 @@ OptionButtons.onWheel = nil
 local HOVER_HOOK = "read_later_option_hover"
 local WHEEL_HOOK = "read_later_option_wheel"
 
-local MAX_BUTTON_HEIGHT = 48
 local MAX_OPTIONS = OptionPrompts.MAX_OPTIONS
--- The game's label type, looked up when first needed because the tests load this module before setting up ui.
-local LABEL = nil
+-- How many frames an options box's buttons are looked for before the box is left in its own place.
+local FIND_FRAMES = 180
 
 -- The box whose buttons are being laid under the reader, with everything moved and how to put it back.
 local session = nil
@@ -69,26 +67,6 @@ local function sameComponent(a, b)
     return ok and same
 end
 
--- Whether one component sits somewhere inside another.
-local function isInside(control, container)
-    local parent = control.parent
-    while parent ~= nil do
-        if sameIds(parent, container) then return true end
-        parent = parent.parent
-    end
-    return false
-end
-
-local function hasNamedOp(control)
-    local ops = control.opConfig
-    if ops == nil then return false end
-    for index = 1, ops.numOpNames do
-        local name = ops:GetOpName(index)
-        if name ~= nil and name ~= "" then return true end
-    end
-    return false
-end
-
 -- The static ids of a box's option buttons, which the game names after the box (CHOICE_V2__OPTION_1, ...), or nil
 -- for a box without them.
 local function namedButtonIDs(interfaceID)
@@ -117,82 +95,11 @@ local function namedButtons(interfaceID, options, textIDs, buttonIDs)
     return options[index] == nil and buttons or nil
 end
 
--- Finds the game's button under each option's label, or nil unless every option has one.
-local function matchButtons(interfaceID, options)
-    LABEL = LABEL or ui.ComponentType.LABEL
-    local labels, candidates = {}, {}
-    for _, staticID in ipairs(partsOf(interfaceID)) do
-        local control = component(interfaceID, staticID)
-        if control ~= nil and control.visibleGlobal == true then
-            local position = control.xyGlobal
-            local entry = { control = control, staticID = staticID, y = position.y, height = control.height }
-            if control.type == LABEL then
-                entry.text = TextClean.plain(control.content)
-                labels[#labels + 1] = entry
-            elseif control.height <= MAX_BUTTON_HEIGHT then
-                entry.named = hasNamedOp(control)
-                candidates[#candidates + 1] = entry
-            end
-        end
-    end
-    local buttons = {}
-    for index, option in ipairs(options) do
-        for _, label in ipairs(labels) do
-            if label.text == option then
-                local middle = label.y + label.height / 2
-                local under = {}
-                for _, candidate in ipairs(candidates) do
-                    if middle >= candidate.y and middle <= candidate.y + candidate.height then
-                        under[#under + 1] = candidate
-                    end
-                end
-                local function heldByAnother(candidate)
-                    for _, other in ipairs(under) do
-                        if other ~= candidate and isInside(candidate.control, other.control) then return true end
-                    end
-                    return false
-                end
-                local best, bestRank = nil, nil
-                for _, candidate in ipairs(under) do
-                    local rank = (candidate.named and 0 or 100000) + (heldByAnother(candidate) and 10000 or 0)
-                        + candidate.staticID
-                    if bestRank == nil or rank < bestRank then best, bestRank = candidate, rank end
-                end
-                if best then
-                    buttons[index] = best.control
-                elseif Dev.log then
-                    Dev.log("option buttons: option " .. index .. " has no button under it")
-                end
-                break
-            end
-        end
-    end
-    for index in ipairs(options) do
-        if buttons[index] == nil then return nil end
-    end
-    return buttons
-end
-
--- Matches each option to its button in the game's box, by name where the box names them. Otherwise several
--- look-alike components sit under each option and none is marked as the button, so the one holding the others is
--- preferred.
+-- Finds each option's button by the game's name for it.
 local function discover()
-    if session.continue then return end -- a continue box's button is found elsewhere
-    local interfaceID, options = session.interfaceID, session.line.options
-    local ok, buttons
-    if session.buttonIDs ~= nil then
-        ok, buttons = pcall(namedButtons, interfaceID, options, session.optionIDs, session.buttonIDs)
-    else
-        ok, buttons = pcall(matchButtons, interfaceID, options)
-    end
-    if not ok or buttons == nil then return end
-    session.buttons = buttons
-    -- TEMPORARY (BUTTONIDS): compares the buttons found by name with those the layout match picks, once per box.
-    if Dev.optionButtons and not session.idsLogged then
-        session.idsLogged = true
-        local okLayout, layout = pcall(matchButtons, interfaceID, options)
-        Dev.optionButtons.buttonIDs(interfaceID, session.buttonIDs and buttons, okLayout and layout or nil)
-    end
+    local ok, buttons = pcall(namedButtons, session.interfaceID, session.line.options, session.optionIDs,
+        session.buttonIDs)
+    if ok then session.buttons = buttons end
 end
 
 -- The chat area laid under the reader, with how to put it back.
@@ -573,15 +480,20 @@ end
 -- It does nothing while everything is still where it was put, and redoes the work if the game rebuilt the box.
 function OptionButtons.placeAll(rects, bounds)
     if session == nil or unmovable[session.interfaceID] or cover == nil then return false end
-    if session.buttons == nil then discover() end
-    if session.buttons == nil then return false end
-    local host = cover.host
-    -- The box may have moved to another chat area, so everything is put back and found again.
-    if session.chain ~= nil and not sameComponent(session.chain[#session.chain], host) then
-        restoreAll()
-        if session.buttons == nil then discover() end
-        if session.buttons == nil then return false end
+    if session.buttons == nil and not session.continue then
+        -- Only boxes whose buttons the game names can be laid out, and one whose options never match its buttons is
+        -- given back to the game after a while.
+        if session.buttonIDs ~= nil then discover() end
+        if session.buttons == nil then
+            session.searched = (session.searched or 0) + 1
+            if session.buttonIDs == nil or session.searched > FIND_FRAMES then
+                markUnmovable(session.interfaceID, "its option buttons can't be found")
+                uncover()
+            end
+            return false
+        end
     end
+    local host = cover.host
     if session.chain == nil then
         -- The layout is worked out from where everything is before anything moves.
         local any = nil
@@ -732,15 +644,6 @@ function OptionButtons.placeContinue(rect, bounds)
     end
     continueRects[1] = rect
     return OptionButtons.placeAll(continueRects, bounds)
-end
-
--- The option number of a button laid under the reader, or nil.
-function OptionButtons.indexOf(control)
-    if session == nil or session.buttons == nil or session.continue then return nil end
-    for index, button in pairs(session.buttons) do
-        if session.hooked[button] and sameComponent(button, control) then return index end
-    end
-    return nil
 end
 
 return OptionButtons

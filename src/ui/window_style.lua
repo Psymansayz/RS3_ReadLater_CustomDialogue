@@ -35,11 +35,9 @@ end
 
 -- The layer a window is made in, which is above the game's interfaces for the window kept on top and below otherwise.
 function WindowStyle.parentLayer(key)
-    if WindowStyle.onTopLayer(key) then
-        local layer = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP)
-        if layer ~= nil then return layer end
-    end
-    return ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
+    local layer = WindowStyle.onTopLayer(key) and id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP
+        or id.Component.TOPLEVEL_V2__GAME_AREA
+    return ui.Interfaces:GetComponent(layer)
 end
 
 -- The frame parts of a plain panel, which are hidden when the panel is fully transparent.
@@ -61,17 +59,9 @@ local function applyPlainGhost(panel, state, on)
     end
 end
 
--- Runs fn whenever PrettyUI lays a visible window out, so its place and size needn't be read every frame.
--- PrettyUI also does this while destroying a window, so fn must return at once for a window no longer in use.
-function WindowStyle.onLaidOut(window, fn)
-    local sync = window._SyncOverlays
-    window._SyncOverlays = function(self, hidden, ...)
-        sync(self, hidden, ...)
-        if not hidden then fn() end
-    end
-end
-
--- Saves a window's place and calls back when it is laid out or resized, returning the function that does so.
+-- Saves a window's place and calls back when it is laid out or resized, returning the function that does so. This
+-- runs whenever PrettyUI lays a visible window out, so its place and size needn't be read every frame. PrettyUI also
+-- lays a window out while destroying it, so options.isCurrent must say no for a window no longer in use.
 function WindowStyle.follow(window, options)
     local lastWidth, lastHeight = nil, nil
     local function laidOut()
@@ -86,14 +76,17 @@ function WindowStyle.follow(window, options)
         lastWidth, lastHeight = width, height
         options.resized(widthChanged, heightChanged)
     end
-    WindowStyle.onLaidOut(window, laidOut)
+    local sync = window._SyncOverlays
+    window._SyncOverlays = function(self, hidden, ...)
+        sync(self, hidden, ...)
+        if not hidden then laidOut() end
+    end
     return laidOut
 end
 
--- Makes a titled, resizable window on screen in the right layer, or returns nil while that layer doesn't exist yet.
+-- Makes a titled, resizable window on screen in the right layer.
 function WindowStyle.newWindow(prettyui, key, rect, options)
     local parent = WindowStyle.parentLayer(key)
-    if parent == nil then return nil end
     local x, y, width, height = rect(parent.width, parent.height)
     x, y, width, height = Settings.fitToScreen(x, y, width, height, parent.width, parent.height,
         WindowStyle.TITLED_EDGES)
@@ -215,9 +208,13 @@ end
 -- The parts of a plain panel that let clicks through to the game, leaving its controls and contents clickable.
 local PLAIN_CLICK_THROUGH = { "root", "background", "container" }
 
-function WindowStyle.setClickThrough(panel)
-    panel.dock.scroll:SetClickthrough(true)
-    for _, name in ipairs(PLAIN_CLICK_THROUGH) do panel.dock[name].clickthrough = true end
+-- Lets clicks on a plain panel pass through to the game, or makes it take them.
+function WindowStyle.setClickThrough(panel, on)
+    local state = windows[panel]
+    if state.clickThrough == on then return end
+    state.clickThrough = on
+    panel.dock.scroll:SetClickthrough(on)
+    for _, name in ipairs(PLAIN_CLICK_THROUGH) do panel.dock[name].clickthrough = on end
 end
 
 -- Shows a sprite's hover image while the mouse is over it.

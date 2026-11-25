@@ -1,8 +1,8 @@
 -- The plugin's settings, such as fonts, colours, what is captured and where windows sit, saved for each character.
 -- Until the character is known the defaults are used and nothing is saved.
 
-local DelayedSave = require("src/data/delayed_save")
 local Fonts = require("src/data/fonts")
+local Later = require("src/later")
 
 local Settings = {}
 
@@ -32,10 +32,11 @@ local DEFAULTS = {
     chatHeadPanels = true,      -- Whether panels show the heads of whoever is talking.
     chatHeadsAlwaysNpc = true,  -- Whether the NPC's panel stays up when nobody is talking.
     chatHeadsAlwaysPlayer = true, -- Whether the player's panel stays up when nobody is talking.
-    chatHeadTransparency = 0,   -- How transparent the head panels are, from 0 to 100.
+    chatHeadTransparency = 100, -- How transparent the head panels are, from 0 to 100.
     chatHeadsFollow = true,     -- Whether the heads turn according to where their panel is on screen.
     gameColours = true,         -- Whether text keeps the colours the game gave it.
     welcomeDismissed = false,   -- Whether the "nothing here yet" panel has been closed for good.
+    chatIcon = false,           -- Whether this character's typed chat has an icon, so lines without one are scripted.
     hideContinueArrow = false,  -- Whether to hide the arrow beside dialogue waiting to be continued.
     centreNamesReader = false,  -- Whether speakers' names are centred on the Dialogue tab.
     -- The head panels have no position until moved, so they start beside the reader.
@@ -176,8 +177,22 @@ function Settings.load(characterName)
     values.nameSize = Fonts.snapSize(Settings.nameFamily(), values.nameSize, values.nameSize, true)
 end
 
-local saver = DelayedSave.new("settings save", save, SAVE_DELAY)
-Settings.flush = saver.flush
+-- Settings are saved a moment after the last change instead of on every change, so dragging a slider or a window
+-- doesn't write to disk every frame.
+local SAVE_JOB = "settings save"
+local pending = false -- Whether a change is waiting to be saved.
+
+function Settings.flush()
+    if not pending then return end
+    pending = false
+    Later.cancel(SAVE_JOB)
+    save()
+end
+
+local function saveSoon()
+    pending = true
+    Later.run(SAVE_JOB, SAVE_DELAY, Settings.flush)
+end
 
 -- Puts every setting back to its default and saves at once, optionally keeping the dialogue box mode.
 function Settings.restoreDefaults(keepReplace)
@@ -189,15 +204,15 @@ function Settings.restoreDefaults(keepReplace)
     end
     Settings.values = copy(DEFAULTS)
     for key, value in pairs(kept) do Settings.values[key] = value end
-    saver.mark()
-    saver.flush()
+    pending = true
+    Settings.flush()
     if Settings.onChanged then Settings.onChanged() end
 end
 
 -- Changes a setting, saves it a moment later and tells whoever is listening.
 function Settings.set(key, value)
     Settings.values[key] = value
-    saver.mark()
+    saveSoon()
     if Settings.onChanged then Settings.onChanged(key) end
 end
 
@@ -222,7 +237,7 @@ function Settings.trackWindow(key, root)
     end
     -- No other module copies window positions, so listeners aren't told.
     Settings.values[key] = { x = root.x, y = root.y, width = root.width, height = root.height }
-    saver.mark()
+    saveSoon()
 end
 
 -- Where the reader goes, which is where it was left or else the middle of the screen.

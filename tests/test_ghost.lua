@@ -53,7 +53,7 @@ W.setPanelTransparency(plain, 0)
 assert(not plain.dock.background.hidden and not plain.closeButton.hidden and plain.dock.background.alpha == 1,
   "back, opaque")
 assert(not plain.locked and plain.respectLock, "following the game's lock again")
-W.setClickThrough(plain)
+W.setClickThrough(plain, true)
 assert(plain.root.clickthrough and plain.dock.background.clickthrough and plain.dock.container.clickthrough
   and plain.dock.scroll.clickthrough, "a plain panel lets clicks through")
 assert(plain.closeButton.clickthrough == false, "its X still takes them")
