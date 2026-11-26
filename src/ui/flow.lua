@@ -17,7 +17,6 @@ Flow.TITLE_LINES = 2
 -- Creates a flow that lays out components down a page, starting at the given top margin.
 function Flow.new(page, top, besideScrollbar, bottom)
     return setmetatable({ page = page, top = top, bottom = bottom or PAD, components = {}, panels = {}, y = 0,
-        background = nil,
         besideScrollbar = besideScrollbar == true, narrow = 0,
         tooltips = setmetatable({}, { __mode = "k" }), keptRight = {} }, Flow)
 end

@@ -1,6 +1,5 @@
--- Works out the smallest size each window may be resized to. When the game's dialogue box is shown in the reader,
--- the window the player picks dialogue in must stay big enough for that box and the dialogue text; the other
--- windows keep their own minimums.
+-- Works out the smallest size each window may be resized to. The window the game's dialogue box sits under must
+-- stay big enough for that box and the dialogue text; the other windows keep their own minimums.
 
 local Settings = require("src/data/settings")
 local WindowStyle = require("src/ui/window_style")
@@ -62,8 +61,10 @@ end
 WindowSizes.DEPENDS_ON_SETTINGS = { size = true, dialogueMode = true,
     fullScreenDialogue = true, separateDialogue = true, readDialogueBoxes = true }
 
--- The windows the game's dialogue box can sit under, with each one's own smallest height.
-local OWN_MIN_HEIGHT = { reader = WindowSizes.READER_MIN_HEIGHT, ["separate:dialogue"] = WindowStyle.MIN_HEIGHT }
+-- The reader and the separate Dialogue panel, with each one's own smallest height.
+local OWN_MIN_HEIGHT = {
+    reader = WindowSizes.READER_MIN_HEIGHT, [State.separateKey("dialogue")] = WindowStyle.MIN_HEIGHT,
+}
 
 -- Applies the smallest sizes for the current settings to every window they concern.
 function WindowSizes.applyMinimums()

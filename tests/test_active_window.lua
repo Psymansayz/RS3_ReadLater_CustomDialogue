@@ -156,6 +156,7 @@ Settings.load("x")
 Settings.values.gameBackground = false -- (the colour behind the dialogue, as these checks start from)
 Settings.values.size, Settings.values.nameSize = 16, 16 -- (written when both defaulted to 16)
 Settings.values.npcNameColours = false -- (written when this defaulted to off)
+Settings.values.optionButtons = false -- (plain options, as these checks were written for)
 local History = require("src/data/history")
 History.load("x")
 local Reader = require("src/ui/reader")
@@ -580,7 +581,7 @@ local function rings()
     return found
 end
 Settings.set("dialogueMode", "nativePlus")
--- (the reader never opened here, so the windows are made again for the new mode: Reader.targetChanged)
+-- (the reader never opened here, so the windows are made again for the new mode)
 for _ = 1, 10 do tick(0.05) end
 w = windows[#windows]
 local page = w._scroll.root
@@ -759,6 +760,7 @@ assert(#rings() == 0 and page.x == 8 and State.active.contentInsets.right == 0, 
 -- lit with the mouse over it. A button taller than the game's 20 (text on more lines) is drawn banded: its top and
 -- bottom edges at the artwork's size, only its middle rows stretched.
 for index = 0, 8 do id.Sprite["AIF_NPC_CHAT_SELECTBTN_1_" .. index] = 9059 + index end
+Settings.values.optionButtons = true
 History.addLine({ role = "choice", speaker = "", text = "Select an Option", options = { "Yes.",
     string.rep("No, thank you, I would rather not do that today. ", 6) } }, false)
 Reader.dialogueChanged()
@@ -815,6 +817,16 @@ end
 assert(first.top.sprites[1].spriteID == 9059, "the other not")
 OptionButtons.onHover(2, false)
 assert(second.middle.sprites[1].spriteID == 9059, "back off")
+-- With the game's buttons turned off, the options are plain numbered text lines that can still be picked.
+Settings.set("optionButtons", false)
+tick(0.3)
+local plain = State.active.flow.liveOptions
+assert(plain ~= nil and plain.buttons == nil and #plain.labels == 2 and plain.labels[1].content == "1. Yes.",
+    "plain options without the buttons")
+Settings.set("optionButtons", true)
+tick(0.3)
+live = State.active.flow.liveOptions
+assert(live ~= nil and live.buttons ~= nil and #live.buttons == 2, "back on the game's buttons")
 -- Quest Helper's highlight ("Show Quest Helper highlights", on by default): the option it highlights in the game's box
 -- marked on ours (in Native +, over its button), in its colour as it pulses; kept until the options change, hidden
 -- with the setting off. The game's box is searched every frame for a while after the options come (Quest Helper
@@ -882,6 +894,7 @@ assert(live ~= nil and live.buttons ~= nil and live.buttons[2].top.sprites[1].sp
     "the box closed: the options still shown, the picked one pressed")
 optionButtons.isOpenAndEnabled = isOpen
 -- Back to the custom dialogue box: no rings, whatever the heads.
+Settings.values.optionButtons = false -- (option text on buttons is centred)
 Reader.headsChanged({ npc = { npcHead } })
 Settings.set("dialogueMode", "window")
 for _ = 1, 10 do tick(0.05) end

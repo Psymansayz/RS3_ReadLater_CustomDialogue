@@ -9,6 +9,7 @@ local windows, pages, page, screen, spriteNames = F.windows, F.pages, F.page, F.
 local Settings, History, Reader = F.Settings, F.History, F.Reader
 Settings.values.dialogueMode = "reader" -- (written when this defaulted to off)
 F.init()
+F.Settings.values.optionButtons = false -- (plain options, as these checks were written for)
 
 -- "Replace native dialogue UI" on, no window of its own for the current dialogue: the reader, where it's
 -- picked (the game's box under it), is fully opaque; and a dialogue beginning brings up its tab.

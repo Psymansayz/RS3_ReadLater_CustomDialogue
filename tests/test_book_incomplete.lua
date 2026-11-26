@@ -25,8 +25,8 @@ frames(2)
 tabsMade[#tabsMade].onChange(nil, 2) -- (the Books tab opened: a tab not shown is drawn once it's opened)
 frames(1)
 -- (the books dropdown in use: it's made again to show another book, BooksTab.render)
-local combo = setmetatable({}, { __index = function(_, key) return require("src/ui/books_tab").combo[key] end,
-    __newindex = function(_, key, value) require("src/ui/books_tab").combo[key] = value end })
+local combo = setmetatable({}, { __index = function(_, key) return F.booksCombo()[key] end,
+    __newindex = function(_, key, value) F.booksCombo()[key] = value end })
 assert(combo ~= nil, "the books dropdown")
 combo.root.entryText = { rgba = 0xF2E2BCFF, font = 77, isShadowed = true, alpha = 1 }
 combo.root.x, combo.root.y, combo.root.width, combo.root.height = 12, 10, 300, 30

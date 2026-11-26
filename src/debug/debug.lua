@@ -18,7 +18,8 @@ function Debug.install()
     Dev.capture = require("src/debug/capture_debug")
     Dev.optionButtons = require("src/debug/option_buttons_debug")
     Dev.reader = require("src/debug/reader_debug")
-    require("src/debug/font_sizes").measureUnsized(Debug.log)
+    local FontSizes = require("src/debug/font_sizes")
+    FontSizes.measureUnsized(Debug.log)
     local documentNames, watched = {}, {}
     for _, spec in ipairs(require("src/game/documents").windows) do
         documentNames[#documentNames + 1] = spec.name .. " (" .. spec.interfaceID .. ")"
@@ -33,6 +34,7 @@ function Debug.install()
     -- Report names the game no longer knows, since those parts are skipped or read generically.
     local unknown = require("src/game/game_ids").unknownNames or {}
     if #unknown > 0 then Debug.log("names the game doesn't know: " .. table.concat(unknown, ", ")) end
+    FontSizes.logUnoffered(Debug.log)
 end
 
 function Debug.shutdown()

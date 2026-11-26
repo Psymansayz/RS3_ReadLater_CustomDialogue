@@ -17,7 +17,12 @@ local FIELDS_PER_HEAD = 5
 
 -- The heads of the box last read, kept as flat values because the box is read every frame and they rarely change.
 local boxHeadCount = 0
-local boxKinds, boxNpcIDs, boxHeadValues = {}, {}, {} -- boxHeadValues holds FIELDS_PER_HEAD values per head
+local boxHeadValues = {} -- FIELDS_PER_HEAD values per head
+
+-- Whether a head in the box last read is the player's or an NPC's.
+local function boxKind(index)
+    return boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 1] == PLAYER_HEAD and "player" or "npc"
+end
 
 -- The heads for each panel read this frame and those at the last change, as flat values (FIELDS_PER_HEAD per head).
 local frameHeads, frameCounts = { npc = {}, player = {} }, { npc = 0, player = 0 }
@@ -33,13 +38,11 @@ function DialogueHeads.read(spec)
         local hiddenHere = control ~= nil and OptionButtons.hidesHead(spec.interfaceID, staticID)
         if control ~= nil and (control.visibleGlobal == true or hiddenHere) then
             local modelType = control.modelType
-            local kind = modelType == PLAYER_HEAD and "player" or modelType == NPC_HEAD and "npc" or nil
-            if kind ~= nil then
-                local modelID = control.modelID1
+            if modelType == PLAYER_HEAD or modelType == NPC_HEAD then
                 boxHeadCount = boxHeadCount + 1
-                boxKinds[boxHeadCount], boxNpcIDs[boxHeadCount] = kind, modelID
                 local at = (boxHeadCount - 1) * FIELDS_PER_HEAD
-                boxHeadValues[at + 1], boxHeadValues[at + 2] = modelType, kind == "player" and -1 or modelID
+                boxHeadValues[at + 1] = modelType
+                boxHeadValues[at + 2] = modelType == PLAYER_HEAD and -1 or control.modelID1
                 boxHeadValues[at + 3], boxHeadValues[at + 4] = control.animID, control.viewDistance
                 boxHeadValues[at + 5] = control.orthographic == true
             end
@@ -56,11 +59,11 @@ end
 function DialogueHeads.addToPanels()
     local hasPlayer = false
     for index = 1, boxHeadCount do
-        if boxKinds[index] == "player" then hasPlayer = true end
+        if boxKind(index) == "player" then hasPlayer = true end
     end
     local npcs = 0
     for index = 1, boxHeadCount do
-        local panel = boxKinds[index]
+        local panel = boxKind(index)
         if panel == "npc" then
             npcs = npcs + 1
             if npcs == 2 and not hasPlayer then panel = "player" end
@@ -93,8 +96,8 @@ end
 function DialogueHeads.speaker()
     local names, onlyPlayer = {}, boxHeadCount > 0
     for index = 1, boxHeadCount do
-        local player = boxKinds[index] == "player"
-        local name = player and playerName or npcName(boxNpcIDs[index])
+        local player = boxKind(index) == "player"
+        local name = player and playerName or npcName(boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 2])
         if name ~= nil and name ~= "" then names[#names + 1] = name end
         if not player then onlyPlayer = false end
     end

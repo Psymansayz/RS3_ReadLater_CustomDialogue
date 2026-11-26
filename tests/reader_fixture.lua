@@ -156,6 +156,14 @@ return function(opts)
     -- The reader's Settings tab: font menus and size sliders.
     local sliders, combos, texts, checkboxes, textFields = {}, {}, {}, {}, {}
     F.sliders, F.combos, F.texts, F.checkboxes, F.textFields = sliders, combos, texts, checkboxes, textFields
+    -- (the Books tab's dropdown in use: the newest live one listing the blank page first)
+    function F.booksCombo()
+        for i = #combos, 1, -1 do
+            local c = combos[i]
+            local first = c.options.entries and c.options.entries[1]
+            if not c.destroyed and first and first.label == "(Blank page)" then return c end
+        end
+    end
     local function control()
         local c = comp(nil)
         c.root = comp(nil)

@@ -6,6 +6,7 @@ local Reader = F.Reader
 History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
 History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
 F.init()
+F.Settings.values.optionButtons = false -- (plain options, as these checks were written for)
 -- The window the dialogue is picked in, by the key its layer is chosen by: the current dialogue's own
 -- window, else the separate dialogue window, else the reader.
 Settings.values.dialogueMode, Settings.values.separateDialogue = "window", true

@@ -15,7 +15,7 @@ local WindowStyle = require("src/ui/window_style")
 
 local ChatHeads = {}
 
-ChatHeads.onClosed = nil -- called with the panel's kind when the player closes it
+ChatHeads.onClosed = nil -- Called with the kind of a panel the player closes.
 
 -- Each panel's name, its placeholder text, the setting that remembers its place and the setting that keeps it shown.
 local KINDS = {
@@ -115,7 +115,7 @@ local function layoutModels(panel, count)
     local slots = panel.slots
     while #slots < count do slots[#slots + 1] = HeadView.newSlot(PrettyUI, panel.window.content) end
     while #slots > count do
-        slots[#slots].group:Destroy() -- destroying the group also destroys its model
+        slots[#slots].group:Destroy() -- This also destroys the group's model.
         slots[#slots] = nil
     end
     refreshLabel(panel)
@@ -184,12 +184,12 @@ local function followScreen(panel)
     end
 end
 
-local shownHeads = {} -- the heads last shown in each kind's panel
+local shownHeads = {} -- The heads last shown in each panel.
 
 -- Saves a panel's new place and refits or turns its heads after it is moved or resized.
 local function placeChanged(panel)
     local kind = panel.kind
-    if panels[kind] ~= panel then return end -- the panel is being destroyed
+    if panels[kind] ~= panel then return end -- The panel is going away.
     Settings.trackWindow(KINDS[kind].placeSetting, panel.window.root)
     local heads = shownHeads[kind]
     local width, height = contentSize(panel)
@@ -251,10 +251,11 @@ function ChatHeads.init(prettyui)
     PrettyUI = prettyui
 end
 
-local pending = nil  -- the heads waiting for the tick
+local pending = nil -- The heads awaiting the tick.
+
+local lastHeads, lastShowing = {}, false
 
 -- Stores new heads, and whether any dialogue box is up, for the tick to apply.
-local lastHeads, lastShowing = {}, false
 function ChatHeads.headsChanged(heads, dialogueShowing)
     lastHeads, lastShowing = heads, dialogueShowing
     local enabled = Settings.chatHeadsOn()
@@ -321,10 +322,7 @@ function ChatHeads.tick()
         elseif not heads then
             -- This side stopped talking, so its panel is hidden and emptied.
             shownHeads[kind] = nil
-            -- Only act once, so an empty hidden panel is left alone on later ticks.
-            local inUse = panel ~= nil
-                and (panel.shown or panel.talking or panel.dismissed or (panel.layoutCount or 0) > 0)
-            if inUse then
+            if panel ~= nil then
                 panel.dismissed, panel.talking = false, false
                 setShown(panel, false)
                 -- Empty it so old heads don't reappear if it is later shown with nobody talking.

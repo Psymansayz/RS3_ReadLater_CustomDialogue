@@ -83,7 +83,7 @@ local function bookLabel(book, counts)
 end
 
 -- The dropdown's first entry, which shows a blank page instead of a book.
-BooksTab.BLANK_BOOK, BooksTab.BLANK_LABEL = "blank:", "(Blank page)"
+local BLANK_BOOK, BLANK_LABEL = "blank:", "(Blank page)"
 
 -- The texts a book is searched by, which are its title and every paragraph.
 local function bookTexts(book)
@@ -193,10 +193,11 @@ local function layOut(flow, book, showBlank, shownKey, query)
 end
 
 local comboWidth = nil -- The dropdown's width, narrowed to leave room for a separate panel's search.
+local bookPage, combo = nil, nil -- The tab's page and its dropdown while the tab is open.
 
 -- Creates the dropdown with the given entries and selection.
 local function makeCombo(entries, selectedID)
-    return BooksTab.page:AddComboBox({
+    return bookPage:AddComboBox({
         width = comboWidth, widthAnchor = comboWidth and 1.0 or nil,
         entries = entries, selectedID = selectedID,
         onChange = function(_, entryID, _, eventType)
@@ -219,7 +220,7 @@ local function renderBooks()
         if query == "" or SearchText.entryMatches(book, query, bookTexts) then listed[#listed + 1] = book end
     end
     -- Show the chosen book if it is listed, or otherwise the first listed one, without forgetting the choice.
-    local showBlank = State.selectedBookKey == BooksTab.BLANK_BOOK
+    local showBlank = State.selectedBookKey == BLANK_BOOK
     local keys, book, shownKey = {}, nil, nil
     for index, listedBook in ipairs(listed) do
         keys[index] = History.bookKey(listedBook)
@@ -241,7 +242,7 @@ local function renderBooks()
         return a.key < b.key
     end)
     -- Each entry's id is its place in the list, since the dropdown is made again whenever the list changes.
-    local entries = { { label = BooksTab.BLANK_LABEL, id = 1, key = BooksTab.BLANK_BOOK } }
+    local entries = { { label = BLANK_LABEL, id = 1, key = BLANK_BOOK } }
     local selectedID = showBlank and 1 or nil
     for _, sortedEntry in ipairs(sorted) do
         local entryID = #entries + 1
@@ -251,16 +252,14 @@ local function renderBooks()
 
     -- The dropdown can't show a selection made by code, so it is made again whenever its entries or selection change.
     -- Remaking it resets the page's height and scroll, so it is done before the book is laid out and scrolled back.
-    local combo = BooksTab.combo
     local keptY = nil
     local entrySignatures = {}
     for _, entry in ipairs(entries) do entrySignatures[#entrySignatures + 1] = entry.key .. "=" .. entry.label end
     local signature = table.concat(entrySignatures, "\n")
     if signature ~= combo.readLaterSignature or combo:GetSelectedID() ~= selectedID then
-        keptY = BooksTab.page._scroll.scrollY
-        combo = ViewLayout.replace(BooksTab.page, combo, function() return makeCombo(entries, selectedID) end)
+        keptY = bookPage._scroll.scrollY
+        combo = ViewLayout.replace(bookPage, combo, function() return makeCombo(entries, selectedID) end)
         combo.readLaterSignature = signature
-        BooksTab.combo = combo
     end
     local flow = State.flows.books
     -- When the book changes, remember where the old one was left and open the new one where it was left.
@@ -298,9 +297,8 @@ end
 -- Builds the Books tab on a page with the dropdown on top, leaving room beside it for a separate panel's search.
 function BooksTab.build(page, search)
     comboWidth = search and -(PRETTYUI_PADDING + SearchBar.BUTTON_SIZE * 2 + SearchBar.GAP * 3) or nil
-    BooksTab.page = page
-    local combo = makeCombo({}, nil)
-    BooksTab.combo = combo
+    bookPage = page
+    combo = makeCombo({}, nil)
     State.flows.books = Flow.new(page, combo.root.y + combo.root.height + 12, true)
     if search ~= nil then
         search.bar:SetPos(-(search.width + SearchBar.GAP),
@@ -311,7 +309,7 @@ end
 -- Lets go of the tab's page once it is gone, remembering where the shown book was scrolled to.
 function BooksTab.forget()
     if State.flows.books ~= nil then rememberScroll(State.flows.books) end
-    State.flows.books, BooksTab.combo, BooksTab.page = nil, nil, nil
+    State.flows.books, combo, bookPage = nil, nil, nil
 end
 
 return BooksTab

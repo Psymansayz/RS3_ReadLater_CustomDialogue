@@ -286,7 +286,6 @@ local function renderActive()
         style.query, style.lineHeight = "", lineHeight(style.body, flow:Width())
         local nativePlus = Settings.nativePlus()
         style.centred = nativePlus -- Native + centres the text as the game does.
-        style.nativeOptions = nativePlus -- Native + puts the options on the game's buttons.
         -- Native + doesn't fill the box, so the text can be centred vertically.
         DialogueTab.addBox(flow, newest, style, not nativePlus)
         if nativePlus then

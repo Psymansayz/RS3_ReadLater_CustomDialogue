@@ -13,7 +13,7 @@ end
 -- given one by measuring it in a debug build (src/debug/font_sizes.lua).
 -- Ids are saved in the settings, so never reuse or renumber one.
 Fonts.FAMILIES = {
-    { id = 1, label = "Noto Sans", regular = "NOTOSANS_%d", bold = "NOTOSANS_BOLD_%d", sizes = range(9, 50) },
+    { id = 1, label = "Noto Sans", regular = "NOTOSANS_%d", bold = "NOTOSANS_BOLD_%d", sizes = range(9, 70) },
     { id = 2, label = "Noto Sans Semibold", regular = "NOTOSANS_SEMIBOLD_%d", bold = "NOTOSANS_BOLD_%d",
         sizes = range(10, 50) },
     { id = 3, label = "Noto Sans Bold", regular = "NOTOSANS_BOLD_%d", bold = "NOTOSANS_BOLD_%d",
@@ -32,7 +32,10 @@ Fonts.FAMILIES = {
     { id = 8, label = "Museo Sans Heavy Italic", regular = { [15] = "MUSEO_SANS_15PT_HEAVY_ITALIC" }, sizes = { 15 } },
     { id = 5, label = "Verdana", regular = "VERDANA_%dPT_REGULAR", bold = "VERDANA_%dPT_BOLD", sizes = { 11, 13, 15 } },
     { id = 6, label = "Palatino", regular = "PALATINO_LINOTYPE_%dPT_REGULAR", sizes = { 14, 18 } },
-    { id = 7, label = "Cinzel", regular = "CINZEL_%dPT_BOLD", sizes = { 12, 13, 15, 18, 35, 48, 72, 90 } },
+    { id = 7, label = "Cinzel", regular = { [12] = "CINZEL_12PT_BOLD", [13] = "CINZEL_13PT_BOLD",
+        [15] = "CINZEL_15PT_BOLD", [18] = "CINZEL_18PT_BOLD", [25] = "CINZEL_25PT_BOLD_MULTILINE",
+        [35] = "CINZEL_35PT_BOLD", [48] = "CINZEL_48PT_BOLD", [72] = "CINZEL_72PT_BOLD", [90] = "CINZEL_90PT_BOLD" },
+        sizes = { 12, 13, 15, 18, 25, 35, 48, 72, 90 } },
     { id = 11, label = "Quill", regular = { [22] = "QUILL_OBLIQUE_LARGE" }, sizes = { 22 } },
     { id = 12, label = "Quill Capitals", regular = { [46] = "QUILL_CAPS_LARGE" }, sizes = { 46 } },
     { id = 13, label = "RuneScape Plain", regular = { [9] = "P11_FULL", [12] = "P12_FULL" },
@@ -49,13 +52,19 @@ Fonts.FAMILIES = {
     { id = 20, label = "Surok", regular = { [14] = "SUROK_FONT" }, sizes = { 14 } },
     { id = 21, label = "Barbarian Assault", regular = { [21] = "BARBASSAULT_FONT" }, sizes = { 21 } },
     { id = 22, label = "Scratched", regular = { [14] = "LUC2_FONT_SCRATCH" }, sizes = { 14 } },
+    { id = 23, label = "Cinzel Symbol", regular = { [18] = "CINZEL_18PT_BOLD_SYMBOL" }, sizes = { 18 } },
+    { id = 24, label = "Museo Sans Hitmark", regular = { [15] = "MUSEO_SANS_15PT_BOLD_HITMARK" }, sizes = { 15 } },
+    { id = 25, label = "Server Dialogue", regular = { [11] = "DIALOG_SERVER_TEXT_SPLIT" }, sizes = { 11 } },
+    { id = 26, label = "Server Trail", regular = { [11] = "FULL_TRAIL_SERVER_TEXT_SPLIT" }, sizes = { 11 } },
+    { id = 27, label = "Server Scroll", regular = { [13] = "FULLSCROLL_SERVER_TEXT_SPLIT" }, sizes = { 13 } },
+    { id = 28, label = "Server Mobile Chat", regular = { [17] = "MOBILE_CHAT_SERVER_TEXT_SPLIT" }, sizes = { 17 } },
 }
 
 -- Each family by its saved id.
 Fonts.familyByID = {}
 for _, family in ipairs(Fonts.FAMILIES) do Fonts.familyByID[family.id] = family end
 
--- The game's fonts by name, looked up once each because fonts are asked for on every render.
+-- The game's fonts by name, each fetched from the game only once.
 local fontsByName = {}
 
 local function fontByName(name)

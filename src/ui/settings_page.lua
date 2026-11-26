@@ -20,10 +20,10 @@ local SettingsPage = {}
 
 -- The two font choices, each with its labels, the settings it saves to, and its current family and font.
 local TEXT_FONT = { label = "Text font", sizeLabel = "Text size: ", familyKey = "family", sizeKey = "size",
-    family = function() return Settings.textFamily() end, font = function() return Settings.font(false) end }
+    family = Settings.textFamily, font = function() return Settings.font(false) end }
 local NAME_FONT = { label = "Names and headings font", sizeLabel = "Names and headings size: ",
     familyKey = "nameFamily", sizeKey = "nameSize",
-    family = function() return Settings.nameFamily() end, font = function() return Settings.nameFont() end }
+    family = Settings.nameFamily, font = Settings.nameFont }
 
 -- The label above a size slider, which also says when the font is really shown at a different size.
 local function sizeNote(spec)
@@ -286,9 +286,15 @@ local function buildText(owner)
         { key = "accentColour", labelNow = function() return accentLabel(Settings.values.npcNameColours) end },
         { key = "playerColour", label = "Your name" },
         { key = "messageColour", label = "Game message and narration titles" },
-        -- These colour what replaces the game's dialogue box, so they only apply while it is replaced.
+        -- The rest, except search matches, only apply while the game's dialogue box is replaced.
         { key = "optionColour", label = "Options you can pick now", off = notReplacing,
-            info = "The options in the dialogue you can click to pick, in the window where you pick them." },
+            info = "The options in the dialogue you can click to pick, in the window where you pick them.",
+            after = function()
+                settingCheckbox(owner, "Show options on the game's buttons", "optionButtons", {
+                    infoNow = withReplaceNote("The options you can pick drawn on the game's own option buttons."),
+                    off = notReplacing,
+                })
+            end },
         { key = "searchColour", label = "Search matches" },
         { key = "activeTextColour", label = "Current Dialogue text color", off = notReplacing,
             info = "The dialogue in progress, where it stands in for the game's dialogue box." },
@@ -321,6 +327,7 @@ local function buildText(owner)
         elseif entry.labelNow then
             track(function() relabel(owner, text, entry.labelNow()) end)
         end
+        if entry.after then entry.after() end
     end
     settingCheckbox(owner, "Use the game's dialogue background", "gameBackground", {
         infoNow = withReplaceNote("The game's own dialogue box background picture behind the dialogue, in "

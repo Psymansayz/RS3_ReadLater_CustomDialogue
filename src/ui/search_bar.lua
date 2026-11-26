@@ -130,7 +130,6 @@ function SearchBar.add(key, host, inTabs, toggle)
             toggle.onClick(search.toggle.on)
             return false
         end)
-        -- PrettyUI can't host the tooltip inside the bar, so it is created in the host instead.
         search.toggle.tooltip = State.PrettyUI.Tooltip.attach(sprite, host, { text = toggle.tooltip })
     end
     setOpen(search, State.searchText[key] ~= "") -- A search still in progress keeps its box open.

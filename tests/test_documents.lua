@@ -472,4 +472,28 @@ assert(#got == 1, "a common window: read without a scan")
 interfaces[220] = nil
 poll()
 Documents.onScanEnded = nil
+
+-- Wrapped lines are joined into paragraphs, blank lines break them and "-- Heading --" lines are headings.
+local function paragraphsOf(texts)
+  local window = {}
+  for i, text in ipairs(texts) do window[i - 1] = label(text, 100, 50 + i * 16) end
+  window[20] = label("", 0, 0); window[20].type = 99; window[20].children = { label("Scroll", 120, 10, 0, 14) }
+  interfaces[220] = window
+  got = {}
+  poll()
+  interfaces[220] = nil
+  poll()
+  assert(#got == 1, "one page: " .. #got)
+  return got[1].paragraphs
+end
+local p = paragraphsOf({ "-- Ticker --", "", "Tick! This device can count", "whatever you want; just tick",
+  "it, check the count whenever", "you like and announce it to", "your friends when you need",
+  "to. You must reset the ticker", "before you put it in your", "bank.", "", "" })
+assert(#p == 2, "ticker paragraphs")
+assert(p[1].text == "Ticker" and p[1].heading == true, "heading")
+assert(p[2].text == "Tick! This device can count whatever you want; just tick it, check the count whenever you like "
+  .. "and announce it to your friends when you need to. You must reset the ticker before you put it in your bank.", "body")
+local q = paragraphsOf({ "-- Voting Hat and Counting", "Orb --", "You can change the hat", "colour of a well-", "known hat." })
+assert(q[1].text == "Voting Hat and Counting Orb", "wrapped heading")
+assert(q[2].text == "You can change the hat colour of a well-known hat.", "hyphen join")
 print("ok")

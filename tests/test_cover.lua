@@ -90,7 +90,7 @@ assert(chatArea.xyGlobal.x == 100, "not checked between ticks")
 Ticks.serverTick()
 B.cover(window)
 assert(chatArea.xyGlobal.x == 1200, "moved again")
-for _ = 1, Ticks.TICK_FRAMES + 1 do Ticks.newFrame() end
+while Ticks.nearTick() do Ticks.newFrame() end
 B.cover({ x = 900, y = 200, width = 400, height = 600 })
 x, y, w, h = rectOf(chatArea)
 assert(x == 900 and y == 200 and w == 400 and h == 600, "follows the reader")

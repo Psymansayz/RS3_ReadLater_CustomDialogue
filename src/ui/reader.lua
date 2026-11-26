@@ -35,7 +35,7 @@ local TABS = {
 local TAB_BY_KEY = {}
 for _, tab in ipairs(TABS) do TAB_BY_KEY[tab.key] = tab end
 -- The keys of the windows this module makes, in the order they're shown.
-local READER_WINDOWS = { "reader", "separate:dialogue", "separate:books" }
+local READER_WINDOWS = { "reader", State.separateKey("dialogue"), State.separateKey("books") }
 
 local pages = {} -- The page each tab's contents are built on.
 local madeOnTop = nil -- The key of the window that was made to sit on top, if any.
@@ -44,7 +44,7 @@ local madeOnTop = nil -- The key of the window that was made to sit on top, if a
 local showWhenMade = {}
 
 -- The tabs the player closed, which stay out of the reader until it's next opened.
-Reader.closedTabs = {}
+local closedTabs = {}
 
 -- Window
 
@@ -136,7 +136,7 @@ local function readerResized(widthChanged, heightChanged)
             if TAB_BY_KEY[key].module.render then State.pending[key] = true end
         end
     end
-    if heightChanged and State.windows["separate:dialogue"] == nil and followsHeight("dialogue") then
+    if heightChanged and State.windows[State.separateKey("dialogue")] == nil and followsHeight("dialogue") then
         State.pending.dialogue = true
     end
 end
@@ -150,7 +150,7 @@ local function createSeparate(tab)
     local saved = Settings.values[tab.windowSetting]
     local x, y, width, height = Settings.fitToScreen(saved.x, saved.y, saved.width, saved.height,
         parent.width, parent.height)
-    local panelRecord = { kind = "panel", tab = tab, onTopLayer = WindowStyle.onTopLayer(key) }
+    local panelRecord = { kind = "panel", onTopLayer = WindowStyle.onTopLayer(key) }
     panelRecord.window = State.PrettyUI.NisPanel.new(parent, {
         id = "read_later:" .. tab.key,
         tabText = tab.label,
@@ -226,9 +226,9 @@ local function createReader()
         -- The close button closes only the tab on show, and closes the reader once no tabs are left.
         onClose = function()
             if #State.tabKeys > 1 then
-                Reader.closedTabs[State.openTabKey] = true
+                closedTabs[State.openTabKey] = true
                 for _, key in ipairs(State.tabKeys) do
-                    if not Reader.closedTabs[key] then
+                    if not closedTabs[key] then
                         State.openTabKey = key
                         break
                     end
@@ -251,7 +251,7 @@ local function createReader()
     -- Only the tabs that are neither closed nor in their own window go in the reader.
     local entries, openIndex = {}, 1
     for _, tab in ipairs(TABS) do
-        if not (tab.separateSetting and Settings.values[tab.separateSetting]) and not Reader.closedTabs[tab.key] then
+        if not (tab.separateSetting and Settings.values[tab.separateSetting]) and not closedTabs[tab.key] then
             State.tabKeys[#State.tabKeys + 1] = tab.key
             -- The hover cursor is turned off because PrettyUI's would be a misleading arrow.
             entries[#entries + 1] = { text = tab.label, hoverCursor = -1 }
@@ -305,8 +305,8 @@ function Reader.show()
     State.wantOpen, State.readerClosed = true, false
     Settings.set("windowOpen", true)
     -- Brings back the closed tabs.
-    if next(Reader.closedTabs) ~= nil then
-        Reader.closedTabs = {}
+    if next(closedTabs) ~= nil then
+        closedTabs = {}
         if State.windows.reader ~= nil then Reader.rebuildSoon() end
     end
     if State.windows.reader ~= nil then
@@ -327,7 +327,7 @@ local REACTIONS = {
     textColour = LOOK, accentColour = LOOK, searchColour = LOOK,
     playerColour = DIALOGUE_LOOK, messageColour = DIALOGUE_LOOK, centreNamesReader = DIALOGUE_LOOK,
     optionColour = IN_PROGRESS, activeBackground = IN_PROGRESS, activeTextColour = IN_PROGRESS,
-    hideContinueArrow = IN_PROGRESS,
+    hideContinueArrow = IN_PROGRESS, optionButtons = IN_PROGRESS,
     gameBackground = { render = DIALOGUE_VIEWS, refreshSettings = true },
     npcNameColours = { restyle = DIALOGUE_VIEWS, refreshSettings = true },
     showMessages = SHOWN, showNarration = SHOWN, showChatbox = SHOWN,
@@ -336,6 +336,11 @@ local REACTIONS = {
     separateDialogue = { rebuild = true, panel = "dialogue" }, separateBooks = { rebuild = true, panel = "books" },
     chatHeadsAlwaysNpc = { refreshSettings = true }, chatHeadsAlwaysPlayer = { refreshSettings = true },
 }
+
+-- Makes the windows again if a different window should now sit on top.
+local function targetChanged()
+    if State.replaceTarget() ~= madeOnTop then Reader.rebuildSoon() end
+end
 
 -- Updates the windows after a setting changes, given its key or nil when any may have changed.
 function Reader.settingsChanged(key)
@@ -346,7 +351,7 @@ function Reader.settingsChanged(key)
     if reaction.restyle then State.restyle(table.unpack(reaction.restyle)) end
     for _, view in ipairs(reaction.render or {}) do State.renderSoon(view) end
     if reaction.panel then showWhenMade[reaction.panel] = Settings.values[key] or nil end
-    if reaction.target then Reader.targetChanged() end
+    if reaction.target then targetChanged() end
     if reaction.rebuild then Reader.rebuildSoon() end
     if reaction.refreshSettings then SettingsPage.refresh() end
 end
@@ -380,6 +385,12 @@ end
 local swap = nil
 local SWAP_MIN_FRAMES, SWAP_MAX_FRAMES = 2, 10
 
+-- Whether any view is waiting to be drawn again.
+local function anythingPending()
+    local pending = State.pending
+    return pending.dialogue or pending.books or pending.active
+end
+
 -- Whether a flow has finished scrolling to its place.
 local function settled(flow)
     return flow == nil or flow.pendingScroll == nil
@@ -388,9 +399,7 @@ end
 -- Finishes a rebuild once the new windows are drawn, or after a few frames at most.
 local function tickSwap()
     swap.frames = swap.frames + 1
-    local pending = State.pending
-    local drawn = (State.windows.reader ~= nil or not State.wantOpen)
-        and not (pending.dialogue or pending.books or pending.active)
+    local drawn = (State.windows.reader ~= nil or not State.wantOpen) and not anythingPending()
         and settled(State.flows.dialogue) and settled(State.active.flow)
     if (drawn and swap.frames >= SWAP_MIN_FRAMES) or swap.frames >= SWAP_MAX_FRAMES then
         if State.wantOpen and not State.readerClosed then showUnlessCutscene("reader") end
@@ -398,11 +407,6 @@ local function tickSwap()
         destroyWindows(swap.old)
         swap, State.swapping = nil, false
     end
-end
-
--- Makes the windows again if a different window should now sit on top.
-function Reader.targetChanged()
-    if State.replaceTarget() ~= madeOnTop then Reader.rebuildSoon() end
 end
 
 -- Makes the windows again on the next frame, since a click can't destroy the window it's in.
@@ -537,6 +541,19 @@ end
 -- The key of the window kept above the game's interfaces, or nil.
 Reader.replaceTarget = State.replaceTarget
 
+-- A hidden page is drawn later, once it's shown. Returns whether the page was drawn.
+local function drawTab(key, flow, render)
+    State.pending[key] = false
+    if flow == nil then return false end
+    if not State.tabOnScreen(key) then
+        State.drawWhenShown[key] = true
+        return false
+    end
+    render()
+    State.drawWhenShown[key] = nil
+    return true
+end
+
 -- Runs every frame to keep the windows, the game's dialogue box under them and the pending redraws up to date.
 function Reader.tick(dt)
     State.frame = State.frame + 1
@@ -566,20 +583,8 @@ function Reader.tick(dt)
     -- Draws the views waiting to be drawn again, at most once per render interval.
     State.sinceRender = State.sinceRender + dt
     local pending = State.pending
-    if (pending.dialogue or pending.books or pending.active) and State.sinceRender >= RENDER_INTERVAL then
+    if anythingPending() and State.sinceRender >= RENDER_INTERVAL then
         State.sinceRender = 0
-        -- A hidden page is drawn later, once it's shown. Returns whether the page was drawn.
-        local function drawTab(key, flow, render)
-            pending[key] = false
-            if flow == nil then return false end
-            if not State.tabOnScreen(key) then
-                State.drawWhenShown[key] = true
-                return false
-            end
-            render()
-            State.drawWhenShown[key] = nil
-            return true
-        end
         local drewPanel = false -- Whether a separate panel's page was drawn, covering its search.
         for _, tab in ipairs(TABS) do
             if pending[tab.key] and drawTab(tab.key, State.flows[tab.key], tab.module.render)

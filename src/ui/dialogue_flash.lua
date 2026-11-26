@@ -90,10 +90,10 @@ function DialogueFlash.tick(dt, boxUp)
     end
     -- Choose what to flash: the Dialogue tab when another tab is open, or the scrollbar arrow towards the panel.
     local flashed, kind = nil, nil
-    local targetKey, separateWindow = State.targetKey(), State.windows["separate:dialogue"]
+    local separateKey = State.separateKey("dialogue")
+    local targetKey, separateWindow = State.targetKey(), State.windows[separateKey]
     local _, _, shown = State.targetWindow()
-    local liveInReader = targetKey ~= "active" and shown
-    if liveInReader and Settings.replacing() and State.flows.dialogue ~= nil and boxUp then
+    if targetKey ~= "active" and shown and Settings.replacing() and State.flows.dialogue ~= nil and boxUp then
         if targetKey == "reader" and State.openTabKey ~= "dialogue" then
             local index = State.dialogueTabIndex()
             if index ~= nil then flashed, kind = State.tabs:GetTab(index), "tab" end
@@ -109,7 +109,7 @@ function DialogueFlash.tick(dt, boxUp)
             end
         end
     end
-    tickWindowFlash(dt, kind == "arrow" and targetKey == "separate:dialogue" and separateWindow or nil)
+    tickWindowFlash(dt, kind == "arrow" and targetKey == separateKey and separateWindow or nil)
     -- Put back whatever was flashing if it stopped or something else flashes now.
     if flash.component ~= nil and flash.component ~= flashed then unflash(flash) end
     if flashed == nil then return end

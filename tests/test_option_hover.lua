@@ -3,6 +3,7 @@
 local F = require("tests/reader_fixture")({ sampleLines = true })
 local pages, page, Settings, History, Reader = F.pages, F.page, F.Settings, F.History, F.Reader
 F.init()
+F.Settings.values.optionButtons = false -- (plain options, as these checks were written for)
 
 -- Options open in game, picked in the reader: the option under the mouse (told by its game button)
 -- goes bold, or in a font with no bold, changes colour.

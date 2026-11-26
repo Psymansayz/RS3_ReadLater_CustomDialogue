@@ -157,7 +157,6 @@ History.saveBooks = saveAllButConversations
 -- Turns "this session's dialogue only" on, hiding the saved conversations, or off, bringing them back with this
 -- session's after them, to be saved as they end.
 function History.setSessionOnly(on)
-    if on == History.sessionOnly then return end
     History.sessionOnly = on
     if on then
         local fresh = {}

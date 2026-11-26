@@ -26,7 +26,6 @@ F.PrettyUI.Window.new = function(...)
 end
 F.init()
 local State = require("src/ui/reader_state")
-local BooksTab = require("src/ui/books_tab")
 local function frames(n) for _ = 1, n do Reader.tick(0.5) end end
 local function bookHeight()
     local flow = State.flows.books
@@ -43,18 +42,18 @@ for index, tabKey in ipairs(State.tabKeys) do
 end
 Reader.bookChanged(key)
 frames(3)
-local page = BooksTab.page
+local page = State.flows.books.page
 assert(page.contentHeight == bookHeight() and page.contentHeight > LAYOUT_HEIGHT,
     "the book's height, not the dropdown's: " .. tostring(page.contentHeight))
 
 -- A page of the book shown read: its label changes ("(incomplete)" goes), the dropdown is made again, and the book
 -- stays where it's scrolled to.
 page._scroll.scrollY = 240
-local combo = BooksTab.combo
+local combo = F.booksCombo()
 History.setBookPage("Atlas", 2, { { text = "The last page." } }, false)
 Reader.bookChanged(key)
 frames(2)
-assert(BooksTab.combo ~= combo, "the dropdown made again")
+assert(F.booksCombo() ~= combo, "the dropdown made again")
 assert(page.contentHeight == bookHeight(), "still the book's height: " .. tostring(page.contentHeight))
 assert(page._scroll.scrollY == 240, "still where it was scrolled to: " .. tostring(page._scroll.scrollY))
 
@@ -84,7 +83,7 @@ for index, tabKey in ipairs(State.tabKeys) do
     if tabKey == "books" then tabsMade[#tabsMade].onChange(nil, index) end
 end
 frames(3)
-page = BooksTab.page
+page = State.flows.books.page
 assert(page.contentHeight == bookHeight(), "the tab's height the book's: " .. tostring(page.contentHeight))
 assert(page._scroll.scrollY == 300, "the book where the panel left it: " .. tostring(page._scroll.scrollY))
 print("ok")

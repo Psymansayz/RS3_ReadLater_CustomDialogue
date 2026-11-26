@@ -101,8 +101,8 @@ for _, spec in ipairs(SPEECH_BOXES) do
     end
 end
 
--- Finds each box's continue button, which shows only while the box waits for the player, and the click layer and
--- pressed layer that are laid under the reader.
+-- Finds each box's continue button, which shows only while the box waits for the player, and the click layer that is
+-- laid under the reader.
 for _, list in ipairs({ SPEECH_BOXES, NARRATION_BOXES }) do
     for _, spec in ipairs(list) do
         spec.continueButtonID = GameIDs.staticID(spec.name .. "__CLICK_CONTINUE_BUTTON")
@@ -255,7 +255,7 @@ end
 
 local playerName = GamePlayer.name
 
--- The options box on screen, whose pick is learnt from clicks, keys, pressed buttons or the player's next line.
+-- The options box on screen, whose pick is learnt from clicks, keys or pressed buttons.
 local openChoice = nil
 local lastChoiceLine = nil   -- the latest choice line, until the next line is captured
 
@@ -277,18 +277,13 @@ function Capture.conversationGoing()
     return conversationOpen and not interactedSinceLine
 end
 
--- Whether a box's line joins the open conversation or starts a new one.
-local function placement()
-    return Capture.conversationGoing() and "join" or "new"
-end
-
 -- Takes a newly read line into the conversation and reports it.
-local function emit(interfaceID, signature, line, place)
+local function emit(interfaceID, signature, line, joinsLast)
     -- The speaker and text are kept beside the line so the next reads can be compared with them field by field.
     takenLines[interfaceID] = { signature = signature, line = line, speaker = line.speaker, text = line.text }
-    place = place or placement()
-    if Dev.log and conversationOpen and place == "new" then Dev.log("new panel: " .. line.text) end
-    local startNew = place == "new"
+    if joinsLast == nil then joinsLast = Capture.conversationGoing() end
+    local startNew = not joinsLast
+    if Dev.log and conversationOpen and startNew then Dev.log("new panel: " .. line.text) end
     if startNew then conversationSpeakers = {} end
     interactedSinceLine = false
     if line.speaker ~= "" and line.role ~= "choice" then
@@ -485,7 +480,7 @@ local function pollSpeech(spec)
     if spec.subtitles then
         -- A cutscene's first subtitle starts a conversation of its own and the rest join it.
         line.source = "subtitle"
-        emit(spec.interfaceID, signature, line, inSubtitledScene and "join" or "new")
+        emit(spec.interfaceID, signature, line, inSubtitledScene)
         inSubtitledScene = true
         return true
     end

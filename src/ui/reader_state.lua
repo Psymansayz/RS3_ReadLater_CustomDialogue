@@ -113,7 +113,7 @@ end
 -- The key of the window the player picks and continues dialogue in.
 function State.targetKey()
     if activeWindowOn() then return "active" end
-    if Settings.values.separateDialogue then return "separate:dialogue" end
+    if Settings.values.separateDialogue then return State.separateKey("dialogue") end
     return "reader"
 end
 
@@ -125,7 +125,7 @@ end
 -- Returns the window the dialogue in progress is picked in, its flow and whether it is on screen.
 function State.targetWindow()
     if activeWindowOn() then return State.active.window, State.active.flow, State.active.shown == true end
-    local panel = State.windowOf("separate:dialogue")
+    local panel = State.windowOf(State.separateKey("dialogue"))
     local flow = State.flows.dialogue
     if panel ~= nil then return panel, flow, State.wantOpen and separateShown("dialogue") end
     -- A Dialogue tab closed with the reader's X isn't shown, so the game's box comes back.

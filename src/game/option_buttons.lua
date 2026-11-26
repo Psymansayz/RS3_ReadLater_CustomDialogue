@@ -7,7 +7,7 @@
 -- stops showing it, or the setting is turned off.
 --
 -- A component only takes clicks inside its containers, so buttons can't go above the box's header. The game can lay
--- its boxes out again at any time, so moved components are checked every frame and placed again.
+-- its boxes out again after a server tick, so moved components are checked then and placed again.
 
 local Rects = require("src/game/rects")
 local InterfaceText = require("src/game/interface_text")

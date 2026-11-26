@@ -14,12 +14,11 @@ local function frames(n) for _ = 1, n do Reader.tick(0.5) end end
 frames(1)
 tabsMade[#tabsMade].onChange(nil, 2) -- (the Books tab opened: a tab not shown is drawn once it's opened)
 frames(1)
-local BooksTab = require("src/ui/books_tab")
 local function liveCombos()
     local count = 0
     for _, c in ipairs(combos) do
         local entry = not c.destroyed and c.options.entries and c.options.entries[1]
-        if entry and entry.label == BooksTab.BLANK_LABEL then count = count + 1 end
+        if entry and entry.label == "(Blank page)" then count = count + 1 end
     end
     return count
 end
@@ -27,15 +26,15 @@ end
 local function madeShowing(combo)
     for _, e in ipairs(combo.options.entries) do if e.id == combo.options.selectedID then return e.label end end
 end
-local first = BooksTab.combo
+local first = F.booksCombo()
 assert(madeShowing(first) == "Notes", "made showing the last book read: " .. tostring(madeShowing(first)))
 assert(liveCombos() == 1, "one dropdown")
 frames(2)
-assert(BooksTab.combo == first, "not made again with nothing changed")
+assert(F.booksCombo() == first, "not made again with nothing changed")
 History.setBookPage("Prifddinas Report", 2, { { text = "More of the city." } })
 Reader.bookChanged("Prifddinas Report")
 frames(2)
-local second = BooksTab.combo
+local second = F.booksCombo()
 assert(second ~= first and first.destroyed == true and liveCombos() == 1, "made again, the old one gone")
 assert(madeShowing(second) == "Prifddinas Report", "showing the open book: " .. tostring(madeShowing(second)))
 -- The player picking a book in it: shown, the dropdown kept (it shows the pick already).
@@ -44,18 +43,18 @@ for _, e in ipairs(second.entries) do if e.label == "Notes" then notesID = e.id 
 second.selected = notesID
 second.options.onChange(second, notesID, nil, "SELECTED")
 frames(2)
-assert(BooksTab.combo == second and not second.destroyed, "kept for the player's pick")
+assert(F.booksCombo() == second and not second.destroyed, "kept for the player's pick")
 assert(require("src/ui/reader_state").selectedBookKey == "Notes", "the pick shown")
 -- Another book opened in game later: made again.
 History.setBookPage("Prifddinas Report", 3, { { text = "Still more city." } })
 Reader.bookChanged("Prifddinas Report")
 frames(2)
-assert(BooksTab.combo ~= second and madeShowing(BooksTab.combo) == "Prifddinas Report", "made again for the next book")
+assert(F.booksCombo() ~= second and madeShowing(F.booksCombo()) == "Prifddinas Report", "made again for the next book")
 -- A search with no books: made again showing none (only the blank page listed).
 buttons[2].action() -- (opens the search box)
 fields[2].type(fields[2], "nothing at all")
 buttons[2].action()
 frames(2)
-local none = BooksTab.combo
+local none = F.booksCombo()
 assert(#none.options.entries == 1 and none.options.selectedID == nil and liveCombos() == 1, "no book shown")
 print("ok")

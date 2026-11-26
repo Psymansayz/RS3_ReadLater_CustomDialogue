@@ -53,17 +53,14 @@ for _, family in ipairs(require("src/data/fonts").FAMILIES) do
 end
 -- What isn't offered is only what's left out on purpose.
 local leftOut = {
-    "^MUSEO_SANS_CRITICAL_HIT_", "^MUSEO_SANS_15PT_BOLD_HITMARK$", "^LUNAR_ALPHABET", "^TZHAAR_NUMBERS$",
-    "^CINZEL_18PT_BOLD_SYMBOL$", "_MULTILINE$", "^MUSEO_SANS_15PT_HEAVY_ITALIC_OTHER$", "_SERVER_TEXT_SPLIT$",
-    "^LUC2_FONT_SCRATCH_LARGE$",
-    "^NOTOSANS_%d+$", -- sizes past the slider (51 to 70)
+    "^MUSEO_SANS_CRITICAL_HIT_", "^LUNAR_ALPHABET", "_MULTILINE$", "^MUSEO_SANS_15PT_HEAVY_ITALIC_OTHER$",
+    "^LUC2_FONT_SCRATCH_LARGE$", "^TZHAAR_NUMBERS$",
 }
 local missing = {}
 for name, fontID in pairs(id.Font) do
     if not used[fontID] then
         local expected = false
         for _, pattern in ipairs(leftOut) do if name:find(pattern) then expected = true end end
-        if name:match("^NOTOSANS_(%d+)$") and tonumber(name:match("%d+")) <= 50 then expected = false end
         if not expected then missing[#missing + 1] = name end
     end
 end

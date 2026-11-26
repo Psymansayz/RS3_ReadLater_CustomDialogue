@@ -187,12 +187,12 @@ local function hiddenChat(conversation)
     return not Settings.values.showChatbox and conversation.lines[1].source == "chat"
 end
 
--- How a choice line's options are drawn, which can change without the line changing: "held" when Native + keeps
--- showing them with the pick pressed, "open" when they can be picked here, and false otherwise.
-local function optionLook(flow, line, nativeOptions)
+-- How a choice line's options are drawn, which can change without the line changing: "held" when the newest line's
+-- buttons stay up with the pick pressed, "open" when they can be picked here, and false otherwise.
+local function optionLook(flow, line, onButtons, newest)
     local liveHere = flow == select(2, State.targetWindow())
     if line.chosen ~= nil and line.options[line.chosen] ~= nil then
-        return nativeOptions and liveHere and "held" or false
+        return onButtons and newest and liveHere and "held" or false
     end
     return OptionButtons.isOpenAndEnabled(line) and liveHere and "open" or false
 end
@@ -212,12 +212,14 @@ local function addLines(flow, conversation, style, layout, writer)
     local firstRight, noNames, standIn = layout.firstRight or PANEL_PAD, layout.noNames, layout.standIn
     local values = Settings.values
     local textColour = standIn and values.activeTextColour or values.textColour
+    local onButtons = standIn == true and values.optionButtons -- Options standing in for the game's go on buttons.
+    writer.onButtons = onButtons
     local gap = values.paragraphGap
     local centreNames = values.centreNamesReader
     -- Adds one label with search matches highlighted, centring it when asked or when the style is centred.
     local query = style.query
     local function addLabel(text, font, colour, lineGap, right, centred)
-        if centred == nil then centred = style.centred == true end
+        if centred == nil then centred = style.centred end
         text = SearchText.highlight(text, query)
         writer.labelsAdded = writer.labelsAdded + 1
         local first = writer.labelsAdded == 1
@@ -264,9 +266,9 @@ local function addLines(flow, conversation, style, layout, writer)
         if chosenBefore and line.role == "player" and line.text == chosenBefore then
             -- Already shown as the chosen option.
         elseif line.role == "choice" then
-            local look = optionLook(flow, line, style.nativeOptions)
+            local look = optionLook(flow, line, onButtons, index == #lines)
             choiceLooks[#choiceLooks + 1] = { index = index, look = look }
-            -- Native + keeps showing the options with the picked one pressed, as the game's box does.
+            -- Buttons stay up with the picked one pressed, as the game's box does.
             local held = look == "held"
             local chosen = not held and line.chosen and line.options[line.chosen]
             -- A real question is shown as a line, while generic prompts are only used as headings.
@@ -280,7 +282,7 @@ local function addLines(flow, conversation, style, layout, writer)
                     values.playerColour, PANEL_PAD + INFO_SIZE + ICON_GAP)
                 addOtherOptions(flow, line, top)
             else
-                -- With no option chosen, every option is listed under the player's name or the prompt.
+                -- Otherwise every option is listed under the player's name or the prompt.
                 local name = promptHeading(line)
                     or line.speaker ~= nil and line.speaker ~= "" and line.speaker or playerNameIn(conversation)
                 local firstGap = gap
@@ -291,20 +293,20 @@ local function addLines(flow, conversation, style, layout, writer)
                 -- Options pickable here are coloured and remembered so the game's buttons can sit under them.
                 local pickable = look ~= false
                 local labels, textWidths = pickable and {} or nil, pickable and {} or nil
-                -- Native + draws the options on button pictures like the game's, with the number set apart.
-                local nativeButtons = pickable and style.nativeOptions
+                -- Options on the game's button pictures have their number set apart.
+                local drawButtons = pickable and onButtons
                 local texts = {}
                 for n, option in ipairs(line.options) do
-                    texts[n] = nativeButtons and TextClean.escape(option) or n .. ". " .. TextClean.escape(option)
+                    texts[n] = drawButtons and TextClean.escape(option) or n .. ". " .. TextClean.escape(option)
                 end
-                -- Native +'s buttons all share the width that fits the widest option.
+                -- The buttons all share the width that fits the widest option.
                 local buttonWidth, buttonEnds = nil, nil
-                if nativeButtons then buttonWidth, buttonEnds = NativePlus.optionWidth(flow, texts, style.body) end
-                local buttons, areas = nativeButtons and {} or nil, nativeButtons and {} or nil
+                if drawButtons then buttonWidth, buttonEnds = NativePlus.optionWidth(flow, texts, style.body) end
+                local buttons, areas = drawButtons and {} or nil, drawButtons and {} or nil
                 -- Each option gets its own row, remembering where it is when it can be picked.
                 for n, text in ipairs(texts) do
                     local colour = pickable and values.optionColour or State.dimmed(textColour)
-                    if nativeButtons then
+                    if drawButtons then
                         local label, button, area = NativePlus.addOption(flow, n .. ".", text, style.body, colour,
                             buttonWidth, buttonEnds, n == 1 and firstGap or nil)
                         labels[n], buttons[n], areas[n], textWidths[n] = label, button, area, area.width
@@ -339,7 +341,6 @@ local function addLines(flow, conversation, style, layout, writer)
         end
     end
     writer.linesDrawn, writer.y = #lines, flow.y - writer.top
-    return writer
 end
 
 local function viewHeightOf(flow)
@@ -373,8 +374,7 @@ local function remember(writer, conversation)
     return writer
 end
 
--- Sizes a panel to its contents below its lines, never shorter than its icons or, when asked, filling the view,
--- and places its continue arrow at its bottom right.
+-- Sizes a panel to fit its lines and icons, or the view when asked, and places its continue arrow.
 local function sizePanel(flow, panel, fill, lineHeight)
     local top = panel.top - flow.top
     flow.y = math.max(flow.y, top + PANEL_PAD + ICON_SIZE) + PANEL_PAD
@@ -410,9 +410,7 @@ local function addPanel(flow, conversation, style, layout)
     -- A panel replacing the game's dialogue box uses the dialogue box's background, as the custom box does.
     local panelColour, panelSprite = PANEL_COLOUR, nil
     local outerBackground = flow.background
-    local standIn = false
-    if standsIn and flow == State.flows.dialogue then
-        standIn = true
+    if standsIn then
         panelColour, panelSprite = State.boxBackground()
         flow.background = panelColour -- Lets the text decide on its shadow, and is put back afterwards.
     end
@@ -424,7 +422,7 @@ local function addPanel(flow, conversation, style, layout)
     end
     local border = flow:Rect(x, y, PANEL_BORDER_COLOUR, true)
     local panel = { conversation = conversation, top = y, x = x, width = width, background = background,
-        picture = picture, border = border, colour = standIn and panelColour or nil, standIn = standIn }
+        picture = picture, border = border, colour = standsIn and panelColour or nil }
 
     flow.y = top + PANEL_PAD
     -- The continue arrow is made before the text so it is drawn behind it. It is kept, hidden, while the game's
@@ -445,7 +443,7 @@ local function addPanel(flow, conversation, style, layout)
         -- An expanded panel starts straight with its lines, leaving room for the icons.
         local writer = newWriter()
         writer.top = top
-        addLines(flow, conversation, style, { firstRight = ICONS_WIDTH, standIn = standIn }, writer)
+        addLines(flow, conversation, style, { firstRight = ICONS_WIDTH, standIn = standsIn }, writer)
         -- The conversation in progress keeps its layout so the lines that come next can be added on their own.
         if inProgress then panel.writer = remember(writer, conversation) end
     else
@@ -505,9 +503,11 @@ end
 
 -- Whether every choice in a panel still looks as its options were drawn.
 local function sameLooks(flow, panel)
-    local lines = panel.conversation.lines
-    for _, mark in ipairs(panel.writer.choiceLooks) do
-        if optionLook(flow, lines[mark.index], false) ~= mark.look then return false end
+    local lines, writer = panel.conversation.lines, panel.writer
+    local onButtons = panel.colour ~= nil and Settings.values.optionButtons
+    if onButtons ~= writer.onButtons then return false end
+    for _, mark in ipairs(writer.choiceLooks) do
+        if optionLook(flow, lines[mark.index], onButtons, mark.index == #lines) ~= mark.look then return false end
     end
     return true
 end
@@ -518,7 +518,7 @@ end
 local function onlyAdded(panel)
     local writer, conversation = panel.writer, panel.conversation
     local lines = conversation.lines
-    return lines[1] == writer.firstLine and #lines >= writer.linesDrawn
+    return lines[1] == writer.firstLine
         and History.revision(conversation) - writer.revision == #lines - writer.linesDrawn
         and playerNameIn(conversation) == writer.playerName
 end
@@ -534,7 +534,7 @@ local function extendPanel(flow, panel, style, fill)
         local outerBackground = flow.background
         if panel.colour ~= nil then flow.background = panel.colour end
         local first = #flow.components + 1
-        addLines(flow, conversation, style, { firstRight = ICONS_WIDTH, standIn = panel.standIn }, writer)
+        addLines(flow, conversation, style, { firstRight = ICONS_WIDTH, standIn = panel.colour ~= nil }, writer)
         table.move(flow.components, first, #flow.components, #components + 1, components)
         flow.background = outerBackground
     end

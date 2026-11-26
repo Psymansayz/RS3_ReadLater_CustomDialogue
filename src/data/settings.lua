@@ -48,6 +48,7 @@ local DEFAULTS = {
     -- The colour of message and narration titles and of options boxes' questions, matching the game's gold titles.
     messageColour = 0xF0BE79FF,
     optionColour = 0xFFFFFFFF,  -- The colour of options that can be picked now.
+    optionButtons = true,       -- Whether options in place of the game's box go on its button pictures.
     searchColour = 0xFF3333FF,  -- The colour of search matches.
     activeBackground = Settings.GAME_BACKGROUND_TONE, -- The dialogue box's background colour.
     gameBackground = true,      -- Whether to use the game's own background picture instead of a plain colour.

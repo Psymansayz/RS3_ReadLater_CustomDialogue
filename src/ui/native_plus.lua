@@ -221,7 +221,7 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
     return room.npc, room.player, continueShown and NativePlus.CONTINUE_ROOM or 0
 end
 
--- Options
+-- Option buttons, used by every box standing in for the game's.
 
 -- The size of the game's option buttons; taller buttons are drawn banded so only their middle stretches.
 local OPTION = { width = 253, height = 20, cap = 35, gap = 7, pad = 3 }

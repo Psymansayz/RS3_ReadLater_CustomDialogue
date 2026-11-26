@@ -224,8 +224,8 @@ assert(fields[1].root.hidden == true, "closed again")
 tabsMade[#tabsMade].onChange(nil, 2) -- (the Books tab opened: a tab not shown is drawn once it's opened)
 Reader.tick(0.5)
 -- (the books dropdown in use: it's made again to show another book, BooksTab.render)
-local combo = setmetatable({}, { __index = function(_, key) return require("src/ui/books_tab").combo[key] end,
-    __newindex = function(_, key, value) require("src/ui/books_tab").combo[key] = value end })
+local combo = setmetatable({}, { __index = function(_, key) return F.booksCombo()[key] end,
+    __newindex = function(_, key, value) F.booksCombo()[key] = value end })
 -- (the first entry always the blank page)
 assert(#combo.entries == 3 and combo.entries[1].label == "(Blank page)", "the blank page, and two books")
 buttons[2].action()

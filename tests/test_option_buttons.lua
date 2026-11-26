@@ -119,7 +119,7 @@ local Ticks = require("src/game/box_state")
 chatArea.position = { x = 100, y = 700 }
 Ticks.serverTick()
 assert(place({ [1] = rects[1], [2] = rects[2] }, window) and chatArea.xyGlobal.x == 1200, "moved again")
-for _ = 1, Ticks.TICK_FRAMES + 1 do Ticks.newFrame() end
+while Ticks.nearTick() do Ticks.newFrame() end
 assert(place({ [1] = rects[1], [2] = rects[2] }, window), "the one look after the tick's frames")
 -- The reader window moves and grows: the chat area follows.
 local moved = { x = 900, y = 200, width = 400, height = 600 }

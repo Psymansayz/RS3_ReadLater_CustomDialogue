@@ -20,7 +20,7 @@ local function changeFont(combo, entryID)
     Reader.tick(0.05)
     assert(#sliders == slidersBefore and #combos == combosBefore, "the page not made again")
 end
-assert(textSlider.min == 9 and textSlider.max == 50, "Noto Sans: 9 to 50 (" .. textSlider.min .. "-" .. textSlider.max .. ")")
+assert(textSlider.min == 9 and textSlider.max == 70, "Noto Sans: 9 to 70 (" .. textSlider.min .. "-" .. textSlider.max .. ")")
 assert(nameSlider.min == 10 and nameSlider.max == 50, "names: Noto Sans Bold, 10 to 50 (" .. nameSlider.min .. "-" .. nameSlider.max .. ")")
 assert(textCombo.selected == 1 and nameCombo.selected == 3, "the saved fonts selected: Noto Sans, Noto Sans Bold")
 assert(Settings.values.nameFamily == 3, "the saved names font")
@@ -29,7 +29,7 @@ local function entryFor(combo, entryID)
     for _, e in ipairs(combo.entries) do if e.id == entryID then return e.label end end
 end
 local noto = entryFor(textCombo, 1)
-assert(noto == "Noto Sans (9-50)", "entry: " .. noto)
+assert(noto == "Noto Sans (9-70)", "entry: " .. noto)
 assert(entryFor(textCombo, 8):match(" %(15%)$"), "one size: " .. entryFor(textCombo, 8))
 for _, e in ipairs(nameCombo.entries) do assert(not e.label:find("Same as text", 1, true), "no \"same as text\" any more") end
 assert(#nameCombo.entries == #textCombo.entries, "the names menu: the same fonts as the text's")
@@ -62,7 +62,7 @@ end
 changeFont(nameCombo, 7) -- Cinzel 12-90
 assert(nameSlider.disabled == false and nameSlider.min == 12 and nameSlider.max == 90, "Cinzel 12-90")
 assert(Settings.values.nameSize == 15, "15: a Cinzel size, kept")
--- + and -: the next size Cinzel has (12 13 15 18 35 48 72 90), as PrettyUI's buttons do it (value + 1).
+-- + and -: the next size Cinzel has (12 13 15 18 25 35 48 72 90), as PrettyUI's buttons do it (value + 1).
 local function press(slider, direction)
     slider.value = slider.value + direction
     slider.options.onChange(slider, slider.value)
@@ -71,9 +71,9 @@ nameSlider.value = 15
 press(nameSlider, 1)
 assert(Settings.values.nameSize == 18 and nameSlider.value == 18, "+ from 15: 18, got " .. Settings.values.nameSize)
 press(nameSlider, 1)
-assert(Settings.values.nameSize == 35 and nameSlider.value == 35, "+ from 18: 35")
+assert(Settings.values.nameSize == 25 and nameSlider.value == 25, "+ from 18: 25")
 press(nameSlider, -1)
-assert(Settings.values.nameSize == 18, "- from 35: 18")
+assert(Settings.values.nameSize == 18, "- from 25: 18")
 press(nameSlider, -1) press(nameSlider, -1) press(nameSlider, -1) press(nameSlider, -1)
 assert(Settings.values.nameSize == 12, "down to the smallest, and no further: " .. Settings.values.nameSize)
 -- A click on the track: the nearest size.

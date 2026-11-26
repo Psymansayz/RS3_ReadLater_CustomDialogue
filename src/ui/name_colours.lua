@@ -8,7 +8,7 @@ local NameColours = {}
 local NAME_HUES = 360
 local NAME_SATURATION_MIN, NAME_SATURATION_MAX = 0.45, 1.00
 local NAME_BRIGHTNESS_MIN, NAME_BRIGHTNESS_MAX = 0.80, 1.00
-local NAME_STEPS = 2048 -- how many saturation and brightness levels there are
+local NAME_STEPS = 2048 -- The number of saturation and brightness levels.
 -- Dark blues are too dark to read on the panels when strongly saturated, so they are held to this saturation.
 local DARK_BLUE_FIRST, DARK_BLUE_LAST = 220, 260
 local DARK_BLUE_SATURATION = 0.75

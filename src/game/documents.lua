@@ -56,7 +56,7 @@ local function subjectOf(entry, entryType)
     from("loc", function() return entry.locData.config end)           -- A thing in the world.
     local namedEntry = entryType == ENTRY_INTERFACE or entryType == ENTRY_OBJ or entryType == ENTRY_LOC
     if (name == nil or name == "") and namedEntry then
-        pcall(function() name = TextClean.plain(entry.subjectText) end)
+        pcall(function() name = entry.subjectText end)
     end
     name = TextClean.plain(name)
     if name == "" then return nil end
@@ -342,8 +342,10 @@ local function documentTitle(title, lines, hasNumbers, subject)
 end
 
 -- Splits a document's lines into left and right pages and reports each page with text.
-local function emitDocument(spec, title, lines, pageNumbers, subject, hasNextPage, source)
+local function emitDocument(title, lines, pageNumbers, hasNextPage)
     if #lines == 0 then return end
+    local spec, subject = openDocument.spec, openDocument.subject
+    local subjectName, source = subject and subject.name, subject and subject.source
     table.sort(pageNumbers, function(a, b) return a.x < b.x end)
 
     -- Lines spread across both halves of the window are split at its middle into a left and a right page.
@@ -387,7 +389,7 @@ local function emitDocument(spec, title, lines, pageNumbers, subject, hasNextPag
     end
 
     local ownTitle
-    title, ownTitle = documentTitle(title, lines, #pageNumbers > 0, subject)
+    title, ownTitle = documentTitle(title, lines, #pageNumbers > 0, subjectName)
     if title == nil then return end
     -- A window's own title can appear a tick after its text, so a book saved under the item's name is then moved.
     if openDocument.savedTitle ~= nil and openDocument.savedTitle ~= title and not openDocument.ownTitle
@@ -470,12 +472,7 @@ function Documents.poll()
     local title, lines, pageNumbers, hasNextPage = readDocument(spec)
     openDocument.empty = lines == nil
     if scanning and lines ~= nil then scanFound = true end
-    local subject = openDocument.subject
-    if lines ~= nil then
-        emitDocument(spec, title, lines, pageNumbers, subject and subject.name, hasNextPage, subject and subject.source)
-    end
+    if lines ~= nil then emitDocument(title, lines, pageNumbers, hasNextPage) end
 end
-
-Documents.joinParagraphs = joinParagraphs -- Exposed for the offline tests.
 
 return Documents

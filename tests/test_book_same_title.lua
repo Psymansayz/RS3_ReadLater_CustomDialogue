@@ -32,8 +32,8 @@ require("src/ui/reader_state").openTabKey = "books" -- (the Books tab shown: onl
 Reader.bookChanged(other)
 for _ = 1, 3 do Reader.tick(0.5) end
 -- (the books dropdown in use: it's made again to show another book, BooksTab.render)
-local combo = setmetatable({}, { __index = function(_, key) return require("src/ui/books_tab").combo[key] end,
-    __newindex = function(_, key, value) require("src/ui/books_tab").combo[key] = value end })
+local combo = setmetatable({}, { __index = function(_, key) return F.booksCombo()[key] end,
+    __newindex = function(_, key, value) F.booksCombo()[key] = value end })
 assert(combo ~= nil, "the books dropdown")
 local labels = {}
 for _, e in ipairs(combo.entries) do labels[e.label] = e.id end

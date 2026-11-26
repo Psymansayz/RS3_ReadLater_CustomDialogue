@@ -4,7 +4,7 @@
 
 local BandedSprite = {}
 
-local MIDDLE_ROWS = 2 -- how many middle rows of the artwork get stretched
+local MIDDLE_ROWS = 2 -- The number of middle rows that get stretched.
 local BANDS = { "top", "middle", "bottom" }
 
 -- Makes the three bands, each holding a full-size copy of the artwork's pieces laid side by side across the parent.

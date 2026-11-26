@@ -1,8 +1,8 @@
 -- Captures dialogue that the game prints into the chatbox instead of showing in a dialogue box. These lines arrive
 -- through chat message events, which need the optional chat access permission, and are only read, never changed.
 -- NPC lines look like ordinary game messages of the form "Name: text", so a line only counts when the name belongs to
--- a nearby NPC or someone already speaking. The player's own scripted lines are taken only during such a scene, and
--- nobody else's chat is ever taken.
+-- a nearby NPC or someone already speaking. The player's scripted lines are taken during a scene or once their chat
+-- icon is known, and nobody else's chat is ever taken.
 -- Lines that keep coming are grouped into a chatbox scene, which ends after about 30 seconds without an NPC line.
 -- The wait is counted in server ticks because plugins have no clock to check between messages.
 

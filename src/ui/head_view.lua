@@ -17,12 +17,12 @@ local CAMERAS = HeadView.CAMERAS
 local FOV = 30
 -- The camera's clip planes, set relative to its distance from the head.
 local CLIP_NEAR, CLIP_FAR, CLIP_MARGIN = 0.1, 3, 2000
-local PLAYER_TILT = 1.3 -- the player's head tilts this much more when following the screen
+local PLAYER_TILT = 1.3 -- The player's head tilts this much more to follow the screen.
 
 -- Places a slot's camera so its head is seen from the game's angle, sized to fit its box.
 -- Optional fields on the slot can scale, lift, turn or tilt the head away from its usual view.
 function HeadView.placeCamera(slot)
-    if slot.kind == nil then return end -- there is no head yet
+    if slot.kind == nil then return end -- It has no head yet.
     local isPlayer = slot.modelType == ui.ModelType.PLAYER_HEAD
     local tuning = isPlayer and CAMERAS.player or CAMERAS.npc
     local turnSign = TURN_SIGN[slot.kind]
@@ -48,7 +48,7 @@ function HeadView.placeCamera(slot)
         z - distance * math.cos(yaw) * math.cos(pitch)), 0)
     -- A camera placed far back lost the head past its default far limit, so the clip planes are set around the head.
     camera:SetClipPlanes(distance * CLIP_NEAR, distance * CLIP_FAR + CLIP_MARGIN)
-    slot.group:UpdateCamera(slot.cameraID, camera) -- the group keeps its own copy
+    slot.group:UpdateCamera(slot.cameraID, camera) -- The group keeps a copy.
 end
 
 -- Makes a model in its own model group with a camera around it.
@@ -59,7 +59,7 @@ function HeadView.newSlot(prettyui, parent)
     local camera = ui.ModelCameraInfo.new()
     camera.clearColour = Vector4.new(0.0, 0.0, 0.0, 0.0)
     camera.useLookAt = true
-    camera:SetFOV(FOV, 0) -- the same for every head, so it is set once
+    camera:SetFOV(FOV, 0) -- Every head shares it, so it is set once.
     local cameraID = group:AddCamera(camera)
     group:SwitchCamera(cameraID, ui.ModelCameraTransition.NONE, -1, 0.0)
     local model = prettyui.NewComponent(ui.Model, group)
