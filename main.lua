@@ -187,7 +187,6 @@ if Dev.log then Dev.log("chat access: " .. (Chatbox.hasAccess and "granted" or "
 Event.OptionalPermissionChanged.Subscribe("read_later_permissions", guarded("permissions", function(event)
     if event.permissionName ~= "chatAccess" then return end
     Chatbox.hasAccess = event.enabled == true
-    syncModules()
     if Dev.log then Dev.log("chat access " .. (Chatbox.hasAccess and "granted" or "revoked")) end
     if Chatbox.hasAccess then Event.ChatMessage.Subscribe("read_later_chat", guarded("chat", Chatbox.onChatMessage)) end
     Reader.chatAccessChanged()

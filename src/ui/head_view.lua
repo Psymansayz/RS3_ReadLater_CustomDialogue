@@ -58,6 +58,7 @@ function HeadView.newSlot(prettyui, parent)
     group:SwitchCamera(cameraID, ui.ModelCameraTransition.NONE, -1, 0.0)
     local model = prettyui.NewComponent(ui.Model, group)
     model.clickthrough = true
+    model:SetPos(0, 0)
     return { group = group, camera = camera, cameraID = cameraID, model = model, fit = 1 }
 end
 
@@ -68,7 +69,6 @@ function HeadView.place(slot, x, y, width, height, lift)
     width, height = width - width % 2, height - height % 2
     slot.group:SetPos(x, y)
     slot.group:SetSize(width, height)
-    slot.model:SetPos(0, 0)
     slot.model:SetSize(width, height)
     local fit = height / math.max(1, math.min(width, height))
     if fit == slot.fit and height == slot.boxHeight and lift == slot.lift then return false end

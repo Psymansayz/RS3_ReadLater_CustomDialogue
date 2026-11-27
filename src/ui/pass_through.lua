@@ -189,8 +189,8 @@ local function placeOptionButtons(target, flow, bounds)
     local rects, anyLabel = optionRects, nil
     for index in pairs(rects) do rects[index] = nil end
     for index, label in pairs(liveOptions.labels) do
-        -- Native + puts the game's button under the whole of its own button.
-        local hit = liveOptions.areas and liveOptions.areas[index] or label
+        -- The game's button goes under the whole of a Native + button, or else under the option's text.
+        local hit = liveOptions.areas[index]
         local position = hit.xyGlobal
         local x, y, width, height = position.x, position.y - shift, hit.width, hit.height
         -- Only the part of the line in view can be clicked.
@@ -232,21 +232,20 @@ local function placeContinueButton(target, flow, bounds)
         local top = math.max(position.y - shift, area.xyGlobal.y)
         local bottom = math.min(position.y - shift + panel.height, area.xyGlobal.y + area.height)
         local inView = panel.visibleGlobal == true and bottom - top >= MIN_OPTION_HEIGHT
-        if inView and target == State.active.window then
-            -- Cover everything but a visible scrollbar, whose arrows must still scroll.
-            local scroll = target._scroll
-            local width = bounds.width - (scroll.scrollbarVisible and State.SCROLLBAR_RESERVE or 0)
+        if inView then
+            local x, right = position.x, position.x + panel.width
+            if target == State.active.window then
+                -- Cover everything but a visible scrollbar, whose arrows must still scroll.
+                x, top, bottom = bounds.x, bounds.y, bounds.y + bounds.height
+                right = x + bounds.width - (target._scroll.scrollbarVisible and State.SCROLLBAR_RESERVE or 0)
+            else
+                -- Elsewhere the panel is covered out to its continue arrow, which can reach past its right edge.
+                local arrow = livePanel.arrow
+                if arrow ~= nil then right = math.max(right, arrow.xyGlobal.x + arrow.width) end
+            end
             rect = continueRect
-            rect.x, rect.y, rect.width, rect.height = math.floor(bounds.x), math.floor(bounds.y), math.floor(width),
-                math.floor(bounds.height)
-        elseif inView then
-            -- Elsewhere the panel is covered out to its continue arrow, which can reach past its right edge.
-            local right = position.x + panel.width
-            local arrow = livePanel.arrow
-            if arrow ~= nil then right = math.max(right, arrow.xyGlobal.x + arrow.width) end
-            rect = continueRect
-            rect.x, rect.y, rect.width, rect.height = math.floor(position.x), math.floor(top),
-                math.floor(right - position.x), math.floor(bottom - top)
+            rect.x, rect.y = math.floor(x), math.floor(top)
+            rect.width, rect.height = math.floor(right - x), math.floor(bottom - top)
         end
     end
     -- Native +'s continue button can show before the reader has a panel in progress to lay the button under.
@@ -298,7 +297,7 @@ function PassThrough.tickQuestHighlights(dt)
             for index, colour in pairs(colours) do
                 local label = liveOptions.labels[index]
                 if label ~= nil then
-                    local covered = liveOptions.areas and liveOptions.areas[index] or label
+                    local covered = liveOptions.areas[index]
                     marks[index] = flow:Rect(covered.x, covered.y, colour, false)
                     marks[index]:SetSize(liveOptions.textWidths[index], covered.height)
                 end

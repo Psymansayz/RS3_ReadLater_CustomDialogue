@@ -97,8 +97,6 @@ function State.textStyle()
     return { body = Settings.font(false), bold = Settings.font(true), name = Settings.nameFont() }
 end
 
-local activeWindowOn = Settings.activeWindowOn
-
 -- Whether a tab's separate panel is showing with its page built.
 local function separateShown(key)
     local panel = State.windowOf(State.separateKey(key))
@@ -107,7 +105,7 @@ end
 
 -- The key of the window the player picks and continues dialogue in.
 function State.targetKey()
-    if activeWindowOn() then return "active" end
+    if Settings.activeWindowOn() then return "active" end
     if Settings.values.separateDialogue then return State.separateKey("dialogue") end
     return "reader"
 end
@@ -119,7 +117,7 @@ end
 
 -- Returns the window the dialogue in progress is picked in, its flow and whether it is on screen.
 function State.targetWindow()
-    if activeWindowOn() then return State.active.window, State.active.flow, State.active.shown == true end
+    if Settings.activeWindowOn() then return State.active.window, State.active.flow, State.active.shown == true end
     local panel = State.windowOf(State.separateKey("dialogue"))
     local flow = State.flows.dialogue
     if panel ~= nil then return panel, flow, State.wantOpen and separateShown("dialogue") end

@@ -257,11 +257,9 @@ function ActiveWindow.renderActive()
         DialogueTab.addBox(flow, newest, style, not nativePlus)
         if nativePlus then
             local spare = State.viewArea(flow.page).height - (flow.top + flow.y + flow.bottom)
-            local down = math.floor(spare / 2)
-            if down > 0 then
-                flow:Move(flow.components, down)
-                flow.y = flow.y + down
-            end
+            local down = math.max(0, math.floor(spare / 2))
+            flow:Move(flow.components, down)
+            flow.y = flow.y + down
         end
     else
         flow:Add("No dialogue right now.",

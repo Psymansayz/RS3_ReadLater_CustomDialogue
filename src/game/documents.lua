@@ -132,14 +132,16 @@ local commonDocuments = {}
 do
     local listed = {}
     local function list(name, common)
-        local layout = DocumentWindows.layouts[name] or {}
-        listed[#listed + 1] = { name = name, common = common, parts = layout.parts, rightFirst = layout.rightFirst,
-            nextPage = layout.nextPage }
+        local spec = DocumentWindows.layouts[name] or {}
+        spec.name, spec.common = name, common
+        listed[#listed + 1] = spec
     end
     for _, name in ipairs(DocumentWindows.common) do list(name, true) end
     for _, name in ipairs(DocumentWindows.scanned) do list(name, nil) end
     documents = GameIDs.withInterfaces(listed)
-    for _, spec in ipairs(documents) do
+    -- The common windows are listed first, so each has the same index in both lists.
+    for index, spec in ipairs(documents) do
+        spec.index = index
         resolveDocument(spec)
         spec.nextPageID = partID(spec, spec.nextPage)
         documentInterfaceIDs[spec.interfaceID] = true
@@ -346,13 +348,16 @@ local function emitDocument(title, lines, pageNumbers, hasNextPage)
     openDocument.signature = signature
 
     -- Each page's labels are broken into lines, keeping the game's line breaks and colours.
+    -- Two sides without page numbers are one sheet, so they are saved as a single page with a paragraph break between.
+    local oneSheet = #columns == 2 and #pageNumbers == 0
     local pageTexts = {}
     for index, column in ipairs(columns) do
-        local entries = {}
+        local entries = oneSheet and pageTexts[1] or {}
+        if oneSheet and index == 2 then entries[#entries + 1] = { text = "" } end
         for _, line in ipairs(column) do
             for _, entry in ipairs(labelLines(line.raw)) do entries[#entries + 1] = entry end
         end
-        pageTexts[index] = entries
+        pageTexts[oneSheet and 1 or index] = entries
     end
 
     local ownTitle
@@ -362,13 +367,6 @@ local function emitDocument(title, lines, pageNumbers, hasNextPage)
     if openDocument.savedTitle ~= nil and openDocument.savedTitle ~= title and not openDocument.ownTitle
         and ownTitle then
         Documents.onRetitle(openDocument.savedTitle, title, source)
-    end
-    -- Two sides without page numbers are one sheet, so they are saved as a single page.
-    if #pageTexts == 2 and #pageNumbers == 0 then
-        local both = pageTexts[1]
-        both[#both + 1] = { text = "" } -- A paragraph break between the sides.
-        for _, entry in ipairs(pageTexts[2]) do both[#both + 1] = entry end
-        pageTexts = { both }
     end
     for index, texts in ipairs(pageTexts) do
         local pageParagraphs = joinParagraphs(texts)
@@ -389,12 +387,7 @@ end
 -- Some document windows stay loaded but empty after use, so an empty open window doesn't stop the search.
 local function nextLoadedWindow()
     local candidates = scanning and documents or commonDocuments
-    local count, start = #candidates, 0
-    if openDocument ~= nil then
-        for index, spec in ipairs(candidates) do
-            if spec == openDocument.spec then start = index end
-        end
-    end
+    local count, start = #candidates, openDocument and openDocument.spec.index or 0
     for step = 1, count do
         local spec = candidates[(start + step - 1) % count + 1]
         if spec ~= (openDocument and openDocument.spec) and isLoaded(spec.interfaceID) then return spec end

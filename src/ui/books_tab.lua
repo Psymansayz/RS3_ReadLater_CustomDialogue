@@ -247,7 +247,7 @@ local function renderBooks()
     if shownKey ~= flow.shownBookKey then
         if flow.shownBookKey ~= nil then scrollPositions[flow.shownBookKey] = flow.page._scroll.scrollY end
         flow.shownBookKey = shownKey
-        Flow.scrollNextFrame(flow, shownKey ~= nil and scrollPositions[shownKey] or 0)
+        Flow.scrollNextFrame(flow, scrollPositions[shownKey] or 0)
     end
     -- The book is laid out again, and a remade dropdown's page goes back to where it was scrolled.
     flow:Clear()
@@ -268,7 +268,7 @@ BooksTab.searchToggle = SPRITES.scanOn and SPRITES.scanOff and {
     tooltip = "Scan for an open book. Use this for books, scrolls and notes that aren't saved by themselves.",
     isOn = Documents.scanning,
     onClick = Documents.setScanning,
-} or nil
+}
 
 -- Shows the scan button as off once the scan has ended by itself.
 function BooksTab.scanEnded()

@@ -61,8 +61,6 @@ function SettingsPage.closeConfirm()
     openConfirm = nil
 end
 
-local isSelected = State.isSelected
-
 -- Notes explaining why a setting is unavailable.
 local FULL_SCREEN_NOTE = "Not available while the game's \"Use full screen dialogue boxes\" setting is enabled."
 local NEEDS_BOXES = "Needs Dialogue boxes (Transcribed text) enabled."
@@ -100,7 +98,7 @@ local function track(update, locked)
     update()
 end
 
-local replace, relabel = ViewLayout.replace, ViewLayout.relabel
+local relabel = ViewLayout.relabel
 
 -- PrettyUI's slider has no way to change its range, so its limits are set directly and it is redrawn.
 local function setSizeRange(slider, family, value)
@@ -186,7 +184,7 @@ local function fontPicker(owner, spec)
         entries = entries,
         selectedID = Settings.values[familyKey],
         onChange = function(_, entryID, _, eventType)
-            if not isSelected(eventType) or entryID == Settings.values[familyKey] then return end
+            if not State.isSelected(eventType) or entryID == Settings.values[familyKey] then return end
             -- Snap the size to one the new font has, saving the font and size as a single change.
             Settings.values[familyKey] = entryID
             local current = Settings.values[sizeKey]
@@ -474,7 +472,7 @@ local function buildBehaviour(owner)
             selectedID = current,
             onChange = function(_, entryID, _, eventType)
                 local entry = Settings.DIALOGUE_MODES[entryID]
-                if not isSelected(eventType) or entry.mode == Settings.values.dialogueMode then return end
+                if not State.isSelected(eventType) or entry.mode == Settings.values.dialogueMode then return end
                 Settings.set("dialogueMode", entry.mode)
             end,
         }))
@@ -489,7 +487,7 @@ local function buildBehaviour(owner)
     track(function()
         -- A closed menu doesn't show a selection made by code, so it is made again when the mode changes.
         local _, current = modeEntries()
-        if menu:GetSelectedID() ~= current then menu = replace(owner, menu, makeMenu) end
+        if menu:GetSelectedID() ~= current then menu = ViewLayout.replace(owner, menu, makeMenu) end
         -- The menu is greyed out while a dialogue box is up, and for the reasons the explanation adds.
         local disabledReason = Settings.fullScreenDialogue and FULL_SCREEN_NOTE
             or not Settings.values.readDialogueBoxes and NEEDS_BOXES or nil

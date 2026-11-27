@@ -101,9 +101,10 @@ local function anySeparateOpen()
     return false
 end
 
-local function closeReader()
-    State.wantOpen, State.readerClosed = false, false
-    Settings.set("windowOpen", false)
+-- Opens or closes the reader, remembering it for the next load.
+local function setReaderOpen(open)
+    State.wantOpen, State.readerClosed = open, false
+    Settings.set("windowOpen", open)
 end
 
 -- Draws a page that changed while it was hidden, now that it's shown.
@@ -113,19 +114,18 @@ local function drawIfChanged(key)
     if key == "settings" then SettingsPage.lockChanged() else State.pending[key] = true end
 end
 
+-- Redraws a tab to fit its resized window. The Dialogue tab depends on the height while it shows one conversation.
+local function tabResized(key, widthChanged, heightChanged)
+    if TAB_BY_KEY[key].module.render
+        and (widthChanged or (heightChanged and key == "dialogue" and DialogueTab.singleConversation())) then
+        State.pending[key] = true
+    end
+end
+
 -- Redraws the reader's tabs to fit when the reader is resized.
 local function readerResized(widthChanged, heightChanged)
     State.refreshScroll(pages[State.openTabKey])
-    if widthChanged then
-        for _, key in ipairs(State.tabKeys) do
-            if TAB_BY_KEY[key].module.render then State.pending[key] = true end
-        end
-    end
-    -- The Dialogue tab depends on the window's height while it shows one conversation.
-    if heightChanged and State.windows[State.separateKey("dialogue")] == nil and pages.dialogue ~= nil
-        and DialogueTab.singleConversation() then
-        State.pending.dialogue = true
-    end
+    for _, key in ipairs(State.tabKeys) do tabResized(key, widthChanged, heightChanged) end
 end
 
 -- Makes the window that the game's dialogue box sits under fully opaque, so the box can't show through.
@@ -159,7 +159,7 @@ local function createSeparate(tab)
                 forgetTabState(tab.key)
                 -- Closing the last open panel while the reader is hidden closes the reader too.
                 if State.windows[key] == panelRecord and State.readerClosed and not anySeparateOpen() then
-                    closeReader()
+                    setReaderOpen(false)
                 end
             end
         end,
@@ -172,10 +172,7 @@ local function createSeparate(tab)
             local page = pages[tab.key]
             if page == nil then return end
             State.refreshScroll(page)
-            -- The Dialogue tab depends on the window's height while it shows one conversation.
-            if widthChanged or (heightChanged and tab.key == "dialogue" and DialogueTab.singleConversation()) then
-                State.pending[tab.key] = true
-            end
+            tabResized(tab.key, widthChanged, heightChanged)
         end,
     })
     State.windows[key] = panelRecord
@@ -213,7 +210,7 @@ local function createReader()
                 State.readerClosed = true
                 return
             end
-            closeReader()
+            setReaderOpen(false)
         end,
     })
     local record = { window = window, kind = "reader" }
@@ -291,8 +288,7 @@ end
 
 -- Opens the reader, which is made on the next frame if it doesn't exist yet.
 function Reader.show()
-    State.wantOpen, State.readerClosed = true, false
-    Settings.set("windowOpen", true)
+    setReaderOpen(true)
     local hadClosed = next(closedTabs) ~= nil
     closedTabs = {} -- Brings back the closed tabs.
     if State.windows.reader ~= nil then
@@ -401,7 +397,7 @@ end
 
 -- Opens at load if it was open last time.
 function Reader.restore()
-    if Settings.values.windowOpen then State.wantOpen = true end
+    State.wantOpen = Settings.values.windowOpen
 end
 
 -- Destroys every window, which stay closed until the reader is restored or shown.

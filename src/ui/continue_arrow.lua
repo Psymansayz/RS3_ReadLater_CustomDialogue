@@ -40,8 +40,7 @@ end
 -- Sizes the arrow to fit its panel and pins it to the panel's right edge so it follows the window as it is resized.
 function ContinueArrow.place(flow, arrow, top, height, rightEdge, lineHeight, centred)
     local size = math.max(MIN_SIZE, math.min(math.floor(lineHeight * MAX_LINES), height - EDGE_GAP * 2))
-    local y = top + height - EDGE_GAP - size
-    if centred then y = math.floor(top + (height - size) / 2) end
+    local y = centred and math.floor(top + (height - size) / 2) or top + height - EDGE_GAP - size
     arrow:SetSize(size, size)
     flow:KeepRight(arrow, rightEdge - RIGHT_GAP - size, y)
 end

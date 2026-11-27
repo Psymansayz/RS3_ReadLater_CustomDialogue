@@ -33,7 +33,7 @@ local FIND_FRAMES = 180
 -- The box whose buttons are being laid under the reader, with everything moved and how to put it back.
 local session = nil
 
-local getComponent, partsOf = InterfaceText.getComponent, InterfaceText.partsOf
+local getComponent = InterfaceText.getComponent
 
 -- Components anchored to their parent's centre or far edge would shift as the parent is resized, so they are placed
 -- by plain offsets from its top-left.
@@ -199,7 +199,7 @@ local showingSignature = nil
 
 -- The chat area holding an interface.
 local function hostOf(interfaceID)
-    for _, staticID in ipairs(partsOf(interfaceID)) do
+    for _, staticID in ipairs(InterfaceText.partsOf(interfaceID)) do
         local control = getComponent(interfaceID, staticID)
         if control ~= nil then
             local chain = findChain(control)
@@ -305,11 +305,8 @@ end
 
 -- Lays the chat area of the box on screen invisibly under the reader window, at the window's place and size.
 function OptionButtons.cover(bounds)
-    local interfaceID = showingInterface
     -- A box on screen that is unread yet still new enough is laid under the reader early.
-    if showingInterface == nil and BoxState.onScreen ~= nil and unreadFrames <= EARLY_FRAMES then
-        interfaceID = BoxState.onScreen
-    end
+    local interfaceID = showingInterface or (unreadFrames <= EARLY_FRAMES and BoxState.onScreen) or nil
     if not (Settings.replacing() and interfaceID ~= nil and bounds ~= nil) then
         uncover()
         return
@@ -395,8 +392,7 @@ end
 
 -- The interface and option text ids of an options box still waiting for a pick.
 function OptionButtons.liveInterface(line)
-    if not OptionButtons.isLive(line) then return nil end
-    return session.interfaceID, session.optionIDs
+    if OptionButtons.isLive(line) then return session.interfaceID, session.optionIDs end
 end
 
 -- Whether every moved component is still where it was put.
@@ -501,29 +497,21 @@ function OptionButtons.placeAll(rects, bounds)
     if nearTick then session.recheck = true end
     session.settled = false
     -- The chat area fills the reader window, and each container inside keeps its offset and stretches to the far edges.
-    local targetRects = {
-        [chain[#chain]] = Rects.copyOne(bounds),
-    }
-    for index = #chain - 1, 1, -1 do
-        local container, parentContainer = chain[index], chain[index + 1]
-        local was, parentWas, parent = original[container], original[parentContainer], targetRects[parentContainer]
-        local x = parent.x + (was.x - parentWas.x)
-        local y = parent.y + (was.y - parentWas.y)
-        targetRects[container] = {
-            x = x, y = y,
-            width = math.max(1, parent.x + parent.width - x),
-            height = math.max(1, parent.y + parent.height - y),
-        }
-    end
+    local targetRects = { [chain[#chain]] = Rects.copyOne(bounds) }
 
     -- Places the containers at their targets, then each button under its line in the reader.
     local ok, err = pcall(function()
         -- Positions are relative to each parent's target, so they hold before the game lays the moved parts out.
         for index = #chain - 1, 1, -1 do
-            local container, parent = chain[index], targetRects[chain[index + 1]]
-            local goal = targetRects[container]
+            local container, parentContainer = chain[index], chain[index + 1]
+            local was, parentWas, parent = original[container], original[parentContainer], targetRects[parentContainer]
+            local x = parent.x + (was.x - parentWas.x)
+            local y = parent.y + (was.y - parentWas.y)
+            local goal = { x = x, y = y, width = math.max(1, parent.x + parent.width - x),
+                height = math.max(1, parent.y + parent.height - y) }
+            targetRects[container] = goal
             if session.saved[container] == nil then session.saved[container] = snapshotOf(container) end
-            place(container, goal.x - parent.x, goal.y - parent.y, goal.width, goal.height)
+            place(container, x - parent.x, y - parent.y, goal.width, goal.height)
             session.goals[container] = Rects.copyOne(container)
         end
         session.placedBounds = Rects.copyOne(bounds)

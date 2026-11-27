@@ -279,7 +279,19 @@ function ChatHeads.tick()
         local always = enabled and Settings.values[KINDS[kind].alwaysSetting]
         local heads = reading[kind]
         local panel = panels[kind]
-        if not heads and always then
+        if heads then
+            -- This side is talking, so its panel is made if needed and shows the new heads.
+            -- A panel that couldn't be made is retried only when the heads next change.
+            panel = panelFor(kind)
+            if panel ~= nil then
+                shownHeads[kind] = heads
+                -- A panel closed with its button comes back when this side next starts talking.
+                if not panel.talking then panel.dismissed = false end
+                panel.talking = true
+                setShown(panel, not panel.dismissed)
+                if not panel.dismissed then showHeads(panel, heads) end
+            end
+        elseif always then
             -- The panel is kept up while nobody talks, so its last heads stay until the dialogue moves on.
             panel = panelFor(kind)
             if panel ~= nil then
@@ -287,26 +299,12 @@ function ChatHeads.tick()
                 panel.talking = false
                 setShown(panel, not panel.dismissed)
             end
-        elseif not heads then
+        elseif panel ~= nil then
             -- This side stopped talking, so its panel is hidden and emptied.
-            if panel ~= nil then
-                panel.dismissed, panel.talking = false, false
-                setShown(panel, false)
-                -- Empty it so old heads don't reappear if it is later shown with nobody talking.
-                clearHeads(panel)
-            end
-        else
-            -- This side is talking, so its panel is made if needed and shows the new heads.
-            panel = panelFor(kind)
-            -- A panel that couldn't be made is retried only when the heads next change.
-            shownHeads[kind] = panel ~= nil and heads or nil
-            if panel ~= nil then
-                -- A panel closed with its button comes back when this side next starts talking.
-                if not panel.talking then panel.dismissed = false end
-                panel.talking = true
-                setShown(panel, not panel.dismissed)
-                if not panel.dismissed then showHeads(panel, heads) end
-            end
+            panel.dismissed, panel.talking = false, false
+            setShown(panel, false)
+            -- Empty it so old heads don't reappear if it is later shown with nobody talking.
+            clearHeads(panel)
         end
     end
 end

@@ -255,7 +255,8 @@ local function addLines(flow, conversation, style, layout, writer)
                 -- Options on the game's button pictures have their number set apart.
                 local drawButtons = pickable and onButtons
                 local labels, textWidths = pickable and {} or nil, pickable and {} or nil
-                local buttons, areas = drawButtons and {} or nil, drawButtons and {} or nil
+                -- The area each pickable option is clicked in: its button, or else its text.
+                local buttons, areas = drawButtons and {} or nil, pickable and {} or nil
                 local texts = {}
                 for n, option in ipairs(line.options) do
                     texts[n] = drawButtons and TextClean.escape(option) or n .. ". " .. TextClean.escape(option)
@@ -273,7 +274,7 @@ local function addLines(flow, conversation, style, layout, writer)
                     else
                         local label = addLabel(text, style.body, colour, n == 1 and firstGap or 0, nil, false)
                         if pickable then
-                            labels[n] = label
+                            labels[n], areas[n] = label, label
                             -- The clickable width matches the option's longest wrapped line.
                             textWidths[n] = Flow.WrappedWidth(text, style.body, label.width) + OPTION_HIT_PAD
                         end
@@ -386,7 +387,7 @@ local function addPanel(flow, conversation, style, layout)
     local deleteX = x + width - PANEL_PAD - ICON_SIZE
     local iconY = y + PANEL_PAD
     local expandIconID = isOpen and SPRITES.expanded or SPRITES.collapsed
-    if expandIconID and not (singleConversation() or standsInForBox(conversation)) then
+    if expandIconID and not (singleConversation() or standsIn) then
         flow:Sprite(expandIconID, deleteX - ICON_GAP - ICON_SIZE, iconY, ICON_SIZE)
     end
     if isOpen then
@@ -616,7 +617,6 @@ local function renderDialogue()
             -- A panel in progress gets the lines that came since it was drawn, and is sized again.
             local writer = panel.writer
             if writer ~= nil then
-                local components = panel.components
                 writer.top = panel.top - flow.top
                 flow.liveOptions = writer.liveOptions
                 flow.y = writer.top + writer.y
@@ -624,7 +624,7 @@ local function renderDialogue()
                 if panel.colour ~= nil then flow.background = panel.colour end
                 local first = #flow.components + 1
                 addLines(flow, conversation, style, { firstRight = ICONS_WIDTH, standIn = panel.colour ~= nil }, writer)
-                table.move(flow.components, first, #flow.components, #components + 1, components)
+                table.move(flow.components, first, #flow.components, #panel.components + 1, panel.components)
                 flow.background = outerBackground
                 remember(writer, conversation)
                 sizePanel(flow, panel, fill, style.lineHeight)
@@ -646,12 +646,10 @@ local function renderDialogue()
         flow.pendingScroll = { toBottom = true }
     else
         local position = view.scrollY
-        if view.key ~= nil then
-            for _, panel in ipairs(flow.panels) do
-                if panel.conversation.id == view.key then
-                    position = panel.top - view.offset
-                    break
-                end
+        for _, panel in ipairs(flow.panels) do
+            if view.key ~= nil and panel.conversation.id == view.key then
+                position = panel.top - view.offset
+                break
             end
         end
         flow.pendingScroll = { position = math.max(0, math.floor(position)) }
@@ -673,7 +671,7 @@ end
 -- Lets go of the tab's page once it is gone, remembering where the player was reading.
 function DialogueTab.forget()
     local flow = State.flows.dialogue
-    if flow ~= nil then State.savedView = flow.view or captureView(flow) end
+    State.savedView = flow.view or captureView(flow)
     State.flows.dialogue = nil
     DialogueFlash.forget()
 end

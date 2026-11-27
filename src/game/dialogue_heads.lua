@@ -16,7 +16,7 @@ local NPC_HEAD, PLAYER_HEAD = ui.ModelType.NPC_HEAD, ui.ModelType.PLAYER_HEAD
 local FIELDS_PER_HEAD = 5
 
 -- The heads of the box last read, kept as flat values because the box is read every frame and they rarely change.
-local boxHeadCount = 0
+local boxHeadCount, boxNpcCount = 0, 0
 local boxHeadValues = {} -- FIELDS_PER_HEAD values per head, the first telling the player's head from an NPC's
 
 -- The heads for each panel read this frame and those at the last change, as flat values (FIELDS_PER_HEAD per head).
@@ -27,7 +27,7 @@ local lastDialogueShowing = nil
 -- Reads the heads shown in a speech box, as plain values for the chat head panels and for naming the speakers.
 -- Copying the game's own objects onto the plugin's models crashed the game, so only plain values are passed on.
 function DialogueHeads.read(spec)
-    boxHeadCount = 0
+    boxHeadCount, boxNpcCount = 0, 0
     for _, staticID in ipairs(spec.headIDs) do
         local control = getComponent(spec.interfaceID, staticID)
         if control ~= nil
@@ -35,6 +35,7 @@ function DialogueHeads.read(spec)
             local modelType = control.modelType
             if modelType == PLAYER_HEAD or modelType == NPC_HEAD then
                 boxHeadCount = boxHeadCount + 1
+                if modelType == NPC_HEAD then boxNpcCount = boxNpcCount + 1 end
                 local at = (boxHeadCount - 1) * FIELDS_PER_HEAD
                 boxHeadValues[at + 1] = modelType
                 boxHeadValues[at + 2] = modelType == PLAYER_HEAD and -1 or control.modelID1
@@ -52,16 +53,12 @@ end
 
 -- Adds the heads last read to this frame's panels, split so two NPCs talking together face each other.
 function DialogueHeads.addToPanels()
-    local hasPlayer = false
-    for index = 1, boxHeadCount do
-        if boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 1] == PLAYER_HEAD then hasPlayer = true end
-    end
     local npcs = 0
     for index = 1, boxHeadCount do
         local panel = boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 1] == PLAYER_HEAD and "player" or "npc"
         if panel == "npc" then
             npcs = npcs + 1
-            if npcs == 2 and not hasPlayer then panel = "player" end
+            if npcs == 2 and boxNpcCount == boxHeadCount then panel = "player" end
         end
         local panelValues, toOffset = frameHeads[panel], frameCounts[panel] * FIELDS_PER_HEAD
         local fromOffset = (index - 1) * FIELDS_PER_HEAD
@@ -86,17 +83,16 @@ end
 
 -- Works out who is speaking in the box last read, which shows no name, from the names of its heads.
 function DialogueHeads.speaker()
-    local names, onlyPlayer = {}, boxHeadCount > 0
+    local names = {}
     for index = 1, boxHeadCount do
         local player = boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 1] == PLAYER_HEAD
         local name = player and playerName or npcName(boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 2])
         if name ~= nil then names[#names + 1] = name end
-        if not player then onlyPlayer = false end
     end
     if #names == 0 then return nil end
     local speaker = #names == 1 and names[1]
         or table.concat(names, ", ", 1, #names - 1) .. " and " .. names[#names]
-    return speaker, onlyPlayer and "player" or "npc", names
+    return speaker, boxNpcCount == 0 and "player" or "npc", names
 end
 
 local function samePanel(kind)

@@ -10,7 +10,7 @@ local PLACEHOLDERS = { ["Name"] = true, ["(Text)"] = true, ["X"] = true }
 InterfaceText.PLACEHOLDERS = PLACEHOLDERS
 
 -- Looks up a part's id in a box's interface by its name.
-local function partID(spec, part)
+function InterfaceText.partID(spec, part)
     return part ~= nil and GameIDs.staticID(spec.name .. "__" .. part) or nil
 end
 
@@ -50,13 +50,13 @@ local function dynamicChildren(component)
 end
 
 -- Returns the part if it is visible.
-local function shownComponent(interfaceID, staticID)
+function InterfaceText.shownComponent(interfaceID, staticID)
     local component = getComponent(interfaceID, staticID)
     return component ~= nil and component.visibleGlobal == true and component or nil
 end
 
 -- Whether any of a layer's dynamic children is visible, such as a button's pressed look.
-local function childShown(layer)
+function InterfaceText.childShown(layer)
     for _, child in ipairs(dynamicChildren(layer)) do
         if child.visibleGlobal == true then return true end
     end
@@ -88,7 +88,7 @@ local function plainOf(raw)
 end
 
 -- Returns a visible label's cleaned and raw text.
-local function labelText(interfaceID, staticID)
+function InterfaceText.labelText(interfaceID, staticID)
     local label = findLabel(interfaceID, staticID)
     if label == nil then return nil end
     local raw = label.content
@@ -97,7 +97,7 @@ local function labelText(interfaceID, staticID)
     return text, raw
 end
 
-local function isLoaded(interfaceID)
+function InterfaceText.isLoaded(interfaceID)
     return ui.Interfaces:GetInterface(interfaceID) ~= nil
 end
 
@@ -137,7 +137,7 @@ end
 
 -- Collects every visible label in an interface in reading order, apart from the parts to skip. A label that is a
 -- dynamic child of its part is marked `dynamic`.
-local function visibleLabels(interfaceID, skip)
+function InterfaceText.visibleLabels(interfaceID, skip)
     local labels = {}
     local function add(component, staticID, dynamic)
         local entry = labelEntry(component, staticID)
@@ -165,19 +165,13 @@ local function visibleLabels(interfaceID, skip)
     return labels
 end
 
-InterfaceText.partID = partID
 InterfaceText.getComponent = getComponent
-InterfaceText.shownComponent = shownComponent
-InterfaceText.childShown = childShown
 InterfaceText.visibleLabel = visibleLabel
 InterfaceText.dynamicChildren = dynamicChildren
 InterfaceText.findLabel = findLabel
 InterfaceText.plainOf = plainOf
-InterfaceText.labelText = labelText
-InterfaceText.isLoaded = isLoaded
 InterfaceText.scanParts = scanParts
 InterfaceText.partsOf = partsOf
-InterfaceText.visibleLabels = visibleLabels
 InterfaceText.labelEntry = labelEntry
 
 return InterfaceText

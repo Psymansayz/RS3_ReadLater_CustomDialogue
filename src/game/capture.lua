@@ -28,9 +28,7 @@ Capture.onConversationEnded = nil -- new dialogue can no longer join the convers
 -- Called when the chat heads on screen, or whether any dialogue box shows, change.
 Capture.onHeadsChanged = nil
 
-local PLACEHOLDERS = InterfaceText.PLACEHOLDERS
-local partID = InterfaceText.partID
-local labelText, visibleLabels = InterfaceText.labelText, InterfaceText.visibleLabels
+local partID, labelText = InterfaceText.partID, InterfaceText.labelText
 
 local NEW_CONVERSATION_TICKS = 8 -- how long without dialogue ends a conversation
 -- How long without dialogue before a conversation counts as finished, though dialogue soon after can still reopen it.
@@ -151,8 +149,7 @@ for _, list in ipairs({ SPEECH_BOXES, NARRATION_BOXES, CHOICE_BOXES }) do
 end
 
 -- The longest text that can count as a speaker's name when a box is read generically.
-local MAX_SPEAKER_LENGTH = 40
-Capture.MAX_SPEAKER_LENGTH = MAX_SPEAKER_LENGTH
+Capture.MAX_SPEAKER_LENGTH = 40
 
 local serverTicks = 0 -- server ticks counted since the plugin started
 
@@ -284,21 +281,18 @@ local function emit(interfaceID, signature, line, joinsLast)
     Capture.onLine(line, startNew)
 end
 
-local ENTRY_INTERFACE, ENTRY_MINIMENU, ENTRY_PLUGIN = MiniMenuEntryType.INTERFACE, MiniMenuEntryType.MINIMENU,
-    MiniMenuEntryType.PLUGIN
-
 -- The interfaces that hold plugin windows, whose clicks aren't the player doing something in the game.
 local pluginInterfaces = {
     [id.Component.TOPLEVEL_V2__GAME_AREA >> 16] = true,
     [id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP >> 16] = true,
 }
-local ACTION_CANCEL = MiniMenuActionType.CANCEL
 -- Notes whether a click continued dialogue or was some other action, and returns true for such an action.
 function Capture.onMiniMenuEntrySelected(entry)
     local entryType, action = entry.actionEntryType, entry.actionType
-    if action == ACTION_CANCEL or entryType == ENTRY_MINIMENU or entryType == ENTRY_PLUGIN then return end
+    if action == MiniMenuActionType.CANCEL or entryType == MiniMenuEntryType.MINIMENU
+        or entryType == MiniMenuEntryType.PLUGIN then return end
     local onDialogue = false
-    if entryType == ENTRY_INTERFACE then
+    if entryType == MiniMenuEntryType.INTERFACE then
         local componentData = entry.componentData
         -- Only if the game reports an interface click without the component clicked.
         if componentData == nil or componentData.component == nil then return end
@@ -316,8 +310,7 @@ function Capture.onMiniMenuEntrySelected(entry)
     end
     -- A box that shows its pressed button reveals the pick by itself, even for a button moved under the reader.
     if onDialogue and openChoice ~= nil and openChoice.pressedIDs == nil then
-        local index = OptionPicks.fromClick(entry, openChoice)
-        if index ~= nil then choose(openChoice.line, index) end
+        choose(openChoice.line, OptionPicks.fromClick(entry, openChoice))
     end
     return not onDialogue
 end
@@ -325,12 +318,6 @@ end
 -- The option each number key picks.
 local NUMBER_KEYS = {}
 for number = 1, 9 do NUMBER_KEYS[GameKey["_" .. number]] = number end
-
--- Chooses the option a number key picked, if it still counts once the options box has gone.
-local function takeKeyPick(line)
-    local index = OptionPicks.takeKey(line, serverTicks)
-    if index ~= nil then choose(line, index) end
-end
 
 -- Notes keys that continue dialogue or pick options.
 function Capture.onKeyDown(gameKey)
@@ -347,13 +334,13 @@ end
 
 -- Whether a label's text is worth reading.
 local function isContent(text)
-    return not PLACEHOLDERS[text] and not NARRATION_SKIP[text] and not text:match("^%d+%.?$")
+    return not InterfaceText.PLACEHOLDERS[text] and not NARRATION_SKIP[text] and not text:match("^%d+%.?$")
 end
 
 -- The visible labels worth reading.
 local function contentLabels(interfaceID, skip)
     local labels = {}
-    local allLabels = visibleLabels(interfaceID, skip)
+    local allLabels = InterfaceText.visibleLabels(interfaceID, skip)
     for _, label in ipairs(allLabels) do
         if isContent(label.text) then labels[#labels + 1] = label end
     end
@@ -411,7 +398,7 @@ local function pollSpeech(spec)
         if #labels == 0 then return false end
         speaker = ""
         local first = labels[1].text
-        if #labels > 1 and #first <= MAX_SPEAKER_LENGTH and not first:match("[%.!%?,]$") then
+        if #labels > 1 and #first <= Capture.MAX_SPEAKER_LENGTH and not first:match("[%.!%?,]$") then
             speaker = first
             table.remove(labels, 1)
         end
@@ -517,7 +504,7 @@ local function pollChoice(spec)
     -- options already taken are read again only then. A box that goes or gives way to another is let go of by
     -- Capture.readBox, so its next showing is read afresh.
     if earlier ~= nil and not BoxState.nearTick() then return true end
-    local title = spec.titleID and labelText(spec.interfaceID, spec.titleID) or nil
+    local title = spec.titleID and labelText(spec.interfaceID, spec.titleID)
     local options = optionTexts(spec)
     -- The reader moves this box's buttons as it scrolls, so labels that move or hide are still the same box.
     local live = openChoice ~= nil and openChoice.interfaceID == spec.interfaceID
@@ -533,7 +520,8 @@ local function pollChoice(spec)
     end
     -- The options are the player's to say, so the line carries their name even if none is picked.
     local line = { role = "choice", speaker = playerName, text = prompt, options = options }
-    if openChoice ~= nil then takeKeyPick(openChoice.line) end
+    -- Chooses the option a number key picked for the last box, if it still counts now that box has gone.
+    if openChoice ~= nil then choose(openChoice.line, OptionPicks.takeKey(openChoice.line, serverTicks)) end
     emit(spec.interfaceID, signature, line)
     openChoice = {
         interfaceID = spec.interfaceID,
@@ -603,7 +591,7 @@ function Capture.readBox(onScreen)
         else
             takenLines[spec.interfaceID] = nil
             if openChoice ~= nil and openChoice.interfaceID == spec.interfaceID then
-                takeKeyPick(openChoice.line)
+                choose(openChoice.line, OptionPicks.takeKey(openChoice.line, serverTicks))
                 openChoice = nil
                 OptionButtons.finish()
             end

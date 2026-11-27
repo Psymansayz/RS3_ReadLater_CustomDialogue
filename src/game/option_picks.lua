@@ -65,8 +65,7 @@ end
 function OptionPicks.takeKey(line, tick)
     local pick = keyPick
     keyPick = nil
-    if pick ~= nil and pick.line == line and tick - pick.at <= KEY_PICK_TICKS then return pick.index end
-    return nil
+    return pick ~= nil and pick.line == line and tick - pick.at <= KEY_PICK_TICKS and pick.index or nil
 end
 
 return OptionPicks

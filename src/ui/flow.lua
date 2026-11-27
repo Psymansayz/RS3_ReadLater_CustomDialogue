@@ -183,12 +183,13 @@ end
 function Flow:ApplyPendingScroll()
     local pending = self.pendingScroll
     if pending == nil or pending.frame == State.frame then return end
-    self.pendingScroll = nil
     State.refreshScroll(self.page)
-    self.page:SetScrollPosition(pending.position or math.maxinteger) -- no position means the bottom
+    Flow.ScrollNow(self) -- Also used on the Settings page's scroll, which isn't a flow.
+    self.pendingScroll = nil
 end
 
--- Also carries out a requested scroll straight after layout, so the scrollbar doesn't jump for a frame.
+-- Also carries out a requested scroll straight after layout, so the scrollbar doesn't jump for a frame. No position
+-- means the bottom.
 function Flow:ScrollNow()
     if self.pendingScroll ~= nil then self.page:SetScrollPosition(self.pendingScroll.position or math.maxinteger) end
 end
