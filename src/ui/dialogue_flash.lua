@@ -81,10 +81,7 @@ end
 -- Runs every frame to flash whatever leads to the waiting dialogue while it is out of sight.
 function DialogueFlash.tick(dt, boxUp)
     -- Nothing to do with no box up and nothing flashing or remembered.
-    if not boxUp and flash.component == nil and windowFlash.window == nil
-        and windowFlash.noticed == nil then
-        return
-    end
+    if not boxUp and flash.component == nil and windowFlash.window == nil and windowFlash.noticed == nil then return end
     -- Choose what to flash: the Dialogue tab when another tab is open, or the scrollbar arrow towards the panel.
     local flashed, kind = nil, nil
     local separateKey = State.separateKey("dialogue")
@@ -165,7 +162,7 @@ end
 
 -- Whether the Dialogue tab is flashing.
 function DialogueFlash.tabFlashing()
-    return flash.component ~= nil and flash.kind == "tab"
+    return flash.kind == "tab"
 end
 
 -- Forgets the flashes when the windows are destroyed, restoring the separate panel's frame since it outlives its page.

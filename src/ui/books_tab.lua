@@ -89,16 +89,11 @@ function BooksTab.forgetScrollPositions()
     if State.flows.books ~= nil then State.flows.books.shownBookKey = nil end
 end
 
--- Remembers how far the shown book is scrolled so it can reopen there.
-local function rememberScroll(flow)
-    if flow.shownBookKey ~= nil then scrollPositions[flow.shownBookKey] = flow.page._scroll.scrollY end
-end
-
 local INCOMPLETE_TIP = "Not every page of this book has been read yet. Open it in game and flip through all of its "
     .. "pages to save the rest here."
 
 -- Lays out the shown book's pages, or a message when there is no book to show.
-local function layOut(flow, book, showBlank, shownKey, query)
+local function layOut(flow, book, shownKey, query)
     local values = Settings.values
     local bodyFont = Settings.font(false)
     local headingFont = Settings.nameFont()
@@ -113,7 +108,6 @@ local function layOut(flow, book, showBlank, shownKey, query)
         flow:Add(text, { font = bodyFont, colour = State.dimmed(values.textColour), gap = sectionGap,
             align = ui.AlignMode.CENTRE })
     end
-    if showBlank then return end -- The blank page shows nothing.
     if book == nil and #History.books > 0 then
         State.addNoMatches(flow, State.searchText.books, "books")
     elseif book == nil then
@@ -251,13 +245,13 @@ local function renderBooks()
     local flow = State.flows.books
     -- When the book changes, remember where the old one was left and open the new one where it was left.
     if shownKey ~= flow.shownBookKey then
-        rememberScroll(flow)
+        if flow.shownBookKey ~= nil then scrollPositions[flow.shownBookKey] = flow.page._scroll.scrollY end
         flow.shownBookKey = shownKey
         Flow.scrollNextFrame(flow, shownKey ~= nil and scrollPositions[shownKey] or 0)
     end
     -- The book is laid out again, and a remade dropdown's page goes back to where it was scrolled.
     flow:Clear()
-    layOut(flow, book, showBlank, shownKey, query)
+    if not showBlank then layOut(flow, book, shownKey, query) end -- The blank page shows nothing.
     if keptY ~= nil then flow.pendingScroll = flow.pendingScroll or { position = keptY } end
     flow:Finish()
     flow:ScrollNow()
@@ -295,7 +289,8 @@ end
 
 -- Lets go of the tab's page once it is gone, remembering where the shown book was scrolled to.
 function BooksTab.forget()
-    rememberScroll(State.flows.books)
+    local flow = State.flows.books
+    if flow.shownBookKey ~= nil then scrollPositions[flow.shownBookKey] = flow.page._scroll.scrollY end
     State.flows.books, combo, bookPage = nil, nil, nil
 end
 

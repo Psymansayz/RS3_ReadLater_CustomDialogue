@@ -49,27 +49,16 @@ function Documents.scanning()
     return scanning
 end
 
--- Stops reading a window that only the scan looks for, once the scan is over.
-local function dropScanned()
-    if openDocument ~= nil and not openDocument.spec.common then openDocument = nil end
-end
-
--- Starts or stops looking for every listed document window.
+-- Starts or stops looking for every listed document window, dropping a window only the scan looks for once it's off.
 function Documents.setScanning(on)
     scanning, scanFound = on, false
-    if not on then dropScanned() end
+    if not on and openDocument ~= nil and not openDocument.spec.common then openDocument = nil end
 end
 
 local function endScan()
     if not scanFound then return end
-    scanning, scanFound = false, false
-    dropScanned()
+    Documents.setScanning(false)
     Documents.onScanEnded()
-end
-
--- Whether the player acted recently enough, or a scan is on, for the last thing acted on to name a document.
-local function actedRecently()
-    return scanning or ticks - lastActionAt <= SUBJECT_TICKS
 end
 
 local documentInterfaceIDs = {} -- The interface ids of the document windows, filled in once they're looked up.
@@ -157,7 +146,6 @@ do
         if spec.common then commonDocuments[#commonDocuments + 1] = spec end
     end
 end
-Documents.windows = documents
 
 -- Joins wrapped lines into paragraphs, treating blank lines as breaks and "-- Heading --" lines as headings.
 local function joinParagraphs(lines)
@@ -232,12 +220,7 @@ local function isDocumentPlaceholder(text)
     return text == "Book Title" or text:match("^%l+%d+$") ~= nil
 end
 
--- Whether the document shows a next page arrow, which only the common windows have listed.
-local function nextPageShown(spec)
-    return spec.nextPageID and InterfaceText.shownComponent(spec.interfaceID, spec.nextPageID) ~= nil
-end
-
--- Reads a document with a known layout, returning its title, lines, page numbers and whether more pages follow.
+-- Reads a document with a known layout, returning its title, lines and page numbers.
 local function readKnownDocument(spec)
     local title = labelText(spec.interfaceID, spec.titleID)
     if title == nil or isDocumentPlaceholder(title) then return nil end
@@ -262,7 +245,7 @@ local function readKnownDocument(spec)
             if value then pageNumbers[#pageNumbers + 1] = { number = math.tointeger(value) or value, x = x } end
         end
     end
-    return title, lines, pageNumbers, nextPageShown(spec)
+    return title, lines, pageNumbers
 end
 
 -- Reads any other document window by collecting its visible labels.
@@ -303,7 +286,7 @@ local function readGenericDocument(spec)
         end
     end
     if textLength < MIN_DOCUMENT_CHARS then return nil end
-    return title, lines, pageNumbers, nextPageShown(spec)
+    return title, lines, pageNumbers
 end
 
 -- Chooses a document's title, using the item it came from or its first line when the window's title is generic.
@@ -353,7 +336,7 @@ local function emitDocument(title, lines, pageNumbers, hasNextPage)
         table.sort(column, function(a, b) return a.y < b.y end)
         local texts = {}
         for _, line in ipairs(column) do texts[#texts + 1] = line.raw end
-        local number = pageNumbers[index] and pageNumbers[index].number or nil
+        local number = pageNumbers[index] and pageNumbers[index].number
         signatureParts[#signatureParts + 1] = tostring(number) .. ":" .. table.concat(texts, "\n")
     end
     -- The next page arrow can appear a tick after the text, so it is part of the comparison too.
@@ -427,13 +410,15 @@ function Documents.poll()
         openDocument = nil
         endScan()
     end
+    -- Whether the player acted recently enough, or a scan is on, for the last thing acted on to name a document.
+    local actedRecently = scanning or ticks - lastActionAt <= SUBJECT_TICKS
     -- RAND_BOOK stays loaded with nothing in it (seen in game), so an empty window is looked past soon after a click
     -- and all through a scan.
-    if openDocument == nil or (openDocument.empty and actedRecently()) then
+    if openDocument == nil or (openDocument.empty and actedRecently) then
         local spec = nextLoadedWindow()
         if spec ~= nil then
             -- Tracks the window that opened, named after what the player recently acted on (or ever, in a scan).
-            local subject = actedRecently() and lastSubject or nil
+            local subject = actedRecently and lastSubject or nil
             if Dev.log then
                 Dev.log("document " .. spec.name .. " opened from: "
                     .. (subject and (subject.name .. " (" .. tostring(subject.source) .. ")") or "nothing"))
@@ -450,10 +435,12 @@ function Documents.poll()
     end
     local spec = openDocument.spec
     local readDocument = spec.firstLineID ~= nil and readKnownDocument or readGenericDocument
-    local title, lines, pageNumbers, hasNextPage = readDocument(spec)
+    local title, lines, pageNumbers = readDocument(spec)
     openDocument.empty = lines == nil
     if lines ~= nil then
         scanFound = scanFound or scanning
+        -- Only the common windows have their next page arrow listed.
+        local hasNextPage = spec.nextPageID and InterfaceText.shownComponent(spec.interfaceID, spec.nextPageID) ~= nil
         emitDocument(title, lines, pageNumbers, hasNextPage)
     end
 end

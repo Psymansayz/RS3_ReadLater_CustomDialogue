@@ -154,9 +154,6 @@ function WindowStyle.attachPlainPanel(panel)
     windowStates[panel] = { frameHidden = false }
 end
 
-local TITLE_LEFT, TITLE_INNER = WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER
-local TITLE_RIGHT, TITLE_CLOSED_INNER = WindowStyle.TITLE_RIGHT, WindowStyle.TITLE_CLOSED_INNER
-
 -- Hides or shows a window's close button and its frame.
 function WindowStyle.setCloseHidden(window, on)
     local state = windowStates[window]
@@ -168,8 +165,8 @@ function WindowStyle.setCloseHidden(window, on)
     -- Swap the title bar's right end between the close button's frame and the plain end PrettyUI uses without one.
     local right, beside = window.titleRight, window.titleCentreRight
     local height = right.height
-    local rightWidth = on and TITLE_LEFT or TITLE_RIGHT
-    local besideWidth = on and TITLE_CLOSED_INNER or TITLE_INNER
+    local rightWidth = on and WindowStyle.TITLE_LEFT or WindowStyle.TITLE_RIGHT
+    local besideWidth = on and WindowStyle.TITLE_CLOSED_INNER or WindowStyle.TITLE_INNER
     if on then state.titleRightSprite = right.spriteID end
     right.spriteID = on and window.titleLeft.spriteID or state.titleRightSprite
     right.isFlippedHorizontally = on

@@ -250,7 +250,7 @@ function ActiveWindow.renderActive()
         if style.body.id ~= measuredFont then
             measuredFont, lineHeight = style.body.id, Flow.Measure("A", style.body, flow:Width())
         end
-        style.query, style.lineHeight = "", lineHeight
+        style.lineHeight = lineHeight
         local nativePlus = Settings.nativePlus()
         style.centred = nativePlus -- Native + centres the text as the game does.
         -- Native + doesn't fill the box, so the text can be centred vertically.

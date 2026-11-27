@@ -25,7 +25,6 @@ local playerName = GamePlayer.name
 
 local CHAT_GAME_MESSAGE, CHAT_PUBLIC, CHAT_NPC = ChatType.GENERAL, ChatType.PUBLIC, ChatType.NPC_CHAT
 local SCENE_QUIET_TICKS = 50
-local scene = nil -- The scene in progress and how many ticks it has been quiet.
 
 -- Splits a game message into an NPC's name and text.
 local function splitNpcLine(text)
@@ -35,11 +34,6 @@ local function splitNpcLine(text)
     local ok, npcs = pcall(function() return NPCList.ByName(name) end)
     if ok and type(npcs) == "table" and #npcs > 0 then return name, speech end
     return nil
-end
-
--- The player's typed chat carrying an icon means their lines without one are scripted by the game.
-local function rememberChatIcon()
-    if not Settings.values.chatIcon then Settings.set("chatIcon", true) end
 end
 
 -- Whether a tagged name has a chat icon before the player's name.
@@ -56,14 +50,15 @@ function Chatbox.detectIconInChatInput()
     local inputID = GameIDs.component("CHATDEFAULT__PLAYER_NAME")
     if inputID == nil or Settings.values.chatIcon then return end
     local label = ui.Interfaces:GetComponent(inputID)
-    if label ~= nil and hasIcon(label.content, playerName) then rememberChatIcon() end
+    if label ~= nil and hasIcon(label.content, playerName) then Settings.set("chatIcon", true) end
 end
 
 local lastChatConversation = nil -- The latest scene's conversation, kept after it ends.
+local quietTicks = nil -- How many ticks the scene in progress has been quiet, or nil with no scene.
 
 -- The saved conversation of the chatbox scene in progress.
 function Chatbox.conversation()
-    return scene and scene.conversation or nil
+    return quietTicks and lastChatConversation
 end
 
 -- The latest chatbox scene's conversation, in progress or not.
@@ -73,10 +68,10 @@ end
 
 -- Runs every server tick to end a scene that has gone quiet.
 function Chatbox.tick()
-    if scene == nil then return end
-    scene.quietTicks = scene.quietTicks + 1
-    if scene.quietTicks >= SCENE_QUIET_TICKS then
-        scene = nil
+    if quietTicks == nil then return end
+    quietTicks = quietTicks + 1
+    if quietTicks >= SCENE_QUIET_TICKS then
+        quietTicks = nil
         Chatbox.onSceneChanged()
     end
 end
@@ -105,12 +100,13 @@ function Chatbox.onChatMessage(event)
         line = { role = "npc", speaker = sender, text = text, source = "chat" }
     elseif chatType == CHAT_PUBLIC and sender == playerName then
         -- The event doesn't say whether the player typed a line, so a chat icon is taken to mean it was typed.
+        -- Lines without one are then known to be scripted by the game.
         if hasIcon(taggedSender, sender) then
-            rememberChatIcon()
+            if not Settings.values.chatIcon then Settings.set("chatIcon", true) end
             return
         end
         -- Without a known icon, typed and scripted lines look the same, so they are only taken during a scene.
-        if not (Settings.values.chatIcon or scene ~= nil) then return end
+        if not (Settings.values.chatIcon or quietTicks ~= nil) then return end
         line = { role = "player", speaker = sender, text = text, source = "chat" }
     else
         return
@@ -120,18 +116,17 @@ function Chatbox.onChatMessage(event)
     if markup then line.markup = (markup:gsub("^" .. line.speaker:gsub("%p", "%%%0") .. ":%s*", "", 1)) end
 
     -- Chatbox lines are only grouped with other chatbox lines, joining the scene in progress or starting a new one.
-    local conversation = Chatbox.onChatLine(line, scene and scene.conversation)
-    local started = scene == nil or scene.conversation ~= conversation
+    local conversation = Chatbox.onChatLine(line, Chatbox.conversation())
+    local started = quietTicks == nil or lastChatConversation ~= conversation
     -- Only NPC lines keep a scene going.
-    local quietTicks = (not started and line.role ~= "npc") and scene.quietTicks or 0
-    scene = { conversation = conversation, quietTicks = quietTicks }
+    if started or line.role == "npc" then quietTicks = 0 end
     lastChatConversation = conversation
     if started then Chatbox.onSceneChanged() end
 end
 
 -- Ends the scene in progress when a cutscene starts or ends.
 function Chatbox.endScene()
-    scene = nil
+    quietTicks = nil
 end
 
 return Chatbox

@@ -224,11 +224,8 @@ function Capture.boxOnScreen()
 end
 
 -- Whether a conversation is in progress, which a subtitled cutscene keeps going until it ends.
-local function inConversation(cutscene)
-    return conversationOpen and (ticksSinceDialogue < FINISHED_TICKS or (inSubtitledScene and cutscene))
-end
 function Capture.inConversation()
-    return inConversation(Cutscene.playing)
+    return conversationOpen and (ticksSinceDialogue < FINISHED_TICKS or (inSubtitledScene and Cutscene.playing))
 end
 
 -- Makes a change to the conversation's state and reports it if that started or ended a conversation, or closed it to
@@ -312,11 +309,8 @@ function Capture.onMiniMenuEntrySelected(entry)
     changingConversation(function() interactedSinceLine = not onDialogue end)
     if Dev.log and conversationOpen then
         local text = TextClean.plain(entry.fullText)
-        local where = ""
-        pcall(function()
-            local component = entry.componentData.component
-            where = " on " .. component.interfaceID .. "/" .. component.staticID
-        end)
+        local component = entry.componentData and entry.componentData.component
+        local where = component and " on " .. component.interfaceID .. "/" .. component.staticID or ""
         Dev.log((onDialogue and "continue" or "interaction") .. ": " .. text
             .. " (type " .. tostring(entryType) .. ")" .. where)
     end
@@ -367,11 +361,6 @@ local function contentLabels(interfaceID, skip)
     return labels
 end
 
--- In debug builds, logs where the labels of an unverified layout sit.
-local function debugLayout(spec, labels)
-    if Dev.capture then Dev.capture.layout(spec, labels) end
-end
-
 local function joinedText(labels)
     local parts = {}
     for _, label in ipairs(labels) do parts[#parts + 1] = label.text end
@@ -418,7 +407,7 @@ local function pollSpeech(spec)
     else
         -- Reads a box of unknown layout, taking a short top label as the speaker.
         labels = contentLabels(spec.interfaceID)
-        debugLayout(spec, labels)
+        if Dev.capture then Dev.capture.layout(spec, labels) end
         if #labels == 0 then return false end
         speaker = ""
         local first = labels[1].text
@@ -466,7 +455,7 @@ end
 
 local function pollNarration(spec)
     local labels = contentLabels(spec.interfaceID)
-    debugLayout(spec, labels)
+    if Dev.capture then Dev.capture.layout(spec, labels) end
     if #labels == 0 then return false end
     local text = joinedText(labels)
     local earlier = takenLines[spec.interfaceID]
@@ -496,42 +485,30 @@ local function isSubset(some, all)
     return true
 end
 
--- What the given reader makes of each of an options box's option text labels, from top to bottom.
-local function readOptionParts(spec, read)
-    local handle = ui.Interfaces:GetInterface(spec.interfaceID)
-    local found = {}
-    for _, staticID in ipairs(handle and spec.optionIDs or {}) do
-        local component = handle:GetComponent(staticID)
-        local entry = component and read(component, staticID)
-        if entry then found[#found + 1] = entry end
-    end
-    return found
-end
-
--- An options box's option labels from top to bottom, with their places, which only a click needs.
+-- An options box's option labels worth reading, from top to bottom.
 local function optionLabels(spec)
     if spec.optionIDs == nil then return contentLabels(spec.interfaceID, spec.skipIDs) end
-    return readOptionParts(spec, function(component, staticID)
-        local label = InterfaceText.labelEntry(component, staticID)
-        return label and isContent(label.text) and label
-    end)
+    local handle = ui.Interfaces:GetInterface(spec.interfaceID)
+    local labels = {}
+    for _, staticID in ipairs(handle and spec.optionIDs or {}) do
+        local component = handle:GetComponent(staticID)
+        local label = component and InterfaceText.labelEntry(component, staticID)
+        if label and isContent(label.text) then labels[#labels + 1] = label end
+    end
+    return labels
 end
 
 -- The text of an options box's options from top to bottom, leaving out those that say nothing.
 local function optionTexts(spec)
-    local options = {}
-    if spec.optionIDs == nil then
-        local labels = contentLabels(spec.interfaceID, spec.skipIDs)
-        if spec.titleID == nil then debugLayout(spec, labels) end
-        for _, label in ipairs(labels) do
-            if not UNSAID[label.text] then options[#options + 1] = label.text end
-        end
-        return options
+    local labels = optionLabels(spec)
+    if spec.optionIDs == nil and spec.titleID == nil and Dev.capture then
+        Dev.capture.layout(spec, labels)
     end
-    return readOptionParts(spec, function(component)
-        local text = InterfaceText.visibleText(component)
-        return text and isContent(text) and not UNSAID[text] and text
-    end)
+    local options = {}
+    for _, label in ipairs(labels) do
+        if not UNSAID[label.text] then options[#options + 1] = label.text end
+    end
+    return options
 end
 
 local function pollChoice(spec)
@@ -649,12 +626,13 @@ end
 
 -- Ends the conversation when a cutscene starts or ends, so the next line starts a new one.
 function Capture.cutsceneChanged(playing)
+    -- Passes whether a conversation was going before the cutscene changed.
     changingConversation(function()
         conversationOpen, conversationSpeakers = false, {}
         interactedSinceLine, lastChoiceLine = false, nil
         ticksSinceDialogue = NEW_CONVERSATION_TICKS
         inSubtitledScene = false
-    end, inConversation(not playing))
+    end, conversationOpen and (ticksSinceDialogue < FINISHED_TICKS or (inSubtitledScene and not playing)))
 end
 
 -- Whether someone speaks in the conversation in progress.

@@ -33,11 +33,6 @@ local FIND_FRAMES = 180
 -- The box whose buttons are being laid under the reader, with everything moved and how to put it back.
 local session = nil
 
--- Whether debug builds leave the moved chat area visible, to see where the game draws it.
-local function showMoved()
-    return Dev.optionButtons ~= nil and Dev.optionButtons.showMoved == true
-end
-
 local getComponent, partsOf = InterfaceText.getComponent, InterfaceText.partsOf
 
 -- Components anchored to their parent's centre or far edge would shift as the parent is resized, so they are placed
@@ -118,10 +113,6 @@ local function snapshotOf(control)
         alpha = control.alpha,
         interfaceID = control.interfaceID,
     }
-end
-
-local function remember(control)
-    if session.saved[control] == nil then session.saved[control] = snapshotOf(control) end
 end
 
 -- Puts a changed component back while its box is still loaded.
@@ -273,11 +264,6 @@ end
 local EARLY_FRAMES = 300
 local unreadInterface, unreadFrames = nil, 0
 
--- Whether the box on screen is unread yet still new enough to lay under the reader.
-local function isEarlyBox()
-    return showingInterface == nil and BoxState.onScreen ~= nil and unreadFrames <= EARLY_FRAMES
-end
-
 -- Records the dialogue box capture read, whether it is continued, and what it says.
 function OptionButtons.setShowing(interfaceID, continue, signature)
     local wasContinue = showingContinue
@@ -305,13 +291,14 @@ function OptionButtons.continueShowing()
 end
 
 local function hostInPlace(host, laid)
-    return Rects.same(host, laid) and (showMoved() or host.alpha == 0)
+    return Rects.same(host, laid) and ((Dev.optionButtons ~= nil and Dev.optionButtons.showMoved) or host.alpha == 0)
 end
 
 local function layHost(host, bounds)
     local parent = host.parent.xyGlobal
     place(host, bounds.x - parent.x, bounds.y - parent.y, bounds.width, bounds.height)
-    if not showMoved() then host.alpha = 0 end
+    -- Debug builds can leave the moved chat area visible, to see where the game draws it.
+    if not (Dev.optionButtons ~= nil and Dev.optionButtons.showMoved) then host.alpha = 0 end
     coveredArea.laid = { bounds = Rects.copyOne(bounds), x = host.x, y = host.y, width = bounds.width,
         height = bounds.height }
 end
@@ -319,7 +306,10 @@ end
 -- Lays the chat area of the box on screen invisibly under the reader window, at the window's place and size.
 function OptionButtons.cover(bounds)
     local interfaceID = showingInterface
-    if isEarlyBox() then interfaceID = BoxState.onScreen end
+    -- A box on screen that is unread yet still new enough is laid under the reader early.
+    if showingInterface == nil and BoxState.onScreen ~= nil and unreadFrames <= EARLY_FRAMES then
+        interfaceID = BoxState.onScreen
+    end
     if not (Settings.replacing() and interfaceID ~= nil and bounds ~= nil) then
         uncover()
         return
@@ -386,10 +376,7 @@ end
 function OptionButtons.finish(shuttingDown)
     restoreAll()
     session = nil
-    if shuttingDown then
-        showingInterface, showingContinue = nil, false
-        uncover()
-    end
+    if shuttingDown then uncover() end
 end
 
 -- Whether a line is the open options box and the setting is on.
@@ -468,9 +455,7 @@ function OptionButtons.placeAll(rects, bounds)
     -- Measures the containers from the buttons out to the chat area, once, before anything moves.
     local host = coveredArea.host
     if session.chain == nil then
-        local firstButton = nil
-        for _, button in pairs(session.buttons) do firstButton = button break end
-        session.chain = findChain(firstButton)
+        session.chain = findChain(session.buttons[1])
         -- Only if the buttons sit outside the chat area found for the box.
         if session.chain == nil or not sameComponent(session.chain[#session.chain], host) then
             session.chain, session.buttons = nil, nil
@@ -537,7 +522,7 @@ function OptionButtons.placeAll(rects, bounds)
         for index = #chain - 1, 1, -1 do
             local container, parent = chain[index], targetRects[chain[index + 1]]
             local goal = targetRects[container]
-            remember(container)
+            if session.saved[container] == nil then session.saved[container] = snapshotOf(container) end
             place(container, goal.x - parent.x, goal.y - parent.y, goal.width, goal.height)
             session.goals[container] = Rects.copyOne(container)
         end
@@ -548,7 +533,7 @@ function OptionButtons.placeAll(rects, bounds)
             local rect = rects[index]
             local goal = rect and { x = rect.x - buttonParentRect.x, y = rect.y - buttonParentRect.y,
                 width = rect.width, height = rect.height } or { x = 0, y = 0, width = 0, height = 0 }
-            remember(button)
+            if session.saved[button] == nil then session.saved[button] = snapshotOf(button) end
             place(button, goal.x, goal.y, goal.width, goal.height)
             session.goals[button] = goal
             if rect then hook(index, button) else unhook(button) end
@@ -579,7 +564,10 @@ end
 -- The box to continue and what it says, counting a new box before its text can be read so a quick click isn't lost.
 local function continueBox()
     if showingContinue then return showingInterface, showingSignature end
-    if isEarlyBox() and continueButtonIDs[BoxState.onScreen] ~= nil then return BoxState.onScreen, "unread" end
+    if showingInterface == nil and BoxState.onScreen ~= nil and unreadFrames <= EARLY_FRAMES
+        and continueButtonIDs[BoxState.onScreen] ~= nil then
+        return BoxState.onScreen, "unread"
+    end
     return nil
 end
 

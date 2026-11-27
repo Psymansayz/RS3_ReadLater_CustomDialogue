@@ -37,19 +37,17 @@ NativePlus.CONTINUE_ROOM = CONTINUE.height + CONTINUE.bottom + CONTINUE.gap
 
 local SIDES = { "npc", "player" } -- the order of the sides, from left to right
 
--- Which look a button should show, matching what the game's button underneath it is doing.
-local function buttonState(button, pressed)
-    return (pressed or button.pressed) and "pressed" or button.over and "over" or "normal"
-end
-
 -- The continue button's sprites for each look.
 local continueSprites = { normal = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_0"),
     over = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_1"),
     pressed = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_2") }
 
--- Shows the continue button in the right look, including when the player continues with the keyboard.
+-- Shows the continue button in the right look, matching the game's button under it, including when the player
+-- continues with the keyboard.
 local function showContinue(continueButton)
-    local spriteID = continueSprites[buttonState(continueButton, OptionButtons.continuePressed())]
+    local look = (OptionButtons.continuePressed() or continueButton.pressed) and "pressed"
+        or continueButton.over and "over" or "normal"
+    local spriteID = continueSprites[look]
     local sprite = continueButton.sprite
     if spriteID ~= nil and sprite.spriteID ~= spriteID then sprite.spriteID = spriteID end
 end
@@ -163,7 +161,7 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
     local top = size <= height and y + math.floor((height - size) / 2) or bottom - size
     local room = { npc = 0, player = 0 }
     for _, side in ipairs(SIDES) do
-        local headModel = heads[side] and heads[side][1] or nil -- the game's box shows one head per side
+        local headModel = heads[side] and heads[side][1] -- the game's box shows one head per side
         local sidePart = native.sides[side]
         if headModel ~= nil and size > 0 then
             if sidePart == nil then
@@ -215,8 +213,9 @@ local function piece(index) return GameIDs.sprite("AIF_NPC_CHAT_SELECTBTN_1_" ..
 local optionPieces = { normal = { piece(0), piece(1), piece(2) }, over = { piece(3), piece(4), piece(5) },
     pressed = { piece(6), piece(7), piece(8) } }
 
+-- Shows an option button in the look of the game's button under it.
 local function showOption(button)
-    BandedSprite.setSprites(button, optionPieces[buttonState(button)])
+    BandedSprite.setSprites(button, optionPieces[button.pressed and "pressed" or button.over and "over" or "normal"])
 end
 -- Where an option's number sits on its button, matched by eye to the game's, kept clear of the end piece.
 local NUMBER_CENTRE = 25

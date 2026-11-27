@@ -4,18 +4,14 @@
 local Settings = require("src/data/settings")
 local WindowStyle = require("src/ui/window_style")
 local State = require("src/ui/reader_state")
-local PAD = State.PAD
-local PANEL_PAD = State.PANEL_PAD
-local SCROLLBAR_RESERVE = State.SCROLLBAR_RESERVE
 local TABS_TOP = State.TABS_TOP
 local TAB_ROW = State.TAB_ROW
-local TITLE_BAR = WindowStyle.TITLE_BAR
 local WINDOW_BORDER = WindowStyle.BORDER
 
 local WindowSizes = {}
 
 -- The reader's smallest height, which fits its title bar, tab row and a little of the tab's contents.
-WindowSizes.READER_MIN_HEIGHT = TITLE_BAR + TABS_TOP + TAB_ROW + WINDOW_BORDER + WindowStyle.MIN_CONTENT
+WindowSizes.READER_MIN_HEIGHT = WindowStyle.TITLE_BAR + TABS_TOP + TAB_ROW + WINDOW_BORDER + WindowStyle.MIN_CONTENT
 
 -- The smallest height that still lets the game's squeezed dialogue box keep its option buttons apart.
 local DIALOGUE_BOX_HEIGHT = 113
@@ -33,7 +29,7 @@ end
 -- The narrowest a window showing the dialogue in progress can be while still fitting a character of its text.
 function WindowSizes.dialogueMinWidth()
     return math.max(WindowStyle.MIN_WIDTH, Settings.values.size
-        + SCROLLBAR_RESERVE + PAD * 2 + PANEL_PAD * 2 + WINDOW_BORDER * 2)
+        + State.SCROLLBAR_RESERVE + State.PAD * 2 + State.PANEL_PAD * 2 + WINDOW_BORDER * 2)
 end
 
 -- PrettyUI has no call to change a window's minimum size, so this sets it directly and grows the window to fit.

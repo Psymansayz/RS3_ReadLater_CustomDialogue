@@ -63,7 +63,6 @@ local function act(entry) if C.onMiniMenuEntrySelected(entry) then Documents.act
 local got = {}
 Documents.onBookPage = function(title, number, paragraphs, more, source) got[#got + 1] = { title = title, number = number, paragraphs = paragraphs, more = more, source = source } end
 require("src/data/settings").values.readDialogueBoxes = false
-assert(#Documents.windows > 0, "document windows watched")
 -- (one document window open at a time, as in the game: the scroll, then the book)
 poll()
 poll() -- second poll must not re-report

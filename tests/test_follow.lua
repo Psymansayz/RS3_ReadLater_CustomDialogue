@@ -1,5 +1,5 @@
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
-id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top" }, Font = setmetatable({ NOTOSANS_16 = 116 }, { __index = function() return -1 end }), Interface = {}, VarPlayer = {} }
+id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1 << 16, TOPLEVEL_V2__GAME_AREA = 2 << 16 }, Font = setmetatable({ NOTOSANS_16 = 116 }, { __index = function() return -1 end }), Interface = {}, VarPlayer = {}, Sprite = {} }
 config = { Font = { FromID = function() return { baseline = 0 } end } }
 local models = {}
 ui = { Interfaces = { GetComponent = function(_, c) return { name = c, width = 1000, height = 800 } end } }
@@ -44,6 +44,7 @@ Settings.values.dialogueMode = "reader" -- (the chat head panels are off with Na
 Settings.values.chatHeadsAlwaysNpc, Settings.values.chatHeadsAlwaysPlayer = false, false
 Settings.values.chatHeadsFollow = false
 require("tests/interface_names") -- (the game's constants by name)
+Player = { GetEntity = function() return { displayName = "" } end } -- (read as the reader state loads)
 local H = require("src/ui/chat_heads")
 require("src/game/box_state").setOnScreen(1, 0) -- (a dialogue box up: the heads kept)
 -- A box head as capture passes it on: plain values (the player's own head as -1).

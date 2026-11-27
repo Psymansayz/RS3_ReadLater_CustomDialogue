@@ -113,11 +113,6 @@ local function drawIfChanged(key)
     if key == "settings" then SettingsPage.lockChanged() else State.pending[key] = true end
 end
 
--- Whether a tab's page depends on its window's height, as the Dialogue tab does while showing one conversation.
-local function followsHeight(key)
-    return key == "dialogue" and pages.dialogue ~= nil and DialogueTab.singleConversation()
-end
-
 -- Redraws the reader's tabs to fit when the reader is resized.
 local function readerResized(widthChanged, heightChanged)
     State.refreshScroll(pages[State.openTabKey])
@@ -126,7 +121,9 @@ local function readerResized(widthChanged, heightChanged)
             if TAB_BY_KEY[key].module.render then State.pending[key] = true end
         end
     end
-    if heightChanged and State.windows[State.separateKey("dialogue")] == nil and followsHeight("dialogue") then
+    -- The Dialogue tab depends on the window's height while it shows one conversation.
+    if heightChanged and State.windows[State.separateKey("dialogue")] == nil and pages.dialogue ~= nil
+        and DialogueTab.singleConversation() then
         State.pending.dialogue = true
     end
 end
@@ -175,7 +172,10 @@ local function createSeparate(tab)
             local page = pages[tab.key]
             if page == nil then return end
             State.refreshScroll(page)
-            if widthChanged or (heightChanged and followsHeight(tab.key)) then State.pending[tab.key] = true end
+            -- The Dialogue tab depends on the window's height while it shows one conversation.
+            if widthChanged or (heightChanged and tab.key == "dialogue" and DialogueTab.singleConversation()) then
+                State.pending[tab.key] = true
+            end
         end,
     })
     State.windows[key] = panelRecord
@@ -373,11 +373,6 @@ local function anythingPending()
     return pending.dialogue or pending.books or pending.active
 end
 
--- Whether a flow has finished scrolling to its place.
-local function settled(flow)
-    return flow == nil or flow.pendingScroll == nil
-end
-
 -- Makes the windows again on the next frame, since a click can't destroy the window it's in.
 function Reader.rebuildSoon()
     Later.schedule("rebuild windows", 0, Reader.rebuild)
@@ -538,7 +533,8 @@ function Reader.tick(dt)
         -- Finishes a rebuild once the new windows are drawn, or after a few frames at most.
         swap.frames = swap.frames + 1
         local drawn = (State.windows.reader ~= nil or not State.wantOpen) and not anythingPending()
-            and settled(State.flows.dialogue) and settled(State.active.flow)
+            and (State.flows.dialogue == nil or State.flows.dialogue.pendingScroll == nil)
+            and (State.active.flow == nil or State.active.flow.pendingScroll == nil)
         if (drawn and swap.frames >= SWAP_MIN_FRAMES) or swap.frames >= SWAP_MAX_FRAMES then
             if State.wantOpen and not State.readerClosed then showUnlessCutscene("reader") end
             if State.active.window ~= nil and State.active.shown then State.active.window:Show() end

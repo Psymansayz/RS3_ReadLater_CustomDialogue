@@ -7,8 +7,6 @@ local TextClean = require("src/data/text_clean")
 local State = require("src/ui/reader_state")
 local Later = require("src/later")
 local PAD = State.PAD
-local PANEL_PAD = State.PANEL_PAD
-local TAB_ROW = State.TAB_ROW
 
 local SearchBar = {}
 
@@ -21,11 +19,6 @@ local SEARCH_HIDE_DELAY = 1.5
 
 local searches = {} -- Each page's search, by tab key.
 
--- PrettyUI raises its tab buttons over the search box, so the box is raised again whenever it opens or a tab changes.
-local function raise(search)
-    search.bar:MoveToFront()
-end
-
 local function setOpen(search, open)
     local changed = search.open ~= nil and search.open ~= open
     search.open = open
@@ -33,16 +26,13 @@ local function setOpen(search, open)
     if not open then search.focused = false end
     search.field.root.hidden = not open
     search.field.root.clickthrough = not open
-    if open then raise(search) end
+    -- PrettyUI raises its tab buttons over the search box, so the box is raised again as it opens.
+    if open then search.bar:MoveToFront() end
     -- The separate Dialogue panel's search moves to or from its own row, so the conversations move with it.
     if changed and search.right then
         SearchBar.placeDialogue(search, search.right)
         State.renderSoon(search.key)
     end
-end
-
-local function isBlank(search)
-    return TextClean.plain(search.field:GetText()) == ""
 end
 
 -- Shows only the open tab's search in the tab row, closing any empty box on a tab the player has left.
@@ -51,8 +41,10 @@ function SearchBar.showTab()
         if search.inTabs then
             local shown = key == State.openTabKey
             search.bar.hidden = not shown
-            if shown then raise(search) end
-            if search.open and not shown and isBlank(search) then setOpen(search, false) end
+            if shown then search.bar:MoveToFront() end -- Over PrettyUI's tab buttons, which rise as tabs change.
+            if search.open and not shown and TextClean.plain(search.field:GetText()) == "" then
+                setOpen(search, false)
+            end
         end
     end
 end
@@ -61,7 +53,7 @@ end
 -- given, has its sprites while on and off, a tooltip, a function saying whether it is on and one called when it's
 -- clicked.
 function SearchBar.add(key, host, inTabs, toggle)
-    local rowHeight = inTabs and TAB_ROW or SearchBar.BUTTON_SIZE
+    local rowHeight = inTabs and State.TAB_ROW or SearchBar.BUTTON_SIZE
     local toggleRoom = toggle and SearchBar.BUTTON_SIZE + SearchBar.GAP or 0
     local width = SearchBar.WIDTH + toggleRoom
     local bar = State.PrettyUI.NewComponent(ui.Layer, host)
@@ -69,7 +61,7 @@ function SearchBar.add(key, host, inTabs, toggle)
     bar:SetPos(-(width + SearchBar.GAP), 0, 1.0)
     bar:SetSize(width, rowHeight)
     local search = { key = key, bar = bar, inTabs = inTabs, width = width }
-    raise(search)
+    bar:MoveToFront() -- Over PrettyUI's tab buttons.
     local function setSearchText(text)
         text = TextClean.plain(text)
         if text == State.searchText[key] then return end
@@ -89,7 +81,8 @@ function SearchBar.add(key, host, inTabs, toggle)
                 setSearchText("")
                 -- Closes the emptied search box after a short delay, once the player is no longer typing in it.
                 Later.schedule("search " .. search.key, SEARCH_HIDE_DELAY, function()
-                    if searches[search.key] == search and not search.focused and isBlank(search) then
+                    if searches[search.key] == search and not search.focused
+                        and TextClean.plain(search.field:GetText()) == "" then
                         setOpen(search, false)
                     end
                 end)
@@ -143,7 +136,7 @@ function SearchBar.placeDialogue(search, right)
         bar:SetSize(right - PAD, SearchBar.BUTTON_SIZE)
         return PAD + SearchBar.BUTTON_SIZE + PAD, nil
     end
-    local glassY = PAD + PANEL_PAD + math.floor((State.ICON_SIZE - SearchBar.BUTTON_SIZE) / 2)
+    local glassY = PAD + State.PANEL_PAD + math.floor((State.ICON_SIZE - SearchBar.BUTTON_SIZE) / 2)
     bar:SetPos(right - search.width, glassY)
     bar:SetSize(search.width, SearchBar.BUTTON_SIZE)
     return PAD, { bottom = glassY + SearchBar.BUTTON_SIZE, left = right - SearchBar.BUTTON_SIZE }

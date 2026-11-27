@@ -11,6 +11,7 @@ local Cutscene = require("src/game/cutscene")
 local Dev = require("src/dev")
 local Settings = require("src/data/settings")
 local HeadView = require("src/ui/head_view")
+local State = require("src/ui/reader_state")
 local WindowStyle = require("src/ui/window_style")
 
 local ChatHeads = {}
@@ -71,23 +72,18 @@ local function applyTransparency(panel)
     refreshLabel(panel)
 end
 
--- The panel's content size, read from PrettyUI's own numbers because the content lags behind a resize.
-local function contentSize(panel)
-    local window = panel.window
-    return window.contentWidth, window.height - PANEL_BORDER * 2
-end
-
 -- Gives the panel the right number of head slots, side by side across its content.
 -- Returns whether a slot's head needs refitting, so the caller places the cameras again.
 local function layoutModels(panel, count)
-    local slots = panel.slots
-    while #slots < count do slots[#slots + 1] = HeadView.newSlot(PrettyUI, panel.window.content) end
+    local slots, window = panel.slots, panel.window
+    while #slots < count do slots[#slots + 1] = HeadView.newSlot(PrettyUI, window.content) end
     while #slots > count do
         slots[#slots].group:Destroy() -- This also destroys the group's model.
         slots[#slots] = nil
     end
     refreshLabel(panel)
-    local width, height = contentSize(panel)
+    -- The content size comes from PrettyUI's own numbers because the content lags behind a resize.
+    local width, height = window.contentWidth, window.height - PANEL_BORDER * 2
     if count == panel.layoutCount and width == panel.layoutWidth and height == panel.layoutHeight then return false end
     panel.layoutCount, panel.layoutWidth, panel.layoutHeight = count, width, height
     local slotWidth = width / count
@@ -108,16 +104,14 @@ local function towards(start, size, whole)
     return math.max(-1, math.min(1, (start + size / 2 - half) / math.max(1, half))) * FOLLOW_RATE
 end
 
--- Rounds a turn to a hundredth so the cameras move only when it really changes.
-local function stepped(turn) return math.floor(turn * 100 + 0.5) / 100 end
-
 -- How far a panel's heads should turn and tilt for where it is on screen.
 local function screenTurn(panel)
     if not Settings.values.chatHeadsFollow then return nil, nil end
     local root, screen = panel.window.root, panel.parent
     local tilt = -towards(root.y, root.height, screen.height)
     if tilt > 0 then tilt = tilt * DOWN_SHARE end
-    return stepped(towards(root.x, root.width, screen.width)), stepped(tilt)
+    -- Rounded to a hundredth so the cameras move only when the turn really changes.
+    return math.floor(towards(root.x, root.width, screen.width) * 100 + 0.5) / 100, math.floor(tilt * 100 + 0.5) / 100
 end
 
 -- Sets a slot's turn and returns whether it changed.
@@ -158,13 +152,7 @@ local function placeChanged(panel)
     local kind = panel.kind
     if panels[kind] ~= panel then return end -- The panel is going away.
     Settings.trackWindow(KINDS[kind].placeSetting, panel.window.root)
-    local heads = shownHeads[kind]
-    local width, height = contentSize(panel)
-    if heads ~= nil and (width ~= panel.layoutWidth or height ~= panel.layoutHeight) then
-        showHeads(panel, heads)
-    else
-        followScreen(panel)
-    end
+    if shownHeads[kind] ~= nil then showHeads(panel, shownHeads[kind]) else followScreen(panel) end
 end
 
 local function createPanel(kind)
@@ -174,7 +162,7 @@ local function createPanel(kind)
     -- Use where it was left last time, or a spot beside the reader.
     local x, y, width, height = Settings.headRect(kindInfo.placeSetting, parent.width, parent.height)
     local panel = { kind = kind, shown = true, visible = true, parent = parent, slots = {} }
-    local ok, err = pcall(function()
+    local made = State.makeWindow(kindInfo.title .. " panel", function()
         panel.window = PrettyUI.Panel.new(parent, {
             categoryID = "auto",
             x = x, y = y, width = width, height = height,
@@ -215,11 +203,7 @@ local function createPanel(kind)
         label.clickthrough = true
         panel.label = label
     end)
-    -- Only if PrettyUI fails to make the panel.
-    if not ok then
-        print("[read_later] could not open the " .. kindInfo.title .. " panel: " .. tostring(err))
-        return nil
-    end
+    if not made then return nil end
     WindowStyle.attachPlainPanel(panel.window)
     applyTransparency(panel)
     -- Hooks into PrettyUI's drag and resize callbacks so the panel's place is followed without checking every frame.

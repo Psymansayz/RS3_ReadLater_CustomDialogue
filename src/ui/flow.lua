@@ -35,10 +35,7 @@ function Flow:Clear(keep)
         local component = self.components[index]
         if not (keep and keep[component]) then component:Destroy() end
     end
-    self.components = {}
-    self.panels = {}
-    self.keptRight = {}
-    self.y = 0
+    self.components, self.panels, self.keptRight, self.y = {}, {}, {}, 0
 end
 
 -- Creates a component owned by the flow that lets clicks through and scrolls the page with the mouse wheel.
@@ -84,9 +81,7 @@ end
 function Flow.Measure(text, font, width, maxLines)
     local config = font.config
     local height, lines = config:GetStringHeightAndLineCount(text, width, config.baseline, false, false, false)
-    if maxLines and lines > maxLines then
-        height = math.ceil(height * maxLines / lines)
-    end
+    if maxLines and lines > maxLines then height = math.ceil(height * maxLines / lines) end
     return height + 2
 end
 
@@ -184,23 +179,18 @@ function Flow.scrollNextFrame(flow, y)
     flow.pendingScroll = { position = y, frame = State.frame }
 end
 
-local function scrollToPending(page, pending)
-    page:SetScrollPosition(pending.position or math.maxinteger)
-end
-
 -- Carries out a requested scroll on the frame after it was asked for, once the scroll area knows the new height.
 function Flow:ApplyPendingScroll()
     local pending = self.pendingScroll
     if pending == nil or pending.frame == State.frame then return end
     self.pendingScroll = nil
-    local page = self.page
-    State.refreshScroll(page)
-    scrollToPending(page, pending)
+    State.refreshScroll(self.page)
+    self.page:SetScrollPosition(pending.position or math.maxinteger) -- no position means the bottom
 end
 
 -- Also carries out a requested scroll straight after layout, so the scrollbar doesn't jump for a frame.
 function Flow:ScrollNow()
-    if self.pendingScroll ~= nil then scrollToPending(self.page, self.pendingScroll) end
+    if self.pendingScroll ~= nil then self.page:SetScrollPosition(self.pendingScroll.position or math.maxinteger) end
 end
 
 return Flow

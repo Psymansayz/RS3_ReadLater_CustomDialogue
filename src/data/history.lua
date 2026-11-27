@@ -66,8 +66,6 @@ local function forget(entry, keyFor)
     indexChanged = true
 end
 
-local function forgetBook(book) forget(book, bookEntryKey) end
-
 -- Removes a conversation from the history.
 local function dropConversation(index)
     local conversation = table.remove(History.conversations, index)
@@ -235,8 +233,7 @@ end
 
 -- A key that tells a book apart from others with the same title.
 function History.bookKey(book)
-    if book.source == nil then return book.title end
-    return book.title .. "\1" .. book.source
+    return book.source and book.title .. "\1" .. book.source or book.title
 end
 
 -- Splits a title like "Behemoth Notes (Part 3)" into the book's title and the part number.
@@ -324,7 +321,7 @@ function History.setBookPage(title, number, paragraphs, more, source)
         table.insert(History.books, 1, book)
         indexChanged = true
     end
-    if #History.books > MAX_BOOKS then forgetBook(table.remove(History.books)) end
+    if #History.books > MAX_BOOKS then forget(table.remove(History.books), bookEntryKey) end
     -- An unchanged page only moves its book to the top, so just the index needs writing.
     if not unchanged or gainsSource then markChanged(book) end
     return true, bookKey
@@ -353,7 +350,7 @@ function History.retitleBook(oldTitle, newTitle, source)
     table.sort(to.pages, pageOrder)
     markChanged(to)
     table.remove(History.books, fromIndex)
-    forgetBook(from)
+    forget(from, bookEntryKey)
 end
 
 -- Whether a conversation holds a line, searching from the end where it nearly always is.
@@ -414,13 +411,13 @@ function History.removeBook(book)
     local index = indexOf(History.books, book)
     if index ~= nil then
         table.remove(History.books, index)
-        forgetBook(book)
+        forget(book, bookEntryKey)
     end
     History.saveBooks()
 end
 
 function History.clearBooks()
-    for _, book in ipairs(History.books) do forgetBook(book) end
+    for _, book in ipairs(History.books) do forget(book, bookEntryKey) end
     History.books = {}
     History.saveBooks()
 end

@@ -17,12 +17,7 @@ local FIELDS_PER_HEAD = 5
 
 -- The heads of the box last read, kept as flat values because the box is read every frame and they rarely change.
 local boxHeadCount = 0
-local boxHeadValues = {} -- FIELDS_PER_HEAD values per head
-
--- Whether a head in the box last read is the player's or an NPC's.
-local function boxKind(index)
-    return boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 1] == PLAYER_HEAD and "player" or "npc"
-end
+local boxHeadValues = {} -- FIELDS_PER_HEAD values per head, the first telling the player's head from an NPC's
 
 -- The heads for each panel read this frame and those at the last change, as flat values (FIELDS_PER_HEAD per head).
 local frameHeads, frameCounts = { npc = {}, player = {} }, { npc = 0, player = 0 }
@@ -59,11 +54,11 @@ end
 function DialogueHeads.addToPanels()
     local hasPlayer = false
     for index = 1, boxHeadCount do
-        if boxKind(index) == "player" then hasPlayer = true end
+        if boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 1] == PLAYER_HEAD then hasPlayer = true end
     end
     local npcs = 0
     for index = 1, boxHeadCount do
-        local panel = boxKind(index)
+        local panel = boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 1] == PLAYER_HEAD and "player" or "npc"
         if panel == "npc" then
             npcs = npcs + 1
             if npcs == 2 and not hasPlayer then panel = "player" end
@@ -75,17 +70,13 @@ function DialogueHeads.addToPanels()
     end
 end
 
-local function readNpcName(npcID)
-    return config.NPC.FromID(npcID).name
-end
-
 -- An NPC's display name, looked up once per NPC.
 -- Some NPCs have the placeholder name "null", so that is treated as having no name.
 local npcNames = {}
 local function npcName(npcID)
     local known = npcNames[npcID]
     if known ~= nil then return known or nil end
-    local ok, name = pcall(readNpcName, npcID)
+    local ok, name = pcall(function() return config.NPC.FromID(npcID).name end)
     -- Only empty when the game can't give the NPC's config.
     name = ok and TextClean.plain(name) or ""
     if name == "" or name:lower() == "null" then name = false end
@@ -97,7 +88,7 @@ end
 function DialogueHeads.speaker()
     local names, onlyPlayer = {}, boxHeadCount > 0
     for index = 1, boxHeadCount do
-        local player = boxKind(index) == "player"
+        local player = boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 1] == PLAYER_HEAD
         local name = player and playerName or npcName(boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 2])
         if name ~= nil then names[#names + 1] = name end
         if not player then onlyPlayer = false end

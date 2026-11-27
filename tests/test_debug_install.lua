@@ -20,7 +20,8 @@ local printed = {}
 local realPrint = print
 print = function(...) printed[#printed + 1] = table.concat({ ... }, " ") end
 
-package.loaded["src/game/documents"] = { windows = { { name = "BOOK_BIG", interfaceID = 960 } } }
+package.loaded["src/data/document_windows"] = { common = { "BOOK_BIG" }, scanned = { "GONE_SCROLL" } }
+id.Interface.BOOK_BIG = 960 -- (GONE_SCROLL unknown to the game: left out)
 package.loaded["src/ui/chat_heads"] = { rebuild = function() end }
 local Dev = require("src/dev")
 assert(next(Dev) == nil, "no hooks before the install (as in a release build)")

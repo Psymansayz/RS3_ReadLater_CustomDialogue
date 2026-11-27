@@ -93,11 +93,8 @@ local fontsFound = {}
 -- Returns the family's font closest to the wanted size, in regular or bold.
 function Fonts.inFamily(family, bold, wantedSize)
     bold = bold == true
-    local byWeight = fontsFound[family]
-    if byWeight == nil then
-        byWeight = { [true] = {}, [false] = {} }
-        fontsFound[family] = byWeight
-    end
+    local byWeight = fontsFound[family] or { [true] = {}, [false] = {} }
+    fontsFound[family] = byWeight
     local found = byWeight[bold][wantedSize]
     if found ~= nil then return found end
     local preferredNames, fallbackNames = family.regular, family.bold

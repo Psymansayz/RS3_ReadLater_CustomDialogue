@@ -161,12 +161,10 @@ function Settings.load(characterName)
     pcall(function() stored = PersistentDB:GetStructuredData(saveKey) end)
     local values = deepCopy(DEFAULTS)
     Settings.values = values
-    if stored ~= nil then
-        -- Colours are read back from the hex strings they are saved as.
-        for k, v in pairs(stored) do
-            if DEFAULTS[k] ~= nil then
-                values[k] = COLOUR_KEYS[k] and (tonumber(v, 16) or DEFAULTS[k]) or deepCopy(v)
-            end
+    -- Colours are read back from the hex strings they are saved as.
+    for k, v in pairs(stored or {}) do
+        if DEFAULTS[k] ~= nil then
+            values[k] = COLOUR_KEYS[k] and (tonumber(v, 16) or DEFAULTS[k]) or deepCopy(v)
         end
     end
     -- A font that is no longer offered is replaced by the first one the game has.
@@ -189,18 +187,11 @@ end
 -- Settings are saved a moment after the last change instead of on every change, so dragging a slider or a window
 -- doesn't write to disk every frame.
 local SAVE_JOB = "settings save"
-local savePending = false -- Whether a change is waiting to be saved.
 
+-- Saves now, in place of a save waiting to happen.
 function Settings.flush()
-    if not savePending then return end
-    savePending = false
     Later.cancel(SAVE_JOB)
     save()
-end
-
-local function saveSoon()
-    savePending = true
-    Later.schedule(SAVE_JOB, SAVE_DELAY, Settings.flush)
 end
 
 -- Puts every setting back to its default and saves at once, optionally keeping the dialogue box mode.
@@ -213,7 +204,6 @@ function Settings.restoreDefaults(keepDialogueMode)
     end
     Settings.values = deepCopy(DEFAULTS)
     for key, value in pairs(kept) do Settings.values[key] = value end
-    savePending = true
     Settings.flush()
     Settings.onChanged()
 end
@@ -221,7 +211,7 @@ end
 -- Changes a setting, saves it a moment later and tells whoever is listening.
 function Settings.set(key, value)
     Settings.values[key] = value
-    saveSoon()
+    Later.schedule(SAVE_JOB, SAVE_DELAY, Settings.flush)
     Settings.onChanged(key)
 end
 
@@ -240,11 +230,10 @@ end
 
 -- Remembers where a window was moved or resized to.
 function Settings.trackWindow(key, root)
-    local saved = Settings.values[key]
-    if Rects.same(root, saved) then return end
+    if Rects.same(root, Settings.values[key]) then return end
     -- No other module copies window positions, so listeners aren't told.
     Settings.values[key] = Rects.copyOne(root)
-    saveSoon()
+    Later.schedule(SAVE_JOB, SAVE_DELAY, Settings.flush)
 end
 
 -- Where the reader goes, which is where it was left or else the middle of the screen.

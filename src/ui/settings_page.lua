@@ -14,7 +14,6 @@ local DialogueTab = require("src/ui/dialogue_tab")
 local BooksTab = require("src/ui/books_tab")
 local Later = require("src/later")
 local Reader = State.Reader
-local TOOLTIP_WIDTH = State.TOOLTIP_WIDTH
 
 local SettingsPage = {}
 
@@ -116,7 +115,7 @@ end
 local HEADER_HEIGHT, CONTENT_GAP, SECTION_BOTTOM = 30, 8, 12
 
 local function tooltip(text)
-    return { text = text, maxWidth = TOOLTIP_WIDTH }
+    return { text = text, maxWidth = State.TOOLTIP_WIDTH }
 end
 
 -- Adds an information icon at the category's right edge so all the icons line up.
@@ -133,7 +132,6 @@ local function leaveInfoRoom(owner, options)
     return options
 end
 -- Adds checkboxes for on-off settings, greyed out whenever they can't apply or can't be changed right now.
--- Returns the checkboxes and their information icon.
 local function settingCheckboxes(owner, settings, conditions)
     local items = {}
     for index, setting in ipairs(settings) do
@@ -155,10 +153,9 @@ local function settingCheckboxes(owner, settings, conditions)
             if conditions.infoNow then icon:SetTooltip(tooltip(conditions.infoNow())) end
         end, conditions.locked ~= nil)
     end
-    return control, icon
 end
 local function settingCheckbox(owner, text, key, conditions)
-    return settingCheckboxes(owner, { { text, key } }, conditions)
+    settingCheckboxes(owner, { { text, key } }, conditions)
 end
 -- Returns a function that greys a text out or gives it back its own colour.
 local function greyWith(text)
@@ -539,19 +536,18 @@ function SettingsPage.build(page)
             onToggle = function(_, expanded) openSections[key] = expanded end,
         })
         -- Makes the header as tall as the menus around it.
-        local height = HEADER_HEIGHT
-        header.left:SetSize(height, height)
-        header.middle:SetPos(height, 0)
-        header.middle:SetSize(-height * 2, height, 1.0)
+        header.left:SetSize(HEADER_HEIGHT, HEADER_HEIGHT)
+        header.middle:SetPos(HEADER_HEIGHT, 0)
+        header.middle:SetSize(-HEADER_HEIGHT * 2, HEADER_HEIGHT, 1.0)
         -- A tiled picture also repeats downwards when made taller, so it is stretched instead.
         header.middle.isTiling = false
-        header.right:SetPos(-height, 0, 1.0)
-        header.right:SetSize(height, height)
-        header.label:SetSize(-12 - height, height, 1.0)
-        header.content:SetPos(header.indent, height + CONTENT_GAP)
+        header.right:SetPos(-HEADER_HEIGHT, 0, 1.0)
+        header.right:SetSize(HEADER_HEIGHT, HEADER_HEIGHT)
+        header.label:SetSize(-12 - HEADER_HEIGHT, HEADER_HEIGHT, 1.0)
+        header.content:SetPos(header.indent, HEADER_HEIGHT + CONTENT_GAP)
         header._ExpandedHeight = function(self)
-            if not self.expanded or self.contentHeight == 0 then return height end
-            return height + CONTENT_GAP + self.contentHeight + SECTION_BOTTOM
+            if not self.expanded or self.contentHeight == 0 then return HEADER_HEIGHT end
+            return HEADER_HEIGHT + CONTENT_GAP + self.contentHeight + SECTION_BOTTOM
         end
         header:_Resize()
         category[3](header)

@@ -181,11 +181,7 @@ Event.KeyDown.Subscribe("read_later_keys", guarded("key", function(event)
 end))
 
 -- Listens for chatbox messages, again each time the permission is granted so no reload is needed.
-local function subscribeChat()
-    Event.ChatMessage.Subscribe("read_later_chat", guarded("chat", Chatbox.onChatMessage))
-end
-
-subscribeChat()
+Event.ChatMessage.Subscribe("read_later_chat", guarded("chat", Chatbox.onChatMessage))
 if Dev.log then Dev.log("chat access: " .. (Chatbox.hasAccess and "granted" or "not granted")) end
 
 Event.OptionalPermissionChanged.Subscribe("read_later_permissions", guarded("permissions", function(event)
@@ -193,7 +189,7 @@ Event.OptionalPermissionChanged.Subscribe("read_later_permissions", guarded("per
     Chatbox.hasAccess = event.enabled == true
     syncModules()
     if Dev.log then Dev.log("chat access " .. (Chatbox.hasAccess and "granted" or "revoked")) end
-    if Chatbox.hasAccess then subscribeChat() end
+    if Chatbox.hasAccess then Event.ChatMessage.Subscribe("read_later_chat", guarded("chat", Chatbox.onChatMessage)) end
     Reader.chatAccessChanged()
 end))
 

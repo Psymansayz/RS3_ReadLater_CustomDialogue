@@ -54,12 +54,6 @@ OptionButtons.onPress = function(index, pressed)
     if button ~= nil then NativePlus.setButtonState(button, "pressed", pressed) end
 end
 
--- How far a scrolled page's content is drawn above where its components report themselves, since the positions
--- the game reports leave out the scroll offset.
-local function scrollShift(page)
-    return page._scroll.scrollY
-end
-
 -- A component either takes all clicks or none, so while options are live the components over the lines let clicks
 -- through and invisible blockers behind the window catch clicks everywhere else in it.
 
@@ -185,14 +179,13 @@ local optionRects, optionRectPool = {}, {}
 -- in place.
 local function placeOptionButtons(target, flow, bounds)
     local liveOptions = flow.liveOptions
-    if liveOptions == nil or not OptionButtons.isLive(liveOptions.line) then
-        return false
-    end
+    if liveOptions == nil or not OptionButtons.isLive(liveOptions.line) then return false end
     local page = flow.page
     -- The page's own box is what's on screen, while its content scrolls inside it.
     local area = State.viewArea(page)
     local viewTop, viewBottom = area.xyGlobal.y, area.xyGlobal.y + area.height
-    local shift = scrollShift(page)
+    -- The positions the game reports leave out the scroll offset, so the content is drawn this far above them.
+    local shift = page._scroll.scrollY
     local rects, anyLabel = optionRects, nil
     for index in pairs(rects) do rects[index] = nil end
     for index, label in pairs(liveOptions.labels) do
@@ -227,7 +220,7 @@ local continueRows, continueRect = {}, {}
 -- in place.
 local function placeContinueButton(target, flow, bounds)
     local livePanel = flow.livePanel
-    local shift = scrollShift(flow.page)
+    local shift = flow.page._scroll.scrollY
     local rect = nil
     if target == State.active.window and Settings.nativePlus() then
         -- Native + continues only from its own continue button, like the game's box, and from nothing until it shows.

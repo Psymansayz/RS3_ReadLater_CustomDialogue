@@ -21,9 +21,15 @@ function Debug.install()
     local FontSizes = require("src/debug/font_sizes")
     FontSizes.measureUnsized(Debug.log)
     local documentNames, watched = {}, {}
-    for _, spec in ipairs(require("src/game/documents").windows) do
-        documentNames[#documentNames + 1] = spec.name .. " (" .. spec.interfaceID .. ")"
-        watched[spec.name] = true
+    local DocumentWindows = require("src/data/document_windows")
+    for _, list in ipairs({ DocumentWindows.common, DocumentWindows.scanned }) do
+        for _, name in ipairs(list) do
+            local interfaceID = id.Interface[name] -- (read directly, so unknown names aren't noted twice)
+            if interfaceID ~= nil and interfaceID >= 0 then
+                documentNames[#documentNames + 1] = name .. " (" .. interfaceID .. ")"
+                watched[name] = true
+            end
+        end
     end
     Debug.log("watching for documents in: " .. table.concat(documentNames, ", "))
     local unlisted = Dev.capture.unlistedDocuments(watched)

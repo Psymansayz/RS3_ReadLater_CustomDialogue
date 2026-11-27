@@ -20,13 +20,9 @@ local function getComponent(interfaceID, staticID)
     return ui.Interfaces:GetComponent(interfaceID, staticID)
 end
 
-local function isVisibleLabel(component)
-    return component.type == ui.ComponentType.LABEL and component.visibleGlobal == true
-end
-
 -- Returns a visible label's text, position and height.
 local function visibleLabel(component)
-    if not isVisibleLabel(component) then return nil end
+    if not (component.type == ui.ComponentType.LABEL and component.visibleGlobal == true) then return nil end
     local position = component.xyGlobal
     return component.content, position.x, position.y, component.height
 end
@@ -71,9 +67,9 @@ end
 local function findLabel(interfaceID, staticID)
     local component = getComponent(interfaceID, staticID)
     if component == nil then return nil end
-    if isVisibleLabel(component) then return component end
+    if component.type == ui.ComponentType.LABEL and component.visibleGlobal == true then return component end
     for _, child in ipairs(dynamicChildren(component)) do
-        if isVisibleLabel(child) then return child end
+        if child.type == ui.ComponentType.LABEL and child.visibleGlobal == true then return child end
     end
     return nil
 end
@@ -139,14 +135,6 @@ local function labelEntry(component, staticID)
     return { staticID = staticID, text = text, raw = raw, x = x, y = y, height = height }
 end
 
--- Returns a visible label's cleaned text, without reading its place.
-local function visibleText(component)
-    if not isVisibleLabel(component) then return nil end
-    local text = plainOf(component.content)
-    if text == "" then return nil end
-    return text
-end
-
 -- Collects every visible label in an interface in reading order, apart from the parts to skip. A label that is a
 -- dynamic child of its part is marked `dynamic`.
 local function visibleLabels(interfaceID, skip)
@@ -191,6 +179,5 @@ InterfaceText.scanParts = scanParts
 InterfaceText.partsOf = partsOf
 InterfaceText.visibleLabels = visibleLabels
 InterfaceText.labelEntry = labelEntry
-InterfaceText.visibleText = visibleText
 
 return InterfaceText

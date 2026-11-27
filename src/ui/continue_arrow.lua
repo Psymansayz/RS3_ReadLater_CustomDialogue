@@ -33,6 +33,7 @@ end
 function ContinueArrow.add(flow, x, y)
     local arrow = flow:Sprite(ARROW_SPRITE, x, y, 0)
     arrow.alpha = ALPHA
+    ContinueArrow.matchContinueButton(arrow)
     return arrow
 end
 

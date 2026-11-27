@@ -1,5 +1,5 @@
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
-id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top" }, Font = setmetatable({ NOTOSANS_16 = 116 }, { __index = function() return -1 end }), Interface = {}, VarPlayer = {} }
+id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1 << 16, TOPLEVEL_V2__GAME_AREA = 2 << 16 }, Font = setmetatable({ NOTOSANS_16 = 116 }, { __index = function() return -1 end }), Interface = {}, VarPlayer = {}, Sprite = {} }
 config = { Font = { FromID = function() return { baseline = 0 } end } }
 local models = {}
 ui = { Interfaces = { GetComponent = function(_, c) return { name = c, width = 1920, height = 1080 } end } }
@@ -49,6 +49,7 @@ Settings.values.chatHeadsFollow = false
 assert(Settings.values.chatHeadTransparency == 100, "fully transparent by default")
 Settings.values.chatHeadTransparency = 0 -- (opaque panels, with their frames and texts, until tested below)
 require("tests/interface_names") -- (the game's constants by name)
+Player = { GetEntity = function() return { displayName = "" } end } -- (read as the reader state loads)
 local H = require("src/ui/chat_heads")
 -- (the box on screen each frame, as main.lua keeps it: BoxState)
 local BoxState = require("src/game/box_state")

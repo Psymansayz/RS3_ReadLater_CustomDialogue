@@ -47,11 +47,6 @@ local PANEL_BORDER_COLOUR = 0x9A7E4EB0
 -- Conversations the player has opened or closed by hand, which overrides the automatic choice.
 local manuallyOpen = setmetatable({}, { __mode = "k" })
 
--- Whether a conversation is a chatbox scene that is still going on.
-local function isLiveChat(conversation)
-    return conversation == Chatbox.conversation()
-end
-
 -- Whether a conversation replaces the game's dialogue box in the reader, which keeps it expanded. It ends with the box,
 -- as the dialogue windows do.
 local function standsInForBox(conversation)
@@ -70,7 +65,7 @@ local function isExpanded(conversation, latest)
     local manual = manuallyOpen[conversation]
     if manual ~= nil then return manual end
     -- A chatbox scene stays open while it is going on, even below a newer dialogue.
-    return conversation == latest or isLiveChat(conversation)
+    return conversation == latest or conversation == Chatbox.conversation()
 end
 
 -- The line shown under a collapsed panel's title, preferring the main NPC's first line.
@@ -157,16 +152,16 @@ end
 
 -- The layout carried from one line to the next: the lines drawn, the labels added, the last speaker, the lines' end
 -- below the panel's top, and each choice line's look, so a panel can later add only its new lines, or be drawn again
--- when a choice's options look different. `top` (the panel's top in the flow) is set before each use.
-local function newWriter()
-    return { linesDrawn = 0, labelsAdded = 0, lastSpeaker = nil, y = 0, choiceLooks = {}, top = 0 }
+-- when a choice's options look different. `top` is the panel's top in the flow.
+local function newWriter(top)
+    return { linesDrawn = 0, labelsAdded = 0, lastSpeaker = nil, y = 0, choiceLooks = {}, top = top }
 end
 
 -- Lays out a conversation's lines after those the writer has drawn, with speaker names, chosen options and any
 -- options still waiting to be picked. When the options are open in game, their labels are remembered so the game's
 -- buttons can be placed under them.
 local function addLines(flow, conversation, style, layout, writer)
-    writer = writer or newWriter()
+    writer = writer or newWriter(0)
     local firstRight, noNames, standIn = layout.firstRight or PANEL_PAD, layout.noNames, layout.standIn
     local values = Settings.values
     local textColour = standIn and values.activeTextColour or values.textColour
@@ -175,10 +170,9 @@ local function addLines(flow, conversation, style, layout, writer)
     local gap = values.paragraphGap
     local centreNames = values.centreNamesReader
     -- Adds one label with search matches highlighted, centring it when asked or when the style is centred.
-    local query = style.query
     local function addLabel(text, font, colour, lineGap, right, centred)
         if centred == nil then centred = style.centred end
-        text = SearchText.highlight(text, query)
+        text = SearchText.highlight(text, style.query)
         writer.labelsAdded = writer.labelsAdded + 1
         local first = writer.labelsAdded == 1
         local keepRight = math.max(first and firstRight or PANEL_PAD, right or 0)
@@ -190,9 +184,8 @@ local function addLines(flow, conversation, style, layout, writer)
         })
     end
     -- A small gap replaces a repeated speaker's name, and a blank line comes before each new speaker.
-    local lineHeight = style.lineHeight
-    local repeatGap = math.floor(lineHeight * REPEAT_SPEAKER_GAP)
-    local speakerGap = gap + lineHeight
+    local repeatGap = math.floor(style.lineHeight * REPEAT_SPEAKER_GAP)
+    local speakerGap = gap + style.lineHeight
     -- A line's text as shown, keeping the game's formatting when the setting asks for it.
     local function displayText(line)
         if values.gameColours and line.markup ~= nil then return line.markup end
@@ -308,10 +301,6 @@ local function addLines(flow, conversation, style, layout, writer)
     writer.linesDrawn, writer.y = #lines, flow.y - writer.top
 end
 
-local function viewHeightOf(flow)
-    return State.viewArea(flow.page).height
-end
-
 -- Lays out the newest line of the dialogue in progress in the custom dialogue box window.
 -- The window itself replaces the game's box, so the line gets no frame, name or icons of its own.
 function DialogueTab.addBox(flow, line, style, fill)
@@ -320,15 +309,11 @@ function DialogueTab.addBox(flow, line, style, fill)
     local x, y, width = PAD, flow.top + top, flow:Width()
     local background = flow:Rect(x, y, BARE_PANEL_COLOUR, false)
     -- The continue arrow sits at the window's right edge unless a scrollbar is showing there.
-    local arrow = nil
-    if ContinueArrow.canShow(flow, conversation, true) then
-        arrow = ContinueArrow.add(flow, x, y)
-        ContinueArrow.matchContinueButton(arrow)
-    end
+    local arrow = ContinueArrow.canShow(flow, conversation, true) and ContinueArrow.add(flow, x, y) or nil
     addLines(flow, conversation, style, { noNames = true, standIn = true })
     local arrowEdge = x + width + SCROLLBAR_RESERVE + PAD
-    if flow.top + flow.y + flow.bottom > viewHeightOf(flow) then arrowEdge = x + width end
-    if fill then flow.y = math.max(flow.y, viewHeightOf(flow) - flow.top - flow.bottom) end
+    if flow.top + flow.y + flow.bottom > State.viewArea(flow.page).height then arrowEdge = x + width end
+    if fill then flow.y = math.max(flow.y, State.viewArea(flow.page).height - flow.top - flow.bottom) end
     local height = flow.y - top
     background:SetSize(width, height)
     background.clickthrough = false
@@ -347,7 +332,7 @@ end
 local function sizePanel(flow, panel, fill, lineHeight)
     local top = panel.top - flow.top
     flow.y = math.max(flow.y, top + PANEL_PAD + ICON_SIZE) + PANEL_PAD
-    if fill then flow.y = math.max(flow.y, viewHeightOf(flow) - flow.top - flow.bottom) end
+    if fill then flow.y = math.max(flow.y, State.viewArea(flow.page).height - flow.top - flow.bottom) end
     local width, height = panel.width, flow.y - top
     if height ~= panel.height then
         panel.height = height
@@ -390,28 +375,23 @@ local function addPanel(flow, conversation, style, layout)
         picture.isTiling = false
     end
     local border = flow:Rect(x, y, PANEL_BORDER_COLOUR, true)
-    local panel = { conversation = conversation, top = y, x = x, width = width, background = background,
-        picture = picture, border = border, colour = standsIn and panelColour or nil }
-
-    flow.y = top + PANEL_PAD
     -- The continue arrow is made before the text so it is drawn behind it. It is kept, hidden, while the game's
     -- continue button is away, so the button coming and going doesn't draw the panel again.
-    if isOpen and inProgress and ContinueArrow.canShow(flow, conversation, false) then
-        panel.arrow = ContinueArrow.add(flow, x, y)
-        ContinueArrow.matchContinueButton(panel.arrow)
-    end
-    -- Whether the panel can't be collapsed, checked at click time because it can change before the next render.
-    local function cannotCollapse() return singleConversation() or standsInForBox(conversation) end
+    local panel = { conversation = conversation, top = y, x = x, width = width, background = background,
+        picture = picture, border = border, colour = standsIn and panelColour or nil,
+        arrow = isOpen and inProgress and ContinueArrow.canShow(flow, conversation, false)
+            and ContinueArrow.add(flow, x, y) or nil }
+
+    flow.y = top + PANEL_PAD
     local deleteX = x + width - PANEL_PAD - ICON_SIZE
     local iconY = y + PANEL_PAD
     local expandIconID = isOpen and SPRITES.expanded or SPRITES.collapsed
-    if expandIconID and not cannotCollapse() then
+    if expandIconID and not (singleConversation() or standsInForBox(conversation)) then
         flow:Sprite(expandIconID, deleteX - ICON_GAP - ICON_SIZE, iconY, ICON_SIZE)
     end
     if isOpen then
         -- An expanded panel starts straight with its lines, leaving room for the icons.
-        local writer = newWriter()
-        writer.top = top
+        local writer = newWriter(top)
         addLines(flow, conversation, style, { firstRight = ICONS_WIDTH, standIn = standsIn }, writer)
         -- The conversation in progress keeps its layout so the lines that come next can be added on their own.
         if inProgress then panel.writer = remember(writer, conversation) end
@@ -434,9 +414,10 @@ local function addPanel(flow, conversation, style, layout)
     local hasDelete = SPRITES.delete ~= nil and not inProgress -- A conversation still going can't be deleted.
     -- The background takes the panel's clicks while its labels let them through.
     background.clickthrough = false
-    -- Only panels that can be collapsed light up when hovered.
+    -- Only panels that can be collapsed light up when hovered. That is checked when the mouse acts, because it can
+    -- change before the next render.
     background:Subscribe(ui.Hook.ONMOUSEOVER, function()
-        if not cannotCollapse() then background.rgba = PANEL_HOVER_COLOUR end
+        if not (singleConversation() or standsInForBox(conversation)) then background.rgba = PANEL_HOVER_COLOUR end
     end)
     background:Subscribe(ui.Hook.ONMOUSELEAVE, function()
         if background.rgba ~= panelColour then background.rgba = panelColour end
@@ -444,11 +425,9 @@ local function addPanel(flow, conversation, style, layout)
     background:Subscribe(ui.Hook.ONCLICK, function(_, clickX, clickY)
         -- Clicks on the X also reach the background, so they are ignored here.
         local deleteLeft = deleteX - x
-        local onDelete = clickX >= deleteLeft - 2 and clickX <= deleteLeft + ICON_SIZE + 2
-        if hasDelete and onDelete and clickY <= PANEL_PAD + ICON_SIZE + 2 then
-            return
-        end
-        if cannotCollapse() then return end
+        local onDelete = hasDelete and clickX >= deleteLeft - 2 and clickX <= deleteLeft + ICON_SIZE + 2
+            and clickY <= PANEL_PAD + ICON_SIZE + 2
+        if onDelete or singleConversation() or standsInForBox(conversation) then return end
         manuallyOpen[conversation] = not isOpen
         State.renderSoon("dialogue")
     end)
@@ -611,17 +590,17 @@ local function renderDialogue()
     end
     if searching and found == 0 then State.addNoMatches(flow, State.searchText.dialogue, "conversations") end
     for position, conversation in ipairs(shownConversations) do
-        local inProgress = conversation == inProgressConversation or isLiveChat(conversation)
+        -- A chatbox scene still going on is in progress too.
+        local inProgress = conversation == inProgressConversation or conversation == Chatbox.conversation()
         local key = keepKey(flow, conversation, position == 1, style, inProgress, fill)
         local panel = key and keptPanels[key]
         -- A panel in progress whose lines changed other than by new ones at the end, or whose options look
         -- different, is drawn again.
         if panel ~= nil and panel.writer ~= nil then
-            local writer, kept = panel.writer, panel.conversation
-            local lines = kept.lines
+            local writer, lines = panel.writer, conversation.lines
             local onlyAdded = lines[1] == writer.firstLine
-                and History.revision(kept) - writer.revision == #lines - writer.linesDrawn
-                and playerNameIn(kept) == writer.playerName
+                and History.revision(conversation) - writer.revision == #lines - writer.linesDrawn
+                and playerNameIn(conversation) == writer.playerName
             if not (onlyAdded and sameLooks(flow, panel)) then panel = nil end
         end
         if panel ~= nil then
@@ -637,17 +616,17 @@ local function renderDialogue()
             -- A panel in progress gets the lines that came since it was drawn, and is sized again.
             local writer = panel.writer
             if writer ~= nil then
-                local kept, components = panel.conversation, panel.components
+                local components = panel.components
                 writer.top = panel.top - flow.top
                 flow.liveOptions = writer.liveOptions
                 flow.y = writer.top + writer.y
                 local outerBackground = flow.background
                 if panel.colour ~= nil then flow.background = panel.colour end
                 local first = #flow.components + 1
-                addLines(flow, kept, style, { firstRight = ICONS_WIDTH, standIn = panel.colour ~= nil }, writer)
+                addLines(flow, conversation, style, { firstRight = ICONS_WIDTH, standIn = panel.colour ~= nil }, writer)
                 table.move(flow.components, first, #flow.components, #components + 1, components)
                 flow.background = outerBackground
-                remember(writer, kept)
+                remember(writer, conversation)
                 sizePanel(flow, panel, fill, style.lineHeight)
             end
         else
