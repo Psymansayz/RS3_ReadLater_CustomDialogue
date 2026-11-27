@@ -47,8 +47,8 @@ head.hidden = false
 local spareHead = comp({ staticID = 41, type = 6, x = 400, y = 60, width = 32, height = 32 }, box)
 spareHead.hidden = true
 statics[40], statics[41] = head, spareHead
-id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
-ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave" }
+id = { VarPlayer = {}, Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
+ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave", ONSCROLLWHEEL = "wheel", ONCLICK = "click", ONRELEASE = "release" }
 function ui.Interfaces:GetInterface(i) return { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end } end -- (every box still loaded when put back)
 function ui.Interfaces:GetComponent(i, s)
   if i == "game area" then return screen end
@@ -61,8 +61,9 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local BUTTON_IDS = { 8, 13, 18, 23, 28 }
 local TEXT_IDS = { 6, 33, 35 }
 local B = require("src/game/option_buttons")
+require("tests/callback_stubs")()
 B.setHeadParts(1188, { 40, 41 }) -- (its chat head parts, as capture tells them)
-B.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 local line = { options = options }
 B.begin(1188, line, TEXT_IDS, BUTTON_IDS)
 assert(B.isOpenAndEnabled(line) and B.isLive(line), "live at once: no fixed wait")
@@ -122,13 +123,13 @@ B.cover(window)
 local line2 = { options = options }
 B.begin(1188, line2, TEXT_IDS, BUTTON_IDS)
 assert(B.placeAll(rects, window))
-B.enabled = false
+require("src/data/settings").values.dialogueMode = "native"
 B.cover(window)
 B.clear()
 assert(chatArea.position.x == 100 and chatArea.alpha == 1 and chatArea.width == 500, "off: chat area back")
 assert(statics[8].position.y == 0 and container.width == 480, "off: inside back")
 -- Reader hidden: back too.
-B.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 B.cover(window)
 assert(chatArea.xyGlobal.x == 1200)
 B.cover(nil)
@@ -146,7 +147,7 @@ local function frame(onScreen, read, key)
   B.setShowing(read, false, key)
   B.cover(window)
 end
-B.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 frame(1188, nil)
 assert(chatArea.xyGlobal.x == 1200 and chatArea.alpha == 0, "covered before its text")
 for _ = 1, 400 do frame(1188, nil) end

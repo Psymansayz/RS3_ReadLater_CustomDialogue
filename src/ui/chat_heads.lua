@@ -53,38 +53,6 @@ local function setShown(panel, shown)
     refreshVisible(panel)
 end
 
--- PrettyUI's panels have no close button, so this adds a small one in the top right corner.
-local function addClose(window)
-    local button = PrettyUI.NewComponent(ui.Sprite, window.root)
-    button:SetPos(-CLOSE_SIZE - CLOSE_INSET, CLOSE_INSET, 1.0)
-    button:SetSize(CLOSE_SIZE, CLOSE_SIZE)
-    button.spriteID = PrettyUI.Sprites.CLOSE
-    button.clickthrough = false
-    WindowStyle.hoverSprite(button, PrettyUI.Sprites.CLOSE, PrettyUI.Sprites.CLOSE_ACTIVE)
-    button:Subscribe(ui.Hook.ONCLICK, function()
-        window:Close()
-        return false
-    end)
-    button:MoveToFront()
-    window.closeButton = button
-end
-
--- The panel's name and a hint on moving it, centred over its contents.
-local function addLabel(window, text)
-    local label = PrettyUI.NewComponent(ui.Text, window.root)
-    label:SetPos(PANEL_BORDER, PANEL_BORDER)
-    label:SetSize(-PANEL_BORDER * 2, -PANEL_BORDER * 2, 1.0, 1.0)
-    label.font = id.Font.MUSEO_SANS_11PT_REGULAR
-    label.rgba = LABEL_COLOUR
-    label.isShadowed = true
-    label.maxLines = 0
-    label.alignHorizontal = ui.AlignMode.CENTRE
-    label.alignVertical = ui.AlignMode.CENTRE
-    label.content = text .. LABEL_HINT
-    label.clickthrough = true
-    return label
-end
-
 -- Shows the placeholder text only while the panel is empty and not fully transparent.
 local function refreshLabel(panel)
     local hidden = #panel.slots > 0 or panel.fullyTransparent
@@ -143,8 +111,7 @@ end
 -- Rounds a turn to a hundredth so the cameras move only when it really changes.
 local function stepped(turn) return math.floor(turn * 100 + 0.5) / 100 end
 
--- How far a panel's heads should turn and tilt for where it is on screen, or nil for straight ahead when that
--- setting is off.
+-- How far a panel's heads should turn and tilt for where it is on screen.
 local function screenTurn(panel)
     if not Settings.values.chatHeadsFollow then return nil, nil end
     local root, screen = panel.window.root, panel.parent
@@ -200,20 +167,6 @@ local function placeChanged(panel)
     end
 end
 
--- Hooks into PrettyUI's drag and resize callbacks so a panel's place is followed without checking every frame.
-local function watchPlace(panel)
-    local bounds = panel.window.dockBounds
-    local remember, onResize = bounds.RememberPosition, bounds.onResize
-    bounds.RememberPosition = function(...)
-        remember(...)
-        placeChanged(panel)
-    end
-    bounds.onResize = function(...)
-        onResize(...)
-        placeChanged(panel)
-    end
-end
-
 local function createPanel(kind)
     -- The panels always go in the game area, never above the game's own interfaces.
     local parent = WindowStyle.parentLayer()
@@ -231,19 +184,53 @@ local function createPanel(kind)
             -- A closed panel stays hidden until this side starts talking again.
             onClose = function()
                 panel.dismissed, panel.shown, panel.visible = true, false, false
-                if ChatHeads.onClosed then ChatHeads.onClosed(kind) end
+                ChatHeads.onClosed(kind)
             end,
         })
-        addClose(panel.window)
-        panel.label = addLabel(panel.window, kindInfo.label)
+        local window = panel.window
+        -- PrettyUI's panels have no close button, so this adds a small one in the top right corner.
+        local button = PrettyUI.NewComponent(ui.Sprite, window.root)
+        button:SetPos(-CLOSE_SIZE - CLOSE_INSET, CLOSE_INSET, 1.0)
+        button:SetSize(CLOSE_SIZE, CLOSE_SIZE)
+        button.spriteID = PrettyUI.Sprites.CLOSE
+        button.clickthrough = false
+        WindowStyle.hoverSprite(button, PrettyUI.Sprites.CLOSE, PrettyUI.Sprites.CLOSE_ACTIVE)
+        button:Subscribe(ui.Hook.ONCLICK, function()
+            window:Close()
+            return false
+        end)
+        button:MoveToFront()
+        window.closeButton = button
+        -- The panel's name and a hint on moving it, centred over its contents.
+        local label = PrettyUI.NewComponent(ui.Text, window.root)
+        label:SetPos(PANEL_BORDER, PANEL_BORDER)
+        label:SetSize(-PANEL_BORDER * 2, -PANEL_BORDER * 2, 1.0, 1.0)
+        label.font = id.Font.MUSEO_SANS_11PT_REGULAR
+        label.rgba = LABEL_COLOUR
+        label.isShadowed = true
+        label.maxLines = 0
+        label.alignHorizontal = ui.AlignMode.CENTRE
+        label.alignVertical = ui.AlignMode.CENTRE
+        label.content = kindInfo.label .. LABEL_HINT
+        label.clickthrough = true
+        panel.label = label
     end)
+    -- Only if PrettyUI fails to make the panel.
     if not ok then
         print("[read_later] could not open the " .. kindInfo.title .. " panel: " .. tostring(err))
         return nil
     end
     WindowStyle.attachPlainPanel(panel.window)
     applyTransparency(panel)
-    watchPlace(panel)
+    -- Hooks into PrettyUI's drag and resize callbacks so the panel's place is followed without checking every frame.
+    local bounds = panel.window.dockBounds
+    for _, name in ipairs({ "RememberPosition", "onResize" }) do
+        local original = bounds[name]
+        bounds[name] = function(...)
+            original(...)
+            placeChanged(panel)
+        end
+    end
     return panel
 end
 
@@ -259,10 +246,6 @@ local lastHeads, lastShowing = {}, false
 function ChatHeads.headsChanged(heads, dialogueShowing)
     lastHeads, lastShowing = heads, dialogueShowing
     local enabled = Settings.chatHeadsOn()
-    if not enabled and next(panels) == nil then
-        pending = nil
-        return
-    end
     pending = { dialogueShowing = dialogueShowing }
     for kind in pairs(KINDS) do
         pending[kind] = enabled and heads[kind] or false
@@ -284,7 +267,7 @@ local function clearHeads(panel)
     shownHeads[panel.kind] = nil
 end
 
--- The kind's panel, made if needed, or nil if it can't be made.
+-- The kind's panel, made if needed.
 local function panelFor(kind)
     panels[kind] = panels[kind] or createPanel(kind)
     return panels[kind]
@@ -299,8 +282,9 @@ end
 -- It also clears the heads soon after the dialogue box goes.
 function ChatHeads.tick()
     local boxGone = not BoxState.recentlyUp()
-    -- Once the box has been gone a moment nobody is talking, and no read will say so.
-    if boxGone and pending == nil and next(shownHeads) ~= nil then
+    -- Once the box has been gone a moment, as the dialogue windows hide, nobody is talking.
+    if boxGone and pending == nil and (lastShowing or next(shownHeads) ~= nil) then
+        lastHeads, lastShowing = {}, false
         pending = { dialogueShowing = false, npc = false, player = false }
     end
     if pending == nil then return end
@@ -321,7 +305,6 @@ function ChatHeads.tick()
             end
         elseif not heads then
             -- This side stopped talking, so its panel is hidden and emptied.
-            shownHeads[kind] = nil
             if panel ~= nil then
                 panel.dismissed, panel.talking = false, false
                 setShown(panel, false)

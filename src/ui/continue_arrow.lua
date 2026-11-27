@@ -10,29 +10,16 @@ local State = require("src/ui/reader_state")
 
 local ContinueArrow = {}
 
--- The arrow's largest size in lines of text, its gaps from the panel's edges, and its opacity.
-local MAX_LINES, RIGHT_GAP, EDGE_GAP, ALPHA = 3, 10, 8, 0.5
-local MIN_SIZE = 8
+-- The arrow's largest size in lines of text, its gaps from the panel's edges, its opacity and its smallest size.
+local MAX_LINES, RIGHT_GAP, EDGE_GAP, ALPHA, MIN_SIZE = 3, 10, 8, 0.5, 8
 
-local spriteID = nil -- The game's arrow sprite, looked up on first use.
-
-local function arrowSpriteID()
-    if spriteID == nil then
-        spriteID = GameIDs.sprite("BUTTON_ARROW_DIALOGUE_NEXT") or false
-    end
-    return spriteID
-end
+local ARROW_SPRITE = GameIDs.sprite("BUTTON_ARROW_DIALOGUE_NEXT") -- the game's arrow sprite
 
 -- Whether a conversation's panel can show the arrow at all, which is when that dialogue is continued in this flow.
 function ContinueArrow.canShow(flow, conversation, inBox)
-    return arrowSpriteID() and Settings.replacing() and not Settings.values.hideContinueArrow
+    return ARROW_SPRITE ~= nil and Settings.replacing() and not Settings.values.hideContinueArrow
         and not (inBox and Settings.nativePlus())
         and flow == select(2, State.targetWindow()) and (inBox or conversation == History.currentConversation())
-end
-
--- Whether a conversation's panel should show the arrow, which is when the game is waiting to continue that dialogue.
-function ContinueArrow.wanted(flow, conversation, inBox)
-    return ContinueArrow.canShow(flow, conversation, inBox) and OptionButtons.continueShowing()
 end
 
 -- Shows the arrow while the game's continue button is up and hides it otherwise, so a panel that can show it keeps
@@ -44,7 +31,7 @@ end
 
 -- Creates the arrow before the panel's text so it is drawn behind it, to be placed once the panel's size is known.
 function ContinueArrow.add(flow, x, y)
-    local arrow = flow:Sprite(arrowSpriteID(), x, y, 0)
+    local arrow = flow:Sprite(ARROW_SPRITE, x, y, 0)
     arrow.alpha = ALPHA
     return arrow
 end

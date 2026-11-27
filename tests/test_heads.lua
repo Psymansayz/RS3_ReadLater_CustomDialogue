@@ -9,6 +9,7 @@ config = { NPC = { FromID = function(i) return { name = names[i] } end } }
 local interfaces = {}
 require("tests/box_fixture")({ boxes = function() return interfaces end, player = "Mage Lady" })
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local got = {}
 C.onLine = function(line) got[#got + 1] = line end
 -- (the heads last told, and from the last test on, each telling)
@@ -73,7 +74,9 @@ assert(#heads.player == 1 and heads.npc == nil, "your head")
 assert(#told == 1 and told[1].heads == heads and told[1].showing == true, "the new heads told")
 C.readBox(C.boxOnScreen())
 assert(#told == 1, "the same heads: not told again")
+-- The box gone: not told, since the heads clear with the box a moment later; the same heads in the next box are told.
 interfaces = {}; C.readBox(C.boxOnScreen()) C.onServerTick()
-assert(heads.npc == nil and heads.player == nil, "nobody talking")
-assert(#told == 2 and told[2].showing == false and told[2].heads.player == nil, "nobody talking: told")
+assert(#told == 1, "the box gone: not told")
+interfaces = { [1191] = { [4] = label("Mage Lady", 0), [8] = model(3, 8, 37930), [10] = label("Hi.", 20) } }; C.readBox(C.boxOnScreen()) C.onServerTick()
+assert(#told == 2 and told[2].showing == true and #told[2].heads.player == 1, "the next box's heads told")
 print("ok")

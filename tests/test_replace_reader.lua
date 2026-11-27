@@ -14,10 +14,13 @@ F.Settings.values.optionButtons = false -- (plain options, as these checks were 
 -- "Replace native dialogue UI" on, no window of its own for the current dialogue: the reader, where it's
 -- picked (the game's box under it), is fully opaque; and a dialogue beginning brings up its tab.
 local OptionButtons = package.loaded["src/game/option_buttons"]
-OptionButtons.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 Settings.values.dialogueMode = "reader"
 local inProgress = false
 require("src/game/capture").inConversation = function() return inProgress end
+local BoxStateStub = require("src/game/box_state")
+local boxRecentlyUp = BoxStateStub.recentlyUp
+BoxStateStub.recentlyUp = function() return inProgress or boxRecentlyUp() end -- (its box up while it goes)
 Reader.show()
 for _ = 1, 3 do Reader.tick(0.5) end
 local reader
@@ -51,7 +54,7 @@ assert(tabsOptions.shown == nil, "left on the tab picked during it")
 inProgress = false
 Reader.tick(0.1)
 -- The setting off: the game's transparency again, and tabs left alone.
-OptionButtons.enabled = false Settings.values.dialogueMode = "native" -- (the box not replaced)
+Settings.values.dialogueMode = "native" -- (the box not replaced)
 Reader.settingsChanged(nil) -- (the windows' opacity worked out again; not the mode's own reactions, a rebuild)
 Reader.tick(0.1)
 assert(reader.opaqueOn == false, "following the game's transparency")
@@ -61,7 +64,7 @@ assert(tabsOptions.shown == nil, "no tab change with it off")
 inProgress = false
 Reader.tick(0.1)
 -- With the current dialogue's own window: that window has the box, the reader doesn't change.
-OptionButtons.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 Settings.values.dialogueMode = "window"
 Reader.tick(0.1)
 assert(reader.opaqueOn == false, "not the reader with the dialogue's own window")
@@ -270,14 +273,14 @@ for _ = 1, 3 do Reader.tick(0.5) end
 assert(#arrows() == 0, "none with options up")
 -- Replace off: none, and the continue button coming then draws nothing.
 CONTINUE_SHOWING = true
-OptionButtons.enabled = false Settings.values.dialogueMode = "native" -- (the box not replaced)
+Settings.values.dialogueMode = "native" -- (the box not replaced)
 Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(#arrows() == 0, "none with replace off")
 OptionButtons.onContinueChanged()
 assert(#arrows() == 0 and not State.pending.dialogue, "nothing drawn for it with replace off")
 -- The current dialogue's own window on: not in the reader (in that window instead).
-OptionButtons.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 Settings.values.dialogueMode = "window"
 Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
@@ -308,6 +311,7 @@ DialogueFlash.tick = flashWas
 -- once it ends.
 local boxWas = Reader.boxOnScreen
 Reader.boxOnScreen = function() return nil end
+inProgress = false -- (only the box decides from here)
 tabsMade[#tabsMade].onChange(nil, 1) -- (on the Dialogue tab, where the dialogue is picked)
 require("src/game/cutscene").playing = true
 for _ = 1, 10 do Reader.tick(0.02) end

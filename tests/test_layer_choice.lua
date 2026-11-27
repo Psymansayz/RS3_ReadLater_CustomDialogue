@@ -2,7 +2,7 @@
 -- one kept on top (WindowStyle.isKeptOnTop): the window the dialogue is picked in, with "replace native dialogue
 -- UI" on (none with the game's full-screen dialogue boxes, which aren't replaced: main.lua's isKeptOnTop then
 -- answers no).
-id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top", TOPLEVEL_V2__GAME_AREA = "game" } }
+id = { VarPlayer = {}, Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top", TOPLEVEL_V2__GAME_AREA = "game" } }
 ui = { Interfaces = { GetComponent = function(_, c) return { name = c } end } }
 local WindowStyle = require("src/ui/window_style")
 local onTop = nil

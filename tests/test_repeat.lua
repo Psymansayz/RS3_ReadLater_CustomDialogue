@@ -4,6 +4,7 @@ local function label(text, y, visible)
 end
 local interfaces = require("tests/box_fixture")({ player = "Mage\194\160Lady", noDynamic = true })
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local got = {}
 C.onLine = function(line, startNew) got[#got + 1] = line; print(line.role, line.speaker, line.text, startNew) end
 local function talk()

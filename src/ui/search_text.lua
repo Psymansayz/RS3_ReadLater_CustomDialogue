@@ -21,18 +21,14 @@ function SearchText.highlight(text, query)
     local i = 1
     while i <= #text do
         local close = text:sub(i, i) == "<" and text:find(">", i, true) or nil
-        if close ~= nil then
-            local tag = text:sub(i + 1, close - 1):lower()
-            if tag == "lt" or tag == "gt" then
-                local at = #shown + 1
-                shown[at], starts[at], ends[at] = tag == "lt" and "<" or ">", i, close
-            end
-            i = close + 1
-        else
+        local tag = close ~= nil and text:sub(i + 1, close - 1):lower() or nil
+        -- A tag shows nothing unless it is an escaped < or >, and any other character shows as itself.
+        local char = close == nil and text:sub(i, i):lower() or (tag == "lt" and "<") or (tag == "gt" and ">") or nil
+        if char ~= nil then
             local at = #shown + 1
-            shown[at], starts[at], ends[at] = text:sub(i, i):lower(), i, i
-            i = i + 1
+            shown[at], starts[at], ends[at] = char, i, close or i
         end
+        i = (close or i) + 1
     end
     local plain = table.concat(shown)
     local colourTag = ("<col=%06x>"):format(Settings.values.searchColour >> 8)

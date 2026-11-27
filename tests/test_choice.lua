@@ -5,6 +5,7 @@ local function label(text, y, s)
 end
 local interfaces = require("tests/box_fixture")({ player = "Mage Lady" })
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local lines, made = {}, 0
 C.onLine = function(line) lines[#lines + 1] = line end
 C.onLineChanged = function() made = made + 1 end

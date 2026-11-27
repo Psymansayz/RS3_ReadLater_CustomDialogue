@@ -26,6 +26,7 @@ for index, staticID in ipairs(HIT) do
     id.Component["CHOICE_V2__OPTION_" .. index .. "_HIT"] = (1188 << 16) | staticID
 end
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local lines, changed = {}, 0
 C.onLine = function(line) lines[#lines + 1] = line end
 C.onLineChanged = function() changed = changed + 1 end

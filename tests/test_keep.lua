@@ -1,5 +1,5 @@
-id = { Font = setmetatable({}, { __index = function() return -1 end }) }
-config = { Font = { FromID = function() return nil end } }
+id = { VarPlayer = {}, Font = setmetatable({ NOTOSANS_16 = 116 }, { __index = function() return -1 end }) }
+config = { Font = { FromID = function() return { baseline = 0 } end } }
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end, Delete = function() end }
 local H = require("src/data/history")
 H.load("x")
@@ -16,6 +16,7 @@ going = false
 assert(H.prune(0, isGoing) and #H.conversations == 0 and H.currentConversation() == nil, "ended: deleted")
 -- The most kept is set in one place (Settings.KEEP_MAX); the setting starts there.
 local S = require("src/data/settings")
+S.onChanged = function() end
 S.load("x")
 assert(S.KEEP_MAX == 200 and S.values.conversationsKept == S.KEEP_MAX, "at most 200, the default")
 -- Set (the number field only sets it once it's done with: Enter or focus lost, test_settings_sections): the

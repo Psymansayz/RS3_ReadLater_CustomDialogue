@@ -1,5 +1,5 @@
 -- Looks up the game's ids by the names of its constants, so nothing depends on numbers that can change between game
--- builds. A name the game doesn't know gives nil, and debug builds keep a list of such names for the log.
+-- builds. Debug builds keep a list of the names the game doesn't know, for the log.
 
 local GameIDs = {}
 
@@ -9,6 +9,7 @@ GameIDs.unknownNames = nil -- the names the game didn't know, collected only in 
 local function lookUpID(ids, name)
     local value = ids[name]
     if value ~= nil and value >= 0 then return value end
+    -- Only when the game no longer has a constant by this name.
     if GameIDs.unknownNames ~= nil then GameIDs.unknownNames[#GameIDs.unknownNames + 1] = name end
     return nil
 end
@@ -22,7 +23,7 @@ function GameIDs.variable(name)
     return lookUpID(id.VarPlayer, name)
 end
 
--- A player variable's current value, or nil if the game doesn't know it.
+-- A player variable's current value.
 function GameIDs.playerValue(name)
     local variable = var.VarPlayer[name]
     return variable and variable.value

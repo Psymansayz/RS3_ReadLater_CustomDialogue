@@ -3,32 +3,28 @@
 
 local ViewLayout = {}
 
--- PrettyUI only adds controls at the end of a page, so this moves the control just added to follow another one.
-function ViewLayout.placeAfter(owner, after)
+-- Replaces a control with a new one made in the same place.
+function ViewLayout.replace(owner, old, make)
+    local new = make()
+    -- PrettyUI only adds controls at the end of a page, so move the one just added to follow the old one.
     local entries = owner._managedFlowEntries
     local entry = table.remove(entries)
     for index, other in ipairs(entries) do
-        if other.component == after then
+        if other.component == old then
             table.insert(entries, index + 1, entry)
             break
         end
     end
     owner:RefreshLayout()
-end
-
--- Replaces a control with a new one made in the same place.
-function ViewLayout.replace(owner, old, make)
-    local new = make()
-    ViewLayout.placeAfter(owner, old)
     old:Destroy()
     return new
 end
 
--- Changes a text's words and lays the page out again to fit them.
-function ViewLayout.relabel(owner, label, words)
+-- Changes a text's words and, unless keepLayout is set, lays the page out again to fit them.
+function ViewLayout.relabel(owner, label, words, keepLayout)
     if label.content == words then return end
     label.content = words
-    owner:RefreshLayout()
+    if not keepLayout then owner:RefreshLayout() end
 end
 
 return ViewLayout

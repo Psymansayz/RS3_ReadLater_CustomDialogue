@@ -66,14 +66,13 @@ local function forget(entry, keyFor)
     indexChanged = true
 end
 
-local function forgetConversation(conversation) forget(conversation, conversationEntryKey) end
 local function forgetBook(book) forget(book, bookEntryKey) end
 
 -- Removes a conversation from the history.
 local function dropConversation(index)
     local conversation = table.remove(History.conversations, index)
     if conversation == current then current = nil end
-    forgetConversation(conversation)
+    forget(conversation, conversationEntryKey)
 end
 
 local function readStored(entryKey)
@@ -83,6 +82,7 @@ end
 
 local function loadEntry(entryID, keyFor)
     local entry = readStored(keyFor(entryID))
+    -- Only when the index lists an entry that was never written, as after the client crashed.
     if entry == nil then return nil end
     entry.id = entryID
     written[entry], loaded[entry] = true, true
@@ -99,7 +99,7 @@ end
 -- Loads the character's books, and their conversations unless dialogue is kept for this session only.
 function History.load(characterName)
     indexKey = KEY_PREFIX .. characterName
-    History.sessionOnly = Settings.values.sessionOnlyDialogue == true
+    History.sessionOnly = Settings.values.sessionOnlyDialogue
     local stored = readStored(indexKey) or { conversations = {}, books = {} }
     storedConversationIDs = stored.conversations
     -- New ids follow every saved one, so a conversation from this session never takes a saved one's id.
@@ -143,16 +143,12 @@ function History.save(isGoing)
     end
     for entryKey in pairs(removed) do store(function() PersistentDB:Delete(entryKey) end) end
     removed = {}
+    -- Only when the game fails to write a save.
     if failed ~= nil then print("[read_later] could not save history: " .. tostring(failed)) end
 end
 
-local function allStillGoing() return true end
-
--- Writes everything except the conversations, whose end isn't known here.
-local function saveAllButConversations() History.save(allStillGoing) end
-
--- Writes the books changed by the last read of a document window.
-History.saveBooks = saveAllButConversations
+-- Writes the changed books and the deletions, leaving the conversations, whose end isn't known here.
+function History.saveBooks() History.save(function() return true end) end
 
 -- Turns "this session's dialogue only" on, hiding the saved conversations, or off, bringing them back with this
 -- session's after them, to be saved as they end.
@@ -220,7 +216,7 @@ local function indexOf(list, entry)
     return nil
 end
 
--- Adds a line to a given conversation, returning nil if that conversation has been deleted.
+-- Adds a line to a given conversation.
 function History.appendTo(conversation, line)
     if indexOf(History.conversations, conversation) == nil then return nil end
     appendLine(conversation, line)
@@ -230,7 +226,7 @@ end
 local function sameParagraphs(a, b)
     if #a ~= #b then return false end
     for i = 1, #a do
-        if a[i].text ~= b[i].text or a[i].markup ~= b[i].markup or (a[i].heading == true) ~= (b[i].heading == true) then
+        if a[i].text ~= b[i].text or a[i].markup ~= b[i].markup or a[i].heading ~= b[i].heading then
             return false
         end
     end
@@ -243,7 +239,7 @@ function History.bookKey(book)
     return book.title .. "\1" .. book.source
 end
 
--- Splits a title like "Behemoth Notes (Part 3)" into the book's title and the part number, or returns nil.
+-- Splits a title like "Behemoth Notes (Part 3)" into the book's title and the part number.
 local PART_PATTERNS = {
     "^(.-)%s*%(%s*part%s+()(%d+)()%s*%)$",
     "^(.-)%s*%(%s*page%s+()(%d+)()%s*%)$",
@@ -278,12 +274,12 @@ local function findBook(title, source)
         end
     end
     if unsourced ~= nil and source ~= nil then return unsourced, true end
-    return nil, false
+    return nil
 end
 
--- Finds the page of a book with a given number, or with the same text when the number is nil. A page without a
+-- Finds the page of a book by its number, or by its text when it has none. A page without a
 -- number whose text isn't saved yet gets the number after the book's last page, so a document without page numbers
--- never replaces a page read before. Returns the page found, if any, and the page's number.
+-- never replaces a page read before. Returns the page found and its number.
 local function findPage(book, number, part, paragraphs)
     local lastNumber = 0
     for _, page in ipairs(book.pages) do
@@ -298,7 +294,7 @@ local function findPage(book, number, part, paragraphs)
 end
 
 -- Stores one page of a book and moves the book to the top, returning whether anything changed and the book's key.
--- A page without a number (nil) is added after the book's pages unless its text is already saved. The change is
+-- A page without a number is added after the book's pages unless its text is already saved. The change is
 -- written by History.saveBooks.
 function History.setBookPage(title, number, paragraphs, more, source)
     -- Every part of a book is saved under the book's own title, with no source, so they all go into one book.
@@ -334,13 +330,6 @@ function History.setBookPage(title, number, paragraphs, more, source)
     return true, bookKey
 end
 
-local function dropBook(book)
-    local index = indexOf(History.books, book)
-    if index == nil then return end
-    table.remove(History.books, index)
-    forgetBook(book)
-end
-
 -- Renames a book, merging its pages into an existing book of the new title if there is one. The change is written by
 -- History.saveBooks.
 function History.retitleBook(oldTitle, newTitle, source)
@@ -363,7 +352,8 @@ function History.retitleBook(oldTitle, newTitle, source)
     end
     table.sort(to.pages, pageOrder)
     markChanged(to)
-    dropBook(from)
+    table.remove(History.books, fromIndex)
+    forgetBook(from)
 end
 
 -- Whether a conversation holds a line, searching from the end where it nearly always is.
@@ -390,7 +380,7 @@ end
 function History.removeConversation(conversation)
     local index = indexOf(History.conversations, conversation)
     if index ~= nil then dropConversation(index) end
-    saveAllButConversations()
+    History.saveBooks()
 end
 
 -- Deletes the oldest finished conversations beyond the number to keep, returning whether any were deleted.
@@ -408,29 +398,31 @@ function History.prune(keepCount, isGoing)
     return deletedAny
 end
 
--- The conversation new lines go to, if any.
+-- The conversation new lines go to.
 function History.currentConversation()
     return current
 end
 
 -- Deletes every conversation except the ones still in progress.
 function History.clearDialogue(isGoing)
-    for index = #History.conversations, 1, -1 do
-        if not isGoing(History.conversations[index]) then dropConversation(index) end
-    end
-    saveAllButConversations()
+    History.prune(0, isGoing)
+    History.saveBooks()
 end
 
 -- Deletes one book.
 function History.removeBook(book)
-    dropBook(book)
-    saveAllButConversations()
+    local index = indexOf(History.books, book)
+    if index ~= nil then
+        table.remove(History.books, index)
+        forgetBook(book)
+    end
+    History.saveBooks()
 end
 
 function History.clearBooks()
     for _, book in ipairs(History.books) do forgetBook(book) end
     History.books = {}
-    saveAllButConversations()
+    History.saveBooks()
 end
 
 return History

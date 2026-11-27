@@ -15,7 +15,6 @@ local Settings = require("src/data/settings")
 
 local Chatbox = {}
 
-Chatbox.enabled = true
 -- Whether the optional chat access permission has been granted.
 Chatbox.hasAccess = false
 -- Called with each chatbox line and the current scene's conversation, returning the conversation the line joined.
@@ -28,7 +27,7 @@ local CHAT_GAME_MESSAGE, CHAT_PUBLIC, CHAT_NPC = ChatType.GENERAL, ChatType.PUBL
 local SCENE_QUIET_TICKS = 50
 local scene = nil -- The scene in progress and how many ticks it has been quiet.
 
--- Splits a game message into an NPC's name and text, or returns nil if it isn't an NPC's line.
+-- Splits a game message into an NPC's name and text.
 local function splitNpcLine(text)
     local name, speech = text:match("^([^:]+):%s+(.+)$")
     if name == nil or #name > Capture.MAX_SPEAKER_LENGTH then return nil end
@@ -43,12 +42,10 @@ local function rememberChatIcon()
     if not Settings.values.chatIcon then Settings.set("chatIcon", true) end
 end
 
--- Whether a tagged name has a chat icon before the player's name, or nil if the name isn't in it.
+-- Whether a tagged name has a chat icon before the player's name.
 local function hasIcon(tagged, name)
     local spaced = tagged:gsub("\194?\160", " ")
-    local at = name ~= "" and spaced:find(name, 1, true) or nil
-    if at == nil then return nil end
-    local before = spaced:sub(1, at - 1):lower()
+    local before = spaced:sub(1, (spaced:find(name, 1, true) or 1) - 1):lower()
     return before:find("<sprite=", 1, true) ~= nil or before:find("<img=", 1, true) ~= nil
 end
 
@@ -64,7 +61,7 @@ end
 
 local lastChatConversation = nil -- The latest scene's conversation, kept after it ends.
 
--- The saved conversation of the chatbox scene in progress, if any.
+-- The saved conversation of the chatbox scene in progress.
 function Chatbox.conversation()
     return scene and scene.conversation or nil
 end
@@ -80,7 +77,7 @@ function Chatbox.tick()
     scene.quietTicks = scene.quietTicks + 1
     if scene.quietTicks >= SCENE_QUIET_TICKS then
         scene = nil
-        if Chatbox.onSceneChanged then Chatbox.onSceneChanged() end
+        Chatbox.onSceneChanged()
     end
 end
 
@@ -94,7 +91,8 @@ function Chatbox.onChatMessage(event)
         Dev.log(("chat message type %s from '%s' (unfiltered '%s', filtered '%s'): %s"):format(
             tostring(chatType), sender, shown(event.senderNameUnfiltered), shown(taggedSender), shown(raw)))
     end
-    if not Chatbox.enabled then return end
+    -- The player's choice is kept, so chatbox capture resumes if the permission is granted again.
+    if not (Settings.values.captureChatbox and Chatbox.hasAccess) then return end
     local text = TextClean.plain(raw)
     if text == "" then return end
 
@@ -105,7 +103,7 @@ function Chatbox.onChatMessage(event)
         line = { role = "npc", speaker = name, text = speech, source = "chat" }
     elseif chatType == CHAT_NPC then
         line = { role = "npc", speaker = sender, text = text, source = "chat" }
-    elseif chatType == CHAT_PUBLIC and sender ~= "" and sender == playerName then
+    elseif chatType == CHAT_PUBLIC and sender == playerName then
         -- The event doesn't say whether the player typed a line, so a chat icon is taken to mean it was typed.
         if hasIcon(taggedSender, sender) then
             rememberChatIcon()
@@ -119,22 +117,16 @@ function Chatbox.onChatMessage(event)
     end
     -- Keeps the game's colouring, without the name in front; chat can come from players, so only safe tags stay.
     local markup = TextClean.safeMarkup(raw)
-    if markup ~= nil then
-        markup = markup:gsub("^" .. line.speaker:gsub("%p", "%%%0") .. ":%s*", "", 1)
-        line.markup = markup
-    end
+    if markup then line.markup = (markup:gsub("^" .. line.speaker:gsub("%p", "%%%0") .. ":%s*", "", 1)) end
 
     -- Chatbox lines are only grouped with other chatbox lines, joining the scene in progress or starting a new one.
-    local sceneConversation = scene and scene.conversation or nil
-    if Chatbox.onChatLine then
-        local conversation = Chatbox.onChatLine(line, sceneConversation)
-        local started = scene == nil or scene.conversation ~= conversation
-        -- Only NPC lines keep a scene going.
-        local quietTicks = (not started and line.role ~= "npc") and scene.quietTicks or 0
-        scene = conversation and { conversation = conversation, quietTicks = quietTicks } or nil
-        if conversation then lastChatConversation = conversation end
-        if started and scene and Chatbox.onSceneChanged then Chatbox.onSceneChanged() end
-    end
+    local conversation = Chatbox.onChatLine(line, scene and scene.conversation)
+    local started = scene == nil or scene.conversation ~= conversation
+    -- Only NPC lines keep a scene going.
+    local quietTicks = (not started and line.role ~= "npc") and scene.quietTicks or 0
+    scene = { conversation = conversation, quietTicks = quietTicks }
+    lastChatConversation = conversation
+    if started then Chatbox.onSceneChanged() end
 end
 
 -- Ends the scene in progress when a cutscene starts or ends.

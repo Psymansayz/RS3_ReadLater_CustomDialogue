@@ -1,7 +1,7 @@
 -- Every text font the game has is offered (the list read from the game: fonts.txt, "id NAME" lines),
 -- and every name the families use exists.
 local fontsFile = assert(io.open(FONTS_FILE or (TESTS_DIR .. "/fonts.txt")), "fonts.txt")
-id = { Font = setmetatable({}, { __index = function() return -1 end }) }
+id = { VarPlayer = {}, Font = setmetatable({}, { __index = function() return -1 end }) }
 local heights = {}
 for line in fontsFile:lines() do
     local fontID, name = line:match("^(%d+) (%S+)")
@@ -28,8 +28,7 @@ for _, family in ipairs(require("src/data/fonts").FAMILIES) do
     for size = 1, 100 do
         S.values.size = size
         local font, bold = S.font(false), S.font(true)
-        local fallback = id.Font.MUSEO_SANS_15PT_REGULAR
-        assert(family.id == 4 or (font.id ~= fallback and bold.id ~= fallback), family.label .. " fell back at " .. size)
+        assert(font ~= nil and bold ~= nil, family.label .. ": no font at " .. size)
         used[font.id], used[bold.id] = true, true
     end
     assert(#family.sizes > 0, family.label .. ": no sizes")
@@ -80,12 +79,11 @@ S.values.family = 5
 assert(S.font(true).id == id.Font.VERDANA_15PT_REGULAR, "Verdana 15 has no bold: the regular at 15, not bold at 13")
 S.values.size = 13
 assert(S.font(true).id == id.Font.VERDANA_13PT_BOLD, "Verdana bold at 13")
--- A font the game no longer has (a game update renamed it): a family with none left isn't usable, and its text falls
--- back to Museo Sans 15; a family with one left still is.
+-- A font the game no longer has (a game update renamed it): a family with none left isn't usable; a family with one
+-- left still is.
 local Fonts = require("src/data/fonts")
 local gone = { id = 99, label = "Gone", regular = { [20] = "NO_SUCH_FONT" }, sizes = { 20 } }
 assert(Fonts.usable(gone) == false, "no font left: not usable")
-assert(Fonts.inFamily(gone, false, 20).id == id.Font.MUSEO_SANS_15PT_REGULAR, "its text in the game's default")
 local partly = { id = 98, label = "Partly", regular = { [11] = "NO_SUCH_FONT", [12] = "P12_FULL" }, sizes = { 11, 12 } }
 assert(Fonts.usable(partly), "the font it still has kept")
 assert(Fonts.inFamily(partly, false, 11).id == id.Font.P12_FULL, "the size it still has")

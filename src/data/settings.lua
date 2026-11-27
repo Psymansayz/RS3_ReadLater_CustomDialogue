@@ -3,6 +3,9 @@
 
 local Fonts = require("src/data/fonts")
 local Later = require("src/later")
+local Rects = require("src/game/rects")
+local GameIDs = require("src/game/game_ids")
+local Dev = require("src/dev")
 
 local Settings = {}
 
@@ -78,10 +81,8 @@ local DEFAULTS = {
 -- Values that aren't really settings, so restoring the defaults leaves them alone.
 local KEPT_ON_RESTORE = { windowOpen = true, welcomeDismissed = true }
 
-local COLOUR_KEYS = { "textColour", "accentColour", "playerColour", "messageColour", "optionColour", "searchColour",
-    "activeBackground", "activeTextColour" }
-
-Settings.values = {}
+local COLOUR_KEYS = { textColour = true, accentColour = true, playerColour = true, messageColour = true,
+    optionColour = true, searchColour = true, activeBackground = true, activeTextColour = true }
 
 local function deepCopy(value)
     if type(value) ~= "table" then return value end
@@ -90,23 +91,17 @@ local function deepCopy(value)
     return result
 end
 
--- Workarounds
-
--- Saved numbers lose precision and colours come back transparent, so colours are saved as hex strings.
-local function storedColour(value)
-    return value and tonumber(value, 16)
-end
-
-local function colourForSaving(colour)
-    return string.format("%08X", colour)
-end
+-- The defaults until the character's settings load.
+Settings.values = deepCopy(DEFAULTS)
 
 -- Loading and saving
 
 local function save()
     local savedValues = deepCopy(Settings.values)
-    for _, key in ipairs(COLOUR_KEYS) do savedValues[key] = colourForSaving(Settings.values[key]) end
+    -- Saved numbers lose precision and colours come back transparent, so colours are saved as hex strings.
+    for key in pairs(COLOUR_KEYS) do savedValues[key] = string.format("%08X", Settings.values[key]) end
     local ok, err = pcall(function() PersistentDB:SetStructuredData(saveKey, savedValues) end)
+    -- Only when the game fails to write the save.
     if not ok then print("[read_later] could not save settings: " .. tostring(err)) end
 end
 
@@ -140,15 +135,23 @@ function Settings.chatHeadsOn()
         and not Settings.nativePlus()
 end
 
--- Called after a setting changes, with its key, or with nil when they all may have changed.
+-- Called after a setting changes.
 Settings.onChanged = nil
 
 -- Whether the game's own full-screen dialogue option is on, which is read from the game rather than saved.
 Settings.fullScreenDialogue = false
+-- The game keeps that option in one bit of a player variable, whose changes main.lua passes on by its id.
+Settings.FULL_SCREEN_VARIABLE = GameIDs.variable("OPTION_TOGGLE3")
+local FULL_SCREEN_BIT = 1 << 23
 
-function Settings.setFullScreenDialogue(on)
+-- Reads the game's full-screen dialogue option and passes on a change.
+function Settings.checkFullScreen()
+    local value = GameIDs.playerValue("OPTION_TOGGLE3")
+    local on = value ~= nil and value & FULL_SCREEN_BIT ~= 0
+    if on == Settings.fullScreenDialogue then return end
     Settings.fullScreenDialogue = on
-    if Settings.onChanged then Settings.onChanged("fullScreenDialogue") end
+    if Dev.log then Dev.log("the game's full-screen dialogue boxes are " .. (on and "on" or "off")) end
+    Settings.onChanged("fullScreenDialogue")
 end
 
 -- Loads a character's saved settings on top of the defaults.
@@ -159,20 +162,25 @@ function Settings.load(characterName)
     local values = deepCopy(DEFAULTS)
     Settings.values = values
     if stored ~= nil then
+        -- Colours are read back from the hex strings they are saved as.
         for k, v in pairs(stored) do
-            if DEFAULTS[k] ~= nil then values[k] = deepCopy(v) end
-        end
-        for _, key in ipairs(COLOUR_KEYS) do
-            values[key] = storedColour(stored[key]) or DEFAULTS[key]
+            if DEFAULTS[k] ~= nil then
+                values[k] = COLOUR_KEYS[k] and (tonumber(v, 16) or DEFAULTS[k]) or deepCopy(v)
+            end
         end
     end
-    -- A font that is no longer offered goes back to the default.
+    -- A font that is no longer offered is replaced by the first one the game has.
     local function offered(familyID)
         local family = Fonts.familyByID[familyID]
         return family ~= nil and Fonts.usable(family)
     end
-    if not offered(values.family) then values.family = DEFAULTS.family end
-    if not offered(values.nameFamily) then values.nameFamily = DEFAULTS.nameFamily end
+    local function firstOffered()
+        for _, family in ipairs(Fonts.FAMILIES) do
+            if Fonts.usable(family) then return family.id end
+        end
+    end
+    if not offered(values.family) then values.family = firstOffered() end
+    if not offered(values.nameFamily) then values.nameFamily = firstOffered() end
     -- Each size is moved to one its font actually has, once here rather than wherever it is shown.
     values.size = Fonts.snapSize(Settings.textFamily(), values.size, values.size, true)
     values.nameSize = Fonts.snapSize(Settings.nameFamily(), values.nameSize, values.nameSize, true)
@@ -207,14 +215,14 @@ function Settings.restoreDefaults(keepDialogueMode)
     for key, value in pairs(kept) do Settings.values[key] = value end
     savePending = true
     Settings.flush()
-    if Settings.onChanged then Settings.onChanged() end
+    Settings.onChanged()
 end
 
 -- Changes a setting, saves it a moment later and tells whoever is listening.
 function Settings.set(key, value)
     Settings.values[key] = value
     saveSoon()
-    if Settings.onChanged then Settings.onChanged(key) end
+    Settings.onChanged(key)
 end
 
 -- Where windows start, and where they are left
@@ -233,11 +241,9 @@ end
 -- Remembers where a window was moved or resized to.
 function Settings.trackWindow(key, root)
     local saved = Settings.values[key]
-    if root.x == saved.x and root.y == saved.y and root.width == saved.width and root.height == saved.height then
-        return
-    end
+    if Rects.same(root, saved) then return end
     -- No other module copies window positions, so listeners aren't told.
-    Settings.values[key] = { x = root.x, y = root.y, width = root.width, height = root.height }
+    Settings.values[key] = Rects.copyOne(root)
     saveSoon()
 end
 
@@ -255,7 +261,7 @@ local HEAD_GAP = 8
 function Settings.headRect(setting, screenWidth, screenHeight)
     local saved = Settings.values[setting]
     local x, y, width, height = saved.x, saved.y, saved.width, saved.height
-    if x == nil or y == nil then
+    if x == nil then
         local readerX, readerY, readerWidth, readerHeight = Settings.readerRect(screenWidth, screenHeight)
         x = setting == "npcHeadWindow" and readerX - HEAD_GAP - width or readerX + readerWidth + HEAD_GAP
         y = readerY + math.floor((readerHeight - height) / 2)

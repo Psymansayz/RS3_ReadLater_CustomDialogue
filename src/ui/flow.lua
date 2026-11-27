@@ -5,7 +5,7 @@
 local State = require("src/ui/reader_state")
 local PAD = State.PAD
 local SCROLLBAR_RESERVE = State.SCROLLBAR_RESERVE
-local SCROLLBAR_WIDTH = State.SCROLLBAR_WIDTH
+local SCROLLBAR_WIDTH = 18 -- The width of PrettyUI's scrollbar and the gap before it.
 local TOOLTIP_WIDTH = State.TOOLTIP_WIDTH
 
 local Flow = {}
@@ -27,15 +27,6 @@ function Flow:Move(components, dy)
     for _, component in ipairs(components) do
         if not self.tooltips[component] then component:SetPos(component.x, component.y + dy) end
     end
-end
-
-local function isLight(colour)
-    return State.brightness(colour) > 127
-end
-
--- Text gets a shadow only when it is light on a light background, where it needs one to stand out.
-local function needsShadow(colour, background)
-    return background ~= nil and isLight(colour) and isLight(background)
 end
 
 -- Destroys every component the flow made except any the caller wants to keep and place again.
@@ -84,9 +75,7 @@ end
 -- The width text can use on the page, which stays the same whether or not the scrollbar shows.
 function Flow:Width()
     local width = self.page.root.width
-    if width <= 0 then -- The page hasn't been sized yet.
-        width = 400
-    end
+    if width <= 0 then width = 400 end -- The page hasn't been sized yet.
     local right = self.besideScrollbar and SCROLLBAR_WIDTH or SCROLLBAR_RESERVE + PAD
     return math.max(60, width - PAD - right - self.narrow)
 end
@@ -135,7 +124,9 @@ function Flow:Add(text, style)
     local label = newOwnedComponent(self, ui.Text, PAD + indent, self.top + self.y, width, height)
     label.font = font.id
     label.rgba = style.colour
-    label.isShadowed = needsShadow(style.colour, self.background)
+    -- Text gets a shadow only when it is light on a light background, where it needs one to stand out.
+    label.isShadowed = self.background ~= nil and State.brightness(style.colour) > 127
+        and State.brightness(self.background) > 127
     label.alignHorizontal = style.align or ui.AlignMode.TOPLEFT
     label.alignVertical = ui.AlignMode.TOPLEFT
     label.maxLines = style.maxLines or 0
@@ -194,7 +185,7 @@ function Flow.scrollNextFrame(flow, y)
 end
 
 local function scrollToPending(page, pending)
-    page:SetScrollPosition(pending.position or (pending.toBottom and math.maxinteger or 0))
+    page:SetScrollPosition(pending.position or math.maxinteger)
 end
 
 -- Carries out a requested scroll on the frame after it was asked for, once the scroll area knows the new height.

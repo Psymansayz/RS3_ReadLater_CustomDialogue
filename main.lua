@@ -12,7 +12,6 @@ local History = require("src/data/history")
 local Capture = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Cutscene = require("src/game/cutscene")
-local DialogueStyle = require("src/game/dialogue_style")
 local BoxState = require("src/game/box_state")
 local Documents = require("src/game/documents")
 local Reader = require("src/ui/reader")
@@ -46,20 +45,14 @@ local launcher = nil
 local character = GamePlayer.name
 Settings.load(character)
 History.load(character)
-guarded("chat input", Chatbox.detectIconInChatInput)()
 
 -- Deletes the oldest finished conversations beyond the number the player keeps, then saves the ones that have ended.
 -- Pruning first means a conversation that won't be kept is never written.
 local function pruneAndSave(isGoing)
-    local keepCount = Settings.values.conversationsKept
-    if keepCount < Settings.KEEP_MAX and #History.conversations > keepCount and History.prune(keepCount, isGoing) then
-        Reader.dialogueChanged()
-    end
+    if History.prune(Settings.values.conversationsKept, isGoing) then Reader.dialogueChanged() end
     History.save(isGoing)
 end
 local function saveEnded() pruneAndSave(ReaderState.stillGoing) end
--- Stopping ends every conversation, including one that new dialogue could still have joined.
-local function noneStillGoing() return false end
 
 -- Connects the modules: lines read from the game are saved and shown, and books are saved page by page.
 Capture.onLine = function(line, startNew)
@@ -77,7 +70,7 @@ Capture.onLineChanged = function(line)
     Reader.dialogueChanged()
 end
 
-Capture.onConversationChanged = function() Reader.conversationChanged() end
+Capture.onConversationChanged = Reader.conversationChanged
 Capture.onConversationEnded = saveEnded
 -- Tells the windows that show chat heads when the heads on screen change.
 Capture.onHeadsChanged = function(heads, dialogueShowing)
@@ -132,18 +125,12 @@ if Dev.log then Dev.log("history for '" .. character .. "': " .. #History.conver
 -- Whether the player has granted the optional chat access permission.
 Chatbox.hasAccess = Plugin.HasPermission(PluginPermissions.chatAccess) == true
 
--- Passes the current settings on to the modules that keep their own copy, given the changed setting's key or nil.
+-- Lets the modules that react to settings changes update.
 local function syncModules(key)
-    local values = Settings.values
-    Capture.enabled = values.readDialogueBoxes
-    Documents.enabled = values.captureBooks
-    -- The player's choice is kept, so chatbox capture resumes if the permission is granted again.
-    Chatbox.enabled = values.captureChatbox and Chatbox.hasAccess
     ChatHeads.settingsChanged()
-    OptionButtons.enabled = Settings.replacing()
     Reader.settingsChanged(key)
-    if History.sessionOnly ~= values.sessionOnlyDialogue then
-        History.setSessionOnly(values.sessionOnlyDialogue)
+    if History.sessionOnly ~= Settings.values.sessionOnlyDialogue then
+        History.setSessionOnly(Settings.values.sessionOnlyDialogue)
         Reader.dialogueChanged()
         saveEnded()
     elseif key == "conversationsKept" then
@@ -152,6 +139,7 @@ local function syncModules(key)
 end
 Settings.onChanged = syncModules
 syncModules()
+guarded("chat input", Chatbox.detectIconInChatInput)()
 
 -- The work done once per server tick, each step guarded separately so one module's error doesn't stop the others.
 local captureStep = guarded("capture", Capture.onServerTick)
@@ -194,9 +182,7 @@ end))
 
 -- Listens for chatbox messages, again each time the permission is granted so no reload is needed.
 local function subscribeChat()
-    Event.ChatMessage.Subscribe("read_later_chat", guarded("chat", function(event)
-        Chatbox.onChatMessage(event)
-    end))
+    Event.ChatMessage.Subscribe("read_later_chat", guarded("chat", Chatbox.onChatMessage))
 end
 
 subscribeChat()
@@ -211,19 +197,11 @@ Event.OptionalPermissionChanged.Subscribe("read_later_permissions", guarded("per
     Reader.chatAccessChanged()
 end))
 
--- Copies the game's full-screen dialogue setting into the plugin's settings when it changes.
-local function checkFullScreenSetting()
-    local fullScreen = DialogueStyle.fullScreen()
-    if fullScreen == nil or Settings.fullScreenDialogue == fullScreen then return end
-    Settings.setFullScreenDialogue(fullScreen)
-    if Dev.log then Dev.log("the game's full-screen dialogue boxes are " .. (fullScreen and "on" or "off")) end
-end
-
 -- Follows the game variables for cutscenes and the full-screen dialogue setting.
 Event.VarTransmit.Subscribe("read_later_vars", guarded("vars", function(event)
     local variable = event.var.id
     Cutscene.onVarTransmit(variable)
-    if variable == DialogueStyle.VARIABLE_ID then checkFullScreenSetting() end
+    if variable == Settings.FULL_SCREEN_VARIABLE then Settings.checkFullScreen() end
 end))
 
 -- The plugin's page in the client's Plugins window, which offers a way back to the reader after closing it.
@@ -240,7 +218,7 @@ Event.ContentLayerReady.Subscribe("read_later_content", guarded("ribbon page", f
 end))
 
 -- Plugins only start in game, so the game's state is read and the reader reopened once, at load.
-checkFullScreenSetting()
+Settings.checkFullScreen()
 Cutscene.read()
 Reader.restore()
 
@@ -254,14 +232,11 @@ function PluginShutdown()
     Event.VarTransmit.Unsubscribe("read_later_vars")
     Event.ContentLayerReady.Unsubscribe("read_later_content")
     -- Saves everything, ending every conversation, and closes the windows.
-    pruneAndSave(noneStillGoing)
+    pruneAndSave(function() return false end)
     Settings.flush()
     Reader.destroy()
     ChatHeads.destroy()
     OptionButtons.finish(true) -- Puts the game's moved buttons and dialogue box back.
-    if launcher ~= nil then
-        launcher:Destroy()
-        launcher = nil
-    end
+    if launcher ~= nil then launcher:Destroy() end
     if Debug then Debug.shutdown() end
 end

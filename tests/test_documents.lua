@@ -53,6 +53,8 @@ id.Component.PARCHMENT_SCROLL__NEXT_PAGE = (637 << 16) | 12
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
+local function none() end
+Documents.onRead, Documents.onRetitle, Documents.onScanEnded = none, none, none
 -- (as main.lua's server tick; documents twice, as a window's first view after it opens is skipped)
 local function pollOnce() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end
 local function poll() pollOnce() Documents.poll() end
@@ -60,8 +62,7 @@ local function poll() pollOnce() Documents.poll() end
 local function act(entry) if C.onMiniMenuEntrySelected(entry) then Documents.acted(entry) end end
 local got = {}
 Documents.onBookPage = function(title, number, paragraphs, more, source) got[#got + 1] = { title = title, number = number, paragraphs = paragraphs, more = more, source = source } end
-C.enabled = false
-Documents.enabled = true
+require("src/data/settings").values.readDialogueBoxes = false
 assert(#Documents.windows > 0, "document windows watched")
 -- (one document window open at a time, as in the game: the scroll, then the book)
 poll()
@@ -92,7 +93,7 @@ act({ actionEntryType = 0, actionType = 23, subjectText = "" })
 local reads = 0
 Documents.onRead = function() reads = reads + 1 end
 poll()
-Documents.onRead = nil
+Documents.onRead = none
 assert(#got == 2 and got[1].title == "The Toolonomicon", "after a click: the book found")
 assert(reads == 1, "both pages of the spread reported in one read, saved once: " .. reads)
 -- Two such windows left loaded: looked at in turn, so a book after both is still found.
@@ -358,7 +359,7 @@ scroll[3].content = "Another page of the journal."
 poll()
 assert(#retitled == 1, "only once")
 scroll[20].children, scroll[3].content = titleChild, scrollLines[3]
-Documents.onRetitle = nil
+Documents.onRetitle = none
 interfaces[220] = nil
 poll()
 -- A sheet written on both halves, with no page numbers and no pages to turn (the clockwork book, its layout as seen
@@ -471,7 +472,7 @@ poll()
 assert(#got == 1, "a common window: read without a scan")
 interfaces[220] = nil
 poll()
-Documents.onScanEnded = nil
+Documents.onScanEnded = none
 
 -- Wrapped lines are joined into paragraphs, blank lines break them and "-- Heading --" lines are headings.
 local function paragraphsOf(texts)

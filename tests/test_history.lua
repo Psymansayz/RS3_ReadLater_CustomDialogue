@@ -1,3 +1,4 @@
+id = { VarPlayer = {} } -- (no player variables known)
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end,
     Delete = function() end }
 local H = require("src/data/history")

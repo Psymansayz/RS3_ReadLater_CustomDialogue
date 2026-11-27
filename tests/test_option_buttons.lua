@@ -41,8 +41,8 @@ for i, text in ipairs(options) do
   for k = 1, 4 do statics[b + k] = comp({ staticID = b + k, type = 20, x = 0, y = 0, width = 300, height = 18 }, statics[b]) end
   statics[labelIDs[i]] = comp({ staticID = labelIDs[i], type = LABEL, content = text, x = 10, y = y + 2, width = 280, height = 14 }, container)
 end
-id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
-ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave", ONCLICK = "click", ONRELEASE = "release" }
+id = { VarPlayer = {}, Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
+ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave", ONSCROLLWHEEL = "wheel", ONCLICK = "click", ONRELEASE = "release" }
 function ui.Interfaces:GetInterface(i) return { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end } end -- (every box still loaded when put back)
 function ui.Interfaces:GetComponent(i, s)
   if i == "game area" then return screen end
@@ -55,7 +55,8 @@ require("tests/interface_names") -- (the game's interface ids by name)
 local BUTTON_IDS = { 8, 13, 18, 23, 28 }
 local TEXT_IDS = { 6, 33, 35 }
 local B = require("src/game/option_buttons")
-B.enabled = true
+require("tests/callback_stubs")()
+require("src/data/settings").values.dialogueMode = "reader"
 local line = { options = options }
 B.begin(1188, line, TEXT_IDS, BUTTON_IDS)
 B.setShowing(1188, false, "options")
@@ -188,7 +189,7 @@ statics[13].hooks["clickread_later_option_hover"]()
 assert(pressed[2] == true, "option 2 pressed")
 B.optionPicked(line2)
 assert(pressed[2] == true, "still shown pressed after the pick")
-B.onPress = nil
+B.onPress = function() end
 assert(chatArea.xyGlobal.x == 1200 and chatArea.alpha == 0, "the chat area stays under the reader")
 assert(container.position.x == 10 and statics[13].position.y == 20 and statics[13].width == 300, "inside back")
 assert(not B.isLive(line2), "no longer live: nothing will move it again")

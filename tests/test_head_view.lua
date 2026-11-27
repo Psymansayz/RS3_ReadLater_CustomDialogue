@@ -5,7 +5,7 @@ Vector3 = { new = function(x, y, z) return { x = x, y = y, z = z } end }
 local HeadView = require("src/ui/head_view")
 
 local function slot(modelType, kind)
-    local s = { modelType = modelType, kind = kind, viewDistance = 2150, fit = 1, cameraID = 1,
+    local s = { modelType = modelType, kind = kind, viewDistance = 2150, fit = 1, boxHeight = 100, cameraID = 1,
         group = { UpdateCamera = function() end } }
     s.camera = {
         SetLookAt = function(_, at) s.lookAt = at end,
@@ -31,7 +31,8 @@ assert(math.abs(player.lookAt.x - HeadView.CAMERAS.player.shift * math.cos(yaw))
 local npcYaw = math.rad(-HeadView.CAMERAS.npc.yaw)
 assert(math.abs(npcLeft.lookAt.x - HeadView.CAMERAS.npc.shift * math.cos(npcYaw)) < 1e-6, "the NPC's as tuned")
 -- The clip planes round the head wherever the camera is, even far back (a box much taller than it is wide).
-local far = { modelType = 1, kind = "npc", viewDistance = 2150, fit = 6, cameraID = 1, group = { UpdateCamera = function() end } }
+local far = { modelType = 1, kind = "npc", viewDistance = 2150, fit = 6, boxHeight = 600, cameraID = 1,
+    group = { UpdateCamera = function() end } }
 far.camera = { SetLookAt = function() end, SetPosition = function() end,
     SetClipPlanes = function(_, near, farPlane) far.near, far.far = near, farPlane end }
 HeadView.placeCamera(far)

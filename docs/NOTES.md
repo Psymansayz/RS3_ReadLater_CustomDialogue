@@ -7,8 +7,8 @@ game's plugin API, measurements, and problems that are still open.
 
 | Folder | What it holds | Review |
 |---|---|---|
-| `src/game/` | Reads from the game: the dialogue boxes (`capture`, with `interface_text` for reading interfaces, `dialogue_heads` for their chat heads, `option_picks` for which option was picked, `box_state` for whether a box is on screen), books (`documents`), chatbox dialogue (`chatbox`), cutscenes (`cutscene`), the game's dialogue style (`dialogue_style`), the game's dialogue buttons moved under our windows (`option_buttons`, with `rects`), Quest Helper's highlights (`quest_helper`), the player (`player`), and the game's constants by name (`game_ids`). The game's components are read directly where they're known to exist; `pcall` guards only what can fail. | Depends on the game's interface ids and behaviour (by the game's names, seen in game). |
-| `src/data/` | Saved state and fixed data: `history`, `settings` (with `fonts`, the font families, and its delayed save), text cleaning (`text_clean`), the options boxes' prompts (`option_prompts`), and the document windows with their layouts (`document_windows`). | |
+| `src/game/` | Reads from the game: the dialogue boxes (`capture`, with `interface_text` for reading interfaces, `dialogue_heads` for their chat heads, `option_picks` for which option was picked, `box_state` for whether a box is on screen), books (`documents`), chatbox dialogue (`chatbox`), cutscenes (`cutscene`), the game's dialogue buttons moved under our windows (`option_buttons`, with `rects`), Quest Helper's highlights (`quest_helper`), the player (`player`), and the game's constants by name (`game_ids`). The game's components are read directly where they're known to exist; `pcall` guards only what can fail. | Depends on the game's interface ids and behaviour (by the game's names, seen in game). |
+| `src/data/` | Saved state and fixed data: `history`, `settings` (with `fonts`, the font families, its delayed save, and the game's full-screen dialogue option), text cleaning (`text_clean`), the options boxes' prompts (`option_prompts`), and the document windows with their layouts (`document_windows`). | |
 | `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab` (with `continue_arrow`), `books_tab`, `settings_page` (both with `view_layout`, for changing a PrettyUI page after it is made), `search_bar`, `search_text`, `name_colours`, `dialogue_flash`, `window_sizes` (the windows' smallest sizes), `active_window` (the current dialogue's own window, with `native_plus` and `banded_sprite`) and `pass_through` (the game's box laid under a window, and clicks let through to its buttons). The three tab modules have one shape (`build(page, search)`, `forget()`, `render()` for Dialogue and Books, their flow or scroll state in `State.flows`), so `reader.lua` builds, forgets and draws them by looping over its tab list; a page's place is restored on the next frame with `Flow.scrollNextFrame`, and a page laid out again (a new line followed at the newest end) is scrolled in the same frame too (`Flow:ScrollNow`), so no frame shows the taller content at the old scroll position. There are also `chat_heads` (with `head_view`) and `window_style` (shared window behaviour: the layer, opaque windows, invisible panels, click-through; PrettyUI 1.4.0 does the lock, transparency, showing and hiding). | |
 | `src/debug/` | Debug-only tools: logging, the interface probe, and debug settings, hooked in through `src/dev.lua` (empty without them). | Never on `main` (`src/dev.lua` is). |
 
@@ -148,22 +148,22 @@ full-screen dialogue box's, 64x64 there), so no shape is drawn by the plugin.
   there) always has it, hidden while the game's continue button is away. The button comes and goes about twice a
   line, so `OptionButtons.onContinueChanged` only shows or hides it (`ContinueArrow.matchContinueButton`) instead of drawing the
   tab again; the tab is drawn again only if the options drawn in it can no longer be picked. The current dialogue
-  window is still drawn again.
+  window makes its arrow the same way, but is still drawn again.
 - If the game doesn't know the sprite's name, no arrow is shown.
 
 ## Dialogue tab panels (src/ui/dialogue_tab.lua)
 
 The tab shows the oldest conversation at the top and the newest at the bottom, and follows the bottom while the
 player is there. (A "Newest at the top" setting was removed.) Each render reuses the panels that didn't change,
-found by a key of everything a panel is drawn from (`keepKey`), and moves them into place (`placeKeptPanel`; the
+found by a key of everything a panel is drawn from (`keepKey`), and moves them into place in `renderDialogue` (the
 first panel goes in with no gap above it). Panels beside a separate window's search button and the welcome panel
 are always made again.
 
 The conversation in progress isn't made again for each new line: its key leaves out the lines, and its panel keeps
 its layout (the "writer": the lines drawn, the labels added, the last speaker, the lines' end) so the next render
-adds only the new lines at its end, grows its background and places the arrow again (`extendPanel`). Its icons are
+adds only the new lines at its end, grows its background and places the arrow again. Its icons are
 made before its lines, so the lines are always the end of its components. It is made again when its lines changed
-other than by new ones at the end (`onlyAdded`): `History.lineChanged` (a pick, a line named late) and dropping the
+other than by new ones at the end: `History.lineChanged` (a pick, a line named late) and dropping the
 oldest line both bump `History.revision` without adding a line, so the revision is compared with the line count.
 Options whose look can change without their line changing (pickable here or not) record their look, and the panel
 is made again if any look changed. tests/test_dialogue_append.lua

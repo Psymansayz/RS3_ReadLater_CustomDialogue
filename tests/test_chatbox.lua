@@ -7,7 +7,11 @@ os = nil -- not available to plugins
 local interfaces = {}
 require("tests/box_fixture")({ boxes = function() return interfaces end, player = "Mage\194\160Lady", noDynamic = true })
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local Chatbox = require("src/game/chatbox")
+Chatbox.hasAccess = true -- (chat access granted, as main.lua reports it)
+Chatbox.onSceneChanged = function() end
+require("src/data/settings").onChanged = function() end
 local Documents = require("src/game/documents")
 local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 local dialogue, chat, groups = {}, {}, {}
@@ -64,7 +68,7 @@ for _ = 1, 40 do poll() end -- no scene and no dialogue going
 msg(2, "Ouch!", me, "<col=c0a060>Hardcore Ironwoman</col> " .. me) -- scripted: the title's colour first
 assert(chat[#chat].text == "Ouch!" and chat[#chat].role == "player", "scripted (no icon) taken even outside a scene")
 local taken = #chat
-Chatbox.enabled = false
+require("src/data/settings").values.captureChatbox = false
 msg(0, "Snotgut: Ignored.")
 assert(#chat == taken, "setting off")
 print("ok")

@@ -42,33 +42,20 @@ local function buttonState(button, pressed)
     return (pressed or button.pressed) and "pressed" or button.over and "over" or "normal"
 end
 
--- The continue button's sprites for each look, looked up on first use.
-local continueSprites = nil
+-- The continue button's sprites for each look.
+local continueSprites = { normal = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_0"),
+    over = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_1"),
+    pressed = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_2") }
 
 -- Shows the continue button in the right look, including when the player continues with the keyboard.
 local function showContinue(continueButton)
-    if continueSprites == nil then
-        continueSprites = { normal = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_0"),
-            over = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_1"),
-            pressed = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_2") }
-    end
     local spriteID = continueSprites[buttonState(continueButton, OptionButtons.continuePressed())]
     local sprite = continueButton.sprite
     if spriteID ~= nil and sprite.spriteID ~= spriteID then sprite.spriteID = spriteID end
 end
 
--- The ring's image, loaded on first use, or false if it couldn't be loaded.
+-- The ring's image, loaded on first use.
 local ringImage = nil
-local function headRing()
-    if ringImage == nil then
-        -- The client only finds a resources folder when it starts, so a new one is missing until a restart.
-        local resource = Plugin.resources.head_ring
-        if resource ~= nil then resource:Load() end
-        ringImage = resource ~= nil and resource.loaded and resource or false
-        if not ringImage then print("[read_later] could not load the head ring image (resources/head_ring.png)") end
-    end
-    return ringImage or nil
-end
 
 local function newSprite(parent)
     local sprite = State.PrettyUI.NewComponent(ui.Sprite, parent)
@@ -84,17 +71,6 @@ local function newLayer(window)
     layer:SetPos(0, 0)
     layer:SetSize(0, 0, 1.0, 1.0)
     return layer
-end
-
--- Makes one side's ring with a head drawn over it.
-local function makeSide(window)
-    local layer = newLayer(window)
-    local sidePart = { layer = layer }
-    sidePart.ring = newSprite(layer)
-    local image = headRing()
-    if image ~= nil then sidePart.ring.sprite = image end
-    sidePart.head = HeadView.newSlot(State.PrettyUI, layer)
-    return sidePart
 end
 
 -- Places a side's ring and its head, and returns whether the head's camera needs placing again.
@@ -118,32 +94,6 @@ local function setShown(group, shown)
     if group.layer.hidden ~= not shown then group.layer.hidden = not shown end
 end
 
--- Shows the continue button centred at the foot of the given area while the box can be continued, or hides it.
-local function placeContinue(native, window, x, y, width, height, continueShown)
-    local continueButton = native.continue
-    if not continueShown then
-        if continueButton ~= nil then
-            -- A new box starts with the mouse off the button.
-            continueButton.over, continueButton.pressed = false, false
-            setShown(continueButton, false)
-        end
-        return
-    end
-    if continueButton == nil then
-        local layer = newLayer(window)
-        continueButton = { layer = layer, sprite = newSprite(layer), show = showContinue }
-        continueButton.sprite:SetSize(CONTINUE.width, CONTINUE.height)
-        native.continue = continueButton
-    end
-    showContinue(continueButton)
-    local left = x + math.floor((width - CONTINUE.width) / 2)
-    local top = y + height - CONTINUE.bottom - CONTINUE.height
-    local sprite = continueButton.sprite
-    if sprite.x ~= left or sprite.y ~= top then sprite:SetPos(left, top) end
-    setShown(continueButton, true)
-end
-
--- The continue button, or nil before it has been made.
 function NativePlus.continueButton()
     local native = State.active.native
     return native and native.continue
@@ -161,7 +111,7 @@ function NativePlus.followContinuePress()
     if continueButton ~= nil and not continueButton.layer.hidden then showContinue(continueButton) end
 end
 
--- Where the continue button is on screen, or nil while it is hidden, so the game's own button can be laid under it.
+-- Where the continue button is on screen, so the game's own button can be laid under it.
 function NativePlus.continueRect()
     local continueButton = NativePlus.continueButton()
     if continueButton == nil or continueButton.layer.hidden then return nil end
@@ -185,8 +135,27 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
         native = { sides = {} }
         State.active.native = native
     end
-    placeContinue(native, window, x, y, width, height, continueShown)
-    local heads = State.nativeHeads or {}
+    -- Show the continue button centred at the foot of the area while the box can be continued, or hide it.
+    local continueButton = native.continue
+    if continueShown then
+        if continueButton == nil then
+            local layer = newLayer(window)
+            continueButton = { layer = layer, sprite = newSprite(layer), show = showContinue }
+            continueButton.sprite:SetSize(CONTINUE.width, CONTINUE.height)
+            native.continue = continueButton
+        end
+        showContinue(continueButton)
+        local left = x + math.floor((width - CONTINUE.width) / 2)
+        local top = y + height - CONTINUE.bottom - CONTINUE.height
+        local sprite = continueButton.sprite
+        if sprite.x ~= left or sprite.y ~= top then sprite:SetPos(left, top) end
+        setShown(continueButton, true)
+    elseif continueButton ~= nil then
+        -- A new box starts with the mouse off the button.
+        continueButton.over, continueButton.pressed = false, false
+        setShown(continueButton, false)
+    end
+    local heads = State.nativeHeads
     -- Make the ring as big as the area allows, centred below the title bar if it fits or reaching up over it if not.
     local bottom = y + height
     local size = math.floor(math.min(bottom - RING_TOP_MARGIN, width * MAX_RING_SHARE))
@@ -198,7 +167,22 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
         local sidePart = native.sides[side]
         if headModel ~= nil and size > 0 then
             if sidePart == nil then
-                sidePart = makeSide(window)
+                -- Make the side's ring with a head drawn over it.
+                local layer = newLayer(window)
+                sidePart = { layer = layer }
+                sidePart.ring = newSprite(layer)
+                -- Load the ring's image on first use.
+                if ringImage == nil then
+                    -- The client only finds a resources folder when it starts, so a new one is missing until a restart.
+                    local resource = Plugin.resources.head_ring
+                    if resource ~= nil then resource:Load() end
+                    ringImage = resource ~= nil and resource.loaded and resource or false
+                    if not ringImage then
+                        print("[read_later] could not load the head ring image (resources/head_ring.png)")
+                    end
+                end
+                if ringImage then sidePart.ring.sprite = ringImage end
+                sidePart.head = HeadView.newSlot(State.PrettyUI, layer)
                 native.sides[side] = sidePart
             end
             -- The player's head is drawn smaller and further right, whichever side it is on.
@@ -226,19 +210,13 @@ end
 -- The size of the game's option buttons; taller buttons are drawn banded so only their middle stretches.
 local OPTION = { width = 253, height = 20, cap = 35, gap = 7, pad = 3 }
 
--- The option button pieces for each look, looked up on first use.
-local optionPieces = nil
-local function optionSprites(state)
-    if optionPieces == nil then
-        local function piece(index) return GameIDs.sprite("AIF_NPC_CHAT_SELECTBTN_1_" .. index) end
-        optionPieces = { normal = { piece(0), piece(1), piece(2) }, over = { piece(3), piece(4), piece(5) },
-            pressed = { piece(6), piece(7), piece(8) } }
-    end
-    return optionPieces[state]
-end
+-- The option button pieces for each look.
+local function piece(index) return GameIDs.sprite("AIF_NPC_CHAT_SELECTBTN_1_" .. index) end
+local optionPieces = { normal = { piece(0), piece(1), piece(2) }, over = { piece(3), piece(4), piece(5) },
+    pressed = { piece(6), piece(7), piece(8) } }
 
 local function showOption(button)
-    BandedSprite.setSprites(button, optionSprites(buttonState(button)))
+    BandedSprite.setSprites(button, optionPieces[buttonState(button)])
 end
 -- Where an option's number sits on its button, matched by eye to the game's, kept clear of the end piece.
 local NUMBER_CENTRE = 25
@@ -251,17 +229,13 @@ local function numberPlace(number, font)
     return math.max(NUMBER_LEFT, NUMBER_CENTRE - math.floor(width / 2)), width
 end
 
--- The room kept free at each end of a button, so the text stays centred and clear of the number.
-local function endRoom(number, font)
-    local left, width = numberPlace(number, font)
-    return math.max(OPTION.cap, left + width + NUMBER_GAP)
-end
-
 -- How wide the option buttons need to be to fit the widest text, and the room kept free at each end.
 function NativePlus.optionWidth(flow, texts, font)
     local widest = 0
     for _, text in ipairs(texts) do widest = math.max(widest, Flow.TextWidth(text, font)) end
-    local ends = endRoom(#texts .. ".", font)
+    -- Keep room free at each end of a button, so the text stays centred and clear of the number.
+    local numberLeft, numberWidth = numberPlace(#texts .. ".", font)
+    local ends = math.max(OPTION.cap, numberLeft + numberWidth + NUMBER_GAP)
     return math.min(flow:Width(), math.max(OPTION.width, widest + ends * 2)), ends
 end
 
@@ -272,7 +246,7 @@ function NativePlus.addOption(flow, number, text, font, colour, width, ends, gap
     local indent = math.floor((flow:Width() - width) / 2)
     local x, y = State.PAD + indent, flow.top + flow.y + gap
     local row = flow:Layer(x, y, width, OPTION.height) -- the button is made first so it's drawn under the text
-    local pieces = optionSprites("normal")
+    local pieces = optionPieces.normal
     local button = BandedSprite.new(State.PrettyUI, row, {
         { spriteID = pieces[1], x = 0, width = OPTION.cap },
         { spriteID = pieces[2], x = OPTION.cap, width = -OPTION.cap * 2, widthAnchor = 1.0 },

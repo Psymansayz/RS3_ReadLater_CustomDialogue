@@ -26,7 +26,9 @@ end
 function win:Show() self.root.hidden = false self.titleDrag.hidden = false end
 local heads = c({ hidden = false, clickthrough = true }) -- a head inside the content: left alone
 win.nativeTransparency = true -- (made with useNativeTransparency: the game's transparency, PrettyUI's own)
-W.attach(win)
+ui.Interfaces.GetComponent = function() return { width = 1920, height = 1080 } end
+assert(W.newWindow({ Window = { new = function() return win end } }, nil, function() return 0, 0, 400, 300 end, {})
+  == win)
 W.setOpaque(win, true)
 assert(win.nativeTransparency == false, "kept opaque")
 W.setOpaque(win, false)

@@ -5,6 +5,7 @@ local function label(text, y, s)
 end
 local interfaces = require("tests/box_fixture")({ player = "Mage Lady" })
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local lines, made = {}, 0
 C.onLine = function(line) lines[#lines + 1] = line end
 C.onLineChanged = function() made = made + 1 end
@@ -15,7 +16,7 @@ local function choice(opts)
 end
 local function close() interfaces[1188] = nil; C.readBox(C.boxOnScreen()) C.onServerTick() end
 local B = require("src/game/option_buttons")
-B.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 choice({ "Who are you?", "Where am I?", "Bye" })
 assert(#lines == 1, "captured once")
 local t = interfaces[1188]
@@ -39,7 +40,7 @@ C.readBox(C.boxOnScreen())
 assert(#lines == 2, "a new box is captured")
 close()
 -- With the setting off, a reordered box is the game's own business, as before.
-B.enabled = false
+require("src/data/settings").values.dialogueMode = "native"
 choice({ "A", "B" })
 assert(#lines == 3)
 print("ok")

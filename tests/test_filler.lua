@@ -2,6 +2,7 @@ local LABEL = 4
 local function label(text, y) return { type = LABEL, visibleGlobal = true, content = text, xyGlobal = { x = 0, y = y }, IterateDynamicComponents = function() end } end
 local interfaces = require("tests/box_fixture")()
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local got, changed = {}, 0
 C.onLine = function(line) got[#got + 1] = line end
 C.onLineChanged = function() changed = changed + 1 end

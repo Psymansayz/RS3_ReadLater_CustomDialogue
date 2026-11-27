@@ -31,7 +31,7 @@ statics[6] = comp({ staticID = 6, type = LABEL, content = "Yes", x = 10, y = 2, 
 statics[33] = comp({ staticID = 33, type = LABEL, content = "No", x = 10, y = 22, width = 280, height = 14 }, box)
 statics[33].visibleGlobal = false
 statics[13] = comp({ staticID = 13, type = 20, x = 0, y = 20, width = 300, height = 18 }, box)
-id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
+id = { VarPlayer = {}, Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
 function ui.Interfaces:GetComponent(i, s) if i == "game area" then return screen end return i == 1188 and statics[s] or nil end
 require("tests/interface_names") -- (the game's interface ids by name)
 local BUTTON_IDS = { 8, 13, 18, 23, 28 }
@@ -40,7 +40,8 @@ function ui.Interfaces:GetInterface(i)
     return { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end }
 end
 local B = require("src/game/option_buttons")
-B.enabled = true
+require("tests/callback_stubs")()
+require("src/data/settings").values.dialogueMode = "reader"
 local line = { options = { "Yes", "No" } }
 B.begin(1188, line, { 6, 33 }, BUTTON_IDS)
 local window = { x = 1000, y = 200, width = 300, height = 400 }

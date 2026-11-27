@@ -21,9 +21,12 @@ id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
+Chatbox.hasAccess = true -- (chat access granted, as main.lua reports it)
+Chatbox.onSceneChanged = function() end
 local Documents = require("src/game/documents")
 local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 local Settings = require("src/data/settings")
+Settings.onChanged = function() end
 local function saved() return Settings.values.chatIcon end -- (saved as a setting, per character)
 local chat = {}
 Chatbox.onChatLine = function(line, group) chat[#chat + 1] = line return group or {} end

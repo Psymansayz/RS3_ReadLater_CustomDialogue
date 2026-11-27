@@ -32,7 +32,7 @@ local function saysWhy()
   end
 end
 assert(saysWhy(), "its i says why")
--- The game back to legacy boxes: the windows made again (main.lua's checkFullScreenSetting), the option
+-- The game back to legacy boxes: the windows made again (Settings.checkFullScreen), the option
 -- unlocked and still off, the i no longer saying it.
 local function latestReplace() return modeMenuIn(combos) end
 local function styleChanged(fullScreen)

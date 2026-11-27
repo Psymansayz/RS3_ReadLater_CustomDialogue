@@ -10,9 +10,12 @@ F.init()
 -- The panel standing in for the game's dialogue box (the current dialogue window's background, light
 -- by default) gives its light text one.
 local OptionButtons = package.loaded["src/game/option_buttons"]
-OptionButtons.enabled = false Settings.values.dialogueMode = "native" -- (the box not replaced)
+Settings.values.dialogueMode = "native" -- (the box not replaced)
 local inProgress = false
 require("src/game/capture").inConversation = function() return inProgress end
+local BoxStateStub = require("src/game/box_state")
+local boxRecentlyUp = BoxStateStub.recentlyUp
+BoxStateStub.recentlyUp = function() return inProgress or boxRecentlyUp() end -- (its box up while it goes)
 Reader.show()
 for _ = 1, 3 do Reader.tick(0.5) end
 local function labels()
@@ -31,7 +34,7 @@ for _, c in ipairs(labels()) do assert(c.isShadowed == false, "no shadow on the 
 -- Standing in for the game's box (replace native dialogue UI, no window of its own): Bob's is the
 -- dialogue in progress, in the current dialogue's text colour (light here, to need a shadow).
 Settings.values.activeTextColour = 0xF0F0F0FF
-OptionButtons.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 Settings.values.dialogueMode = "reader"
 inProgress = true
 Reader.dialogueChanged()

@@ -31,7 +31,7 @@ local screen = comp({ interfaceID = 1477, x = 0, y = 0, width = 1600, height = 9
 local chatArea = comp({ interfaceID = 137, staticID = 3, x = 100, y = 700, width = 500, height = 200 }, screen)
 ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave", ONSCROLLWHEEL = "wheel", ONCLICK = "click",
   ONRELEASE = "release" }
-id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
+id = { VarPlayer = {}, Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
 local screen = comp({ interfaceID = 1477, x = 0, y = 0, width = 1600, height = 900 }, nil)
 local chatArea = comp({ interfaceID = 137, staticID = 3, x = 100, y = 700, width = 500, height = 200 }, screen)
 -- Speech box 1184: root 0 > text 10, its continue button 15 (CLICK_CONTINUE, holding a text 16).
@@ -48,8 +48,9 @@ function ui.Interfaces:GetComponent(i, s)
 end
 require("tests/interface_names") -- (the game's interface ids by name)
 local B = require("src/game/option_buttons")
+require("tests/callback_stubs")()
 B.setContinuePart(1184, 15) B.setContinuePart(1186, 8) B.setContinuePart(1189, 20) -- (as capture tells it)
-B.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 local wheel = function() end
 B.onWheel = wheel
 local window = { x = 1200, y = 300, width = 280, height = 500 }
@@ -74,7 +75,7 @@ statics[15].hooks["overread_later_option_hover"]()
 assert(hoveredTarget == "continue" and continueOver == true, "its hover told as the continue button's")
 statics[15].hooks["leaveread_later_option_hover"]()
 assert(continueOver == false, "and the mouse leaving it")
-B.onHover = nil
+B.onHover = function() end
 assert(chatArea.xyGlobal.x == 1200 and chatArea.alpha == 0, "box under the reader")
 -- Scrolled: the panel's part in view changes; the button follows.
 assert(B.placeContinue({ x = 1210, y = 300, width = 260, height = 120 }, window))
@@ -89,7 +90,7 @@ assert(continuePressed == true, "pressed")
 B.setShowing(1184, true, "Bob\nGoodbye.")
 assert(B.placeContinue(panel, window) and statics[15].height == 300)
 assert(continuePressed == false, "the next line: told let go")
-B.onPress = nil
+B.onPress = function() end
 -- No panel in view: back in the box (the box itself stays under the reader).
 B.placeContinue(nil)
 assert(statics[15].position.x == 150 and statics[15].width == 200 and statics[15].hooks["wheelread_later_option_wheel"] == nil, "back")
@@ -100,7 +101,7 @@ assert(not B.placeContinue(panel, window) and statics[15].position.x == 150, "op
 -- Setting off.
 B.setShowing(1184, true, "y")
 assert(B.placeContinue(panel, window))
-B.enabled = false
+require("src/data/settings").values.dialogueMode = "native"
 assert(not B.placeContinue(panel, window) and statics[15].position.x == 150, "off: back")
 B.cover(window)
 assert(chatArea.position.x == 100 and chatArea.alpha == 1, "off: box back")
@@ -117,7 +118,7 @@ function ui.Interfaces:GetComponent(i, s)
   if i == 1186 then return mes[s] end
   return oldGet(self, i, s)
 end
-B.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 B.setShowing(1186, true, "mes")
 B.cover(window)
 assert(B.placeContinue(panel, window), "laid out")
@@ -125,7 +126,7 @@ assert(mes[8].xyGlobal.x == 1210 and mes[8].height == 300, "its button spans the
 B.finish(true)
 print("ok message box")
 -- The same box (same text) opened again: new components; the new button is laid out, not the old one.
-B.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 B.setShowing(1186, true, "same") B.cover(window)
 assert(B.placeContinue(panel, window) and mes[8].xyGlobal.x == 1210)
 B.setShowing(nil) B.cover(window) B.placeContinue(nil)
@@ -136,7 +137,7 @@ assert(B.placeContinue(panel, window) and mes[8].xyGlobal.x == 1210, "the new bu
 B.finish(true)
 print("ok reopen")
 -- Placing fails once (everything goes back): the continue box's button is still known, and placed next time.
-B.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 B.setShowing(1186, true, "retry") B.cover(window)
 local setPos = mes[8].SetPos
 mes[8].SetPos = function() mes[8].SetPos = setPos error("the game said no") end
@@ -145,7 +146,7 @@ assert(B.placeContinue(panel, window) and mes[8].xyGlobal.x == 1210, "placed on 
 B.finish(true)
 print("ok retry")
 -- A box whose button isn't there yet (OBJBOX_V2 1189 here): looked for again each frame until it shows.
-B.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 local reads = 0
 local lookup = ui.Interfaces.GetComponent
 local objButton = nil
@@ -165,9 +166,25 @@ assert(B.placeContinue(panel, window) and objButton.xyGlobal.x == 1210, "placed 
 B.finish(true)
 print("ok tries")
 -- An overlay over a full-screen scene (OBJBOX_OVERLAY_V2 1190): no continue button to look for.
-B.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 reads = 0
 B.setShowing(1190, true, "overlay")
 assert(not B.placeContinue(panel, window) and reads == 0, "an overlay isn't looked in")
 B.finish(true)
 print("ok overlay")
+-- The box gone: still one to continue while it's kept up a moment (0.15 s, as the windows), so our continue
+-- buttons hide with it.
+local BoxState = require("src/game/box_state")
+BoxState.setOnScreen(1184, 0.016)
+B.setShowing(1184, true, "last line")
+BoxState.setOnScreen(nil, 0.016)
+B.setShowing(nil)
+assert(B.continueShowing(), "kept just after the box went")
+BoxState.setOnScreen(nil, 0.2)
+assert(not B.continueShowing(), "gone with the box")
+BoxState.setOnScreen(1184, 0.016)
+B.setShowing(1184, false, "options")
+BoxState.setOnScreen(nil, 0.016)
+B.setShowing(nil)
+assert(not B.continueShowing(), "a box that wasn't waiting to be continued: not kept")
+print("ok gone")

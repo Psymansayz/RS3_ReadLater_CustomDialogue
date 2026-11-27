@@ -1,5 +1,5 @@
-id = { Font = setmetatable({}, { __index = function() return -1 end }) }
-config = { Font = { FromID = function() return nil end } }
+id = { VarPlayer = {}, Font = setmetatable({ NOTOSANS_16 = 116, CINZEL_13PT_BOLD = 113, CINZEL_15PT_BOLD = 115 }, { __index = function() return -1 end }) }
+config = { Font = { FromID = function() return { baseline = 0 } end } }
 -- History saved as one entry per conversation and book plus an index: only what changed is written.
 local store, writes, deletes = {}, {}, {}
 local function copy(v)

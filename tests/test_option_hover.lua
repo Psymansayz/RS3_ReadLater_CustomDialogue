@@ -8,7 +8,7 @@ F.Settings.values.optionButtons = false -- (plain options, as these checks were 
 -- Options open in game, picked in the reader: the option under the mouse (told by its game button)
 -- goes bold, or in a font with no bold, changes colour.
 local OptionButtons = package.loaded["src/game/option_buttons"]
-OptionButtons.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 Settings.values.dialogueMode = "reader"
 Settings.values.optionColour = 0xFFFFFFFF -- (written with white options)
 require("src/game/capture").inConversation = function() return true end

@@ -9,6 +9,7 @@ F.init()
 F.Settings.values.optionButtons = false -- (plain options, as these checks were written for)
 local Capture = require("src/game/capture")
 Capture.inConversation = function() return true end
+require("src/game/box_state").recentlyUp = function() return true end -- (its box up)
 Capture.conversationGoing = function() return true end
 Settings.values.dialogueMode = "reader" -- (the dialogue picked in the reader: its panel stands in for the box)
 CONTINUE_SHOWING = true
@@ -157,7 +158,6 @@ assert(not State.pending.dialogue and #ui.madeTexts == count and arrowsShown() =
 
 -- On the game's buttons: options waiting go on buttons, a pick keeps them up with it pressed while they are the newest
 -- line, and the next line shows the pick as the player's line instead.
-for index = 0, 8 do id.Sprite["AIF_NPC_CHAT_SELECTBTN_1_" .. index] = 9059 + index end
 Settings.set("optionButtons", true)
 OptionButtons.isOpenAndEnabled = function() return true end
 addLine({ role = "choice", speaker = "Zezima", text = "Select an Option", options = { "Up.", "Down." } })
@@ -169,7 +169,8 @@ onButtons.chosen = 1
 History.lineChanged(onButtons)
 Reader.dialogueChanged()
 settle()
-assert(flow.liveOptions ~= nil and flow.liveOptions.buttons[1].top.sprites[1].spriteID == 9065, "the pick pressed")
+assert(flow.liveOptions ~= nil and flow.liveOptions.buttons[1].top.sprites[1].spriteID == id.Sprite.AIF_NPC_CHAT_SELECTBTN_1_6,
+    "the pick pressed")
 addLine({ role = "player", speaker = "Zezima", text = "Up." })
 settle()
 local pickShown = false

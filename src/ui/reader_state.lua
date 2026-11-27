@@ -7,7 +7,6 @@ local GameIDs = require("src/game/game_ids")
 local History = require("src/data/history")
 local Settings = require("src/data/settings")
 local TextClean = require("src/data/text_clean")
-local WindowStyle = require("src/ui/window_style")
 
 local State = {}
 
@@ -37,7 +36,7 @@ State.frame = 0              -- A frame counter, used to put a scroll off until 
 State.selectedBookKey = nil  -- The key of the book shown on the Books tab.
 -- The Settings page's update functions, rerun when what its controls depend on changes.
 State.settingsUpdates = nil
-State.nativeHeads = nil -- The dialogue box's chat heads, for the Native + style.
+State.nativeHeads = {} -- The dialogue box's chat heads, for the Native + style.
 State.replaceLocked = false  -- Whether a dialogue box is up, which stops the dialogue box mode being changed.
 
 -- The views waiting to be drawn again.
@@ -52,7 +51,7 @@ State.savedView = nil
 -- The state of the current dialogue's own window.
 State.active = {}
 
--- Returns the window made with this key, or nil.
+-- Returns the window made with this key.
 function State.windowOf(key)
     local record = State.windows[key]
     return record and record.window
@@ -73,13 +72,9 @@ end
 
 State.PAD = 12               -- The pages' margins.
 State.SCROLLBAR_RESERVE = 22 -- The room kept on the right for a page's scrollbar.
-State.SCROLLBAR_WIDTH = 18   -- The width of PrettyUI's scrollbar and the gap before it.
 State.TOOLTIP_WIDTH = 300
 State.PANEL_PAD = 8          -- The padding inside a conversation's panel.
 State.ICON_SIZE = 20
-State.OPTION_HIT_PAD = 6     -- The extra width past an option's text that still picks it.
--- PrettyUI's window measurements.
-State.TITLE_BAR = WindowStyle.TITLE_BAR
 State.TAB_ROW = 42 -- The height of PrettyUI's tab row.
 State.TABS_TOP = 4 -- The gap between the title bar and the tabs.
 
@@ -117,7 +112,7 @@ function State.targetKey()
     return "reader"
 end
 
--- The key of that window while the game's dialogue box sits under it, or nil.
+-- The key of that window while the game's dialogue box sits under it.
 function State.replaceTarget()
     return Settings.replacing() and State.targetKey() or nil
 end
@@ -167,14 +162,15 @@ function State.pageOver(owner)
     end })
 end
 
--- Makes a window through PrettyUI, printing the error and returning false if that fails.
+-- Makes a window through PrettyUI, printing any error.
 function State.makeWindow(what, make)
     local ok, problem = pcall(make)
+    -- Only if PrettyUI fails to make the window.
     if not ok then print("[read_later] could not open the " .. what .. ": " .. tostring(problem)) end
     return ok
 end
 
--- The Dialogue tab's place among the reader's tabs, or nil if it isn't one of them.
+-- The Dialogue tab's place among the reader's tabs.
 function State.dialogueTabIndex()
     for index, key in ipairs(State.tabKeys) do
         if key == "dialogue" then return index end
@@ -196,6 +192,7 @@ State.SPRITES = {
     infoHover = spriteID("RS3_ICON_INFO_21PX_3"),
     scanOn = spriteID("ABILITY_ICON_MAGIC_BOOK_24PX"),
     scanOff = spriteID("ABILITY_ICON_MAGIC_BOOK_24PX_INACTIVE"),
+    dialogueBackground = spriteID("RS3_UI_DIALOGUE_BACKGROUND"),
 }
 
 -- Marks a view to be drawn again on the next render.
@@ -223,14 +220,11 @@ function State.tabOnScreen(key)
     return reader ~= nil and (State.swapping or reader.root.hidden ~= true) and State.openTabKey == key
 end
 
--- Returns the background colour for our stand-in dialogue box and the game's background sprite, or nil.
-local backgroundSprite = nil -- Looked up on first use.
+-- Returns the background colour for our stand-in dialogue box and the game's background sprite.
 function State.boxBackground()
-    local values = Settings.values
-    if values.gameBackground then
-        if backgroundSprite == nil then backgroundSprite = spriteID("RS3_UI_DIALOGUE_BACKGROUND") or false end
-        if backgroundSprite then return Settings.GAME_BACKGROUND_TONE, backgroundSprite end
-    end
+    local values, sprite = Settings.values, State.SPRITES.dialogueBackground
+    -- The picked colour stands in if the game lacks the dialogue background sprite.
+    if values.gameBackground and sprite then return Settings.GAME_BACKGROUND_TONE, sprite end
     return (values.activeBackground & 0xFFFFFF00) | 0xFF, nil
 end
 

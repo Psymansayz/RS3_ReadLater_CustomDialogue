@@ -26,6 +26,7 @@ local Documents = require("src/game/documents")
 local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 
 local S = require("src/data/settings")
+S.onChanged = function() end
 S.load("x"); eq(S.values.size, 20, "default size")
 local f = S.font(false); eq(f.id, 211, "font id"); eq(f.size, 16, "font size")
 eq(S.font(true).id, 171, "bold font")

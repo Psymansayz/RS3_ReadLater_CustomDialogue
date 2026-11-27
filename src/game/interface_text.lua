@@ -1,5 +1,4 @@
 -- Helpers for reading text from the game's interfaces, shared by the modules in src/game.
--- Parts that are missing, or belong to an interface that isn't loaded, read as nil.
 
 local GameIDs = require("src/game/game_ids")
 local TextClean = require("src/data/text_clean")
@@ -10,7 +9,7 @@ local InterfaceText = {}
 local PLACEHOLDERS = { ["Name"] = true, ["(Text)"] = true, ["X"] = true }
 InterfaceText.PLACEHOLDERS = PLACEHOLDERS
 
--- Looks up a part's id in a box's interface by its name, or nil if the game doesn't know it.
+-- Looks up a part's id in a box's interface by its name.
 local function partID(spec, part)
     return part ~= nil and GameIDs.staticID(spec.name .. "__" .. part) or nil
 end
@@ -25,7 +24,7 @@ local function isVisibleLabel(component)
     return component.type == ui.ComponentType.LABEL and component.visibleGlobal == true
 end
 
--- Returns a visible label's text, position and height, or nil if it isn't a visible label.
+-- Returns a visible label's text, position and height.
 local function visibleLabel(component)
     if not isVisibleLabel(component) then return nil end
     local position = component.xyGlobal
@@ -33,6 +32,7 @@ local function visibleLabel(component)
 end
 
 local collected = nil -- The dynamic children found so far.
+local EMPTY = {} -- returned for a component without dynamic children, and never written to
 local function collectChild(child)
     collected = collected or {}
     collected[#collected + 1] = child
@@ -43,26 +43,25 @@ local function iterateChildren(component)
     component:IterateDynamicComponents(collectChild)
 end
 
--- Returns a component's dynamic children, or nil if it has none.
+-- Returns a component's dynamic children.
 -- Some components can't list their children at all, so the call is guarded.
 local function dynamicChildren(component)
     collected = nil
     pcall(iterateChildren, component)
     local children = collected
     collected = nil
-    return children
+    return children or EMPTY
 end
 
--- Returns the part if it is visible, or nil.
+-- Returns the part if it is visible.
 local function shownComponent(interfaceID, staticID)
     local component = getComponent(interfaceID, staticID)
-    if component ~= nil and component.visibleGlobal == true then return component end
-    return nil
+    return component ~= nil and component.visibleGlobal == true and component or nil
 end
 
 -- Whether any of a layer's dynamic children is visible, such as a button's pressed look.
 local function childShown(layer)
-    for _, child in ipairs(dynamicChildren(layer) or {}) do
+    for _, child in ipairs(dynamicChildren(layer)) do
         if child.visibleGlobal == true then return true end
     end
     return false
@@ -73,9 +72,7 @@ local function findLabel(interfaceID, staticID)
     local component = getComponent(interfaceID, staticID)
     if component == nil then return nil end
     if isVisibleLabel(component) then return component end
-    local children = dynamicChildren(component)
-    if children == nil then return nil end
-    for _, child in ipairs(children) do
+    for _, child in ipairs(dynamicChildren(component)) do
         if isVisibleLabel(child) then return child end
     end
     return nil
@@ -94,7 +91,7 @@ local function plainOf(raw)
     return text
 end
 
--- Returns a visible label's cleaned and raw text, or nil if there is nothing real to read.
+-- Returns a visible label's cleaned and raw text.
 local function labelText(interfaceID, staticID)
     local label = findLabel(interfaceID, staticID)
     if label == nil then return nil end
@@ -108,11 +105,10 @@ local function isLoaded(interfaceID)
     return ui.Interfaces:GetInterface(interfaceID) ~= nil
 end
 
--- Lists the part ids that exist in an interface, and whether it was loaded to look in.
+-- Lists the part ids that exist in a loaded interface.
 local function scanParts(interfaceID, lastStaticID, maxGap)
     local parts = {}
     local handle = ui.Interfaces:GetInterface(interfaceID)
-    if handle == nil then return parts, false end
     local gap = 0
     for staticID = 0, lastStaticID or MAX_SCAN_ID do
         if handle:GetComponent(staticID) ~= nil then
@@ -122,7 +118,7 @@ local function scanParts(interfaceID, lastStaticID, maxGap)
             if maxGap ~= nil and gap > maxGap then break end
         end
     end
-    return parts, true
+    return parts
 end
 
 -- Each dialogue box's parts, found the first time it is loaded and kept, since a box's static parts can't change
@@ -130,16 +126,11 @@ end
 local existingParts = {}
 
 local function partsOf(interfaceID)
-    local parts = existingParts[interfaceID]
-    if parts == nil then
-        local loaded
-        parts, loaded = scanParts(interfaceID)
-        if loaded then existingParts[interfaceID] = parts end
-    end
-    return parts
+    existingParts[interfaceID] = existingParts[interfaceID] or scanParts(interfaceID)
+    return existingParts[interfaceID]
 end
 
--- Describes a visible label's text and position, or returns nil if it shows nothing.
+-- Describes a visible label's text and position.
 local function labelEntry(component, staticID)
     local raw, x, y, height = visibleLabel(component)
     if raw == nil then return nil end
@@ -148,7 +139,7 @@ local function labelEntry(component, staticID)
     return { staticID = staticID, text = text, raw = raw, x = x, y = y, height = height }
 end
 
--- Returns a visible label's cleaned text, without reading its place, or nil if it shows nothing.
+-- Returns a visible label's cleaned text, without reading its place.
 local function visibleText(component)
     if not isVisibleLabel(component) then return nil end
     local text = plainOf(component.content)
@@ -168,16 +159,14 @@ local function visibleLabels(interfaceID, skip)
         end
     end
     local handle = ui.Interfaces:GetInterface(interfaceID)
+    -- Only if the box closed between being found and being read.
     if handle == nil then return labels end
     for _, staticID in ipairs(partsOf(interfaceID)) do
         if not (skip and skip[staticID]) then
             local component = handle:GetComponent(staticID)
             if component ~= nil then
                 add(component, staticID)
-                local children = dynamicChildren(component)
-                if children then
-                    for _, child in ipairs(children) do add(child, staticID, true) end
-                end
+                for _, child in ipairs(dynamicChildren(component)) do add(child, staticID, true) end
             end
         end
     end

@@ -20,6 +20,7 @@ for index, staticID in ipairs(TEXT) do
     id.Component["CHOICE_V2__OPTION_TEXT_" .. index] = (1188 << 16) | staticID
 end
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local lines = {}
 C.onLine = function(line) lines[#lines + 1] = line end
 
@@ -41,7 +42,7 @@ C.readBox(C.boxOnScreen())
 assert(#lines == 1 and reads[50] == nil, "the same box, its named parts only")
 -- Its option texts' ids given to the option buttons, for Quest Helper's highlights (OptionButtons.liveInterface).
 local OptionButtons = require("src/game/option_buttons")
-OptionButtons.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 local interfaceID, optionIDs = OptionButtons.liveInterface(lines[1])
 assert(interfaceID == 1188 and optionIDs ~= nil and optionIDs[1] == 6 and optionIDs[5] == 26, "option ids told")
 print("ok")

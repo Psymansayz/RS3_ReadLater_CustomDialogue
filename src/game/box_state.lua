@@ -9,7 +9,7 @@ local HIDE_DELAY = 0.15
 -- Boxes only appear just after a server tick, so with no box up they are looked for only in the next few frames.
 local TICK_FRAMES = 8
 
-BoxState.onScreen = nil -- the interface id of the box on screen this frame, or nil
+BoxState.onScreen = nil -- The interface id of the box on screen this frame.
 local goneFor = math.huge -- seconds since a box was last on screen
 
 local framesSinceTick = math.huge
@@ -32,7 +32,7 @@ function BoxState.lookNow()
     return BoxState.onScreen ~= nil or BoxState.nearTick()
 end
 
--- Records the box on screen this frame, or nil.
+-- Records the box on screen this frame.
 function BoxState.setOnScreen(onScreen, dt)
     BoxState.onScreen = onScreen
     goneFor = onScreen ~= nil and 0 or goneFor + dt

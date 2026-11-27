@@ -17,6 +17,7 @@ require("tests/box_fixture")({ boxes = function() return interfaces end, noDynam
     return outer
 end })
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 
 interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Hi.", 20) }
 C.readBox(C.boxOnScreen()) C.onServerTick()

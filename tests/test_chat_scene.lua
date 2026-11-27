@@ -5,7 +5,10 @@ NPCList = { ByName = function(n) return ({ snotgut = true, scrambles = true, bob
 local interfaces = {}
 require("tests/box_fixture")({ boxes = function() return interfaces end, player = me, noDynamic = true })
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local Chatbox = require("src/game/chatbox")
+Chatbox.hasAccess = true -- (chat access granted, as main.lua reports it)
+Chatbox.onSceneChanged = function() end
 local Documents = require("src/game/documents")
 local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 local dialogue, chat = {}, {}

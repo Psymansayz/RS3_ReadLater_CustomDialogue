@@ -8,21 +8,18 @@ local NBSP = "\194?\160"
 -- The formatting tags that are safe to keep in text a player may have written: they only change how words look.
 local SAFE_TAGS = { col = true, u = true, str = true, shad = true }
 
--- Whether a tag is one of the safe ones, with at most a colour for its value.
-local function isSafeTag(tag)
-    local name, value = tag:match("^/?(%a+)=?(%x*)$")
-    return name ~= nil and SAFE_TAGS[name:lower()] and (value == "" or #value == 6)
-end
-
 -- Tidies spaces and line breaks so the text can rewrap, and keeps all tags, only the safe ones, or none.
 local function clean(text, tagsKept)
-    text = text:gsub("[\4-\7]", "")
-    text = text:gsub(NBSP, " ")
-    text = text:gsub("<[bB][rR] */?>", " ")
-    text = text:gsub("<[lL][tT]>", "\4"):gsub("<[gG][tT]>", "\5")
+    text = text:gsub("[\4-\7]", ""):gsub(NBSP, " "):gsub("<[bB][rR] */?>", " ")
+        :gsub("<[lL][tT]>", "\4"):gsub("<[gG][tT]>", "\5")
     if tagsKept == "safe" then
         -- Safe tags are set aside while every other tag and stray bracket is removed or escaped.
-        text = text:gsub("<([^<>]*)>", function(tag) return isSafeTag(tag) and "\6" .. tag .. "\7" or "" end)
+        text = text:gsub("<([^<>]*)>", function(tag)
+            -- Keeps a tag only if it is a safe one, with at most a colour for its value.
+            local name, value = tag:match("^/?(%a+)=?(%x*)$")
+            local safe = name ~= nil and SAFE_TAGS[name:lower()] and (value == "" or #value == 6)
+            return safe and "\6" .. tag .. "\7" or ""
+        end)
         text = text:gsub("<", "\4"):gsub(">", "\5"):gsub("\6", "<"):gsub("\7", ">")
     elseif tagsKept ~= "all" then
         text = text:gsub("<[^>]*>", "")
@@ -45,7 +42,7 @@ local function keepTags(text, tagsKept)
     return (text:gsub("\4", "<lt>"):gsub("\5", "<gt>"))
 end
 
--- Returns the text with the game's formatting tags kept so it can be drawn the same way, or nil if it has none.
+-- Returns the text with the game's formatting tags kept so it can be drawn the same way.
 function TextClean.markup(text)
     return keepTags(text, "all")
 end

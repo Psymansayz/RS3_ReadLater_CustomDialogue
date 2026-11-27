@@ -9,7 +9,7 @@ local PANEL_PAD = State.PANEL_PAD
 local SCROLLBAR_RESERVE = State.SCROLLBAR_RESERVE
 local TABS_TOP = State.TABS_TOP
 local TAB_ROW = State.TAB_ROW
-local TITLE_BAR = State.TITLE_BAR
+local TITLE_BAR = WindowStyle.TITLE_BAR
 local WINDOW_BORDER = WindowStyle.BORDER
 
 local WindowSizes = {}
@@ -34,11 +34,6 @@ end
 function WindowSizes.dialogueMinWidth()
     return math.max(WindowStyle.MIN_WIDTH, Settings.values.size
         + SCROLLBAR_RESERVE + PAD * 2 + PANEL_PAD * 2 + WINDOW_BORDER * 2)
-end
-
--- The narrowest the window with this key can be, which is wider for the one the game's box sits under.
-function WindowSizes.minWidthFor(key)
-    return key == State.replaceTarget() and WindowSizes.dialogueMinWidth() or WindowStyle.MIN_WIDTH
 end
 
 -- PrettyUI has no call to change a window's minimum size, so this sets it directly and grows the window to fit.
@@ -71,7 +66,9 @@ function WindowSizes.applyMinimums()
     for key, ownHeight in pairs(OWN_MIN_HEIGHT) do
         local window = State.windowOf(key)
         if window ~= nil then
-            WindowSizes.setMinimumSize(window, WindowSizes.minWidthFor(key), WindowSizes.minHeightFor(key, ownHeight))
+            -- The narrowest it can be is wider for the window the game's box sits under.
+            local minWidth = key == State.replaceTarget() and WindowSizes.dialogueMinWidth() or WindowStyle.MIN_WIDTH
+            WindowSizes.setMinimumSize(window, minWidth, WindowSizes.minHeightFor(key, ownHeight))
         end
     end
 end

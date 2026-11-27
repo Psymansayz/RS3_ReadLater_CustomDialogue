@@ -6,7 +6,7 @@ local TextClean = require("src/data/text_clean")
 
 local OptionPicks = {}
 
--- The number of the option a click picked in the open choice, or nil.
+-- The number of the option a click picked in the open choice.
 function OptionPicks.fromClick(entry, openChoice)
     local entryText = TextClean.plain(entry.fullText)
     local clickedComponent = entry.componentData.component
@@ -61,7 +61,7 @@ function OptionPicks.keyPressed(line, index, tick)
     keyPick = { line = line, index = index, at = tick }
 end
 
--- When the options box closes, returns and forgets the number key's pick if it was pressed in time, or nil.
+-- When the options box closes, returns and forgets the number key's pick if it was pressed in time.
 function OptionPicks.takeKey(line, tick)
     local pick = keyPick
     keyPick = nil

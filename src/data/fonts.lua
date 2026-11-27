@@ -67,12 +67,17 @@ for _, family in ipairs(Fonts.FAMILIES) do Fonts.familyByID[family.id] = family 
 -- The game's fonts by name, each fetched from the game only once.
 local fontsByName = {}
 
-local function fontByName(name)
+-- The game's font for a size, named by either a table of names or a name pattern.
+local function fontAt(spec, size)
+    local name = spec
+    if type(spec) == "table" then name = spec[size] elseif spec ~= nil then name = spec:format(size) end
+    if not name then return name end
+    -- Fetches the font from the game the first time it is asked for.
     local font = fontsByName[name]
     if font == nil then
         font = false
-        -- The game gives -1 for an unknown name.
         local fontID = id.Font[name]
+        -- Only left false when the game no longer has this font.
         if fontID >= 0 then
             local ok, fontConfig = pcall(function() return config.Font.FromID(fontID) end)
             if ok and fontConfig ~= nil then font = { id = fontID, config = fontConfig } end
@@ -80,34 +85,6 @@ local function fontByName(name)
         fontsByName[name] = font
     end
     return font or nil
-end
-
--- The game's font for a size, named by either a table of names or a name pattern, or nil if there is none.
-local function fontAt(spec, size)
-    local name = spec
-    if type(spec) == "table" then name = spec[size] elseif spec ~= nil then name = spec:format(size) end
-    return name and fontByName(name)
-end
-
--- Finds the family's font closest to the wanted size and weight, falling back to the game's default font.
-local function findFont(family, bold, wantedSize)
-    local preferredNames, fallbackNames = family.regular, family.bold
-    if bold then preferredNames, fallbackNames = family.bold, family.regular end
-    local sizes = {}
-    for _, size in ipairs(family.sizes) do sizes[#sizes + 1] = size end
-    table.sort(sizes, function(a, b)
-        local distanceA, distanceB = math.abs(a - wantedSize), math.abs(b - wantedSize)
-        if distanceA ~= distanceB then return distanceA < distanceB end
-        return a < b
-    end)
-    for _, size in ipairs(sizes) do
-        for weight = 1, 2 do -- Either weight may be missing, so ipairs can't be used.
-            local font = fontAt(weight == 1 and preferredNames or fallbackNames, size)
-            if font then return { id = font.id, config = font.config, size = size } end
-        end
-    end
-    local museo = fontByName("MUSEO_SANS_15PT_REGULAR") -- The game's own default font, which always exists.
-    return { id = museo.id, config = museo.config, size = 15 }
 end
 
 -- Remembered font choices, since fonts are asked for several times per render.
@@ -121,12 +98,26 @@ function Fonts.inFamily(family, bold, wantedSize)
         byWeight = { [true] = {}, [false] = {} }
         fontsFound[family] = byWeight
     end
-    local font = byWeight[bold][wantedSize]
-    if font == nil then
-        font = findFont(family, bold, wantedSize)
-        byWeight[bold][wantedSize] = font
+    local found = byWeight[bold][wantedSize]
+    if found ~= nil then return found end
+    local preferredNames, fallbackNames = family.regular, family.bold
+    if bold then preferredNames, fallbackNames = family.bold, family.regular end
+    local sizes = {}
+    for _, size in ipairs(family.sizes) do sizes[#sizes + 1] = size end
+    table.sort(sizes, function(a, b)
+        local distanceA, distanceB = math.abs(a - wantedSize), math.abs(b - wantedSize)
+        if distanceA ~= distanceB then return distanceA < distanceB end
+        return a < b
+    end)
+    -- Takes the nearest size the game has, in the wanted weight if the game has it at that size.
+    for _, size in ipairs(sizes) do
+        local font = fontAt(preferredNames, size) or fontAt(fallbackNames, size)
+        if font then
+            found = { id = font.id, config = font.config, size = size }
+            byWeight[bold][wantedSize] = found
+            return found
+        end
     end
-    return font
 end
 
 -- Whether the game has any of a family's fonts, so a family it drops leaves the menu.

@@ -8,8 +8,11 @@ local nameReads = 0
 Player = { GetEntity = function() nameReads = nameReads + 1 return { displayName = "Hero" } end }
 local interfaces = require("tests/box_fixture")()
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local Chatbox = require("src/game/chatbox")
+Chatbox.hasAccess = true -- (chat access granted, as main.lua reports it)
 local Documents = require("src/game/documents")
+Documents.onRead = function() end
 local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 local lines, pages = {}, {}
 C.onLine = function(line) lines[#lines + 1] = line end

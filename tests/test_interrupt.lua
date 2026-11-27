@@ -3,6 +3,7 @@ local function label(text, y) return { type = LABEL, visibleGlobal = true, conte
 local interfaces = {}
 require("tests/box_fixture")({ boxes = function() return interfaces end, player = "Hero" })
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local got = {}
 C.onLine = function(line, startNew, separate) got[#got + 1] = (startNew and "NEW " or separate and "SEP " or "") .. line.text end
 local function speak(who, text) interfaces = { [1184] = { [4] = label(who, 0), [10] = label(text, 20) } }; C.readBox(C.boxOnScreen()) C.onServerTick() end

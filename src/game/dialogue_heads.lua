@@ -35,8 +35,8 @@ function DialogueHeads.read(spec)
     boxHeadCount = 0
     for _, staticID in ipairs(spec.headIDs) do
         local control = getComponent(spec.interfaceID, staticID)
-        local hiddenHere = control ~= nil and OptionButtons.hidesHead(spec.interfaceID, staticID)
-        if control ~= nil and (control.visibleGlobal == true or hiddenHere) then
+        if control ~= nil
+            and (control.visibleGlobal == true or OptionButtons.hidesHead(spec.interfaceID, staticID)) then
             local modelType = control.modelType
             if modelType == PLAYER_HEAD or modelType == NPC_HEAD then
                 boxHeadCount = boxHeadCount + 1
@@ -79,13 +79,14 @@ local function readNpcName(npcID)
     return config.NPC.FromID(npcID).name
 end
 
--- An NPC's display name, looked up once per NPC, or nil.
+-- An NPC's display name, looked up once per NPC.
 -- Some NPCs have the placeholder name "null", so that is treated as having no name.
 local npcNames = {}
 local function npcName(npcID)
     local known = npcNames[npcID]
     if known ~= nil then return known or nil end
     local ok, name = pcall(readNpcName, npcID)
+    -- Only empty when the game can't give the NPC's config.
     name = ok and TextClean.plain(name) or ""
     if name == "" or name:lower() == "null" then name = false end
     npcNames[npcID] = name
@@ -98,7 +99,7 @@ function DialogueHeads.speaker()
     for index = 1, boxHeadCount do
         local player = boxKind(index) == "player"
         local name = player and playerName or npcName(boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 2])
-        if name ~= nil and name ~= "" then names[#names + 1] = name end
+        if name ~= nil then names[#names + 1] = name end
         if not player then onlyPlayer = false end
     end
     if #names == 0 then return nil end

@@ -8,12 +8,7 @@ local jobs = {} -- Waiting jobs by key, each with its seconds left and the funct
 
 -- Schedules a function to run after a delay, restarting the wait if the same key is already waiting.
 function Later.schedule(key, seconds, job)
-    local waiting = jobs[key]
-    if waiting == nil then
-        jobs[key] = { secondsLeft = seconds, run = job }
-    else
-        waiting.secondsLeft, waiting.run = seconds, job
-    end
+    jobs[key] = { secondsLeft = seconds, run = job }
 end
 
 function Later.cancel(key)

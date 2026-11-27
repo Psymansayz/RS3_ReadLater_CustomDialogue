@@ -44,21 +44,6 @@ end
 local PLAIN_FRAME = { "background", "top", "bottom", "left", "right", "topLeft", "topRight", "bottomLeft",
     "bottomRight" }
 
--- Hides or shows a plain panel's frame and locks it while hidden, since there is nothing left to take hold of.
-local function setPlainFrameHidden(panel, state, on)
-    if state.frameHidden == on then return end
-    state.frameHidden = on
-    for _, name in ipairs(PLAIN_FRAME) do panel.dock[name].hidden = on end
-    if panel.closeButton ~= nil then panel.closeButton.hidden = on end
-    if on then
-        panel:SetRespectInterfaceLock(false)
-        panel:_SetLocked(true)
-    else
-        panel:_SetLocked(false) -- Unlocks first in case PrettyUI never reports the game's lock setting.
-        panel:SetRespectInterfaceLock(true)
-    end
-end
-
 -- Saves a window's place and calls back when it is laid out or resized, returning the function that does so. This
 -- runs whenever PrettyUI lays a visible window out, so its place and size needn't be read every frame. PrettyUI also
 -- lays a window out while destroying it, so options.isCurrent must say no for a window no longer in use.
@@ -99,7 +84,8 @@ function WindowStyle.newWindow(prettyui, key, rectFor, options)
     }
     for name, value in pairs(options) do windowOptions[name] = value end
     local window = prettyui.Window.new(parent, windowOptions)
-    WindowStyle.attach(window)
+    -- Start keeping the shared state for the window.
+    windowStates[window] = { opaque = false, closeHidden = false }
     return window
 end
 
@@ -125,13 +111,20 @@ function WindowStyle.setPanelTransparency(panel, amount, keepFrame)
         panel:_SetBackgroundTransparency(0) -- Makes PrettyUI apply the new backgroundAlpha.
     end
     local invisible = amount >= 1 and not keepFrame
-    setPlainFrameHidden(panel, state, invisible)
+    -- Hide or show the frame, locking the panel while hidden since there is nothing left to take hold of.
+    if state.frameHidden ~= invisible then
+        state.frameHidden = invisible
+        for _, name in ipairs(PLAIN_FRAME) do panel.dock[name].hidden = invisible end
+        panel.closeButton.hidden = invisible
+        if invisible then
+            panel:SetRespectInterfaceLock(false)
+            panel:_SetLocked(true)
+        else
+            panel:_SetLocked(false) -- Unlocks first in case PrettyUI never reports the game's lock setting.
+            panel:SetRespectInterfaceLock(true)
+        end
+    end
     return invisible
-end
-
--- Starts keeping the shared state for a newly made window.
-function WindowStyle.attach(window)
-    windowStates[window] = { opaque = false, closeHidden = false }
 end
 
 -- Starts keeping the shared state for a newly made NIS panel. PrettyUI resets a panel's frame whenever it lays it
@@ -164,30 +157,6 @@ end
 local TITLE_LEFT, TITLE_INNER = WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER
 local TITLE_RIGHT, TITLE_CLOSED_INNER = WindowStyle.TITLE_RIGHT, WindowStyle.TITLE_CLOSED_INNER
 
--- Swaps the title bar's right end between the close button's frame and the plain end PrettyUI uses without one.
-local function setTitleEnd(window, state, closeHidden)
-    local right, beside = window.titleRight, window.titleCentreRight
-    local height = right.height
-    if closeHidden then
-        state.titleRightSprite = right.spriteID
-        right.spriteID = window.titleLeft.spriteID
-        right.isFlippedHorizontally = true
-        right:SetPos(-TITLE_LEFT, 0, 1.0)
-        right:SetSize(TITLE_LEFT, height)
-        beside:SetPos(-TITLE_LEFT - TITLE_CLOSED_INNER, 0, 1.0)
-        beside:SetSize(TITLE_CLOSED_INNER, height)
-        beside.isTiling = true
-    else
-        right.spriteID = state.titleRightSprite
-        right.isFlippedHorizontally = false
-        right:SetPos(-TITLE_RIGHT, 0, 1.0)
-        right:SetSize(TITLE_RIGHT, height)
-        beside:SetPos(-(TITLE_INNER + TITLE_RIGHT), 0, 1.0)
-        beside:SetSize(TITLE_INNER, height)
-        beside.isTiling = false
-    end
-end
-
 -- Hides or shows a window's close button and its frame.
 function WindowStyle.setCloseHidden(window, on)
     local state = windowStates[window]
@@ -196,7 +165,19 @@ function WindowStyle.setCloseHidden(window, on)
     -- A NIS panel's close button has no frame to swap, so its wrapped layout hides it.
     if state.nis then return window:_SyncChrome() end
     window.closeButton.hidden = on
-    setTitleEnd(window, state, on)
+    -- Swap the title bar's right end between the close button's frame and the plain end PrettyUI uses without one.
+    local right, beside = window.titleRight, window.titleCentreRight
+    local height = right.height
+    local rightWidth = on and TITLE_LEFT or TITLE_RIGHT
+    local besideWidth = on and TITLE_CLOSED_INNER or TITLE_INNER
+    if on then state.titleRightSprite = right.spriteID end
+    right.spriteID = on and window.titleLeft.spriteID or state.titleRightSprite
+    right.isFlippedHorizontally = on
+    right:SetPos(-rightWidth, 0, 1.0)
+    right:SetSize(rightWidth, height)
+    beside:SetPos(-rightWidth - besideWidth, 0, 1.0)
+    beside:SetSize(besideWidth, height)
+    beside.isTiling = on
 end
 
 -- Forgets a window and destroys it along with everything inside it.

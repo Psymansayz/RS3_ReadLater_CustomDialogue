@@ -5,7 +5,10 @@ NPCList = { ByName = function(n) return n == "Snotgut" and { {} } or {} end }
 local interfaces = {}
 require("tests/box_fixture")({ boxes = function() return interfaces end, player = me, noDynamic = true })
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local Chatbox = require("src/game/chatbox")
+Chatbox.hasAccess = true -- (chat access granted, as main.lua reports it)
+Chatbox.onSceneChanged = function() end
 local Documents = require("src/game/documents")
 local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
 local dialogue, chat, groups = {}, {}, {}
@@ -37,11 +40,14 @@ msg("hello")
 assert(#chat == 2, "not taken")
 -- A later session: the saved flag says typed chat has an icon, so the first icon-less line counts.
 local Settings = require("src/data/settings")
+Settings.onChanged = function() end
 Chatbox.onChatMessage({ chatType = 2, chatMessage = "typed", senderNameSimple = me, senderNameUnfiltered = me,
   senderNameFiltered = "<sprite=1234,0> Hardcore Ironwoman " .. me })
 assert(Settings.values.chatIcon and #chat == 2, "typed chat: flag saved, line not taken")
 package.loaded["src/game/capture"], package.loaded["src/game/chatbox"] = nil, nil
 C, Chatbox = require("src/game/capture"), require("src/game/chatbox")
+Chatbox.hasAccess = true
+Chatbox.onSceneChanged = function() end
 Chatbox.onChatLine = function(line, group) chat[#chat + 1] = line return group or {} end
 msg("Puuuunch!")
 assert(#chat == 3, "known scripted from the saved flag")

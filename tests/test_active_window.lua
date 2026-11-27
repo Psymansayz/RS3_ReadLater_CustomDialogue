@@ -41,10 +41,15 @@ Vector3 = { new = function(x, y, z) return { x = x, y = y, z = z } end }
 Vector4 = Vector4 or { new = function(x, y, z, w) return { x = x, y = y, z = z, w = w } end }
 -- Fonts: an id per name; a font's line is its size + 4 high.
 local fontSize, nextFont = {}, 1000
-id = { Font = setmetatable({}, { __index = function() return -1 end }), Interface = {}, VarPlayer = {}, Sprite = { BUTTON_ARROW_DIALOGUE_NEXT = 14966 } }
+id = { Font = setmetatable({}, { __index = function() return -1 end }), Interface = {}, VarPlayer = {}, Sprite = { BUTTON_ARROW_DIALOGUE_NEXT = 14966,
+    -- (looked up when the plugin loads)
+    RS3_UI_DIALOGUE_BACKGROUND = 6963,
+    RS3_BTN_GAME_DIALOGUE_CONTINUE_0 = 18635, RS3_BTN_GAME_DIALOGUE_CONTINUE_1 = 18636,
+    RS3_BTN_GAME_DIALOGUE_CONTINUE_2 = 18637 } }
+for index = 0, 8 do id.Sprite["AIF_NPC_CHAT_SELECTBTN_1_" .. index] = 9059 + index end
 local function addFont(name, size) nextFont = nextFont + 1 id.Font[name] = nextFont fontSize[nextFont] = size end
 for size = 10, 50 do addFont("NOTOSANS_" .. size, size) addFont("NOTOSANS_BOLD_" .. size, size) end
-addFont("MUSEO_SANS_15PT_REGULAR", 15) -- (the fallback font, always in the game)
+addFont("MUSEO_SANS_15PT_REGULAR", 15) addFont("CINZEL_15PT_BOLD", 15) addFont("CINZEL_18PT_BOLD", 18)
 addFont("PALATINO_LINOTYPE_14PT_REGULAR", 14) addFont("PALATINO_LINOTYPE_18PT_REGULAR", 18)
 config = { Font = { FromID = function(fontID)
     if fontSize[fontID] == nil then return nil end
@@ -170,11 +175,6 @@ do -- a frame as main.lua's Draw runs it: what was put off (Later) first
         return readerTick(dt, ...)
     end
 end
--- (the Dialogue tab's title colour, from its locals)
-local DialogueTab = require("src/ui/dialogue_tab")
-local titleColourOf = require("tests/locals")(DialogueTab, "titleColour")
-local conversationTitle = require("tests/locals")(DialogueTab, "conversationTitle")
-local function titleColour(conversation) return titleColourOf(conversationTitle(conversation)) end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 Reader.init(PrettyUI)
 require("src/data/settings").onChanged = Reader.settingsChanged -- (as main.lua passes changes on: syncModules)
@@ -214,16 +214,6 @@ assert(w ~= nil and w.title == "Are you sure?", "titled with the question: " .. 
 assert(w.titleText.rgba == Settings.values.messageColour, "in the game message and narration colour")
 assert(not texts(w):find("Are you sure?", 1, true) and texts(w):find("Hi.", 1, true), "only the options: " .. texts(w))
 assert(w.options.hideCloseButton == true, "no close button")
--- A generic prompt ("What would you like to say?") heads the options instead of the player's name (the
--- window's title here), not a line of the text; once an option is picked it isn't shown at all.
-local DialogueTab = package.loaded["src/ui/dialogue_tab"]
-local ask = { role = "choice", speaker = "", text = "What would you like to say?", options = { "Hi.", "Bye." } }
-local promptHeading = require("tests/locals")(DialogueTab, "promptHeading")
-assert(promptHeading(ask) == "What would you like to say?", "the prompt heads the options")
-assert(promptHeading({ role = "choice", speaker = "", text = "Are you sure?", options = { "Yes" } }) == nil,
-    "a real question stays in the text")
-ask.chosen = 1
-assert(promptHeading(ask) == nil, "an option picked: not shown")
 -- With the dialogue picked in it, never shorter than the game's dialogue box laid under it needs.
 assert(w.minHeight == 121, "room for the game's box: " .. tostring(w.minHeight))
 -- Never narrower than a character of its text beside the room for a scrollbar, inside its borders and padding
@@ -308,7 +298,6 @@ assert(backdrop.rgba == 0x203040FF, ("colour changed, opaque: %08X"):format(back
 -- The game's background picture instead: its sprite stretched over the backdrop (in front of it, behind the
 -- text), the backdrop in the picture's tone (for the text's shadow), whatever colour was picked.
 assert(picture.hidden == true, "a picture, hidden while the colour is used")
-id.Sprite.RS3_UI_DIALOGUE_BACKGROUND = 6963
 Settings.set("gameBackground", true)
 State.restyle("dialogue", "books", "active")
 tick(0.3)
@@ -460,16 +449,6 @@ box = 1184
 tick(0.2)
 assert(w.destroyed == true, "off: destroyed")
 assert(covered == nil, "reader closed: nothing covered")
--- A collapsed conversation titled with the player's name is in the player's colour, not an NPC's.
-local v = Settings.values
-Settings.set("npcNameColours", true)
-local mine = { lines = { { role = "player", speaker = "Zezima", text = "Hmm." } } }
-assert(titleColour(mine) == v.playerColour, ("player's title: %08X"):format(titleColour(mine)))
-Settings.set("npcNameColours", false)
-assert(titleColour(mine) == v.playerColour, "player's title, NPC colours off")
-local theirs = { title = "Hans", lines = { { role = "npc", speaker = "Hans", text = "Hi." } } }
-assert(titleColour(theirs) == v.accentColour, "an NPC's title")
-assert(titleColour({ lines = { { role = "narration", text = "x" } } }) == v.messageColour, "game message")
 -- Made again (a full-screen dialogue up: in the layer behind it): a new window in the layer given now.
 Settings.set("dialogueMode", "window")
 Settings.set("activeWindowAlways", true)
@@ -567,9 +546,6 @@ local function image(name)
 end
 Plugin = Plugin or {}
 Plugin.resources = { head_ring = image("ring") }
-id.Sprite.RS3_BTN_GAME_DIALOGUE_CONTINUE_0 = 18635
-id.Sprite.RS3_BTN_GAME_DIALOGUE_CONTINUE_1 = 18636
-id.Sprite.RS3_BTN_GAME_DIALOGUE_CONTINUE_2 = 18637
 local function rings()
     local found = {}
     for _, c in ipairs(w.root.children) do
@@ -759,7 +735,6 @@ assert(#rings() == 0 and page.x == 8 and State.active.contentInsets.right == 0, 
 -- as wide (the game's 253 at least), centred, the text centred on it; the game's button laid under the whole of it;
 -- lit with the mouse over it. A button taller than the game's 20 (text on more lines) is drawn banded: its top and
 -- bottom edges at the artwork's size, only its middle rows stretched.
-for index = 0, 8 do id.Sprite["AIF_NPC_CHAT_SELECTBTN_1_" .. index] = 9059 + index end
 Settings.values.optionButtons = true
 History.addLine({ role = "choice", speaker = "", text = "Select an Option", options = { "Yes.",
     string.rep("No, thank you, I would rather not do that today. ", 6) } }, false)

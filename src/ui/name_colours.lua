@@ -13,14 +13,6 @@ local NAME_STEPS = 2048 -- The number of saturation and brightness levels.
 local DARK_BLUE_FIRST, DARK_BLUE_LAST = 220, 260
 local DARK_BLUE_SATURATION = 0.75
 
-local function nameHash(name)
-    local hash = 2166136261
-    for index = 1, #name do
-        hash = ((hash ~ name:byte(index)) * 16777619) & 0xFFFFFFFF
-    end
-    return hash
-end
-
 -- The hue at full saturation and brightness, each channel from 0 to 1.
 local function hueChannels(hue)
     local x = 1 - math.abs((hue / 60) % 2 - 1)
@@ -32,8 +24,23 @@ local function hueChannels(hue)
     return 1, 0, x
 end
 
--- Turns a hue, saturation and brightness into a colour, toning down saturated dark blues.
-local function hsvToColour(hue, saturation, value)
+-- An NPC's own colour, picked from a hash of its name so it never changes, or the accent colour if the setting is off.
+function NameColours.npcColour(name)
+    local values = Settings.values
+    if not values.npcNameColours or name == nil or name == "" then return values.accentColour end
+    -- A hash of the lower-case name, which picks the hue, saturation and brightness.
+    local lowerName = name:lower()
+    local hash = 2166136261
+    for index = 1, #lowerName do
+        hash = ((hash ~ lowerName:byte(index)) * 16777619) & 0xFFFFFFFF
+    end
+    local hashRest = hash // NAME_HUES
+    local saturationPart = (hashRest % NAME_STEPS) / (NAME_STEPS - 1)
+    local valuePart = (hashRest // NAME_STEPS % NAME_STEPS) / (NAME_STEPS - 1)
+    local saturation = NAME_SATURATION_MIN + (NAME_SATURATION_MAX - NAME_SATURATION_MIN) * saturationPart
+    local value = NAME_BRIGHTNESS_MIN + (NAME_BRIGHTNESS_MAX - NAME_BRIGHTNESS_MIN) * valuePart
+    -- Turns the hue, saturation and brightness into a colour, toning down saturated dark blues.
+    local hue = hash % NAME_HUES
     local r, g, b = hueChannels(hue)
     if hue >= DARK_BLUE_FIRST and hue <= DARK_BLUE_LAST then
         saturation = math.min(saturation, DARK_BLUE_SATURATION)
@@ -42,19 +49,6 @@ local function hsvToColour(hue, saturation, value)
         return math.floor(value * (1 - saturation + saturation * channel) * 255 + 0.5)
     end
     return (channelByte(r) << 24) | (channelByte(g) << 16) | (channelByte(b) << 8) | 0xFF
-end
-
--- An NPC's own colour, picked from a hash of its name so it never changes, or the accent colour if the setting is off.
-function NameColours.npcColour(name)
-    local values = Settings.values
-    if not values.npcNameColours or name == nil or name == "" then return values.accentColour end
-    local hash = nameHash(name:lower())
-    local hashRest = hash // NAME_HUES
-    local saturationPart = (hashRest % NAME_STEPS) / (NAME_STEPS - 1)
-    local valuePart = (hashRest // NAME_STEPS % NAME_STEPS) / (NAME_STEPS - 1)
-    local saturation = NAME_SATURATION_MIN + (NAME_SATURATION_MAX - NAME_SATURATION_MIN) * saturationPart
-    local value = NAME_BRIGHTNESS_MIN + (NAME_BRIGHTNESS_MAX - NAME_BRIGHTNESS_MIN) * valuePart
-    return hsvToColour(hash % NAME_HUES, saturation, value)
 end
 
 return NameColours

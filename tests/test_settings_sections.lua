@@ -168,15 +168,29 @@ local function openTab(key)
     for index, tabKey in ipairs(ReaderStateEarly.tabKeys) do if tabKey == key then lockTabs.onChange(nil, index) end end
 end
 openTab("dialogue")
-Reader.setReplaceLocked(true)
+Reader.boxOnScreen = function() return 1 end
+Reader.tick(0)
 assert(latest("readDialogueBoxes").disabled == false and modeMenu().disabledNow == false,
     "the Settings tab not shown: left alone")
 openTab("settings")
 assert(latest("readDialogueBoxes").disabled == true and latest("readDialogueBoxes").items[1].selected == true,
     "opened: boxes greyed out during a dialogue, still ticked")
 assert(modeMenu().disabledNow == true, "the menu greyed out during a dialogue")
-Reader.setReplaceLocked(false)
+Reader.boxOnScreen = nil
+Reader.tick(1)
 assert(latest("readDialogueBoxes").disabled == false and modeMenu().disabledNow == false, "free after, at once")
+-- The reader hidden with Settings open: nothing's touched, and showing it again puts them as they are.
+local readerWindow = ReaderStateEarly.windowOf("reader")
+readerWindow.root.hidden = true
+Reader.boxOnScreen = function() return 1 end
+Reader.tick(0)
+assert(modeMenu().disabledNow == false, "the reader hidden: left alone")
+readerWindow.root.hidden = false
+readerWindow:_SyncOverlays(false) -- (PrettyUI laying the shown window out)
+assert(modeMenu().disabledNow == true, "shown again: greyed out during a dialogue")
+Reader.boxOnScreen = nil
+Reader.tick(1)
+assert(modeMenu().disabledNow == false, "free after")
 -- Chatbox dialogue without the chat access permission (none here): greyed out and unticked (the setting kept),
 -- its "i" its description, then that the permission is needed and how to grant it.
 local function lastInfo(words)

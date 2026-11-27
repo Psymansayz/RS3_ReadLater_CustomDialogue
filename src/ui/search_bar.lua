@@ -57,15 +57,6 @@ function SearchBar.showTab()
     end
 end
 
--- Closes an emptied search box after a short delay, once the player is no longer typing in it.
-local function closeSoon(search)
-    Later.schedule("search " .. search.key, SEARCH_HIDE_DELAY, function()
-        if searches[search.key] == search and not search.focused and isBlank(search) then
-            setOpen(search, false)
-        end
-    end)
-end
-
 -- Creates a page's search in either the reader's tab row or a separate panel's page, and returns it. The toggle, if
 -- given, has its sprites while on and off, a tooltip, a function saying whether it is on and one called when it's
 -- clicked.
@@ -96,7 +87,12 @@ function SearchBar.add(key, host, inTabs, toggle)
             search.focused = reason ~= results.SUBMIT_ON_FOCUS_LOSS and reason ~= results.SUBMIT_ON_ESCAPE
             if TextClean.plain(content) == "" then
                 setSearchText("")
-                closeSoon(search)
+                -- Closes the emptied search box after a short delay, once the player is no longer typing in it.
+                Later.schedule("search " .. search.key, SEARCH_HIDE_DELAY, function()
+                    if searches[search.key] == search and not search.focused and isBlank(search) then
+                        setOpen(search, false)
+                    end
+                end)
             else
                 Later.cancel("search " .. key)
             end
@@ -138,7 +134,7 @@ function SearchBar.add(key, host, inTabs, toggle)
 end
 
 -- Places the separate Dialogue panel's search beside the first conversation, or on its own row when open.
--- Returns where the conversations should start and the corner they must keep clear of, if any.
+-- Returns where the conversations should start and the corner they must keep clear of.
 function SearchBar.placeDialogue(search, right)
     search.right = right
     local bar = search.bar
@@ -169,18 +165,11 @@ function SearchBar.setToggle(key, on)
     toggle.sprite.spriteID = on and toggle.spec.onSprite or toggle.spec.offSprite
 end
 
-local function destroy(search)
+-- Destroys a search taken from its tab.
+function SearchBar.destroy(search)
     search.field:Destroy()
     search.button:Destroy()
     if search.toggle then search.toggle.tooltip:Destroy() end
-end
-
--- Destroys a tab's search along with its page.
-function SearchBar.destroyFor(key)
-    local search = searches[key]
-    if search == nil then return end
-    destroy(search)
-    searches[key] = nil
 end
 
 -- Hands over a tab's search so it can be destroyed later, once its replacement is showing.
@@ -190,6 +179,10 @@ function SearchBar.take(key)
     return search
 end
 
-SearchBar.destroy = destroy
+-- Destroys a tab's search along with its page.
+function SearchBar.destroyFor(key)
+    local search = SearchBar.take(key)
+    if search ~= nil then SearchBar.destroy(search) end
+end
 
 return SearchBar

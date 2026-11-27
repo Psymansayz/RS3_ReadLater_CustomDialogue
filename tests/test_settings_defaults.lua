@@ -5,11 +5,17 @@ PersistentDB = {
     SetStructuredData = function(_, k, v) store[k] = v return true end,
 }
 -- The game's fonts are looked up once per session, so the fonts the game has are set before anything loads.
-id = { Font = setmetatable({ NOTOSANS_19 = 119, NOTOSANS_21 = 121, MUSEO_SANS_15PT_REGULAR = 30 },
+id = { VarPlayer = {}, Font = setmetatable({ NOTOSANS_19 = 119, NOTOSANS_21 = 121, CINZEL_15PT_BOLD = 140 },
     { __index = function() return -1 end }) }
 config = { Font = { FromID = function() return { baseline = 0 } end } }
 
 local Settings = require("src/data/settings")
+Settings.onChanged = function() end
+-- The game's full-screen dialogue option turned on or off, as the game's variable reports it.
+local function setFullScreen(on)
+    var = { VarPlayer = { OPTION_TOGGLE3 = { value = on and 1 << 23 or 0 } } }
+    Settings.checkFullScreen()
+end
 Settings.load("x")
 local v = Settings.values
 
@@ -81,9 +87,9 @@ assert(Settings.values.dialogueMode == "window" and Settings.values.chatHeadPane
 assert(Settings.dialogueMode() == "native", "the game's own box meanwhile")
 Settings.set("readDialogueBoxes", true)
 assert(Settings.replacing() and Settings.activeWindowOn() and Settings.chatHeadsOn(), "back on with it")
-Settings.setFullScreenDialogue(true)
+setFullScreen(true)
 assert(not Settings.replacing() and not Settings.chatHeadsOn() and not Settings.activeWindowOn(), "full-screen boxes")
-Settings.setFullScreenDialogue(false)
+setFullScreen(false)
 assert(Settings.activeWindowOn() and Settings.values.dialogueMode == "window", "full-screen off again: as it was")
 -- Each mode: replacing in all but the game's own; the current dialogue window in its own and in Native +; the chat
 -- head panels in all but Native + (which shows the heads in its box).
@@ -111,11 +117,11 @@ assert(store[next(store)] ~= nil, "saved")
 Settings.load("x")
 assert(Settings.values.size == 20 and Settings.values.windowOpen == false, "saved as restored")
 -- With the game's full-screen dialogue boxes: not a setting, so kept, and replacing off with them.
-Settings.setFullScreenDialogue(true)
+setFullScreen(true)
 Settings.restoreDefaults()
 assert(Settings.fullScreenDialogue == true and not Settings.replacing(), "replacing off")
 -- Restored while a dialogue box is up: the Dialogue box mode and reading the boxes can't change, so they're kept.
-Settings.setFullScreenDialogue(false)
+setFullScreen(false)
 Settings.set("dialogueMode", "native")
 Settings.set("readDialogueBoxes", false)
 Settings.restoreDefaults(true)
@@ -128,19 +134,19 @@ assert(Settings.values.dialogueMode == "nativePlus" and Settings.values.readDial
 -- saved.
 store["settings:x"] = { dialogueMode = "reader" }
 Settings.load("x")
-Settings.setFullScreenDialogue(true)
+setFullScreen(true)
 assert(Settings.values.dialogueMode == "reader" and not Settings.replacing(), "kept, not replacing")
 Settings.set("size", 22)
 Settings.flush()
 assert(store["settings:x"].gameFullScreenDialogue == nil and store["settings:x"].fullScreenDialogue == nil,
   "the game's style not saved")
-Settings.setFullScreenDialogue(false)
--- Old saves checked at load: a font no longer offered goes back to the default.
+setFullScreen(false)
+-- Old saves checked at load: a font no longer offered is replaced by the first family the game has.
 store["settings:x"] = { family = 99, nameFamily = 98, size = 16, conversationsKept = 150, paragraphGap = 2.5 }
 Settings.load("x")
 v = Settings.values
-assert(v.family == 1 and v.nameFamily == 7, "unlisted fonts: the defaults")
-assert(Settings.textFamily().id == 1 and Settings.nameFamily().id == 7, "their families")
+assert(v.family == 1 and v.nameFamily == 1, "unlisted fonts: the first family the game has")
+assert(Settings.textFamily().id == 1 and Settings.nameFamily().id == 1, "their families")
 assert(v.size == 16 and v.conversationsKept == 150, "numbers as saved")
 assert(v.paragraphGap == 2.5, "a real fraction kept")
 assert(v.conversationsKept == 150, "conversations kept: as saved")
@@ -151,9 +157,10 @@ store["settings:x"] = { family = 1, size = 20 }
 Settings.load("x")
 local font = Settings.font(false)
 assert(font.id == 119 and font.size == 19, ("the nearest size the game has: %d at %d"):format(font.id, font.size))
-assert(require("tests/locals")(require("src/data/fonts"), "fontByName")("NO_SUCH_FONT") == nil, "an unknown name: no font")
+local fontAt = require("tests/locals")(require("src/data/fonts"), "fontAt")
+assert(fontAt("NO_SUCH_FONT", 16) == nil, "an unknown name: no font")
 assert(Settings.font(false) == font, "looked up once (the same font)")
--- A family the game has none of goes back to the default family.
+-- A family the game has none of is replaced by the first family it has.
 store["settings:x"] = { family = 6 }
 Settings.load("x")
 assert(Settings.values.family == 1 and Settings.font(false).id == 119, "Palatino missing: Noto Sans")

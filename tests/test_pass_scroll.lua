@@ -25,16 +25,16 @@ Settings.values.separateDialogue = false
 assert(require("src/ui/window_sizes").minHeightFor("reader", 200) == 200, "never less than it was")
 assert(require("src/ui/window_sizes").minHeightFor("separate:books", 70) == 70 and require("src/ui/window_sizes").minHeightFor("active", 70) == 70, "the others as they were")
 local OB = package.loaded["src/game/option_buttons"]
-OB.enabled = false Settings.values.dialogueMode = "native" -- (the box not replaced)
+Settings.values.dialogueMode = "native" -- (the box not replaced)
 assert(require("src/ui/window_sizes").minHeightFor("reader", 70) == 70, "replace off: as it was")
-OB.enabled = true Settings.values.dialogueMode = "reader"
+Settings.values.dialogueMode = "reader"
 require("src/game/chatbox").lastConversation = function() return nil end
 
 -- The dialogue in progress, picked in the reader (no window of its own), on a page with a scrollbar:
 -- the clicks let through to the game's continue button under its panel stay let through, frame
 -- after frame (the page's "a scrollbar takes the mouse" mustn't take them back).
 local OptionButtons = package.loaded["src/game/option_buttons"]
-OptionButtons.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 Settings.values.dialogueMode = "reader"
 CONTINUE_PLACED = true
 require("src/game/capture").inConversation = function() return true end
@@ -87,7 +87,7 @@ Settings.values.dialogueMode = "reader"
 -- With "replace native dialogue UI" on and the current dialogue's own window off, the reader (where the
 -- dialogue is picked) kept as big as the box and the dialogue need, made so if it was smaller; back to its
 -- own smallest with the setting off.
-OptionButtons.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 Settings.values.dialogueMode = "reader"
 reader.root.width, reader.root.height = 60, 90
 Reader.settingsChanged() -- (as Settings.set tells it, through main.lua: applied at once)
@@ -95,11 +95,11 @@ Reader.tick(0.05)
 assert(reader.minHeight == 167 and reader.root.height == 167, "as tall as the box needs below its tabs: " .. tostring(reader.root.height))
 assert(reader.minWidth == require("src/ui/window_sizes").dialogueMinWidth() and reader.root.width == reader.minWidth,
     "as wide as a character, the continue arrow and a scrollbar: " .. tostring(reader.root.width))
-OptionButtons.enabled = false Settings.values.dialogueMode = "native" -- (the box not replaced)
+Settings.values.dialogueMode = "native" -- (the box not replaced)
 Reader.settingsChanged()
 Reader.tick(0.05)
 assert(reader.minHeight < 167 and reader.minWidth < require("src/ui/window_sizes").dialogueMinWidth() + 1, "the setting off: its own smallest")
-OptionButtons.enabled = true Settings.values.dialogueMode = "reader"
+Settings.values.dialogueMode = "reader"
 -- While the dialogue picked in the Dialogue tab waits on the game's box out of sight, what leads to it
 -- flashes: the tab with another tab chosen; the scrollbar's arrow towards it with its panel scrolled away.
 -- Nothing while it can be seen, nor with no box up.

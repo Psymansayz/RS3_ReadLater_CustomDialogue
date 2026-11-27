@@ -19,7 +19,7 @@ local BandedSprite = require("src/ui/banded_sprite")
 local OptionButtons = require("src/game/option_buttons")
 local Reader = State.Reader
 local TEXT_MARGIN = 6 -- The space above and below the text, matching the game's box.
-local TITLE_BAR = State.TITLE_BAR
+local TITLE_BAR = WindowStyle.TITLE_BAR
 
 local ActiveWindow = {}
 
@@ -53,12 +53,11 @@ local function createActive()
     local backgroundFill = State.PrettyUI.NewComponent(ui.Rectangle, backgroundLayer)
     backgroundFill.fill = true
     backgroundFill.rgba = (State.boxBackground())
-    backgroundFill.clickthrough = true
     local backgroundPicture = State.PrettyUI.NewComponent(ui.Sprite, backgroundLayer)
     backgroundPicture.isTiling = false -- Stretched to the window, as the game stretches it.
-    backgroundPicture.clickthrough = true
     backgroundPicture.hidden = true
     for _, part in ipairs({ backgroundFill, backgroundPicture }) do
+        part.clickthrough = true
         part:SetPos(0, 0)
         part:SetSize(0, 0, 1.0, 1.0)
     end
@@ -84,22 +83,8 @@ local function createActive()
     State.active.shown, State.active.title = false, DEFAULT_TITLE
 end
 
-local function showActive()
-    if State.active.shown then return end
-    State.active.shown = true
-    State.active.shownLine = false -- Makes the next render start at the top.
-    State.pending.active = true
-    if not State.swapping then State.active.window:Show() end -- A replacement window is shown once drawn.
-end
-
-local function hideActive()
-    if not State.active.shown then return end
-    State.active.shown = false
-    State.active.window:Hide()
-end
-
 -- Works out the window's title for a line, usually the speaker's name in their colour, as the game would title it.
--- Returns the title, its colour or nil, and a version with each speaker's name coloured when there are several.
+-- Returns the title, its colour, and a version with each speaker's name coloured when there are several.
 local function boxTitle(conversation, line)
     local values = Settings.values
     if line.role == "choice" then
@@ -112,13 +97,13 @@ local function boxTitle(conversation, line)
         return name, isPlayer and values.playerColour or NameColours.npcColour(name), DialogueTab.speakersMarkup(line)
     end
     local kind = DialogueTab.lineKind(line)
-    if kind ~= nil and kind ~= "message" then return DialogueTab.KIND_TITLES[kind], values.messageColour end
-    if line.role == "npc" or isPlayer then return DEFAULT_TITLE, nil end
-    return DialogueTab.KIND_TITLES.message, values.messageColour
+    if kind == nil then return DEFAULT_TITLE end -- A spoken line whose speaker couldn't be read.
+    return DialogueTab.KIND_TITLES[kind], values.messageColour
 end
 
 local WINDOW_BORDER, WINDOW_CORNER = WindowStyle.BORDER, WindowStyle.CORNER
 local TITLE_LEFT, TITLE_INNER = WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER
+local TITLE_RIGHT, TITLE_CLOSED_INNER = WindowStyle.TITLE_RIGHT, WindowStyle.TITLE_CLOSED_INNER
 local TITLE_TEXT_X, TITLE_TEXT_Y, TITLE_TEXT_NARROWER = 12, 2, 48
 local TITLE_PAD = 4 -- The space above and below a title taller than the bar.
 local BACKDROP_UNDER_TITLE = 8 -- How far the background reaches up behind the title bar.
@@ -142,28 +127,8 @@ placeContent = function(window, titleHeight)
     return true
 end
 
--- Measures a title once, returning a function that gives the title bar's height counting at most maxLines lines.
--- It scales the whole title's height as Flow.Measure does, which would measure the string again on every call.
-local function titleHeights(title, font)
-    local width = math.max(20, State.active.window.root.width - TITLE_TEXT_NARROWER)
-    local config = font.config
-    local height, lines = config:GetStringHeightAndLineCount(title, width, config.baseline, false, false, false)
-    return function(maxLines)
-        local shown = lines > maxLines and math.ceil(height * maxLines / lines) or height
-        return math.max(TITLE_BAR, shown + 2 + TITLE_PAD * 2)
-    end
-end
-
--- The height of one line of text in each font, by font id.
-local lineHeights = {}
-local function lineHeight(font, width)
-    local height = lineHeights[font.id]
-    if height == nil then
-        height = Flow.Measure("A", font, width)
-        lineHeights[font.id] = height
-    end
-    return height
-end
+-- The body font last measured and the height of one line of its text.
+local measuredFont, lineHeight = nil, nil
 
 -- Makes the whole of a taller title bar drag the window, since PrettyUI keeps resetting it to its normal height.
 keepDragArea = function(window)
@@ -172,54 +137,6 @@ keepDragArea = function(window)
     if window.dragFeedback ~= nil then return end -- The drag area covers the screen during a drag.
     local width = window.root.width
     if drag.height ~= height or drag.width ~= width then drag:SetSize(width, height) end
-end
-
--- PrettyUI's title bar would distort if stretched taller, so it is replaced by a banded copy of its pieces.
-local TITLE_RIGHT, TITLE_CLOSED_INNER = WindowStyle.TITLE_RIGHT, WindowStyle.TITLE_CLOSED_INNER
-local function makeTitleBands(window)
-    -- Copies one of PrettyUI's title bar pieces for the bands at the given place, and hides the original.
-    local function piece(name, x, width, xAnchor, widthAnchor)
-        local sprite = window[name]
-        sprite.hidden = true
-        return { spriteID = sprite.spriteID, flipped = sprite.isFlippedHorizontally == true,
-            tiling = sprite.isTiling == true, x = x, xAnchor = xAnchor, width = width, widthAnchor = widthAnchor }
-    end
-    local bands = BandedSprite.new(State.PrettyUI, window.root, {
-        piece("titleLeft", 0, TITLE_LEFT),
-        piece("titleCentreLeft", TITLE_LEFT, TITLE_INNER),
-        piece("titleCentre", TITLE_LEFT + TITLE_INNER, -(TITLE_LEFT + TITLE_INNER * 2 + TITLE_RIGHT), nil, 1.0),
-        piece("titleCentreRight", -(TITLE_LEFT + TITLE_CLOSED_INNER), TITLE_CLOSED_INNER, 1.0),
-        piece("titleRight", -TITLE_LEFT, TITLE_LEFT, 1.0),
-    }, TITLE_BAR)
-    window.titleText:MoveToFront()
-    return bands
-end
-
--- Resizes the title bar to a new height and moves the window's frame and contents down to match.
--- PrettyUI only lays its title bar out once at a fixed height, so its parts are placed again here.
-local function placeHeader(window, height)
-    if State.active.titleBands == nil then State.active.titleBands = makeTitleBands(window) end
-    BandedSprite.place(State.active.titleBands, height)
-    window.titleText:SetSize(-TITLE_TEXT_NARROWER, height - TITLE_TEXT_Y * 2, 1.0)
-    window.titleText:SetPos(TITLE_TEXT_X, TITLE_TEXT_Y)
-    window.background:SetPos(WINDOW_BORDER, height)
-    window.background:SetSize(-WINDOW_BORDER * 2, -height - WINDOW_BORDER, 1.0, 1.0)
-    window.leftBorder:SetPos(0, height)
-    window.leftBorder:SetSize(WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
-    window.rightBorder:SetPos(-WINDOW_BORDER, height, 1.0)
-    window.rightBorder:SetSize(WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
-    -- The background starts behind the title bar, whose artwork isn't solid all the way down.
-    State.active.backgroundLayer:SetPos(WINDOW_BORDER, height - BACKDROP_UNDER_TITLE)
-    State.active.backgroundLayer:SetSize(-WINDOW_BORDER * 2, -height + BACKDROP_UNDER_TITLE - WINDOW_BORDER, 1.0, 1.0)
-    -- The smallest height fits the title bar, unless the game's dialogue box under the window sets it.
-    local minimum
-    if State.replaceTarget() == "active" then
-        minimum = WindowSizes.minHeightFor("active", 0)
-    else
-        minimum = math.max(WindowStyle.MIN_HEIGHT, height + WINDOW_BORDER + WindowStyle.MIN_CONTENT)
-    end
-    WindowSizes.setMinimumSize(window, nil, minimum)
-    keepDragArea(window)
 end
 
 -- Sets the window's title, its colour and the title bar's height, using the markup version when given.
@@ -232,7 +149,16 @@ local function setActiveTitle(title, colour, markup)
     end
     -- A long title is cut to fewer lines when the window can't grow, so the text keeps some room.
     local lines = Flow.TITLE_LINES
-    local headerHeight = titleHeights(title, font)
+    -- Measure the title once, then scale its height (as Flow.Measure does) to the bar's height for maxLines lines.
+    local titleWidth = math.max(20, window.root.width - TITLE_TEXT_NARROWER)
+    local config = font.config
+    local titleTextHeight, titleLines = config:GetStringHeightAndLineCount(title, titleWidth, config.baseline, false,
+        false, false)
+    local function headerHeight(maxLines)
+        local shownHeight = titleLines > maxLines and math.ceil(titleTextHeight * maxLines / titleLines)
+            or titleTextHeight
+        return math.max(TITLE_BAR, shownHeight + 2 + TITLE_PAD * 2)
+    end
     if State.replaceTarget() == "active" then
         local textRoom = WindowStyle.MIN_CONTENT + (Settings.nativePlus() and NativePlus.CONTINUE_ROOM or 0)
         local room = math.max(TITLE_BAR, window.root.height - WINDOW_BORDER - textRoom)
@@ -242,7 +168,44 @@ local function setActiveTitle(title, colour, markup)
     local height = headerHeight(lines)
     if height ~= State.active.titleHeight then
         State.active.titleHeight = height
-        placeHeader(window, height)
+        -- Resize the title bar and move the frame and contents to match, as PrettyUI lays it out only once.
+        if State.active.titleBands == nil then
+            -- PrettyUI's title bar would distort if stretched taller, so it is replaced by a banded copy of its pieces.
+            local function piece(name, x, width, xAnchor, widthAnchor)
+                local sprite = window[name]
+                sprite.hidden = true
+                return { spriteID = sprite.spriteID, flipped = sprite.isFlippedHorizontally == true,
+                    tiling = sprite.isTiling == true, x = x, xAnchor = xAnchor, width = width,
+                    widthAnchor = widthAnchor }
+            end
+            State.active.titleBands = BandedSprite.new(State.PrettyUI, window.root, {
+                piece("titleLeft", 0, TITLE_LEFT),
+                piece("titleCentreLeft", TITLE_LEFT, TITLE_INNER),
+                piece("titleCentre", TITLE_LEFT + TITLE_INNER, -(TITLE_LEFT + TITLE_INNER * 2 + TITLE_RIGHT), nil,
+                    1.0),
+                piece("titleCentreRight", -(TITLE_LEFT + TITLE_CLOSED_INNER), TITLE_CLOSED_INNER, 1.0),
+                piece("titleRight", -TITLE_LEFT, TITLE_LEFT, 1.0),
+            }, TITLE_BAR)
+            window.titleText:MoveToFront()
+        end
+        BandedSprite.place(State.active.titleBands, height)
+        window.titleText:SetSize(-TITLE_TEXT_NARROWER, height - TITLE_TEXT_Y * 2, 1.0)
+        window.titleText:SetPos(TITLE_TEXT_X, TITLE_TEXT_Y)
+        window.background:SetPos(WINDOW_BORDER, height)
+        window.background:SetSize(-WINDOW_BORDER * 2, -height - WINDOW_BORDER, 1.0, 1.0)
+        window.leftBorder:SetPos(0, height)
+        window.leftBorder:SetSize(WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
+        window.rightBorder:SetPos(-WINDOW_BORDER, height, 1.0)
+        window.rightBorder:SetSize(WINDOW_BORDER, -height - WINDOW_CORNER, 0, 1.0)
+        -- The background starts behind the title bar, whose artwork isn't solid all the way down.
+        State.active.backgroundLayer:SetPos(WINDOW_BORDER, height - BACKDROP_UNDER_TITLE)
+        State.active.backgroundLayer:SetSize(-WINDOW_BORDER * 2, -height + BACKDROP_UNDER_TITLE - WINDOW_BORDER,
+            1.0, 1.0)
+        -- The smallest height fits the title bar, unless the game's dialogue box under the window sets it.
+        local minimum = State.replaceTarget() == "active" and WindowSizes.minHeightFor("active", 0)
+            or math.max(WindowStyle.MIN_HEIGHT, height + WINDOW_BORDER + WindowStyle.MIN_CONTENT)
+        WindowSizes.setMinimumSize(window, nil, minimum)
+        keepDragArea(window)
     end
     local shown = markup or title
     -- A markup title uses PrettyUI's own colour for the words between the names.
@@ -259,7 +222,7 @@ local function setActiveTitle(title, colour, markup)
 end
 
 -- Draws the newest dialogue line in the window, along with its title and background.
-local function renderActive()
+function ActiveWindow.renderActive()
     local flow = State.active.flow
     -- The background is updated here because changing its colour asks for a render.
     local colour, sprite = State.boxBackground()
@@ -283,7 +246,11 @@ local function renderActive()
     local style = State.textStyle()
     if newest ~= nil then
         -- Shows just the newest line, as one dialogue box would.
-        style.query, style.lineHeight = "", lineHeight(style.body, flow:Width())
+        -- Measure a line's height again only when the font changes.
+        if style.body.id ~= measuredFont then
+            measuredFont, lineHeight = style.body.id, Flow.Measure("A", style.body, flow:Width())
+        end
+        style.query, style.lineHeight = "", lineHeight
         local nativePlus = Settings.nativePlus()
         style.centred = nativePlus -- Native + centres the text as the game does.
         -- Native + doesn't fill the box, so the text can be centred vertically.
@@ -323,7 +290,7 @@ function ActiveWindow.canStay()
 end
 
 -- Runs every frame in game to make, show or hide the window as dialogue boxes come and go.
-local function tickActive()
+function ActiveWindow.tickActive()
     local values = Settings.values
     if not Settings.activeWindowOn() then
         if State.active.window ~= nil then destroyActive() end
@@ -333,30 +300,37 @@ local function tickActive()
     local wanted = (values.activeWindowAlways or BoxState.recentlyUp())
         and not Reader.hiddenForCutscene("active")
     if not wanted then
-        if State.active.window ~= nil then hideActive() end
+        -- Hide the window if it is shown.
+        if State.active.shown then
+            State.active.shown = false
+            State.active.window:Hide()
+        end
         return
     end
     if State.active.window == nil then
         if failed then return end
         if not State.makeWindow("current dialogue window", createActive) then
+            -- Only when the window fails to load.
             failed = true
             if State.active.window ~= nil then destroyActive() end -- Cleans up a window made only in part.
             return
         end
     end
-    showActive()
+    -- Show the window if it is hidden.
+    if not State.active.shown then
+        State.active.shown = true
+        State.active.shownLine = false -- Makes the next render start at the top.
+        State.pending.active = true
+        if not State.swapping then State.active.window:Show() end -- A replacement window is shown once drawn.
+    end
     State.active.flow:ApplyPendingScroll()
     NativePlus.followContinuePress()
 end
-
-ActiveWindow.renderActive = renderActive
 
 -- Places Native +'s head rings again when the heads change, redrawing the text only if its room changed.
 function ActiveWindow.headsChanged()
     local window, titleHeight = State.active.window, State.active.titleHeight
     if window ~= nil and titleHeight ~= nil and placeContent(window, titleHeight) then State.pending.active = true end
 end
-
-ActiveWindow.tickActive = tickActive
 
 return ActiveWindow

@@ -27,8 +27,8 @@ local function comp(t, parent)
   end })
 end
 -- The next box's continue button is laid out as soon as the box is on screen, before its text is read.
-ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave", ONSCROLLWHEEL = "wheel" }
-id = { Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
+ui.Hook = { ONMOUSEOVER = "over", ONMOUSELEAVE = "leave", ONSCROLLWHEEL = "wheel", ONCLICK = "click", ONRELEASE = "release" }
+id = { VarPlayer = {}, Component = { TOPLEVEL_V2__GAME_AREA = "game area" } }
 local screen = comp({ interfaceID = 1477, x = 0, y = 0, width = 1600, height = 900 }, nil)
 local chatArea = comp({ interfaceID = 137, staticID = 3, x = 100, y = 700, width = 500, height = 200 }, screen)
 -- Two speech boxes in the chat area: 1191 (the player's) then 1184 (the NPC's), each with its button 15.
@@ -50,6 +50,7 @@ function ui.Interfaces:GetInterface(i)
     return { GetComponent = function(_, s) return ui.Interfaces:GetComponent(i, s) end }
 end
 local B = require("src/game/option_buttons")
+require("tests/callback_stubs")()
 -- 1184's pressed layer (CLICK_CONTINUE_BUTTON_HIT, 14): its sprite hidden until the game shows the button pressed.
 local pressedSprite = { dynamicID = 0, visibleGlobal = false }
 boxes[1184][14] = comp({ interfaceID = 1184, staticID = 14, type = 20, x = 213, y = 110, width = 80, height = 20 },
@@ -58,7 +59,7 @@ boxes[1184][14].IterateDynamicComponents = function(_, fn) fn(pressedSprite) end
 B.setContinuePart(1191, 15) B.setContinuePart(1184, 15, 14) -- (as capture tells it)
 local continueBox = require("tests/locals")(B, "continueBox")
 local BoxState = require("src/game/box_state")
-B.enabled = true
+require("src/data/settings").values.dialogueMode = "reader"
 local window = { x = 1200, y = 300, width = 280, height = 500 }
 local panel = { x = 1210, y = 330, width = 260, height = 300 }
 -- A frame as the plugin runs it: the look (BoxState), then capture's read (OptionButtons.setShowing: the box it read, or

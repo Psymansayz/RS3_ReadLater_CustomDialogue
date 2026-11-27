@@ -3,6 +3,7 @@ local function label(text, y) return { type = LABEL, visibleGlobal = true, conte
 local interfaces = {}
 require("tests/box_fixture")({ boxes = function() return interfaces end, noDynamic = true })
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local BoxState = require("src/game/box_state")
 local got = {}
 C.onLine = function(line) got[#got + 1] = line.text end
@@ -64,8 +65,8 @@ frames(1)
 for _ = 1, 10 do C.onServerTick() end
 assert(C.inConversation() == true, "a box up: the ticks don't end it")
 -- "Dialogue boxes" turned off with a box showing: one read more lets it go, then nothing is read.
-C.enabled = false
+require("src/data/settings").values.readDialogueBoxes = false
 assert(frames(1) == 1 and C.dialogueShowing == false, "let go of")
 assert(frames(10) == 0, "then nothing read")
-C.enabled = true
+require("src/data/settings").values.readDialogueBoxes = true
 print("ok")

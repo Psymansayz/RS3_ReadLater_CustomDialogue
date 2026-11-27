@@ -9,8 +9,9 @@ local db = {}
 PersistentDB = {}
 function PersistentDB:GetStructuredData(k) return roundTrip(db.v or db.settings) end
 function PersistentDB:SetStructuredData(k, v) db.v = roundTrip(v) end
-id = { Font = setmetatable({}, { __index = function() return -1 end }) } config = { Font = {} }
+id = { VarPlayer = {}, Font = setmetatable({ NOTOSANS_16 = 116 }, { __index = function() return -1 end }) } config = { Font = { FromID = function() return { baseline = 0 } end } }
 local S = require("src/data/settings")
+S.onChanged = function() end
 S.load("x")
 S.set("textColour", 0xE7D7B0FF)
 S.flush() S.load("x")

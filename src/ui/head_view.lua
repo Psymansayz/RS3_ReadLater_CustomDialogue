@@ -8,10 +8,9 @@
 local HeadView = {}
 
 -- The camera settings for each kind of head, matched to the game's by eye, and the way each kind's heads turn.
-local TURN_SIGN = { npc = -1, player = 1 }
 HeadView.CAMERAS = {
-    npc = { yaw = 30, pitch = 10, size = 0.5, shift = -200, height = 100 },
-    player = { yaw = 23, pitch = 5, size = 0.65, shift = 250, height = 200 },
+    npc = { yaw = 30, pitch = 10, size = 0.5, shift = -200, height = 100, sign = -1 },
+    player = { yaw = 23, pitch = 5, size = 0.65, shift = 250, height = 200, sign = 1 },
 }
 local CAMERAS = HeadView.CAMERAS
 local FOV = 30
@@ -22,24 +21,19 @@ local PLAYER_TILT = 1.3 -- The player's head tilts this much more to follow the 
 -- Places a slot's camera so its head is seen from the game's angle, sized to fit its box.
 -- Optional fields on the slot can scale, lift, turn or tilt the head away from its usual view.
 function HeadView.placeCamera(slot)
-    if slot.kind == nil then return end -- It has no head yet.
     local isPlayer = slot.modelType == ui.ModelType.PLAYER_HEAD
     local tuning = isPlayer and CAMERAS.player or CAMERAS.npc
-    local turnSign = TURN_SIGN[slot.kind]
-    local turn = slot.turn or turnSign
+    local turn = slot.turn or CAMERAS[slot.kind].sign
     local tilt = (slot.tilt or 0) * (isPlayer and PLAYER_TILT or 1)
     local yaw, pitch = math.rad((slot.yaw or tuning.yaw) * turn), math.rad(tuning.pitch + tuning.yaw * tilt)
     local distance = slot.viewDistance / tuning.size * slot.fit / (slot.scale or 1)
     slot.distance = distance
     -- The sideways shift that centres the head follows the turn, so it mirrors for a head turned the other way.
-    local tunedSign = isPlayer and TURN_SIGN.player or TURN_SIGN.npc
-    local shift = tuning.shift * turn / tunedSign
+    local shift = tuning.shift * turn / tuning.sign
     local x, z = shift * math.cos(yaw), shift * math.sin(yaw)
     -- Lower the camera and its aim to lift the head higher in its box.
     local height = tuning.height
-    if (slot.lift or 0) ~= 0 then
-        height = height - slot.lift * 2 * distance * math.tan(math.rad(FOV) / 2) / math.max(1, slot.boxHeight)
-    end
+        - (slot.lift or 0) * 2 * distance * math.tan(math.rad(FOV) / 2) / math.max(1, slot.boxHeight)
     local camera = slot.camera
     camera:SetLookAt(Vector3.new(x, height, z), 0)
     -- Orbit the camera as if the head had nodded and then turned, which is how the game's heads are posed.

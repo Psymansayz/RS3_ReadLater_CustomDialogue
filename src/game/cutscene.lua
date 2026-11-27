@@ -19,7 +19,7 @@ local function setPlaying()
     local playing = flaggedByVariable or pictureSceneOpen
     if playing == Cutscene.playing then return end
     Cutscene.playing = playing
-    if Cutscene.onChanged then Cutscene.onChanged(playing) end
+    Cutscene.onChanged(playing)
 end
 
 -- Reads the game's cutscene flags to tell whether a cutscene is playing now.

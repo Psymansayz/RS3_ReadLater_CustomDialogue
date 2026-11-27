@@ -3,6 +3,7 @@ local function label(text, y) return { type = LABEL, visibleGlobal = true, conte
 local interfaces = {}
 require("tests/box_fixture")({ boxes = function() return interfaces end, noDynamic = true })
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local changes, starts = 0, {}
 C.onLine = function(line, startNew) starts[#starts + 1] = startNew end
 C.onConversationChanged = function() changes = changes + 1 end

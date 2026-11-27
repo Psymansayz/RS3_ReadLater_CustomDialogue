@@ -6,6 +6,7 @@ local function label(text, x, y)
 end
 local interfaces = require("tests/box_fixture")({ player = "Hero" })
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 require("src/dev").log, require("src/dev").capture = print, require("src/debug/capture_debug") -- (its debug log)
 local got = {}
 C.onLine = function(line, startNew) got[#got + 1] = line; print(("%s | %s | %s | new=%s"):format(line.role, line.speaker, line.text, tostring(startNew))) end

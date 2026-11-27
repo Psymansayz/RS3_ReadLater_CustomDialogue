@@ -12,8 +12,9 @@ require("tests/box_fixture")({ boxes = function() return interfaces end, player 
 ui.ModelType = { NPC_HEAD = 2, PLAYER_HEAD = 3 }
 id.VarPlayer.CUTSCENE_VAR = 1113
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local Cutscene = require("src/game/cutscene")
-C.enabled = true
+require("src/data/settings").values.readDialogueBoxes = true
 local lines = {}
 C.onLine = function(line, startNew, separate) lines[#lines + 1] = { line = line, new = startNew, separate = separate } end
 local OptionButtons = require("src/game/option_buttons")
@@ -44,7 +45,7 @@ interfaces[1372][2].visibleGlobal, interfaces[1372][3].visibleGlobal = false, fa
 local endedEarly = false
 C.onConversationChanged = function() endedEarly = endedEarly or not C.inConversation() end
 for _ = 1, 10 do C.readBox(C.boxOnScreen()) C.onServerTick() end -- (hidden a moment between lines, longer than a conversation's pause)
-C.onConversationChanged = nil
+C.onConversationChanged = function() end
 assert(Cutscene.playing, "still in the cutscene")
 assert(C.inConversation() and not endedEarly,
   "the scene's conversation still going (the reader stands in for its box till the cutscene ends)")
@@ -74,7 +75,7 @@ cutscene(256)
 assert(not Cutscene.playing and changes[4] == false, "the cutscene over")
 C.readBox(C.boxOnScreen()) C.onServerTick() C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(not C.inConversation() and endedConversation, "its conversation over a moment after it, and told")
-C.onConversationChanged = nil
+C.onConversationChanged = function() end
 C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(C.boxOnScreen() == nil, "skipped: the panel left loaded doesn't count")
 interfaces[1372][3].visibleGlobal = true

@@ -39,29 +39,11 @@ local function sizeNote(spec)
     return note
 end
 
--- The range of sizes a font comes in, as shown in the font menus.
-local function rangeText(family)
-    local low, high = Fonts.sizeRange(family)
-    return low == high and tostring(low) or (low .. "-" .. high)
-end
-
-
--- The font menu's entries, listing each usable font with its sizes.
-local function fontMenuEntries()
-    local list = {}
-    for _, family in ipairs(Fonts.FAMILIES) do
-        if Fonts.usable(family) then
-            list[#list + 1] = { label = family.label .. " (" .. rangeText(family) .. ")", id = family.id }
-        end
-    end
-    return list
-end
-
--- Asks the player to confirm before doing something that can't be undone, and does nothing if it can't ask.
+-- Asks the player to confirm before doing something that can't be undone.
 -- PrettyUI doesn't close its dialogs when the plugin unloads, so the open one is tracked to close with our windows.
 local openConfirm = nil
 local function confirm(title, body, onConfirm, confirmLabel)
-    local ok, err = pcall(function()
+    State.makeWindow("confirmation \"" .. title .. "\"", function()
         openConfirm = State.PrettyUI.Confirm.new(State.windowOf("reader").parent, {
             categoryID = "auto",
             title = title, body = body, confirmLabel = confirmLabel or "Clear",
@@ -72,14 +54,12 @@ local function confirm(title, body, onConfirm, confirmLabel)
             onCancel = function() openConfirm = nil end,
         })
     end)
-    if not ok then print("[read_later] could not ask \"" .. title .. "\": " .. tostring(err)) end
 end
 
 -- Closes any confirmation still open, for when the reader's windows are destroyed.
 function SettingsPage.closeConfirm()
-    local window = openConfirm
+    if openConfirm ~= nil then openConfirm:Destroy() end
     openConfirm = nil
-    if window ~= nil then window:Destroy() end
 end
 
 local isSelected = State.isSelected
@@ -97,24 +77,21 @@ local openSections = {}
 -- The grey used for a setting that can't apply right now.
 local GREY = 0x8B8882FF
 
--- Brings every control that depends on other settings or the game up to date after something changes.
-local function refresh()
+-- Reruns one list of the Settings page's update functions, if the page exists.
+local function rerun(list)
     local controls = State.settingsUpdates
     if controls == nil then return end
-    for _, update in ipairs(controls.updates) do update() end
+    for _, update in ipairs(controls[list]) do update() end
 end
-SettingsPage.refresh = refresh
 
--- Updates only the controls locked while a dialogue box is up, since that happens often, and only while the tab shows.
-local function refreshLocked()
-    local controls = State.settingsUpdates
-    if controls == nil then return end
-    for _, update in ipairs(controls.lockUpdates) do update() end
-end
+-- Brings every control that depends on other settings or the game up to date after something changes.
+function SettingsPage.refresh() rerun("updates") end
+
+-- Updates only the controls locked while a dialogue box is up, since that happens often; a hidden tab catches up once
+-- it shows.
 function SettingsPage.lockChanged()
-    if State.openTabKey == "settings" then refreshLocked() end
+    if State.tabOnScreen("settings") then rerun("lockUpdates") else State.drawWhenShown.settings = true end
 end
-SettingsPage.onOpened = refreshLocked
 
 -- Registers a control's update function to rerun on changes, and runs it once now.
 local function track(update, locked)
@@ -138,29 +115,6 @@ end
 -- PrettyUI's category headers are shorter than the menus around them, so they are made taller here.
 local HEADER_HEIGHT, CONTENT_GAP, SECTION_BOTTOM = 30, 8, 12
 
-local function sizeSectionHeader(header)
-    local height = HEADER_HEIGHT
-    header.left:SetSize(height, height)
-    header.middle:SetPos(height, 0)
-    header.middle:SetSize(-height * 2, height, 1.0)
-    -- A tiled picture also repeats downwards when made taller, so it is stretched instead.
-    header.middle.isTiling = false
-    header.right:SetPos(-height, 0, 1.0)
-    header.right:SetSize(height, height)
-    header.label:SetSize(-12 - height, height, 1.0)
-    header.content:SetPos(header.indent, height + CONTENT_GAP)
-    header._ExpandedHeight = function(self)
-        if not self.expanded or self.contentHeight == 0 then return height end
-        return height + CONTENT_GAP + self.contentHeight + SECTION_BOTTOM
-    end
-    header:_Resize()
-end
-
--- The accent colour's label, which leaves out NPC names when they each have their own colour.
-local function accentLabel(npcColours)
-    return npcColours and "Headings and book titles" or "NPC names, headings, and book titles"
-end
-
 local function tooltip(text)
     return { text = text, maxWidth = TOOLTIP_WIDTH }
 end
@@ -178,13 +132,6 @@ local function leaveInfoRoom(owner, options)
     options.widthAnchor = 1.0
     return options
 end
--- Adds one or more checkboxes with an optional information icon, and returns both.
-local function checkbox(owner, items, options, explanation)
-    options.maxLines = Flow.TITLE_LINES
-    if explanation ~= nil then leaveInfoRoom(owner, options) end
-    local control = owner:AddCheckboxButton(items, options)
-    return control, explanation ~= nil and addInfoIcon(owner, explanation) or nil
-end
 -- Adds checkboxes for on-off settings, greyed out whenever they can't apply or can't be changed right now.
 -- Returns the checkboxes and their information icon.
 local function settingCheckboxes(owner, settings, conditions)
@@ -192,9 +139,12 @@ local function settingCheckboxes(owner, settings, conditions)
     for index, setting in ipairs(settings) do
         items[index] = { text = setting[1], value = setting[2], selected = Settings.values[setting[2]] }
     end
-    local control, icon = checkbox(owner, items, {
-        onChange = function(_, _, key, on) Settings.set(key, on) end,
-    }, conditions.info or (conditions.infoNow and conditions.infoNow()))
+    -- Adds the checkboxes with an optional information icon.
+    local options = { onChange = function(_, _, key, on) Settings.set(key, on) end, maxLines = Flow.TITLE_LINES }
+    local explanation = conditions.info or (conditions.infoNow and conditions.infoNow())
+    if explanation ~= nil then leaveInfoRoom(owner, options) end
+    local control = owner:AddCheckboxButton(items, options)
+    local icon = explanation ~= nil and addInfoIcon(owner, explanation) or nil
     if conditions.off or conditions.locked then
         track(function()
             local off = conditions.off ~= nil and conditions.off()
@@ -226,8 +176,17 @@ local function fontPicker(owner, spec)
     local familyKey, sizeKey, family = spec.familyKey, spec.sizeKey, spec.family
     local note, slider
     owner:AddText(spec.label)
+    -- The font menu lists each usable font with the range of sizes it comes in.
+    local entries = {}
+    for _, fontFamily in ipairs(Fonts.FAMILIES) do
+        if Fonts.usable(fontFamily) then
+            local low, high = Fonts.sizeRange(fontFamily)
+            local range = low == high and tostring(low) or (low .. "-" .. high)
+            entries[#entries + 1] = { label = fontFamily.label .. " (" .. range .. ")", id = fontFamily.id }
+        end
+    end
     owner:AddComboBox({
-        entries = fontMenuEntries(),
+        entries = entries,
         selectedID = Settings.values[familyKey],
         onChange = function(_, entryID, _, eventType)
             if not isSelected(eventType) or entryID == Settings.values[familyKey] then return end
@@ -250,11 +209,7 @@ local function fontPicker(owner, spec)
             Settings.set(sizeKey, size)
             -- Only lay the section out again when the note's bracketed part comes or goes.
             local text = sizeNote(spec)
-            if (text:find("(", 1, true) == nil) ~= (note.content:find("(", 1, true) == nil) then
-                relabel(owner, note, text)
-            else
-                note.content = text
-            end
+            relabel(owner, note, text, (text:find("(", 1, true) == nil) == (note.content:find("(", 1, true) == nil))
         end,
     })
     setSizeRange(slider, family(), Settings.values[sizeKey])
@@ -283,7 +238,11 @@ local function buildText(owner)
     owner:AddTitle("Colours")
     local colours = {
         { key = "textColour", label = "Text" },
-        { key = "accentColour", labelNow = function() return accentLabel(Settings.values.npcNameColours) end },
+        -- The accent colour's label leaves out NPC names when they each have their own colour.
+        { key = "accentColour", labelNow = function()
+            return Settings.values.npcNameColours and "Headings and book titles"
+                or "NPC names, headings, and book titles"
+        end },
         { key = "playerColour", label = "Your name" },
         { key = "messageColour", label = "Game message and narration titles" },
         -- The rest, except search matches, only apply while the game's dialogue box is replaced.
@@ -308,9 +267,7 @@ local function buildText(owner)
         local picker = owner:AddColourPicker({
             value = values[entry.key],
             windowTitle = label,
-            onChange = function(_, colour)
-                Settings.set(entry.key, colour)
-            end,
+            onChange = function(_, colour) Settings.set(entry.key, colour) end,
         })
         -- The picker's label fills the rest of the row and is greyed out when the colour can't apply.
         local x = picker.root.x + picker.root.width + layout.columnGap
@@ -343,7 +300,7 @@ end
 local HEADS_OFF = "<br>Only available while chat heads are shown (Show chat heads during dialogue)."
 local function buildHeads(owner)
     local values = Settings.values
-    -- Why the chat heads can't be shown right now, or nil if they can.
+    -- Why the chat heads can't be shown right now.
     local function unavailableReason()
         if Settings.fullScreenDialogue then
             return "Not available while the game uses its full screen dialogue boxes, which show their own chat "
@@ -383,11 +340,7 @@ local function buildHeads(owner)
             local wasFull = Settings.values.chatHeadTransparency >= 100
             Settings.set("chatHeadTransparency", value)
             -- Only lay the section out again when the label's extra note comes or goes.
-            if (value >= 100) ~= wasFull then
-                relabel(owner, transparencyLabel, transparencyText(value))
-            else
-                transparencyLabel.content = transparencyText(value)
-            end
+            relabel(owner, transparencyLabel, transparencyText(value), (value >= 100) == wasFull)
         end,
     })
     local grey = greyWith(transparencyLabel)
@@ -401,7 +354,7 @@ local function buildHeads(owner)
 end
 
 local function buildInterfaces(owner)
-    -- Why the continue arrow isn't used right now, or nil if it is.
+    -- Why the continue arrow isn't used right now.
     local function arrowUnusedReason()
         if not Settings.replacing() then return NEEDS_REPLACE end
         if Settings.nativePlus() then
@@ -524,9 +477,7 @@ local function buildBehaviour(owner)
             selectedID = current,
             onChange = function(_, entryID, _, eventType)
                 local entry = Settings.DIALOGUE_MODES[entryID]
-                if not isSelected(eventType) or entry == nil or entry.mode == Settings.values.dialogueMode then
-                    return
-                end
+                if not isSelected(eventType) or entry.mode == Settings.values.dialogueMode then return end
                 Settings.set("dialogueMode", entry.mode)
             end,
         }))
@@ -587,7 +538,22 @@ function SettingsPage.build(page)
             indent = 0,
             onToggle = function(_, expanded) openSections[key] = expanded end,
         })
-        sizeSectionHeader(header)
+        -- Makes the header as tall as the menus around it.
+        local height = HEADER_HEIGHT
+        header.left:SetSize(height, height)
+        header.middle:SetPos(height, 0)
+        header.middle:SetSize(-height * 2, height, 1.0)
+        -- A tiled picture also repeats downwards when made taller, so it is stretched instead.
+        header.middle.isTiling = false
+        header.right:SetPos(-height, 0, 1.0)
+        header.right:SetSize(height, height)
+        header.label:SetSize(-12 - height, height, 1.0)
+        header.content:SetPos(header.indent, height + CONTENT_GAP)
+        header._ExpandedHeight = function(self)
+            if not self.expanded or self.contentHeight == 0 then return height end
+            return height + CONTENT_GAP + self.contentHeight + SECTION_BOTTOM
+        end
+        header:_Resize()
         category[3](header)
     end
     -- Restores every setting to its default after asking, keeping saved dialogue and books.
@@ -608,8 +574,7 @@ end
 
 -- Remembers where the page was scrolled to once it is gone.
 function SettingsPage.forget()
-    local scroll = State.flows.settings
-    if scroll ~= nil then keptScroll = scroll.page._scroll.scrollY end
+    keptScroll = State.flows.settings.page._scroll.scrollY
     State.flows.settings = nil
 end
 

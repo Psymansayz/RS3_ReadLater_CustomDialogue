@@ -14,10 +14,10 @@ end
 local interfaces = {}
 require("tests/box_fixture")({ boxes = function() return interfaces end, player = "Mage Lady" })
 local C = require("src/game/capture")
+require("tests/callback_stubs")()
 local lines = {}
 C.onLine = function(line) lines[#lines + 1] = line end
-C.enabled = true
-
+require("src/data/settings").values.readDialogueBoxes = true
 -- Shown, but only the prompt and the name: not open, nothing captured.
 interfaces[387] = { [8] = label("Choose an option . . .", 741, 8), [19] = label("Mage Lady", 711, 19), [22] = layer(22, {}) }
 C.readBox(C.boxOnScreen()) C.onServerTick()
@@ -40,11 +40,15 @@ assert(lines[1].text == "", "the generic prompt left out: '" .. tostring(lines[1
 assert(C.dialogueShowing, "showing")
 print("ok")
 -- The game's setting itself: bit 23 of OPTION_TOGGLE3 (as seen in game: 8397073 on, 8465 off).
-local DialogueStyle = require("src/game/dialogue_style")
+local GameSettings = require("src/data/settings")
+GameSettings.onChanged = function() end
 var = { VarPlayer = { OPTION_TOGGLE3 = { value = 8397073 } } }
-assert(DialogueStyle.fullScreen() == true, "on")
+GameSettings.checkFullScreen()
+assert(GameSettings.fullScreenDialogue == true, "on")
 var.VarPlayer.OPTION_TOGGLE3.value = 8465
-assert(DialogueStyle.fullScreen() == false, "off")
+GameSettings.checkFullScreen()
+assert(GameSettings.fullScreenDialogue == false, "off")
 var.VarPlayer.OPTION_TOGGLE3.value = nil
-assert(DialogueStyle.fullScreen() == nil, "not transmitted yet: nil")
+GameSettings.checkFullScreen()
+assert(GameSettings.fullScreenDialogue == false, "not transmitted yet: off")
 print("ok setting")

@@ -64,22 +64,19 @@ local function tickWindowFlash(dt, separateWindow)
     for part, colour in pairs(windowFlash.saved) do part.rgba = on and FLASH_COLOUR or colour end
 end
 
--- Puts a flashing tab or scrollbar arrow back to its own look.
-local function unflash(flash)
-    if flash.catcher ~= nil then flash.catcher:Destroy() end
-    flash.catcher = nil
-    local component, colour = flash.component, flash.colour
-    if flash.kind == "tab" then
-        component.label.rgba = colour
-        State.tabs:_UpdateTab(component)
-    else
-        component.rgba = colour
-    end
-    flash.component, flash.on = nil, false
-end
-
 -- The tab or scrollbar arrow currently flashing.
 local flash = {}
+
+-- Gives the flashing tab or arrow back its own look.
+local function showOwnLook()
+    local component = flash.component
+    if flash.kind == "tab" then
+        component.label.rgba = flash.colour
+        State.tabs:_UpdateTab(component)
+    else
+        component.rgba = flash.colour
+    end
+end
 
 -- Runs every frame to flash whatever leads to the waiting dialogue while it is out of sight.
 function DialogueFlash.tick(dt, boxUp)
@@ -99,7 +96,7 @@ function DialogueFlash.tick(dt, boxUp)
             if index ~= nil then flashed, kind = State.tabs:GetTab(index), "tab" end
         else
             local livePanel = State.flows.dialogue.livePanel
-            if livePanel ~= nil then -- otherwise nothing is waiting in it
+            if livePanel ~= nil then
                 local scroll, panel = State.flows.dialogue.page._scroll, livePanel.background
                 local top, bottom = scroll.scrollY, scroll.scrollY + scroll.height
                 local visible = math.min(bottom, panel.y + panel.height) - math.max(top, panel.y)
@@ -111,7 +108,11 @@ function DialogueFlash.tick(dt, boxUp)
     end
     tickWindowFlash(dt, kind == "arrow" and targetKey == separateKey and separateWindow or nil)
     -- Put back whatever was flashing if it stopped or something else flashes now.
-    if flash.component ~= nil and flash.component ~= flashed then unflash(flash) end
+    if flash.component ~= nil and flash.component ~= flashed then
+        if flash.catcher ~= nil then flash.catcher:Destroy() end
+        showOwnLook()
+        flash = {}
+    end
     if flashed == nil then return end
     -- Start a new flash, remembering the colour to put back afterwards.
     if flash.component == nil then
@@ -152,14 +153,13 @@ function DialogueFlash.tick(dt, boxUp)
     local on = math.floor(flash.time / FLASH_EVERY) % 2 == 0
     if on == flash.on then return end
     flash.on = on
-    if kind == "arrow" then
-        flashed.rgba = on and FLASH_COLOUR or flash.colour
-    elseif on then
+    if not on then
+        showOwnLook()
+    elseif kind == "arrow" then
+        flashed.rgba = FLASH_COLOUR
+    else
         for part, sprite in pairs(CURRENT_TAB_SPRITES) do flashed[part].spriteID = sprite end
         flashed.label.rgba, flashed.label.alpha = FLASH_COLOUR, 1
-    else
-        flashed.label.rgba = flash.colour
-        State.tabs:_UpdateTab(flashed)
     end
 end
 

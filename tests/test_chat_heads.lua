@@ -1,6 +1,6 @@
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
-id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top" }, Font = setmetatable({}, { __index = function() return -1 end }), Interface = {}, VarPlayer = {} }
-config = { Font = {} }
+id = { Component = { TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = "top" }, Font = setmetatable({ NOTOSANS_16 = 116 }, { __index = function() return -1 end }), Interface = {}, VarPlayer = {} }
+config = { Font = { FromID = function() return { baseline = 0 } end } }
 local models = {}
 ui = { Interfaces = { GetComponent = function(_, c) return { name = c, width = 1920, height = 1080 } end } }
 ui.Model = { new = function(parent)
@@ -64,6 +64,7 @@ end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 PrettyUI.Panel = require("tests/panel_stub")(PrettyUI, windows) -- (the chat head panels)
 H.init(PrettyUI)
+H.onClosed = function() end -- (main's sets the panel's setting)
 -- Reading on the tick creates nothing; the frame after does.
 H.headsChanged({ npc = { head({ modelType = 2, modelID1 = 1, animID = 1, viewDistance = 2150 }, "X") } })
 assert(#windows == 0, "nothing built on the server tick")

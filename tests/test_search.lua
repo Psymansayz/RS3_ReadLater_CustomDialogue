@@ -6,7 +6,7 @@ local Reader = F.Reader
 Settings.values.dialogueMode = "reader" -- (written when this defaulted to off)
 F.init()
 local OptionButtons = package.loaded["src/game/option_buttons"]
-OptionButtons.enabled = false Settings.values.dialogueMode = "native" -- (the box not replaced)
+Settings.values.dialogueMode = "native" -- (the box not replaced)
 History.appendTo(History.conversations[2], { role = "npc", speaker = "Hans", text = "Bye now." })
 History.appendTo(History.conversations[3], { role = "npc", speaker = "Bob", text = "Red axes here",
     markup = "<col=ff0000>Red axes</col> here" })
@@ -14,6 +14,9 @@ History.setBookPage("Fishing", 1, { { text = "Trout swim upstream." } })
 History.setBookPage("Mining", 1, { { text = "Copper and tin make bronze." } })
 local inProgress = false
 require("src/game/capture").inConversation = function() return inProgress end
+local BoxStateStub = require("src/game/box_state")
+local boxRecentlyUp = BoxStateStub.recentlyUp
+BoxStateStub.recentlyUp = function() return inProgress or boxRecentlyUp() end -- (its box up while it goes)
 Reader.show()
 for _ = 1, 3 do Reader.tick(0.5) end
 
@@ -82,7 +85,7 @@ inProgress = false
 Reader.dialogueChanged()
 refresh()
 assert(not shownText(dialoguePage.content):find("coin", 1, true), "hidden again once it's over")
-History.currentConversation, OptionButtons.enabled = currentWas, false Settings.values.dialogueMode = "native"
+History.currentConversation = currentWas Settings.values.dialogueMode = "native"
 -- An NPC named "Narration" is an NPC: not hidden with narration (kinds aren't told apart by their titles).
 local bob
 for _, c in ipairs(History.conversations) do if c.lines[1].text == "Axes!" then bob = c end end
@@ -156,7 +159,7 @@ refresh()
 text = shownText(dialoguePage.content)
 assert(text:find('No conversations with "dragon"', 1, true) and not text:find("Axes", 1, true), "none: " .. text)
 -- The dialogue in progress, picked here, stays: Bob's is the current one.
-OptionButtons.enabled = true Settings.values.dialogueMode = "reader"
+Settings.values.dialogueMode = "reader"
 inProgress = true
 Reader.dialogueChanged()
 refresh()
@@ -168,7 +171,7 @@ Reader.dialogueChanged()
 refresh()
 assert(not shownText(dialoguePage.content):find("Axes", 1, true), "filtered with its own window on")
 Settings.values.dialogueMode = "reader"
-OptionButtons.enabled = false Settings.values.dialogueMode = "native" -- (the box not replaced)
+Settings.values.dialogueMode = "native" -- (the box not replaced)
 inProgress = false
 -- Emptied: everything again, straight away; the box closes a moment after it's clicked away from.
 field:type("")
