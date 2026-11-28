@@ -54,7 +54,7 @@ local function head(c, speaker)
 end
 PrettyUI.NewComponent = function(kind, parent) return kind.new(parent) end -- (PrettyUI 1.3.0's guarded construction)
 PrettyUI.Panel = require("tests/panel_stub")(PrettyUI, windows) -- (the chat head panels)
-H.init(PrettyUI)
+require("src/ui/reader_state").PrettyUI = PrettyUI -- (as Reader.init sets it)
 local function away(c)
   local dx, dy, dz = c.pos.x - c.look.x, c.pos.y - c.look.y, c.pos.z - c.look.z
   return math.sqrt(dx * dx + dy * dy + dz * dz), dx, dz

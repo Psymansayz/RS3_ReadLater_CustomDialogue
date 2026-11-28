@@ -39,7 +39,7 @@ local getComponent = InterfaceText.getComponent
 -- by plain offsets from its top-left.
 local function place(control, x, y, width, height)
     control:SetPos(x, y, 0, 0, 0, 0)
-    if width ~= nil then control:SetSize(width, height, 0, 0) end
+    control:SetSize(width, height, 0, 0)
 end
 
 -- The game can call two different components equal, so components are compared by their ids instead.

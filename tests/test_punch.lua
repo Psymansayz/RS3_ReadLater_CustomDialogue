@@ -25,7 +25,6 @@ local function msg(text, t) Chatbox.onChatMessage({ chatType = t or 2, chatMessa
 -- inside a scene an NPC started. Just after a dialogue, before any NPC chat: not taken, and no scene started.
 interfaces[1184] = { [4] = label("Snotgut", 0), [10] = label("You play Punch The Hungry Sheeps?", 20) }; poll()
 interfaces = {}; poll()
-C.dialogueShowing = false
 local boxLines = #dialogue
 msg("Puuuunch!")
 assert(#dialogue == boxLines and #chat == 0 and Chatbox.conversation() == nil, "no scene yet: not taken")

@@ -16,8 +16,6 @@ local WindowStyle = require("src/ui/window_style")
 
 local ChatHeads = {}
 
-ChatHeads.onClosed = nil -- Called with the kind of a panel the player closes.
-
 -- Each panel's name, its placeholder text, the setting that remembers its place and the setting that keeps it shown.
 local KINDS = {
     npc = { title = "NPC chat head", label = "NPC Chathead", placeSetting = "npcHeadWindow",
@@ -35,7 +33,6 @@ local CLOSE_SIZE, CLOSE_INSET = 14, 4
 local LABEL_HINT = "<br>Alt + drag to move"
 local LABEL_COLOUR = 0xFFFFFFFF
 
-local PrettyUI = nil
 -- Each kind's panel, with its window, placeholder text, head slots and the state last applied to it.
 local panels = {}
 
@@ -76,7 +73,7 @@ end
 -- Returns whether a slot's head needs refitting, so the caller places the cameras again.
 local function layoutModels(panel, count)
     local slots, window = panel.slots, panel.window
-    while #slots < count do slots[#slots + 1] = HeadView.newSlot(PrettyUI, window.content) end
+    while #slots < count do slots[#slots + 1] = HeadView.newSlot(State.PrettyUI, window.content) end
     while #slots > count do
         slots[#slots].group:Destroy() -- This also destroys the group's model.
         slots[#slots] = nil
@@ -145,7 +142,7 @@ end
 local function createPanel(kind)
     -- The panels always go in the game area, never above the game's own interfaces.
     local parent = WindowStyle.parentLayer()
-    local kindInfo = KINDS[kind]
+    local kindInfo, PrettyUI = KINDS[kind], State.PrettyUI
     -- Use where it was left last time, or a spot beside the reader.
     local x, y, width, height = Settings.headRect(kindInfo.placeSetting, parent.width, parent.height)
     local panel = { kind = kind, shown = true, visible = true, parent = parent, slots = {} }
@@ -156,10 +153,11 @@ local function createPanel(kind)
             minWidth = PANEL_MIN, minHeight = PANEL_MIN,
             resizable = true,
             scrollable = false,
-            -- A closed panel stays hidden until this side starts talking again.
+            -- A closed panel stays hidden until this side starts talking again, and stops being always shown.
             onClose = function()
                 panel.dismissed, panel.shown, panel.visible = true, false, false
-                ChatHeads.onClosed(kind)
+                local always = kindInfo.alwaysSetting
+                if Settings.values[always] then Settings.set(always, false) end
             end,
         })
         local window = panel.window
@@ -205,16 +203,12 @@ local function createPanel(kind)
     return panel
 end
 
-function ChatHeads.init(prettyui)
-    PrettyUI = prettyui
-end
-
 local lastHeads, lastShowing = {}, false
 local pending = false -- Whether the last heads await the tick.
 
--- Stores new heads, and whether any dialogue box is up, for the tick to apply.
-function ChatHeads.headsChanged(heads, dialogueShowing)
-    lastHeads, lastShowing, pending = heads, dialogueShowing, true
+-- Stores the heads of the dialogue box on screen for the tick to apply.
+function ChatHeads.headsChanged(heads)
+    lastHeads, lastShowing, pending = heads, true, true
 end
 
 -- Applies changed settings to the panels and reapplies the heads.
@@ -280,7 +274,7 @@ end
 function ChatHeads.rebuild()
     local heads = shownHeads
     ChatHeads.destroy()
-    ChatHeads.headsChanged(heads, true)
+    ChatHeads.headsChanged(heads)
 end
 
 -- Destroys the panels.

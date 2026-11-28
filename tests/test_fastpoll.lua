@@ -61,7 +61,7 @@ assert(#got == 2, "only the box on screen read")
 interfaces[1191] = nil
 -- Gone: read once more to let go of it, then nothing is looked at or read until the next tick.
 interfaces = {}
-assert(frames(1) == 1 and not C.dialogueShowing, "let go of on the frame it went")
+assert(frames(1) == 1, "let go of on the frame it went")
 looks = 0
 assert(frames(100) == 0 and looks == 0, "then nothing")
 -- Fast reads don't move the conversation's timing: only server ticks do, and only with no box up.
@@ -75,7 +75,7 @@ for _ = 1, 10 do C.onServerTick() end
 assert(C.inConversation() == true, "a box up: the ticks don't end it")
 -- "Dialogue boxes" turned off with a box showing: one read more lets it go, then nothing is read.
 require("src/data/settings").values.readDialogueBoxes = false
-assert(frames(1) == 1 and C.dialogueShowing == false, "let go of")
+assert(frames(1) == 1, "let go of")
 assert(frames(10) == 0, "then nothing read")
 require("src/data/settings").values.readDialogueBoxes = true
 print("ok")

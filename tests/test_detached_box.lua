@@ -22,12 +22,11 @@ require("tests/callback_stubs")()
 interfaces[1184] = { [4] = label("Bob", 0), [10] = label("Hi.", 20) }
 C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(C.boxOnScreen() == 1184, "attached: on screen")
-assert(C.dialogueShowing == true, "attached: read")
+assert(C.inConversation(), "attached: read")
 
 attached = false -- closed, left loaded and detached
 C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(C.boxOnScreen() == nil, "detached: not on screen")
-assert(C.dialogueShowing == false, "detached: not read")
 C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(C.inConversation() == false, "detached: the conversation ends")
 

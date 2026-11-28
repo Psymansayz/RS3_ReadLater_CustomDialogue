@@ -8,8 +8,6 @@ local InterfaceText = require("src/game/interface_text")
 
 local DialogueHeads = {}
 
-local getComponent = InterfaceText.getComponent
-local playerName = GamePlayer.name
 local NPC_HEAD, PLAYER_HEAD = ui.ModelType.NPC_HEAD, ui.ModelType.PLAYER_HEAD
 
 -- The values kept for each head: its model type, model id, animation, view distance and whether it is orthographic.
@@ -29,7 +27,7 @@ local lastDialogueShowing = nil
 function DialogueHeads.read(spec)
     boxHeadCount, boxNpcCount = 0, 0
     for _, staticID in ipairs(spec.headIDs) do
-        local control = getComponent(spec.interfaceID, staticID)
+        local control = InterfaceText.getComponent(spec.interfaceID, staticID)
         if control ~= nil
             and (control.visibleGlobal == true or OptionButtons.hidesHead(spec.interfaceID, staticID)) then
             local modelType = control.modelType
@@ -86,7 +84,7 @@ function DialogueHeads.speaker()
     local names = {}
     for index = 1, boxHeadCount do
         local player = boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 1] == PLAYER_HEAD
-        local name = player and playerName or npcName(boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 2])
+        local name = player and GamePlayer.name or npcName(boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 2])
         if name ~= nil then names[#names + 1] = name end
     end
     if #names == 0 then return nil end

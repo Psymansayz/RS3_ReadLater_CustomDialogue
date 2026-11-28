@@ -17,12 +17,21 @@ local C = require("src/game/capture")
 require("tests/callback_stubs")()
 local lines = {}
 C.onLine = function(line) lines[#lines + 1] = line end
+-- Whether a dialogue box was shown at the last read: if so, a frame without one reads once more to let it go.
+local DialogueHeads = require("src/game/dialogue_heads")
+local beginFrame, starts = DialogueHeads.beginFrame, 0
+DialogueHeads.beginFrame = function() starts = starts + 1 beginFrame() end
+local function wasShowing()
+  local before = starts
+  C.readBox(nil)
+  return starts > before
+end
 require("src/data/settings").values.readDialogueBoxes = true
 -- Shown, but only the prompt and the name: not open, nothing captured.
 interfaces[387] = { [8] = label("Choose an option . . .", 741, 8), [19] = label("Mage Lady", 711, 19), [22] = layer(22, {}) }
 C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(#lines == 0, "no options: nothing captured (got " .. #lines .. ")")
-assert(not C.dialogueShowing, "and no dialogue showing")
+assert(not wasShowing(), "and no dialogue showing")
 
 -- Its options come: an options line, without the generic prompt as its text.
 local opts = { "Can we try out that testing dummy again?", "How's the guild coming along these days?", "So what's new around here?" }
@@ -37,7 +46,7 @@ assert(#lines == 1 and lines[1].role == "choice", "an options line")
 assert(#lines[1].options == 3 and lines[1].options[1] == opts[1] and lines[1].options[3] == opts[3],
   "the three options: " .. table.concat(lines[1].options, " | "))
 assert(lines[1].text == "", "the generic prompt left out: '" .. tostring(lines[1].text) .. "'")
-assert(C.dialogueShowing, "showing")
+assert(wasShowing(), "showing")
 print("ok")
 -- The game's setting itself: bit 23 of OPTION_TOGGLE3 (as seen in game: 8397073 on, 8465 off).
 local GameSettings = require("src/data/settings")

@@ -98,7 +98,6 @@ end
 function DialogueTab.lineKind(line)
     if line.source == "subtitle" then return "cutscene" end
     if line.role == "narration" then return line.source == "dialogue" and "narration" or "message" end
-    return nil
 end
 
 -- The titles shown for conversations without a speaker.
@@ -162,7 +161,7 @@ local function addLines(flow, conversation, style, layout, writer)
     local firstRight, noNames, standIn = layout.firstRight or PANEL_PAD, layout.noNames, layout.standIn
     local values = Settings.values
     local textColour = standIn and values.activeTextColour or values.textColour
-    local onButtons = standIn == true and values.optionButtons -- Options standing in for the game's go on buttons.
+    local onButtons = standIn and values.optionButtons -- Options standing in for the game's go on buttons.
     local gap = values.paragraphGap
     local centreNames = values.centreNamesReader
     -- Adds one label with search matches highlighted, centring it when asked or when the style is centred.
@@ -533,7 +532,7 @@ function DialogueTab.render()
     local latest = chat and (dialogue == nil or chat.id > dialogue.id) and chat or dialogue
     style.query = query
     if #conversations == 0 and not values.welcomeDismissed and not searching then shownConversations[1] = WELCOME end
-    local inProgressConversation = Capture.inConversation() and History.currentConversation() or nil
+    local inProgressConversation = Capture.inConversation() and dialogue or nil
     local inProgressShown = false
     for step = 1, #conversations do
         local conversation = conversations[step]
@@ -621,7 +620,7 @@ function DialogueTab.render()
             local made = flow.panels[#flow.panels]
             made.key, made.components = key, table.move(flow.components, first, #flow.components, 1, {})
         end
-        if conversation == History.currentConversation() then flow.livePanel = flow.panels[#flow.panels] end
+        if conversation == dialogue then flow.livePanel = flow.panels[#flow.panels] end
     end
     for _, panel in pairs(keptPanels) do -- Panels that weren't reused are destroyed.
         for index = #panel.components, 1, -1 do panel.components[index]:Destroy() end

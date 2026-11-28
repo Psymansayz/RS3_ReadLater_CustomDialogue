@@ -14,9 +14,9 @@ local got = {}
 C.onLine = function(line) got[#got + 1] = line end
 -- (the heads last told, and from the last test on, each telling)
 local heads, told = {}, nil
-C.onHeadsChanged = function(newHeads, showing)
+C.onHeadsChanged = function(newHeads)
   heads = newHeads
-  if told then told[#told + 1] = { heads = newHeads, showing = showing } end
+  if told then told[#told + 1] = { heads = newHeads } end
 end
 
 interfaces[1184] = { [4] = label("Elen", 0), [8] = model(2, 19785, 9848), [10] = label("Bring me <col=ff0000>three</col> bones.", 20) }; C.readBox(C.boxOnScreen()) C.onServerTick()
@@ -67,16 +67,16 @@ assert(got[#got].speaker == "", "no name")
 interfaces = { [1184] = { [4] = label("", 0), [8] = model(2, 100, 1), [10] = label("Hmm.", 20) } }; C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(got[#got].speaker == "" and got[#got].text == "Hmm.", "not from the head: " .. tostring(got[#got].speaker))
 
--- The heads told (Capture.onHeadsChanged) after a read only when they, or whether dialogue shows, changed.
+-- The heads told (Capture.onHeadsChanged) after a read only when they changed.
 told = {}
 interfaces = { [1191] = { [4] = label("Mage Lady", 0), [8] = model(3, 8, 37930), [10] = label("Hi.", 20) } }; C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(#heads.player == 1 and heads.npc == nil, "your head")
-assert(#told == 1 and told[1].heads == heads and told[1].showing == true, "the new heads told")
+assert(#told == 1 and told[1].heads == heads, "the new heads told")
 C.readBox(C.boxOnScreen())
 assert(#told == 1, "the same heads: not told again")
 -- The box gone: not told, since the heads clear with the box a moment later; the same heads in the next box are told.
 interfaces = {}; C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(#told == 1, "the box gone: not told")
 interfaces = { [1191] = { [4] = label("Mage Lady", 0), [8] = model(3, 8, 37930), [10] = label("Hi.", 20) } }; C.readBox(C.boxOnScreen()) C.onServerTick()
-assert(#told == 2 and told[2].showing == true and #told[2].heads.player == 1, "the next box's heads told")
+assert(#told == 2 and #told[2].heads.player == 1, "the next box's heads told")
 print("ok")

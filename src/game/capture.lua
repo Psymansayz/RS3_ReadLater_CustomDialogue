@@ -25,7 +25,7 @@ Capture.onLine = nil      -- a new line was read, perhaps starting a new convers
 Capture.onLineChanged = nil -- a line already reported was updated
 Capture.onConversationChanged = nil -- whether a conversation is in progress changed
 Capture.onConversationEnded = nil -- new dialogue can no longer join the conversation
--- Called when the chat heads on screen, or whether any dialogue box shows, change.
+-- Called with the chat heads of the dialogue box on screen when they change.
 Capture.onHeadsChanged = nil
 
 local partID, labelText = InterfaceText.partID, InterfaceText.labelText
@@ -362,7 +362,7 @@ local function joinedMarkup(labels)
     return coloured and table.concat(parts, " ") or nil
 end
 
-Capture.dialogueShowing = false -- whether any dialogue box was shown at the last read
+local dialogueShowing = false -- whether any dialogue box was shown at the last read
 
 -- Names a line's speakers from its box's chat heads, keeping each of a pair separately so the reader can colour them.
 local function nameSpeakers(line, speaker, role, headNames)
@@ -572,7 +572,7 @@ end
 
 -- Reads the box on screen every frame while one is up, and once more after it goes.
 function Capture.readBox(onScreen)
-    if onScreen == nil and not Capture.dialogueShowing then return end
+    if onScreen == nil and not dialogueShowing then return end
     -- Reads the box on screen and any subtitles, notes what is shown, and lets every other box go unread.
     local anyOpen, shownInterface, shownContinue = false, nil, false
     DialogueHeads.beginFrame()
@@ -600,13 +600,13 @@ function Capture.readBox(onScreen)
     end
     pickPressed()
 
-    Capture.dialogueShowing = anyOpen
+    dialogueShowing = anyOpen
     -- Tells the buttons laid under the reader which box is shown.
     local shownLine = shownInterface and takenLines[shownInterface]
     OptionButtons.setShowing(shownInterface, shownContinue, shownLine and shownLine.signature)
     if anyOpen then changingConversation(resetQuietTicks) end
     -- Heads are only reported while a box is up; they're cleared with the box, once it has been gone a moment.
-    if DialogueHeads.changed(anyOpen) and anyOpen then Capture.onHeadsChanged(DialogueHeads.panels(), true) end
+    if DialogueHeads.changed(anyOpen) and anyOpen then Capture.onHeadsChanged(DialogueHeads.panels()) end
 end
 
 -- Ends the conversation when a cutscene starts or ends, so the next line starts a new one.
@@ -627,7 +627,7 @@ end
 -- Counts server ticks, including the quiet time that ends a conversation, so the frame rate doesn't change them.
 function Capture.onServerTick()
     serverTicks = serverTicks + 1
-    if not Capture.dialogueShowing then changingConversation(quietTick) end
+    if not dialogueShowing then changingConversation(quietTick) end
 end
 
 -- Looks for the box on screen when one could have changed and reads it.

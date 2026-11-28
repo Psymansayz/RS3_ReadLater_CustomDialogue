@@ -28,7 +28,7 @@ DialogueHeads.beginFrame = function() starts = starts + 1 beginFrame() end -- (e
 local get = ui.Interfaces.GetComponent
 ui.Interfaces.GetComponent = function(self, i, s) reads = reads + 1 return get(self, i, s) end
 for _ = 1, 10 do C.readBox(look()) C.onServerTick() end
-assert(not C.inConversation() and not C.dialogueShowing, "the conversation over")
+assert(not C.inConversation(), "the conversation over")
 assert(#got == 4 and reads == 0, "nothing read: " .. reads)
 C.readBox(look())
 assert(starts == 1, "no reads per frame either: " .. starts) -- (only the one that let go of the box)

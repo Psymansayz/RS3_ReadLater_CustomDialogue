@@ -421,12 +421,10 @@ end
 function Reader.conversationChanged()
     Reader.dialogueChanged()
     if not Capture.inConversation() or not Settings.replacing() or Settings.activeWindowOn() then return end
-    if State.tabs ~= nil and State.openTabKey ~= "dialogue" then
-        local index = State.dialogueTabIndex()
-        if index ~= nil then
-            DialogueTab.showNewest()
-            State.tabs:SetActive(index)
-        end
+    local index = State.openTabKey ~= "dialogue" and State.dialogueTabIndex()
+    if index then
+        DialogueTab.showNewest()
+        State.tabs:SetActive(index)
     end
 end
 

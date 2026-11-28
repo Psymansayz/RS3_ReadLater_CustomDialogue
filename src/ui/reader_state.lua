@@ -173,7 +173,6 @@ function State.dialogueTabIndex()
     for index, key in ipairs(State.tabKeys) do
         if key == "dialogue" then return index end
     end
-    return nil
 end
 
 -- Sprites and drawing again

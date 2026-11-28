@@ -73,8 +73,8 @@ end
 Capture.onConversationChanged = Reader.conversationChanged
 Capture.onConversationEnded = saveEnded
 -- Tells the windows that show chat heads when the heads on screen change.
-Capture.onHeadsChanged = function(heads, dialogueShowing)
-    ChatHeads.headsChanged(heads, dialogueShowing)
+Capture.onHeadsChanged = function(heads)
+    ChatHeads.headsChanged(heads)
     Reader.headsChanged(heads)
 end
 
@@ -112,12 +112,6 @@ Documents.onScanEnded = Reader.scanEnded
 WindowStyle.onTopLayer = function(key) return key ~= nil and key == Reader.replaceTarget() end
 
 Reader.init(PrettyUI)
-ChatHeads.init(PrettyUI)
--- Closing a chat head panel turns off its "always show" setting.
-ChatHeads.onClosed = function(kind)
-    local key = kind == "npc" and "chatHeadsAlwaysNpc" or "chatHeadsAlwaysPlayer"
-    if Settings.values[key] then Settings.set(key, false) end
-end
 
 if Debug then Debug.install() end
 if Dev.log then Dev.log("history for '" .. character .. "': " .. #History.conversations .. " conversations") end
