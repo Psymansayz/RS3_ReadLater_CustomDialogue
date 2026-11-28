@@ -110,7 +110,7 @@ assert(flow.liveOptions ~= nil and flow.liveOptions.line == choice, "still picka
 -- The game's options box goes (the continue button back): the options are no longer pickable here.
 OptionButtons.isOpenAndEnabled = function(line) return line ~= choice end
 State.pending.dialogue = false
-OptionButtons.onContinueChanged()
+require("src/game/box_state").onContinueChanged()
 assert(State.pending.dialogue, "options no longer pickable: drawn again")
 settle()
 assert(flow.liveOptions == nil, "no options pickable")
@@ -150,10 +150,10 @@ matchesFullDraw("a line named late")
 local count = #ui.madeTexts
 CONTINUE_SHOWING = false
 State.pending.dialogue = false
-OptionButtons.onContinueChanged()
+require("src/game/box_state").onContinueChanged()
 assert(not State.pending.dialogue and arrowsShown() == 0, "the arrow hidden, nothing drawn again")
 CONTINUE_SHOWING = true
-OptionButtons.onContinueChanged()
+require("src/game/box_state").onContinueChanged()
 assert(not State.pending.dialogue and #ui.madeTexts == count and arrowsShown() == 1, "shown again, nothing drawn")
 
 -- On the game's buttons: options waiting go on buttons, a pick keeps them up with it pressed while they are the newest

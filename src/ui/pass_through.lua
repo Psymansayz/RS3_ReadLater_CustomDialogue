@@ -26,7 +26,7 @@ end
 
 -- Highlights the option under the mouse by making it bold, or recolouring it in a font with no bold.
 OptionButtons.onHover = function(index, over)
-    local flow = select(2, State.targetWindow())
+    local flow = State.targetFlow()
     local button = nativeButton(flow, index)
     if button ~= nil then NativePlus.setButtonState(button, "over", over) end
     local liveOptions = flow and flow.liveOptions
@@ -50,7 +50,7 @@ end
 
 -- Shows Native +'s buttons pressed while the game's buttons under them are pressed.
 OptionButtons.onPress = function(index, pressed)
-    local button = nativeButton(select(2, State.targetWindow()), index)
+    local button = nativeButton(State.targetFlow(), index)
     if button ~= nil then NativePlus.setButtonState(button, "pressed", pressed) end
 end
 
@@ -268,7 +268,7 @@ end
 -- it pulses.
 local QUEST_LOOK_SECONDS = 1.5
 function PassThrough.tickQuestHighlights(dt)
-    local flow = select(2, State.targetWindow())
+    local flow = State.targetFlow()
     local liveOptions = flow and flow.liveOptions
     if liveOptions == nil then return end
     if quest.options ~= liveOptions then quest = { flow = flow, options = liveOptions, searchSeconds = 0 } end

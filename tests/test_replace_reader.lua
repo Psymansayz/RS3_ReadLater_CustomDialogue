@@ -156,7 +156,7 @@ assert(#arrows() == 0, "no arrow before the continue button shows")
 CONTINUE_SHOWING = true
 local State = require("src/ui/reader_state")
 State.pending.dialogue = false
-OptionButtons.onContinueChanged()
+require("src/game/box_state").onContinueChanged()
 assert(not State.pending.dialogue, "the continue button showing doesn't draw the Dialogue tab again")
 local found = arrows()
 assert(#found == 1, "the arrow: " .. #found)
@@ -222,7 +222,7 @@ local choice = History.currentConversation().lines[#History.currentConversation(
 choice.chosen = 1
 History.lineChanged(choice)
 Reader.dialogueChanged()
-OptionButtons.onContinueChanged()
+require("src/game/box_state").onContinueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 arrow = arrows()[1]
 local info = id.Sprite.RS3_ICON_INFO_21PX_2
@@ -267,7 +267,7 @@ assert(#arrows() == 1, "shown again")
 -- Options instead (no box to continue): gone, without drawing the tab again.
 CONTINUE_SHOWING = false
 State.pending.dialogue = false
-OptionButtons.onContinueChanged()
+require("src/game/box_state").onContinueChanged()
 assert(#arrows() == 0 and not State.pending.dialogue, "none with options up")
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(#arrows() == 0, "none with options up")
@@ -277,7 +277,7 @@ Settings.values.dialogueMode = "native" -- (the box not replaced)
 Reader.dialogueChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(#arrows() == 0, "none with replace off")
-OptionButtons.onContinueChanged()
+require("src/game/box_state").onContinueChanged()
 assert(#arrows() == 0 and not State.pending.dialogue, "nothing drawn for it with replace off")
 -- The current dialogue's own window on: not in the reader (in that window instead).
 require("src/data/settings").values.dialogueMode = "reader"
@@ -313,7 +313,7 @@ local boxWas = Reader.boxOnScreen
 Reader.boxOnScreen = function() return nil end
 inProgress = false -- (only the box decides from here)
 tabsMade[#tabsMade].onChange(nil, 1) -- (on the Dialogue tab, where the dialogue is picked)
-require("src/game/cutscene").playing = true
+require("src/game/cutscene").playing = true require("src/ui/reader_state").Reader.cutsceneChanged()
 for _ = 1, 10 do Reader.tick(0.02) end
 assert(reader.root.hidden == true, "hidden for the cutscene")
 Reader.boxOnScreen = function() return 1184 end
@@ -324,14 +324,14 @@ Reader.tick(0.02)
 assert(reader.root.hidden == false, "between one box and the next: kept up a moment (no blink)")
 for _ = 1, 10 do Reader.tick(0.02) end
 assert(reader.root.hidden == true, "the box gone: hidden again")
-require("src/game/cutscene").playing = false
+require("src/game/cutscene").playing = false require("src/ui/reader_state").Reader.cutsceneChanged()
 Reader.tick(0.02)
 assert(reader.root.hidden == false, "the cutscene over: shown again")
 -- On another tab, the Dialogue tab still in the reader: kept up for the box, as on the Dialogue tab.
 local flashing = DialogueFlash.tick
 DialogueFlash.tick = function() end -- (the Dialogue tab's flash: not what's tested here)
 tabsMade[#tabsMade].onChange(nil, 2)
-require("src/game/cutscene").playing = true
+require("src/game/cutscene").playing = true require("src/ui/reader_state").Reader.cutsceneChanged()
 Reader.boxOnScreen = function() return 1188 end
 Reader.tick(0.02)
 assert(reader.root.hidden == false, "another tab, the Dialogue tab open: kept up")
@@ -340,25 +340,25 @@ local ReaderState = require("src/ui/reader_state")
 local tabKeys = ReaderState.tabKeys
 ReaderState.tabKeys = { "books", "settings" }
 -- (the windows set again, as a cutscene starting does)
-require("src/game/cutscene").playing = false
+require("src/game/cutscene").playing = false require("src/ui/reader_state").Reader.cutsceneChanged()
 Reader.tick(0.02)
-require("src/game/cutscene").playing = true
+require("src/game/cutscene").playing = true require("src/ui/reader_state").Reader.cutsceneChanged()
 Reader.tick(0.02)
 assert(reader.root.hidden == true, "the Dialogue tab closed: hidden")
-require("src/game/cutscene").playing = false
+require("src/game/cutscene").playing = false require("src/ui/reader_state").Reader.cutsceneChanged()
 Reader.tick(0.02)
 assert(reader.root.hidden == false, "shown again after")
 ReaderState.tabKeys = tabKeys
 -- "Open reader" during a cutscene: the reader it hides stays hidden, and comes back when the cutscene ends.
 Reader.boxOnScreen = function() return nil end
 for _ = 1, 10 do Reader.tick(0.02) end
-require("src/game/cutscene").playing = true
+require("src/game/cutscene").playing = true require("src/ui/reader_state").Reader.cutsceneChanged()
 for _ = 1, 10 do Reader.tick(0.02) end
 assert(reader.root.hidden == true, "hidden for the cutscene")
 Reader.show()
 Reader.tick(0.02)
 assert(reader.root.hidden == true, "opened during it: still hidden")
-require("src/game/cutscene").playing = false
+require("src/game/cutscene").playing = false require("src/ui/reader_state").Reader.cutsceneChanged()
 Reader.tick(0.02)
 assert(reader.root.hidden == false, "shown when it ends")
 DialogueFlash.tick = flashing

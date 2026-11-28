@@ -3,7 +3,7 @@
 -- see-through behind the text so the text can use the panel's full width.
 
 local History = require("src/data/history")
-local OptionButtons = require("src/game/option_buttons")
+local BoxState = require("src/game/box_state")
 local GameIDs = require("src/game/game_ids")
 local Settings = require("src/data/settings")
 local State = require("src/ui/reader_state")
@@ -20,13 +20,13 @@ function ContinueArrow.canShow(flow, conversation, inBox)
     -- If the game has no arrow sprite, the arrow is never shown.
     return ARROW_SPRITE ~= nil and Settings.replacing() and not Settings.values.hideContinueArrow
         and not (inBox and Settings.nativePlus())
-        and flow == select(2, State.targetWindow()) and (inBox or conversation == History.currentConversation())
+        and flow == State.targetFlow() and (inBox or conversation == History.currentConversation())
 end
 
 -- Shows the arrow while the game's continue button is up and hides it otherwise, so a panel that can show it keeps
 -- it ready instead of being drawn again each time the button comes and goes.
 function ContinueArrow.matchContinueButton(arrow)
-    local hidden = not OptionButtons.continueShowing()
+    local hidden = not BoxState.continueShowing()
     if arrow.hidden ~= hidden then arrow.hidden = hidden end
 end
 

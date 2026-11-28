@@ -65,9 +65,6 @@ local function forgetTabState(key)
     pages[key], State.drawWhenShown[key] = nil, nil
 end
 
--- The cutscene state the windows were last hidden or shown for.
-local followedCutscene = { playing = false, boxUp = false }
-
 -- Hides or shows a window again to suit the cutscene state.
 local function followCutscene(key, record)
     local window = record.window
@@ -82,6 +79,16 @@ local function followCutscene(key, record)
         window:Show()
     end
 end
+
+-- Hides the reader's windows when a cutscene starts and shows those it hid when it ends. main.lua calls this for
+-- the start and end, and the tick for a dialogue box coming or going during one.
+local function followCutsceneAll()
+    for _, key in ipairs(READER_WINDOWS) do
+        local record = State.windows[key]
+        if record ~= nil then followCutscene(key, record) end
+    end
+end
+Reader.cutsceneChanged = followCutsceneAll
 
 -- Shows a window, unless a cutscene is keeping it hidden for now.
 local function showUnlessCutscene(key)
@@ -131,7 +138,7 @@ end
 
 -- Makes the window that the game's dialogue box sits under fully opaque, so the box can't show through.
 local function updateTargetOpacity()
-    local target = Settings.replacing() and not Settings.activeWindowOn() and State.targetWindow() or nil
+    local target = Settings.dialogueMode() == "reader" and State.targetWindow() or nil
     for _, record in pairs(State.windows) do
         -- The current dialogue's window has its own opaque backdrop.
         if record.kind ~= "active" then WindowStyle.setOpaque(record.window, target == record.window) end
@@ -416,7 +423,7 @@ end
 Reader.chatAccessChanged = SettingsPage.refresh
 
 -- Follows the game's continue button appearing or going, in the Dialogue tab and the current dialogue's window.
-OptionButtons.onContinueChanged = function()
+BoxState.onContinueChanged = function()
     DialogueTab.continueChanged()
     State.pending.active = true
 end
@@ -429,7 +436,7 @@ function Reader.conversationChanged()
         State.nativeHeads = {} -- Native +'s heads go with its text at the next redraw.
         return
     end
-    if not Settings.replacing() or Settings.activeWindowOn() then return end
+    if Settings.dialogueMode() ~= "reader" then return end
     local index = State.openTabKey ~= "dialogue" and State.dialogueTabIndex()
     if index then
         DialogueTab.showNewest()
@@ -507,19 +514,12 @@ function Reader.tick(dt)
         State.replaceLocked = recentlyUp
         SettingsPage.lockChanged()
         -- The panel standing in for the box in the reader follows it, and so do the continue buttons.
-        if Settings.replacing() and not Settings.activeWindowOn() then State.renderSoon("dialogue") end
-        if not recentlyUp then OptionButtons.onContinueChanged() end
+        if Settings.dialogueMode() == "reader" then State.renderSoon("dialogue") end
+        if not recentlyUp then BoxState.onContinueChanged() end
+        -- During a cutscene, a box coming or going shows or hides the window the dialogue is picked in.
+        if Cutscene.playing then followCutsceneAll() end
     end
     tickReader()
-    -- During a cutscene, a box coming or going shows or hides the window the dialogue is picked in.
-    local boxDuringCutscene = Cutscene.playing and recentlyUp
-    if Cutscene.playing ~= followedCutscene.playing or boxDuringCutscene ~= followedCutscene.boxUp then
-        followedCutscene.playing, followedCutscene.boxUp = Cutscene.playing, boxDuringCutscene
-        for _, key in ipairs(READER_WINDOWS) do
-            local record = State.windows[key]
-            if record ~= nil then followCutscene(key, record) end
-        end
-    end
     ActiveWindow.tickActive()
     DialogueFlash.tick(dt, boxUp)
     if OptionButtons.optionsOpen() then PassThrough.tickQuestHighlights(dt) end

@@ -62,17 +62,17 @@ local BUTTON_IDS = { 8, 13, 18, 23, 28 }
 local TEXT_IDS = { 6, 33, 35 }
 local B = require("src/game/option_buttons")
 require("tests/callback_stubs")()
-B.setHeadParts(1188, { 40, 41 }) -- (its chat head parts, as capture tells them)
+require("src/game/dialogue_boxes").byInterface[1188].headIDs = { 40, 41 } -- (its chat head parts, made-up ids)
 require("src/data/settings").values.dialogueMode = "reader"
 local line = { options = options }
-B.begin(1188, line, TEXT_IDS, BUTTON_IDS)
+require("src/game/dialogue_boxes").byInterface[1188].optionIDs, require("src/game/dialogue_boxes").byInterface[1188].buttonIDs = TEXT_IDS, BUTTON_IDS B.begin(1188, line)
 assert(B.isOpenAndEnabled(line) and B.isLive(line), "live at once: no fixed wait")
 
 -- The reader window, and option text rects inside it (2nd option wraps: two lines tall).
 local function rectOf(c) local g = c.xyGlobal return g.x, g.y, c.width, c.height end
 local window = { x = 1200, y = 300, width = 280, height = 500 }
 -- A speech box (interface 1188 here too) shows: laid under the reader, hidden.
-B.setShowing(1188)
+require("src/game/box_state").setRead(1188)
 B.cover(window)
 local x, y, w, h = rectOf(chatArea)
 assert(x == 1200 and y == 300 and w == 280 and h == 500 and chatArea.alpha == 0, "under the reader")
@@ -98,7 +98,7 @@ assert(x == 900 and y == 200 and w == 400 and h == 600, "follows the reader")
 B.cover(window)
 -- An options box opens: its buttons go under the lines as before; the chat area stays covered.
 local line = { options = options }
-B.begin(1188, line, TEXT_IDS, BUTTON_IDS)
+require("src/game/dialogue_boxes").byInterface[1188].optionIDs, require("src/game/dialogue_boxes").byInterface[1188].buttonIDs = TEXT_IDS, BUTTON_IDS B.begin(1188, line)
 local rects = { [1] = { x = 1224, y = 400, width = 150, height = 24 }, [2] = { x = 1224, y = 424, width = 230, height = 48 },
   [3] = { x = 1224, y = 472, width = 60, height = 24 } }
 B.cover(window)
@@ -113,15 +113,15 @@ B.finish()
 B.cover(window)
 assert(chatArea.xyGlobal.x == 1200, "still covered while dialogue shows")
 -- The dialogue ends: back in its own place.
-B.setShowing(nil, false)
+require("src/game/box_state").setRead(nil, false)
 B.cover(window)
 assert(chatArea.position.x == 100 and chatArea.position.y == 700 and chatArea.width == 500 and chatArea.alpha == 1, "restored")
 assert(head.hidden == false and not B.hidesHead(1188, 40) and spareHead.hidden == true, "head shown again")
 -- Setting off mid-options: everything back.
-B.setShowing(1188)
+require("src/game/box_state").setRead(1188)
 B.cover(window)
 local line2 = { options = options }
-B.begin(1188, line2, TEXT_IDS, BUTTON_IDS)
+require("src/game/dialogue_boxes").byInterface[1188].optionIDs, require("src/game/dialogue_boxes").byInterface[1188].buttonIDs = TEXT_IDS, BUTTON_IDS B.begin(1188, line2)
 assert(B.placeAll(rects, window))
 require("src/data/settings").values.dialogueMode = "native"
 B.cover(window)
@@ -139,12 +139,12 @@ B.finish(true)
 assert(chatArea.position.x == 100 and chatArea.alpha == 1, "shutdown: back")
 print("ok")
 -- A box on screen before capture reads it: covered at once; for a while only.
--- (a frame as the plugin runs it: the look, BoxState, then capture's read, OptionButtons.setShowing: the box it read, or
+-- (a frame as the plugin runs it: the look, BoxState, then capture's read, require("src/game/box_state").setRead: the box it read, or
 -- nil if it found nothing readable, then the reader's cover)
 local BoxState = require("src/game/box_state")
 local function frame(onScreen, read, key)
   BoxState.setOnScreen(onScreen, 0.016)
-  B.setShowing(read, false, key)
+  require("src/game/box_state").setRead(read, false, key)
   B.cover(window)
 end
 require("src/data/settings").values.dialogueMode = "reader"

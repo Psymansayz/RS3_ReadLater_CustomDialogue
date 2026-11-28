@@ -90,7 +90,7 @@ function DialogueFlash.tick(dt, boxUp)
     local flashed, kind = nil, nil
     local targetKey = State.targetKey()
     local _, _, shown = State.targetWindow()
-    if targetKey ~= "active" and shown and Settings.replacing() and State.flows.dialogue ~= nil and boxUp then
+    if Settings.dialogueMode() == "reader" and shown and State.flows.dialogue ~= nil and boxUp then
         if targetKey == "reader" and State.openTabKey ~= "dialogue" then
             local index = State.dialogueTabIndex()
             if index ~= nil then flashed, kind = State.tabs:GetTab(index), "tab" end

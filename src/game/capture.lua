@@ -1,8 +1,8 @@
 -- Reads the text of the game's dialogue boxes from its own interfaces, every frame while a box is up, and groups the
 -- lines into conversations. Documents and chatbox dialogue are read by their own modules.
--- Interfaces and their parts are known by the game's names for them and turned into ids once at load. Boxes whose
--- parts are known are read by those parts; any other box is read generically from its visible labels. Labels that
--- still hold the game's placeholder text are skipped until the real text arrives.
+-- The boxes and their parts are listed in src/game/dialogue_boxes.lua. Boxes whose parts are known are read by those
+-- parts; any other box is read generically from its visible labels. Labels that still hold the game's placeholder
+-- text are skipped until the real text arrives.
 
 local GameIDs = require("src/game/game_ids")
 local Rects = require("src/game/rects")
@@ -15,6 +15,7 @@ local OptionButtons = require("src/game/option_buttons")
 local InterfaceText = require("src/game/interface_text")
 local DialogueHeads = require("src/game/dialogue_heads")
 local BoxState = require("src/game/box_state")
+local DialogueBoxes = require("src/game/dialogue_boxes")
 local Dev = require("src/dev")
 local Settings = require("src/data/settings")
 
@@ -27,36 +28,12 @@ Capture.onConversationChanged = nil -- whether a conversation is in progress cha
 Capture.onConversationEnded = nil -- the conversation is no longer in progress and can't be joined
 Capture.onHeadsChanged = nil -- the chat heads on screen changed
 
-local partID, labelText = InterfaceText.partID, InterfaceText.labelText
+local labelText = InterfaceText.labelText
 
 local NEW_CONVERSATION_TICKS = 8 -- how long without dialogue ends a conversation
 -- How long without dialogue before a conversation counts as finished, though dialogue soon after can still reopen it.
 local FINISHED_TICKS = 2
 
--- The boxes in which someone speaks, with the parts that hold the speaker, the text and the chat heads.
-local SPEECH_BOXES = {
-    { name = "CHAT_V2_LEFT", role = "npc", speaker = "TITLE_TEXT", text = "CHAT_TEXT", heads = { "CHATHEAD_1" } },
-    { name = "CHAT_V2_RIGHT", role = "player", speaker = "TITLE_TEXT", text = "CHAT_TEXT", heads = { "CHATHEAD_1" } },
-    { name = "CHAT_V2_LEFT_OVERLAY", role = "npc", speaker = "TITLE_TEXT", text = "CHAT_TEXT",
-        heads = { "CHATHEAD_1" } },
-    { name = "CHAT_V2_RIGHT_OVERLAY", role = "player", speaker = "TITLE_TEXT", text = "CHAT_TEXT",
-        heads = { "CHATHEAD_1" } },
-    -- Two speakers at once, whose title is always empty, so they are named from their chat heads.
-    { name = "CHAT_V2_PAIR", speaker = "TITLE_TEXT", text = "CHAT_TEXT", heads = { "CHATHEAD_LEFT", "CHATHEAD_RIGHT" },
-        namedByHeads = true },
-    -- The game's full-screen dialogue boxes.
-    { name = "CHAT_V3", heads = { "CHATHEAD_L", "CHATHEAD_R" }, fullScreen = true },
-    { name = "CHAT_V3_OVERLAY", heads = { "CHATHEAD_L", "CHATHEAD_R" }, fullScreen = true },
-    -- A cutscene's subtitles, which are read like a dialogue box but move on by themselves.
-    { name = "CUTSCENE_SUBTITLE_PANEL", text = "TEXT", noContinue = true, subtitles = true },
-}
-
--- Message and item boxes, which have no speaker, so all of their visible text is read.
-local NARRATION_BOXES = {
-    { name = "MESBOX_V2" },
-    { name = "OBJBOX_V2" },
-    { name = "OBJBOX_OVERLAY_V2" },
-}
 local NARRATION_SKIP = {
     ["Click here to continue"] = true, ["Click to continue"] = true, ["Continue"] = true,
     ["Press space to continue"] = true,
@@ -66,93 +43,12 @@ local BOX_FILLER = {
     ["You have just been handed this item!"] = true,
 }
 
--- The options boxes, with the part that holds each one's prompt and any other parts that aren't options.
-local CHOICE_BOXES = {
-    { name = "CHOICE_V2", title = "BORDER" },
-    { name = "CHOICE_V2_OVERLAY", title = "BORDER" },
-    { name = "CHOICE_V2_FREM", title = "BORDER" },
-    -- The full-screen options box stays shown all through a full-screen conversation, so it counts only with options.
-    { name = "CHAT_V3_CHOICE", title = "TITLE_TEXT", skip = { "CHAT_RIGHT_NAME_TEXT" }, fullScreen = true },
-    { name = "MULTICHOICE" },
-}
 local UNSAID = OptionPrompts.UNSAID -- prompts that say nothing worth keeping
-
--- Gives each box its interface id.
-SPEECH_BOXES = GameIDs.withInterfaces(SPEECH_BOXES)
-NARRATION_BOXES = GameIDs.withInterfaces(NARRATION_BOXES)
-CHOICE_BOXES = GameIDs.withInterfaces(CHOICE_BOXES)
-
--- Finds the ids of each speech box's chat head parts, which are hidden when the box is laid under the reader, and of
--- its speaker and text parts.
-for _, spec in ipairs(SPEECH_BOXES) do
-    spec.headIDs = {}
-    for _, part in ipairs(spec.heads or {}) do
-        local staticID = partID(spec, part)
-        -- If a head part is unknown, leave it out.
-        if staticID ~= nil then spec.headIDs[#spec.headIDs + 1] = staticID end
-    end
-    OptionButtons.setHeadParts(spec.interfaceID, spec.headIDs)
-    local speakerID, textID = partID(spec, spec.speaker), partID(spec, spec.text)
-    -- If the text part, or a speaker part the box should have, is unknown, the box is read generically.
-    if textID ~= nil and (speakerID ~= nil or spec.speaker == nil) then
-        spec.speakerID, spec.textID = speakerID, textID
-    end
-end
-
--- Finds each box's continue button, which shows only while the box waits for the player, and the click layer that is
--- laid under the reader.
-for _, list in ipairs({ SPEECH_BOXES, NARRATION_BOXES }) do
-    for _, spec in ipairs(list) do
-        -- If the continue button is unknown, the box counts as always waiting to be continued.
-        spec.continueButtonID = GameIDs.staticID(spec.name .. "__CLICK_CONTINUE_BUTTON")
-        local clickID = GameIDs.staticID(spec.name .. "__CLICK_CONTINUE")
-        -- If the click layer is unknown, it isn't laid under the reader.
-        if clickID ~= nil then
-            OptionButtons.setContinuePart(spec.interfaceID, clickID,
-                GameIDs.staticID(spec.name .. "__CLICK_CONTINUE_BUTTON_HIT"))
-        end
-    end
-end
-
--- Options are picked, not continued. Finds each options box's pressed layers, option labels, option buttons (laid
--- under the reader) and non-option labels, starting with its prompt.
-local MAX_OPTIONS = 5 -- the most options the game's options box can show at once
-for _, spec in ipairs(CHOICE_BOXES) do
-    spec.noContinue = true
-    -- If no pressed layer is known, picks come from clicks and keys; if any option label or button is unknown,
-    -- that list is dropped.
-    local pressedIDs, pressedFound = GameIDs.numberedStaticIDs(spec.name .. "__OPTION_", "_HIT", MAX_OPTIONS)
-    spec.pressedIDs = pressedFound > 0 and pressedIDs or nil
-    local optionIDs, optionsFound = GameIDs.numberedStaticIDs(spec.name .. "__OPTION_TEXT_", "", MAX_OPTIONS)
-    spec.optionIDs = optionsFound == MAX_OPTIONS and optionIDs or nil
-    local buttonIDs, buttonsFound = GameIDs.numberedStaticIDs(spec.name .. "__OPTION_", "", MAX_OPTIONS)
-    spec.buttonIDs = buttonsFound == MAX_OPTIONS and buttonIDs or nil
-    spec.titleID = partID(spec, spec.title)
-    -- If the prompt part is unknown, no part is skipped and the prompt is left empty.
-    if spec.titleID ~= nil then
-        spec.skipIDs = { [spec.titleID] = true }
-        for _, part in ipairs(spec.skip or {}) do
-            local staticID = partID(spec, part)
-            -- If a part to skip is unknown, it is read like any other.
-            if staticID ~= nil then spec.skipIDs[staticID] = true end
-        end
-    end
-end
 
 -- Whether this cutscene has shown a subtitle, which keeps its subtitles in one conversation until it ends.
 local inSubtitledScene = false
 
--- Every dialogue box: speech, then message boxes, then options.
-local ALL_BOXES = {}
-local DIALOGUE_INTERFACES = {} -- every box's interface id, for telling clicks that continue dialogue from others
-local SUBTITLE_PANEL = nil -- the subtitle panel, which is looked at only during a cutscene
-for _, list in ipairs({ SPEECH_BOXES, NARRATION_BOXES, CHOICE_BOXES }) do
-    for _, spec in ipairs(list) do
-        ALL_BOXES[#ALL_BOXES + 1] = spec
-        DIALOGUE_INTERFACES[spec.interfaceID] = true
-        if spec.subtitles then SUBTITLE_PANEL = spec end
-    end
-end
+local ALL_BOXES, SUBTITLE_PANEL = DialogueBoxes.all, DialogueBoxes.subtitles
 
 -- The longest text that can count as a speaker's name.
 Capture.MAX_SPEAKER_LENGTH = 40
@@ -300,7 +196,7 @@ function Capture.onMiniMenuEntrySelected(entry)
         if componentData == nil or componentData.component == nil then return end
         local clickedInterface = componentData.component.interfaceID
         if clickedInterface == PLUGIN_INTERFACE then return end
-        onDialogue = DIALOGUE_INTERFACES[clickedInterface] == true
+        onDialogue = DialogueBoxes.byInterface[clickedInterface] ~= nil
     end
     changingConversation(function() interactedSinceLine = not onDialogue end)
     if Dev.log and conversationOpen then
@@ -532,14 +428,12 @@ local function pollChoice(spec)
         pressedIDs = spec.pressedIDs,
         readLabels = function() return optionLabels(spec) end,
     }
-    OptionButtons.begin(spec.interfaceID, line, spec.optionIDs, spec.buttonIDs)
+    OptionButtons.begin(spec.interfaceID, line)
     return true
 end
 
 -- Each box is read by its kind's reader.
-for _, spec in ipairs(SPEECH_BOXES) do spec.poll = pollSpeech end
-for _, spec in ipairs(NARRATION_BOXES) do spec.poll = pollNarration end
-for _, spec in ipairs(CHOICE_BOXES) do spec.poll = pollChoice end
+local POLL = { speech = pollSpeech, narration = pollNarration, choice = pollChoice }
 
 -- Counts a server tick with no dialogue up towards the end of the conversation.
 local function quietTick()
@@ -585,7 +479,7 @@ function Capture.readBox(onScreen)
     for _, spec in ipairs(ALL_BOXES) do
         -- The subtitle panel can hold an old line while hidden, so it is read only while it is up.
         if Settings.values.readDialogueBoxes and (spec.interfaceID == onScreen or (spec.subtitles and subtitlesUp()))
-            and spec.poll(spec) then
+            and POLL[spec.kind](spec) then
             anyOpen = true
             -- Notes the box shown and whether it waits to be continued; the subtitle panel counts only if no
             -- other box shows.
@@ -606,9 +500,9 @@ function Capture.readBox(onScreen)
     pickPressed()
 
     dialogueShowing = anyOpen
-    -- Tells the buttons laid under the reader which box is shown.
+    -- Records which box was read, for the buttons laid under the reader and the windows.
     local shownLine = shownInterface and takenLines[shownInterface]
-    OptionButtons.setShowing(shownInterface, shownContinue, shownLine and shownLine.signature)
+    BoxState.setRead(shownInterface, shownContinue, shownLine and shownLine.signature)
     if anyOpen then changingConversation(resetQuietTicks) end
     -- Heads are only reported while a box is up; they're cleared with the box, once it has been gone a moment.
     if DialogueHeads.changed(anyOpen) and anyOpen then Capture.onHeadsChanged(DialogueHeads.panels()) end

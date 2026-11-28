@@ -65,9 +65,10 @@ PersistentDB = { GetStructuredData = function() return nil end, SetStructuredDat
 
 local covered = "unset"
 local placed = 0
+-- (whether the box read is one to continue: as the test sets it)
+require("src/game/box_state").continueShowing = function() return CONTINUE_SHOWING == true end
 package.loaded["src/game/option_buttons"] = {
     -- (as if capture read the box every frame: the game's box laid under the window every frame)
-    continueShowing = function() return CONTINUE_SHOWING == true end,
     continuePressed = function() return CONTINUE_PRESSED == true end, -- (the game's own continue button pressed)
     enabled = true,
     isOpenAndEnabled = function() return true end, isLive = function() return true end,

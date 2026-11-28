@@ -56,17 +56,17 @@ local pressedSprite = { dynamicID = 0, visibleGlobal = false }
 boxes[1184][14] = comp({ interfaceID = 1184, staticID = 14, type = 20, x = 213, y = 110, width = 80, height = 20 },
   boxes[1184][0])
 boxes[1184][14].IterateDynamicComponents = function(_, fn) fn(pressedSprite) end
-B.setContinuePart(1191, 15) B.setContinuePart(1184, 15, 14) -- (as capture tells it)
+require("src/game/dialogue_boxes").byInterface[1184].continuePressedID = 14 -- (its pressed layer, a made-up id)
 local continueBox = require("tests/locals")(B, "continueBox")
 local BoxState = require("src/game/box_state")
 require("src/data/settings").values.dialogueMode = "reader"
 local window = { x = 1200, y = 300, width = 280, height = 500 }
 local panel = { x = 1210, y = 330, width = 260, height = 300 }
--- A frame as the plugin runs it: the look (BoxState), then capture's read (OptionButtons.setShowing: the box it read, or
+-- A frame as the plugin runs it: the look (BoxState), then capture's read (require("src/game/box_state").setRead: the box it read, or
 -- nil if it found nothing readable), then the reader's cover.
 local function frame(onScreen, read, key)
   BoxState.setOnScreen(onScreen, 0.016)
-  B.setShowing(read, read ~= nil, key)
+  require("src/game/box_state").setRead(read, read ~= nil, key)
   B.cover(window)
 end
 -- The player's box, read.

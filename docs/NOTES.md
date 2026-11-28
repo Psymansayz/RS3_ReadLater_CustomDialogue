@@ -7,7 +7,7 @@ game's plugin API, measurements, and problems that are still open.
 
 | Folder | What it holds | Review |
 |---|---|---|
-| `src/game/` | Reads from the game: the dialogue boxes (`capture`, with `interface_text` for reading interfaces, `dialogue_heads` for their chat heads, `option_picks` for which option was picked, `box_state` for whether a box is on screen), books (`documents`), chatbox dialogue (`chatbox`), cutscenes (`cutscene`), the game's dialogue buttons moved under our windows (`option_buttons`, with `rects`), Quest Helper's highlights (`quest_helper`), the player (`player`), and the game's constants by name (`game_ids`). The game's components are read directly where they're known to exist; `pcall` guards only what can fail. | Depends on the game's interface ids and behaviour (by the game's names, seen in game). |
+| `src/game/` | Reads from the game: the dialogue boxes (`capture`, with `dialogue_boxes` listing each box and its parts by the game's names, `interface_text` for reading interfaces, `dialogue_heads` for their chat heads, `option_picks` for which option was picked, `box_state` for the box on screen and what capture read in it), books (`documents`), chatbox dialogue (`chatbox`), cutscenes (`cutscene`), the game's dialogue buttons moved under our windows (`option_buttons`, with `rects`), Quest Helper's highlights (`quest_helper`), the player (`player`), and the game's constants by name (`game_ids`). The game's components are read directly where they're known to exist; `pcall` guards only what can fail. | Depends on the game's interface ids and behaviour (by the game's names, seen in game). |
 | `src/data/` | Saved state and fixed data: `history`, `settings` (with `fonts`, the font families, and the game's full-screen dialogue option), text cleaning (`text_clean`), the options boxes' prompts (`option_prompts`), and the document windows with their layouts (`document_windows`). | |
 | `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab` (with `continue_arrow`), `books_tab`, `settings_page` (both with `view_layout`, for changing a PrettyUI page after it is made), `search_bar`, `search_text`, `name_colours`, `dialogue_flash`, `window_sizes` (the windows' smallest sizes), `active_window` (the current dialogue's own window, with `native_plus` and `banded_sprite`) and `pass_through` (the game's box laid under a window, and clicks let through to its buttons). `src/later.lua` runs delayed jobs: saves, rebuilds, search box closing, cache clean-up. The three tab modules have one shape (`build(page, search)`, `forget()`, `render()` for Dialogue and Books, their flow or scroll state in `State.flows`), so `reader.lua` builds, forgets and draws them by looping over its tab list; a page's place is restored on the next frame with `Flow.scrollNextFrame`, and a page laid out again (a new line followed at the newest end) is scrolled in the same frame too (`Flow:ScrollNow`), so no frame shows the taller content at the old scroll position. There are also `chat_heads` (with `head_view`) and `window_style` (shared window behaviour: the layer, opaque windows, invisible panels, click-through; PrettyUI 1.4.0 does the lock, transparency, showing and hiding). | |
 | `src/debug/` | Debug-only tools: logging, the interface probe, and debug settings, hooked in through `src/dev.lua` (empty without them). | Never on `main` (`src/dev.lua` is). |
@@ -28,15 +28,16 @@ after a server tick (the game shows and changes its boxes on a tick, seen in gam
 at any frame); it's kept in `BoxState`, shared by the option buttons, the chat heads, the current dialogue window
 and the tab flash. Then the read of that one box while it's up (the options box by its option parts' text, where the
 game names them, and only until its options are taken or in the frames just after a tick, as the game changes an
-options box only by rebuilding it; their places are read only on a click), and once more as it goes, which tells the
-option buttons what it found (a box on screen it can't read yet is still laid under the window, for its first 300
-frames) and the chat heads what changed (`Capture.onHeadsChanged`, told only while a box is up and its heads' values
+options box only by rebuilding it; their places are read only on a click), and once more as it goes, which records
+what it found in `BoxState` (a box on screen it can't read yet is still laid under the window, for its first 5
+seconds) and tells the chat heads what changed (`Capture.onHeadsChanged`, told only while a box is up and its heads' values
 differ from the last change, kept as flat values so an unchanged frame makes no tables); a line already taken is
 compared field by field, with no signature string made (options boxes, reread only near a tick, compare a
 signature). Then the reader's tick (the replace lock, the current dialogue window, the dialogue flash while there's
 something to do, the game's box and buttons under the window while a box is up (placed when our window or lines
 change, and otherwise checked only in the frames after a server tick, as the game never moved its box between ticks
-in play), pending renders of what's on screen, and the cutscene hiding when what it depends on changes), and last
+in play), pending renders of what's on screen; a cutscene hides and shows the windows when it starts and ends,
+`Reader.cutsceneChanged`, and when a box comes or goes during one), and last
 the chat heads' tick. On the server tick, capture only counts ticks (for quiet time, key picks and subtitle gaps).
 
 ### Debug builds
@@ -139,7 +140,7 @@ full-screen dialogue box's, 64x64 there), so no shape is drawn by the plugin.
   - In the current dialogue window, it is centred vertically.
 - **Showing and hiding:** on the Dialogue tab, a panel that can show the arrow (the dialogue in progress, continued
   there) always has it, hidden while the game's continue button is away. The button comes and goes about twice a
-  line, so `OptionButtons.onContinueChanged` only shows or hides it (`ContinueArrow.matchContinueButton`) instead of drawing the
+  line, so `BoxState.onContinueChanged` only shows or hides it (`ContinueArrow.matchContinueButton`) instead of drawing the
   tab again; the tab is drawn again only if the options drawn in it can no longer be picked. The current dialogue
   window makes its arrow the same way, but is still drawn again.
 - If the game doesn't know the sprite's name, no arrow is shown.

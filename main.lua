@@ -96,6 +96,7 @@ end
 Cutscene.onChanged = function()
     Capture.cutsceneChanged()
     ChatHeads.cutsceneChanged()
+    Reader.cutsceneChanged()
     Chatbox.endScene()
     saveEnded()
     Reader.dialogueChanged()

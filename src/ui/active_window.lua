@@ -4,6 +4,7 @@
 
 local BoxState = require("src/game/box_state")
 local Capture = require("src/game/capture")
+local Cutscene = require("src/game/cutscene")
 local History = require("src/data/history")
 local OptionPrompts = require("src/data/option_prompts")
 local Settings = require("src/data/settings")
@@ -16,8 +17,6 @@ local DialogueTab = require("src/ui/dialogue_tab")
 local PassThrough = require("src/ui/pass_through")
 local NativePlus = require("src/ui/native_plus")
 local BandedSprite = require("src/ui/banded_sprite")
-local OptionButtons = require("src/game/option_buttons")
-local Reader = State.Reader
 local TEXT_MARGIN = 6 -- The space above and below the text, matching the game's box.
 local TITLE_BAR = WindowStyle.TITLE_BAR
 
@@ -70,14 +69,10 @@ local function createActive()
         isCurrent = function() return window == State.active.window end,
         save = "activeWindow",
         laidOut = function() keepDragArea(window) end,
-        resized = function(widthChanged)
-            local moved = placeContent()
-            if not moved then State.refreshScroll(State.active.flow.page) end
-            -- A new height only changes the text when Native + centres it vertically, or when the title's line
-            -- limit depends on the window's height.
-            if widthChanged or moved or Settings.nativePlus() or State.replaceTarget() == "active" then
-                State.pending.active = true
-            end
+        resized = function()
+            if not placeContent() then State.refreshScroll(State.active.flow.page) end
+            -- The title's line limit depends on the window's height, so any resize draws the text again.
+            State.pending.active = true
         end,
     })
     State.active.shown, State.active.title = false, DEFAULT_TITLE
@@ -151,22 +146,14 @@ local function setActiveTitle(title, colour, markup)
         window.titleText.font = font.id
     end
     local lines = Flow.TITLE_LINES
-    -- Measure the title once, then scale its height to maxLines lines, as Flow.Measure does.
     local titleWidth = math.max(20, window.root.width - TITLE_TEXT_NARROWER)
-    local config = font.config
-    local titleTextHeight, titleLines = config:GetStringHeightAndLineCount(title, titleWidth, config.baseline, false,
-        false, false)
     local function headerHeight(maxLines)
-        local shownHeight = titleLines > maxLines and math.ceil(titleTextHeight * maxLines / titleLines)
-            or titleTextHeight
-        return math.max(TITLE_BAR, shownHeight + 2 + TITLE_PAD * 2)
+        return math.max(TITLE_BAR, Flow.Measure(title, font, titleWidth, maxLines) + TITLE_PAD * 2)
     end
-    -- With the game's box under it, a long title is cut to fewer lines so the text keeps room.
-    if State.replaceTarget() == "active" then
-        local textRoom = WindowStyle.MIN_CONTENT + (Settings.nativePlus() and NativePlus.CONTINUE_ROOM or 0)
-        local room = math.max(TITLE_BAR, window.root.height - WINDOW_BORDER - textRoom)
-        while lines > 1 and headerHeight(lines) > room do lines = lines - 1 end
-    end
+    -- The game's box is under the window, so a long title is cut to fewer lines to keep room for the text.
+    local textRoom = WindowStyle.MIN_CONTENT + (Settings.nativePlus() and NativePlus.CONTINUE_ROOM or 0)
+    local room = math.max(TITLE_BAR, window.root.height - WINDOW_BORDER - textRoom)
+    while lines > 1 and headerHeight(lines) > room do lines = lines - 1 end
     if window.titleText.maxLines ~= lines then window.titleText.maxLines = lines end
     local height = headerHeight(lines)
     if height ~= State.active.titleHeight then
@@ -240,7 +227,7 @@ function ActiveWindow.renderActive()
     -- The title goes first because its height decides the room left for the text.
     if newest ~= nil then setActiveTitle(boxTitle(conversation, newest)) else setActiveTitle(DEFAULT_TITLE) end
     -- Whether Native + shows its continue button.
-    State.active.continueShown = newest ~= nil and Settings.replacing() and OptionButtons.continueShowing()
+    State.active.continueShown = newest ~= nil and Settings.replacing() and BoxState.continueShowing()
     placeContent()
     -- Lets the click pass-through forget the components about to be destroyed.
     PassThrough.beforeRender(flow)
@@ -295,8 +282,8 @@ function ActiveWindow.tickActive()
         failed = false
         return
     end
-    local wanted = (Settings.values.activeWindowAlways or BoxState.recentlyUp())
-        and not Reader.hiddenForCutscene("active")
+    -- A cutscene hides the window kept up all the time, so it only shows there while a box is up.
+    local wanted = BoxState.recentlyUp() or (Settings.values.activeWindowAlways and not Cutscene.playing)
     if not wanted then
         if State.active.shown then
             State.active.shown = false

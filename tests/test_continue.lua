@@ -49,14 +49,13 @@ end
 require("tests/interface_names") -- (the game's interface ids by name)
 local B = require("src/game/option_buttons")
 require("tests/callback_stubs")()
-B.setContinuePart(1184, 15) B.setContinuePart(1186, 8) B.setContinuePart(1189, 20) -- (as capture tells it)
 require("src/data/settings").values.dialogueMode = "reader"
 local wheel = function() end
 B.onWheel = wheel
 local window = { x = 1200, y = 300, width = 280, height = 500 }
 local panel = { x = 1210, y = 330, width = 260, height = 300 }
 local function rectOf(c) local g = c.xyGlobal return g.x, g.y, c.width, c.height end
-B.setShowing(1184, true, "Bob\nHello there.")
+require("src/game/box_state").setRead(1184, true, "Bob\nHello there.")
 B.cover(window)
 assert(B.placeContinue(panel, window), "placed")
 local x, y, w, h = rectOf(statics[15])
@@ -87,7 +86,7 @@ B.onPress = function(target, down) assert(target == "continue") continuePressed 
 statics[15].hooks["clickread_later_option_hover"]()
 assert(continuePressed == true, "pressed")
 -- The next line: the button looked for again, placed again.
-B.setShowing(1184, true, "Bob\nGoodbye.")
+require("src/game/box_state").setRead(1184, true, "Bob\nGoodbye.")
 assert(B.placeContinue(panel, window) and statics[15].height == 300)
 assert(continuePressed == false, "the next line: told let go")
 B.onPress = function() end
@@ -96,10 +95,10 @@ B.placeContinue(nil)
 assert(statics[15].position.x == 150 and statics[15].width == 200 and statics[15].hooks["wheelread_later_option_wheel"] == nil, "back")
 assert(chatArea.xyGlobal.x == 1200, "box still under the reader")
 -- An options box: no continue button laid out.
-B.setShowing(1184, false, "x")
+require("src/game/box_state").setRead(1184, false, "x")
 assert(not B.placeContinue(panel, window) and statics[15].position.x == 150, "options: not laid out")
 -- Setting off.
-B.setShowing(1184, true, "y")
+require("src/game/box_state").setRead(1184, true, "y")
 assert(B.placeContinue(panel, window))
 require("src/data/settings").values.dialogueMode = "native"
 assert(not B.placeContinue(panel, window) and statics[15].position.x == 150, "off: back")
@@ -119,7 +118,7 @@ function ui.Interfaces:GetComponent(i, s)
   return oldGet(self, i, s)
 end
 require("src/data/settings").values.dialogueMode = "reader"
-B.setShowing(1186, true, "mes")
+require("src/game/box_state").setRead(1186, true, "mes")
 B.cover(window)
 assert(B.placeContinue(panel, window), "laid out")
 assert(mes[8].xyGlobal.x == 1210 and mes[8].height == 300, "its button spans the panel")
@@ -127,18 +126,18 @@ B.finish(true)
 print("ok message box")
 -- The same box (same text) opened again: new components; the new button is laid out, not the old one.
 require("src/data/settings").values.dialogueMode = "reader"
-B.setShowing(1186, true, "same") B.cover(window)
+require("src/game/box_state").setRead(1186, true, "same") B.cover(window)
 assert(B.placeContinue(panel, window) and mes[8].xyGlobal.x == 1210)
-B.setShowing(nil, false) B.cover(window) B.placeContinue(nil)
+require("src/game/box_state").setRead(nil, false) B.cover(window) B.placeContinue(nil)
 local old = mes[8]
 mes[8] = comp({ interfaceID = 1186, staticID = 8, type = 20, x = 200, y = 160, width = 80, height = 20 }, mes[2])
-B.setShowing(1186, true, "same") B.cover(window)
+require("src/game/box_state").setRead(1186, true, "same") B.cover(window)
 assert(B.placeContinue(panel, window) and mes[8].xyGlobal.x == 1210, "the new button")
 B.finish(true)
 print("ok reopen")
 -- Placing fails once (everything goes back): the continue box's button is still known, and placed next time.
 require("src/data/settings").values.dialogueMode = "reader"
-B.setShowing(1186, true, "retry") B.cover(window)
+require("src/game/box_state").setRead(1186, true, "retry") B.cover(window)
 local setPos = mes[8].SetPos
 mes[8].SetPos = function() mes[8].SetPos = setPos error("the game said no") end
 assert(not B.placeContinue(panel, window) and mes[8].position.x == 200, "failed: back")
@@ -157,18 +156,18 @@ function ui.Interfaces:GetComponent(i, s)
   end
   return lookup(self, i, s)
 end
-B.setShowing(1189, true, "none")
+require("src/game/box_state").setRead(1189, true, "none")
 for _ = 1, 5 do assert(not B.placeContinue(panel, window)) end
 assert(reads == 5, "looked for each frame: " .. reads)
 objButton = comp({ interfaceID = 1189, staticID = 20, type = 20, x = 200, y = 160, width = 80, height = 20 }, chatArea)
-B.setShowing(1189, true, "none") B.cover(window) -- (its chat area found now: the box laid under the reader)
+require("src/game/box_state").setRead(1189, true, "none") B.cover(window) -- (its chat area found now: the box laid under the reader)
 assert(B.placeContinue(panel, window) and objButton.xyGlobal.x == 1210, "placed once it shows")
 B.finish(true)
 print("ok tries")
 -- An overlay over a full-screen scene (OBJBOX_OVERLAY_V2 1190): no continue button to look for.
 require("src/data/settings").values.dialogueMode = "reader"
 reads = 0
-B.setShowing(1190, true, "overlay")
+require("src/game/box_state").setRead(1190, true, "overlay")
 assert(not B.placeContinue(panel, window) and reads == 0, "an overlay isn't looked in")
 B.finish(true)
 print("ok overlay")
@@ -176,15 +175,15 @@ print("ok overlay")
 -- buttons hide with it.
 local BoxState = require("src/game/box_state")
 BoxState.setOnScreen(1184, 0.016)
-B.setShowing(1184, true, "last line")
+require("src/game/box_state").setRead(1184, true, "last line")
 BoxState.setOnScreen(nil, 0.016)
-B.setShowing(nil, false)
-assert(B.continueShowing(), "kept just after the box went")
+require("src/game/box_state").setRead(nil, false)
+assert(require("src/game/box_state").continueShowing(), "kept just after the box went")
 BoxState.setOnScreen(nil, 0.2)
-assert(not B.continueShowing(), "gone with the box")
+assert(not require("src/game/box_state").continueShowing(), "gone with the box")
 BoxState.setOnScreen(1184, 0.016)
-B.setShowing(1184, false, "options")
+require("src/game/box_state").setRead(1184, false, "options")
 BoxState.setOnScreen(nil, 0.016)
-B.setShowing(nil, false)
-assert(not B.continueShowing(), "a box that wasn't waiting to be continued: not kept")
+require("src/game/box_state").setRead(nil, false)
+assert(not require("src/game/box_state").continueShowing(), "a box that wasn't waiting to be continued: not kept")
 print("ok gone")

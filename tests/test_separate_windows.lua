@@ -83,11 +83,11 @@ target, _, shown = State.targetWindow()
 assert(target == live("Dialogue") and shown == true, "still picked in the Dialogue window")
 -- A cutscene meanwhile: the panels hidden (PrettyUI turns them off to hide them), but the reader not closed for good
 -- (it would be with no panel open), and the panels back after.
-require("src/game/cutscene").playing = true
+require("src/game/cutscene").playing = true require("src/ui/reader_state").Reader.cutsceneChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(live("Dialogue"):IsActive() == false and live("Books"):IsActive() == false, "hidden for the cutscene")
 assert(Settings.values.windowOpen == true and State.wantOpen == true, "the reader not closed by it")
-require("src/game/cutscene").playing = false
+require("src/game/cutscene").playing = false require("src/ui/reader_state").Reader.cutsceneChanged()
 Reader.tick(0.5)
 assert(live("Dialogue"):IsActive() == true and live("Books"):IsActive() == true, "back after it")
 target, _, shown = State.targetWindow()
@@ -122,13 +122,13 @@ assert(select(3, State.targetWindow()) == false, "nothing shown to pick the dial
 Reader.show()
 assert(live("Dialogue").root.hidden ~= true, "back when the reader's opened")
 -- Destroyed while hidden for a cutscene (a reload or logout): turned back on first, so it isn't left off.
-require("src/game/cutscene").playing = true
+require("src/game/cutscene").playing = true require("src/ui/reader_state").Reader.cutsceneChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 local hiddenPanel = live("Dialogue")
 assert(hiddenPanel:IsActive() == false, "hidden for the cutscene")
 Reader.destroy()
 assert(hiddenPanel.destroyed and hiddenPanel:IsActive() == true, "on again before it went")
-require("src/game/cutscene").playing = false
+require("src/game/cutscene").playing = false require("src/ui/reader_state").Reader.cutsceneChanged()
 Reader.show()
 for _ = 1, 3 do Reader.tick(0.5) end
 -- Both off: tabs again.
@@ -205,11 +205,11 @@ Reader.show()
 for _ = 1, 3 do Reader.tick(0.5) end
 assert(live("Dialogue"):IsActive() == false, "turned off, it stays off when made again")
 -- Turned on during a cutscene: kept hidden until it ends.
-require("src/game/cutscene").playing = true
+require("src/game/cutscene").playing = true require("src/ui/reader_state").Reader.cutsceneChanged()
 for _ = 1, 3 do Reader.tick(0.5) end
 separate("separateBooks", true)
 assert(live("Books"):IsActive() == false, "hidden during the cutscene")
-require("src/game/cutscene").playing = false
+require("src/game/cutscene").playing = false require("src/ui/reader_state").Reader.cutsceneChanged()
 Reader.tick(0.5)
 assert(live("Books"):IsActive() == true, "shown once it ends")
 assert(live("Dialogue"):IsActive() == false, "the one turned off still off")

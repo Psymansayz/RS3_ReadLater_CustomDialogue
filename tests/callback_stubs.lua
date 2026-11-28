@@ -4,7 +4,8 @@ local CALLBACKS = {
     ["src/game/capture"] = { "onLine", "onLineChanged", "onConversationChanged", "onConversationEnded",
         "onHeadsChanged" },
     ["src/game/cutscene"] = { "onChanged" },
-    ["src/game/option_buttons"] = { "onHover", "onPress", "onContinueChanged" },
+    ["src/game/option_buttons"] = { "onHover", "onPress" },
+    ["src/game/box_state"] = { "onContinueChanged" },
 }
 return function()
     for name, callbacks in pairs(CALLBACKS) do

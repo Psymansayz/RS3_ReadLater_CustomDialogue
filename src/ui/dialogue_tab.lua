@@ -48,7 +48,7 @@ local manuallyOpen = setmetatable({}, { __mode = "k" })
 -- Whether a conversation replaces the game's dialogue box in the reader, which keeps it expanded. It ends with the box,
 -- as the dialogue windows do.
 local function standsInForBox(conversation)
-    return Settings.replacing() and not Settings.activeWindowOn() and conversation == History.currentConversation()
+    return Settings.dialogueMode() == "reader" and conversation == History.currentConversation()
         and Capture.inConversation() and BoxState.recentlyUp()
 end
 
@@ -140,7 +140,7 @@ local SHOWN_SETTING = { message = "showMessages", narration = "showNarration" }
 -- How a choice line's options are drawn, which can change without the line changing: "held" when the newest line's
 -- buttons stay up with the pick pressed, or "open" when they can be picked here.
 local function optionLook(flow, line, onButtons, newest)
-    local liveHere = flow == select(2, State.targetWindow())
+    local liveHere = flow == State.targetFlow()
     if line.chosen ~= nil then
         return onButtons and newest and liveHere and "held" or false
     end
@@ -509,7 +509,7 @@ local function keepKey(flow, conversation, top, style, inProgress, fill, standsI
         -- where the options are picked, and whether it can show the continue arrow.
         local colour, sprite = State.boxBackground()
         parts[#parts + 1] = table.concat({ "in progress", tostring(standsIn),
-            tostring(flow == select(2, State.targetWindow())),
+            tostring(flow == State.targetFlow()),
             tostring(ContinueArrow.canShow(flow, conversation, false)), colour, tostring(sprite) }, "\0")
     end
     return table.concat(parts, "\0")

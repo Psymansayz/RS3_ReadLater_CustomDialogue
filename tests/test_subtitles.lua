@@ -119,10 +119,10 @@ interfaces[1372][2].visibleGlobal, interfaces[1372][3].visibleGlobal = false, fa
 for _ = 1, 5 do C.readBox(C.boxOnScreen()) C.onServerTick() end
 interfaces[1186] = { [3] = label("Your mind is cast back through time.", 0, 3) }
 interfaces[1186][3].interfaceID = 1186
-local showingWas, shown = OptionButtons.setShowing, nil
-OptionButtons.setShowing = function(interfaceID, ...) shown = interfaceID return showingWas(interfaceID, ...) end
+local showingWas, shown = require("src/game/box_state").setRead, nil
+require("src/game/box_state").setRead = function(interfaceID, ...) shown = interfaceID return showingWas(interfaceID, ...) end
 C.readBox(C.boxOnScreen()) C.onServerTick()
-OptionButtons.setShowing = showingWas
+require("src/game/box_state").setRead = showingWas
 assert(shown == 1186, "the message box shown, not the subtitle panel: " .. tostring(shown))
 interfaces[1186], interfaces[1372] = nil, nil
 cutscene(256)
@@ -132,11 +132,11 @@ local button = { visibleGlobal = false, interfaceID = 1184, staticID = 11 }
 interfaces[1184] = { [4] = label("War", 0, 4), [10] = label("In glorious combat.", 20, 10), [11] = button }
 interfaces[1184][4].interfaceID, interfaces[1184][10].interfaceID = 1184, 1184
 C.readBox(C.boxOnScreen()) C.onServerTick()
-assert(OptionButtons.continueShowing() == false, "moving on by itself: not one to continue")
+assert(require("src/game/box_state").continueShowing() == false, "moving on by itself: not one to continue")
 button.visibleGlobal = true
 interfaces[1184][10].content = "Then go."
 C.readBox(C.boxOnScreen()) C.onServerTick()
-assert(OptionButtons.continueShowing() == true, "its button shown: one to continue")
+assert(require("src/game/box_state").continueShowing() == true, "its button shown: one to continue")
 interfaces[1184] = nil
 C.readBox(C.boxOnScreen()) C.onServerTick()
 -- The player's side of the box (CHAT_V2_RIGHT) naming someone else: an NPC (cutscenes put them there too, seen
