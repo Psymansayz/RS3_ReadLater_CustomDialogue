@@ -283,10 +283,9 @@ function Reader.show()
     setReaderOpen(true)
     local hadClosed = next(closedTabs) ~= nil
     closedTabs = {} -- Brings back the closed tabs.
-    if State.windows.reader ~= nil then
-        if hadClosed then Reader.rebuildSoon() end
-        for _, key in ipairs(READER_WINDOWS) do showUnlessCutscene(key) end
-    end
+    if hadClosed and State.windows.reader ~= nil then Reader.rebuildSoon() end
+    -- Separate panels can outlive a reader destroyed while it was closed, and are shown again with it.
+    for _, key in ipairs(READER_WINDOWS) do showUnlessCutscene(key) end
 end
 
 -- What each setting's change requires of the windows, such as redrawing some views or making the windows again.
@@ -375,7 +374,11 @@ function Reader.rebuild()
         destroyWindows(takeWindows())
         State.savedView, swap.frames = swap.view, 0
     elseif State.windows.reader ~= nil or State.active.window ~= nil then
+        local reader = State.windows.reader
+        local reshow = reader ~= nil and not reader.cutsceneHidden and State.wantOpen and not State.readerClosed
         local taken = takeWindows()
+        -- Closing a tab hides the reader, so it's shown again until the new one is drawn.
+        if reshow and taken.window.root.hidden then taken.window:Show() end
         if taken.window ~= nil or taken.active ~= nil then
             swap = { old = taken, frames = 0, view = State.savedView }
             State.swapping = true

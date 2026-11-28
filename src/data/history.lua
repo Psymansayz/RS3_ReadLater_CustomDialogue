@@ -259,7 +259,8 @@ local function findBook(title, source)
     for i, book in ipairs(History.books) do
         if book.title == title then
             if book.source == source then return i, false end
-            if book.source == nil and unsourced == nil then unsourced = i end
+            -- A book in parts never gains a source, since its parts are saved without one.
+            if book.source == nil and book.partFormat == nil and unsourced == nil then unsourced = i end
         end
     end
     if unsourced ~= nil and source ~= nil then return unsourced, true end
@@ -328,13 +329,13 @@ function History.retitleBook(oldTitle, newTitle, source)
     local from = History.books[fromIndex]
     -- A part title moves the pages into that part of the book's own title, as History.setBookPage saves parts.
     local bookTitle, part, partFormat = splitPart(newTitle)
-    if bookTitle ~= nil then
-        newTitle, source = bookTitle, nil
-        from.source, from.partFormat = nil, partFormat
-        for _, page in ipairs(from.pages) do page.part = part end
-    end
+    if bookTitle ~= nil then newTitle, source = bookTitle, nil end
     local toIndex, gainsSource = findBook(newTitle, source)
-    if toIndex == nil then
+    if bookTitle ~= nil then
+        from.source, from.partFormat = nil, partFormat
+        for _, page in ipairs(from.pages) do page.part = page.part or part end
+    end
+    if toIndex == nil or toIndex == fromIndex then
         from.title = newTitle
         markChanged(from)
         return History.bookKey(from)

@@ -40,6 +40,14 @@ assert(#H.books == 1 and key == H.bookKey(H.books[1]), "merged part: " .. #H.boo
 local parts = {}
 for _, page in ipairs(H.books[1].pages) do parts[#parts + 1] = page.part end
 assert(table.concat(parts, ",") == "1,2,3", "each part in order: " .. table.concat(parts, ","))
+-- An item named as the parts book's own title is saved apart from it, then moved into its part, keeping the others.
+H.setBookPage("Old Notes", 1, { { text = "Four." } }, false, "obj:7")
+assert(#H.books == 2, "not saved into the parts book: " .. #H.books)
+key = H.retitleBook("Old Notes", "Old Notes (Part 4)", "obj:7")
+parts = {}
+for _, page in ipairs(H.books[1].pages) do parts[#parts + 1] = page.part end
+assert(#H.books == 1 and key == H.bookKey(H.books[1]) and table.concat(parts, ",") == "1,2,3,4",
+    "merged as part 4: " .. #H.books .. " " .. table.concat(parts, ","))
 print("ok")
 
 -- Pages without numbers (nil): each new text added after the book's pages, the same text seen again adding
