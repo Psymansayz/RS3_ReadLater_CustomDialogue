@@ -24,7 +24,7 @@ local Capture = {}
 Capture.onLine = nil      -- a new line was read, perhaps starting a new conversation
 Capture.onLineChanged = nil -- a line already reported was updated
 Capture.onConversationChanged = nil -- whether a conversation is in progress changed
-Capture.onConversationEnded = nil -- new dialogue can no longer join the conversation
+Capture.onConversationEnded = nil -- the conversation is no longer in progress and can't be joined
 -- Called with the chat heads of the dialogue box on screen when they change.
 Capture.onHeadsChanged = nil
 
@@ -225,14 +225,15 @@ function Capture.inConversation()
     return conversationOpen and (ticksSinceDialogue < FINISHED_TICKS or inSubtitledScene)
 end
 
--- Makes a change to the conversation's state and reports it if that started or ended a conversation, or closed it to
--- new dialogue.
+-- Makes a change to the conversation's state and reports it if that started or ended a conversation, or left it
+-- neither in progress nor open to new dialogue.
 local function changingConversation(change)
     local wasInConversation = Capture.inConversation()
-    local wasGoing = Capture.conversationGoing()
+    local wasGoing = wasInConversation or Capture.conversationGoing()
     change()
-    if Capture.inConversation() ~= wasInConversation then Capture.onConversationChanged() end
-    if wasGoing and not Capture.conversationGoing() then Capture.onConversationEnded() end
+    local inConversation = Capture.inConversation()
+    if inConversation ~= wasInConversation then Capture.onConversationChanged() end
+    if wasGoing and not (inConversation or Capture.conversationGoing()) then Capture.onConversationEnded() end
 end
 
 local playerName = GamePlayer.name

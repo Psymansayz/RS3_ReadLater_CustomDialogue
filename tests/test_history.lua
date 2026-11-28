@@ -26,6 +26,20 @@ assert(key == H.bookKey(H.books[1]), "the book merged into")
 local numbers = {}
 for _, page in ipairs(H.books[1].pages) do numbers[#numbers + 1] = page.number end
 assert(table.concat(numbers, ",") == "1,2,9", "its pages and the ones it lacked: " .. table.concat(numbers, ","))
+-- A part title moves the pages into that part of the book's own title, renamed or merged.
+H.clearBooks()
+H.setBookPage("Dusty journal", 1, { { text = "Two." } }, false, "obj:5")
+key = H.retitleBook("Dusty journal", "Old Notes (Part 2)", "obj:5")
+local book = H.books[1]
+assert(#H.books == 1 and book.title == "Old Notes" and book.source == nil and book.pages[1].part == 2, "renamed part")
+assert(key == H.bookKey(book) and book.partFormat:format(2) == "Old Notes (Part 2)", "part format kept")
+H.setBookPage("Old Notes (Part 1)", 1, { { text = "One." } }, false, "obj:4")
+H.setBookPage("Dusty journal", 1, { { text = "Three." } }, false, "obj:6")
+key = H.retitleBook("Dusty journal", "Old Notes (Part 3)", "obj:6")
+assert(#H.books == 1 and key == H.bookKey(H.books[1]), "merged part: " .. #H.books)
+local parts = {}
+for _, page in ipairs(H.books[1].pages) do parts[#parts + 1] = page.part end
+assert(table.concat(parts, ",") == "1,2,3", "each part in order: " .. table.concat(parts, ","))
 print("ok")
 
 -- Pages without numbers (nil): each new text added after the book's pages, the same text seen again adding

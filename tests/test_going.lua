@@ -26,13 +26,15 @@ assert(C.conversationGoing() and ended == 0, "a few ticks on: still going")
 -- The player walks off: over at once.
 C.onMiniMenuEntrySelected({ actionEntryType = 0, actionType = 0, fullText = "Walk here" })
 assert(not C.conversationGoing() and ended == 1, "walked off: over")
--- A new conversation; a click while the box is still up ends it at once (only chatbox conversations run alongside
--- another), and the box going doesn't end it again.
+-- A new conversation; a click while the box is still up closes it to new dialogue at once (only chatbox conversations
+-- run alongside another), but it's only reported over, once, when it's no longer in progress.
 interfaces[1184] = { [4] = label("Ann", 0, 4), [10] = label("Hi.", 20, 10) }; C.readBox(C.boxOnScreen()) C.onServerTick()
 C.onMiniMenuEntrySelected({ actionEntryType = 0, actionType = 0, fullText = "Walk here" })
-assert(not C.conversationGoing() and ended == 2, "box still up: over")
+assert(not C.conversationGoing() and ended == 1, "box still up: closed but still in progress")
 interfaces[1184] = nil; C.readBox(C.boxOnScreen()) C.onServerTick()
-assert(not C.conversationGoing() and ended == 2, "box gone after walking: still over, reported once")
+assert(ended == 1, "box just gone: still in progress")
+C.readBox(C.boxOnScreen()) C.onServerTick() C.readBox(C.boxOnScreen()) C.onServerTick()
+assert(not C.conversationGoing() and ended == 2, "box gone after walking: over, reported once")
 -- Quiet for long enough: over.
 interfaces[1184] = { [4] = label("Cy", 0, 4), [10] = label("Yo.", 20, 10) }; C.readBox(C.boxOnScreen()) C.onServerTick()
 interfaces[1184] = nil; C.readBox(C.boxOnScreen()) C.onServerTick() for i = 1, 10 do C.readBox(C.boxOnScreen()) C.onServerTick() end

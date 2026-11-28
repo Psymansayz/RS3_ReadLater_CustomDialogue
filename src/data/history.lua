@@ -322,10 +322,17 @@ end
 -- Renames a book, merging its pages into an existing book of the new title if there is one. The change is written by
 -- History.saveBooks.
 function History.retitleBook(oldTitle, newTitle, source)
-    if splitPart(oldTitle) ~= nil or splitPart(newTitle) ~= nil then return end
+    if splitPart(oldTitle) ~= nil then return end
     local fromIndex = findBook(oldTitle, source)
     if fromIndex == nil then return end
     local from = History.books[fromIndex]
+    -- A part title moves the pages into that part of the book's own title, as History.setBookPage saves parts.
+    local bookTitle, part, partFormat = splitPart(newTitle)
+    if bookTitle ~= nil then
+        newTitle, source = bookTitle, nil
+        from.source, from.partFormat = nil, partFormat
+        for _, page in ipairs(from.pages) do page.part = part end
+    end
     local toIndex, gainsSource = findBook(newTitle, source)
     if toIndex == nil then
         from.title = newTitle
@@ -334,6 +341,7 @@ function History.retitleBook(oldTitle, newTitle, source)
     end
     local to = History.books[toIndex]
     if gainsSource then to.source = source end
+    to.partFormat = from.partFormat or to.partFormat
     local held = {}
     for _, page in ipairs(to.pages) do held[(page.part or 0) .. ":" .. page.number] = true end
     for _, page in ipairs(from.pages) do

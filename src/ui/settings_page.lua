@@ -417,8 +417,8 @@ local function buildCaptured(owner)
         filterMode = ui.InputFieldFilterMode.NUMERIC,
         onChange = function(field, reason, text)
             local number = tonumber(text)
-            if number ~= nil and number > Settings.KEEP_MAX then
-                number = Settings.KEEP_MAX
+            if number ~= nil and (number > Settings.KEEP_MAX or number < 0) then
+                number = math.max(0, math.min(number, Settings.KEEP_MAX))
                 field:SetText(tostring(number))
             end
             if reason == INPUT.SUBMIT_ON_ESCAPE or (number == nil and reason ~= INPUT.CONTENT_CHANGE) then

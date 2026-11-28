@@ -498,8 +498,9 @@ local function keepKey(flow, conversation, top, style, inProgress, fill, standsI
     local searchCorner = flow.searchCorner
     local besideSearch = searchCorner ~= nil and flow.top + top < searchCorner.bottom
     if besideSearch or conversation.id == nil or (fill and not inProgress) then return nil end
-    local parts = { tostring(conversation), tostring(isOpen), style.query, flow:Width(), flow.top,
-        style.body.id, style.bold.id, style.name.id, State.renderGeneration }
+    -- Whether only one conversation is kept decides whether the panel has an expand arrow.
+    local parts = { tostring(conversation), tostring(isOpen), tostring(DialogueTab.singleConversation()), style.query,
+        flow:Width(), flow.top, style.body.id, style.bold.id, style.name.id, State.renderGeneration }
     if not (inProgress and isOpen) then parts[#parts + 1] = History.revision(conversation) end
     if inProgress then
         -- What else a panel in progress is drawn from: standing in for the game's box with its background, being
