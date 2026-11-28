@@ -60,7 +60,8 @@ end
 
 -- Forgets a tab's page when it goes away.
 local function forgetTabState(key)
-    TAB_BY_KEY[key].module.forget()
+    -- Only skipped when PrettyUI failed before the tab's page was built.
+    if State.flows[key] ~= nil then TAB_BY_KEY[key].module.forget() end
     pages[key], State.drawWhenShown[key] = nil, nil
 end
 
@@ -315,7 +316,8 @@ local REACTIONS = {
 function Reader.settingsChanged(key)
     if key == nil or WindowSizes.DEPENDS_ON_SETTINGS[key] then WindowSizes.applyMinimums() end
     updateTargetOpacity()
-    local reaction = REACTIONS[key]
+    -- With no key every setting may have changed, as when the defaults are restored.
+    local reaction = key == nil and LOOK or REACTIONS[key]
     if reaction == nil then return end
     if reaction.restyle then State.restyle(table.unpack(reaction.restyle)) end
     for _, view in ipairs(reaction.render or {}) do State.renderSoon(view) end
@@ -420,7 +422,11 @@ end
 -- dialogue, if it's picked there.
 function Reader.conversationChanged()
     Reader.dialogueChanged()
-    if not Capture.inConversation() or not Settings.replacing() or Settings.activeWindowOn() then return end
+    if not Capture.inConversation() then
+        State.nativeHeads = {} -- Native +'s heads go with its text, in the redraw above.
+        return
+    end
+    if not Settings.replacing() or Settings.activeWindowOn() then return end
     local index = State.openTabKey ~= "dialogue" and State.dialogueTabIndex()
     if index then
         DialogueTab.showNewest()

@@ -446,6 +446,7 @@ function OptionButtons.placeAll(rects, bounds)
         if session.chain == nil or not sameIds(session.chain[#session.chain], host) then
             session.chain, session.buttons = nil, nil
             markUnmovable(session.interfaceID, "its buttons aren't in its chat area")
+            uncover()
             return false
         end
         session.original = {}

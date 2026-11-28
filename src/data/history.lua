@@ -330,7 +330,7 @@ function History.retitleBook(oldTitle, newTitle, source)
     if toIndex == nil then
         from.title = newTitle
         markChanged(from)
-        return
+        return History.bookKey(from)
     end
     local to = History.books[toIndex]
     if gainsSource then to.source = source end
@@ -343,6 +343,7 @@ function History.retitleBook(oldTitle, newTitle, source)
     markChanged(to)
     table.remove(History.books, fromIndex)
     forget(from, bookEntryKey)
+    return History.bookKey(to)
 end
 
 -- Whether a conversation holds a line, searching from the end where it nearly always is.

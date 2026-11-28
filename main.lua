@@ -97,13 +97,17 @@ Cutscene.onChanged = function()
     ChatHeads.cutsceneChanged()
     Chatbox.endScene()
     saveEnded()
+    Reader.dialogueChanged()
 end
 
 Documents.onBookPage = function(title, number, paragraphs, more, source)
     local changed, key = History.setBookPage(title, number, paragraphs, more, source)
     if changed then Reader.bookChanged(key) end
 end
-Documents.onRetitle = History.retitleBook
+Documents.onRetitle = function(oldTitle, newTitle, source)
+    local key = History.retitleBook(oldTitle, newTitle, source)
+    if key ~= nil then Reader.bookChanged(key) end
+end
 -- Both pages of a spread, and any new title, are written in one save.
 Documents.onRead = History.saveBooks
 Documents.onScanEnded = Reader.scanEnded

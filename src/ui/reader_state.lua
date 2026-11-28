@@ -62,9 +62,9 @@ function State.separateKey(key)
     return "separate:" .. key
 end
 
--- Whether a conversation may still continue, which protects it from being pruned or cleared.
+-- Whether a conversation is in progress or may still continue, which protects it from being pruned or cleared.
 function State.stillGoing(conversation)
-    return (conversation == History.currentConversation() and Capture.conversationGoing())
+    return (conversation == History.currentConversation() and (Capture.conversationGoing() or Capture.inConversation()))
         or conversation == Chatbox.conversation()
 end
 

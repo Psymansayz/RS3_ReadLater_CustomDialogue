@@ -14,13 +14,15 @@ print("ok")
 -- no such book, else its pages that one lacks added to it and it deleted.
 H.clearBooks()
 H.setBookPage("Captain's journal", 1, { { text = "Index." } }, true, "obj:9")
-H.retitleBook("Captain's journal", "Captain's Journal", "obj:9")
+local key = H.retitleBook("Captain's journal", "Captain's Journal", "obj:9")
 assert(#H.books == 1 and H.books[1].title == "Captain's Journal", "renamed")
+assert(key == H.bookKey(H.books[1]), "the renamed book's key, for the reader to follow")
 H.setBookPage("Captain's journal", 1, { { text = "Index." } }, true, "obj:9")
 H.setBookPage("Captain's journal", 9, { { text = "Ninth." } }, true, "obj:9")
 H.setBookPage("Captain's Journal", 2, { { text = "Second." } }, true, "obj:9")
-H.retitleBook("Captain's journal", "Captain's Journal", "obj:9")
+key = H.retitleBook("Captain's journal", "Captain's Journal", "obj:9")
 assert(#H.books == 1 and H.books[1].title == "Captain's Journal", "merged into one: " .. #H.books)
+assert(key == H.bookKey(H.books[1]), "the book merged into")
 local numbers = {}
 for _, page in ipairs(H.books[1].pages) do numbers[#numbers + 1] = page.number end
 assert(table.concat(numbers, ",") == "1,2,9", "its pages and the ones it lacked: " .. table.concat(numbers, ","))
