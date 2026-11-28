@@ -201,10 +201,9 @@ local function setActiveTitle(title, colour, markup)
         State.active.backgroundLayer:SetPos(WINDOW_BORDER, height - BACKDROP_UNDER_TITLE)
         State.active.backgroundLayer:SetSize(-WINDOW_BORDER * 2, -height + BACKDROP_UNDER_TITLE - WINDOW_BORDER,
             1.0, 1.0)
-        -- The smallest height fits the title bar, unless the game's dialogue box under the window sets it.
-        local minimum = State.replaceTarget() == "active" and WindowSizes.minHeightFor("active", 0)
-            or math.max(WindowStyle.MIN_HEIGHT, height + WINDOW_BORDER + WindowStyle.MIN_CONTENT)
-        WindowSizes.setMinimumSize(window, nil, minimum)
+        -- The smallest height fits the title bar, and the game's dialogue box when it sits under the window.
+        WindowSizes.setMinimumSize(window, nil, WindowSizes.minHeightFor("active",
+            math.max(WindowStyle.MIN_HEIGHT, height + WINDOW_BORDER + WindowStyle.MIN_CONTENT)))
         keepDragArea(window)
     end
     local shown = markup or title
@@ -289,13 +288,12 @@ end
 
 -- Runs every frame in game to make, show or hide the window as dialogue boxes come and go.
 function ActiveWindow.tickActive()
-    local values = Settings.values
     if not Settings.activeWindowOn() then
         if State.active.window ~= nil then destroyActive() end
         failed = false
         return
     end
-    local wanted = (values.activeWindowAlways or BoxState.recentlyUp())
+    local wanted = (Settings.values.activeWindowAlways or BoxState.recentlyUp())
         and not Reader.hiddenForCutscene("active")
     if not wanted then
         -- Hide the window if it is shown.

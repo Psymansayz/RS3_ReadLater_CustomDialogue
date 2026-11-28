@@ -73,9 +73,9 @@ local npcNames = {}
 local function npcName(npcID)
     local known = npcNames[npcID]
     if known ~= nil then return known or nil end
-    local ok, name = pcall(function() return config.NPC.FromID(npcID).name end)
+    local npc = config.NPC.FromID(npcID)
     -- Only empty when the game can't give the NPC's config.
-    name = ok and TextClean.plain(name) or ""
+    local name = npc and TextClean.plain(npc.name) or ""
     if name == "" or name:lower() == "null" then name = false end
     npcNames[npcID] = name
     return name or nil

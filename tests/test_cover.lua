@@ -113,7 +113,7 @@ B.finish()
 B.cover(window)
 assert(chatArea.xyGlobal.x == 1200, "still covered while dialogue shows")
 -- The dialogue ends: back in its own place.
-B.setShowing(nil)
+B.setShowing(nil, false)
 B.cover(window)
 assert(chatArea.position.x == 100 and chatArea.position.y == 700 and chatArea.width == 500 and chatArea.alpha == 1, "restored")
 assert(head.hidden == false and not B.hidesHead(1188, 40) and spareHead.hidden == true, "head shown again")

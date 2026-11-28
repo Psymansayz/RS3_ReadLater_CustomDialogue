@@ -136,13 +136,13 @@ for i = 1, 3 do
   statics[b] = comp({ staticID = b, type = 20, x = 0, y = (i - 1) * 20, width = 300, height = 18 }, container)
 end
 assert(oldButton.xyGlobal.y == 424, "the old handle still reads where it was put")
-assert(B.rebuilt(line), "told as rebuilt (capture reads its labels as a new box's)")
+assert(B.rebuilt(), "told as rebuilt (capture reads its labels as a new box's)")
 -- The game rebuilds a box only on a server tick: between ticks, the old buttons aren't looked at again.
-assert(place(rects, moved) and B.rebuilt(line), "between server ticks: not looked at")
+assert(place(rects, moved) and B.rebuilt(), "between server ticks: not looked at")
 require("src/game/box_state").serverTick()
 require("src/game/box_state").newFrame()
 assert(place(rects, moved), "laid out again")
-assert(not B.rebuilt(line), "laid out: no longer")
+assert(not B.rebuilt(), "laid out: no longer")
 assert(statics[13].xyGlobal.y == 424 and statics[13].width == 230 and optionOf(statics[13]) == 2,
   "the new button on its line")
 

@@ -51,6 +51,7 @@ Settings.values.chatHeadTransparency = 0 -- (opaque panels, with their frames an
 require("tests/interface_names") -- (the game's constants by name)
 Player = { GetEntity = function() return { displayName = "" } end } -- (read as the reader state loads)
 local H = require("src/ui/chat_heads")
+require("src/ui/window_style").onTopLayer = function() return false end -- (as main.lua sets it)
 -- (the box on screen each frame, as main.lua keeps it: BoxState)
 local BoxState = require("src/game/box_state")
 local function tick(dt, boxShown)

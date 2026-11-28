@@ -14,28 +14,17 @@ local function lookUpID(ids, name)
     return nil
 end
 
-function GameIDs.interface(name)
-    return lookUpID(id.Interface, name)
-end
-
--- A player variable's id, as variable change events report it.
-function GameIDs.variable(name)
-    return lookUpID(id.VarPlayer, name)
+-- GameIDs.interface, .variable (a player variable's id, as variable change events report it), .sprite and
+-- .component (which combines its interface and its place within it) each look up one name in the game's table.
+local LOOKUPS = { interface = "Interface", variable = "VarPlayer", sprite = "Sprite", component = "Component" }
+for name, kind in pairs(LOOKUPS) do
+    GameIDs[name] = function(constant) return lookUpID(id[kind], constant) end
 end
 
 -- A player variable's current value.
 function GameIDs.playerValue(name)
     local variable = var.VarPlayer[name]
     return variable and variable.value
-end
-
-function GameIDs.sprite(name)
-    return lookUpID(id.Sprite, name)
-end
-
--- A component's id, which combines its interface and its place within it.
-function GameIDs.component(name)
-    return lookUpID(id.Component, name)
 end
 
 -- A component's id within its own interface.

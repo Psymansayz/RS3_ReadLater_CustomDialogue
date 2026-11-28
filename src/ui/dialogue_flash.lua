@@ -27,9 +27,17 @@ local function stopWindowFlash()
     windowFlash.window, windowFlash.saved, windowFlash.overlay, windowFlash.on = nil, nil, nil, false
 end
 
+-- Advances a flash's blink, returning whether it just turned on or off.
+local function blink(state, dt)
+    state.time = state.time + dt
+    local on = math.floor(state.time / FLASH_EVERY) % 2 == 0
+    if on == state.on then return false end
+    state.on = on
+    return true
+end
+
 -- Flashes the separate panel's frame while its dialogue is out of view and the player hasn't noticed it yet.
-local function tickWindowFlash(dt, separateWindow)
-    local window = separateWindow and separateWindow.window or nil
+local function tickWindowFlash(dt, window)
     if window == nil then windowFlash.noticed = nil end -- the flash may start again next time
     local wanted = window ~= nil and not windowFlash.noticed
     if windowFlash.window ~= nil and (not wanted or windowFlash.window ~= window) then
@@ -57,11 +65,8 @@ local function tickWindowFlash(dt, separateWindow)
         windowFlash.overlay = overlay
     end
     windowFlash.overlay:MoveToFront()
-    windowFlash.time = windowFlash.time + dt
-    local on = math.floor(windowFlash.time / FLASH_EVERY) % 2 == 0
-    if on == windowFlash.on then return end
-    windowFlash.on = on
-    for part, colour in pairs(windowFlash.saved) do part.rgba = on and FLASH_COLOUR or colour end
+    if not blink(windowFlash, dt) then return end
+    for part, colour in pairs(windowFlash.saved) do part.rgba = windowFlash.on and FLASH_COLOUR or colour end
 end
 
 -- The tab or scrollbar arrow currently flashing.
@@ -84,8 +89,7 @@ function DialogueFlash.tick(dt, boxUp)
     if not boxUp and flash.component == nil and windowFlash.window == nil and windowFlash.noticed == nil then return end
     -- Choose what to flash: the Dialogue tab when another tab is open, or the scrollbar arrow towards the panel.
     local flashed, kind = nil, nil
-    local separateKey = State.separateKey("dialogue")
-    local targetKey, separateWindow = State.targetKey(), State.windows[separateKey]
+    local targetKey = State.targetKey()
     local _, _, shown = State.targetWindow()
     if targetKey ~= "active" and shown and Settings.replacing() and State.flows.dialogue ~= nil and boxUp then
         if targetKey == "reader" and State.openTabKey ~= "dialogue" then
@@ -103,7 +107,9 @@ function DialogueFlash.tick(dt, boxUp)
             end
         end
     end
-    tickWindowFlash(dt, kind == "arrow" and targetKey == separateKey and separateWindow or nil)
+    local separateWindow = kind == "arrow" and targetKey == State.separateKey("dialogue") and State.windows[targetKey]
+        or nil
+    tickWindowFlash(dt, separateWindow and separateWindow.window)
     -- Put back whatever was flashing if it stopped or something else flashes now.
     if flash.component ~= nil and flash.component ~= flashed then
         if flash.catcher ~= nil then flash.catcher:Destroy() end
@@ -131,7 +137,7 @@ function DialogueFlash.tick(dt, boxUp)
                 -- The waiting dialogue is the newest, so below the view it is reached at the very bottom, past the
                 -- page's bottom margin.
                 State.flows.dialogue.pendingScroll = up and { position = math.max(0, math.floor(live.background.y)) }
-                    or { toBottom = true }
+                    or {}
                 return false
             end)
             flash.catcher = catcher
@@ -146,11 +152,8 @@ function DialogueFlash.tick(dt, boxUp)
         end
     end
     -- Blink between the flash colour and the tab's or arrow's own look.
-    flash.time = flash.time + dt
-    local on = math.floor(flash.time / FLASH_EVERY) % 2 == 0
-    if on == flash.on then return end
-    flash.on = on
-    if not on then
+    if not blink(flash, dt) then return end
+    if not flash.on then
         showOwnLook()
     elseif kind == "arrow" then
         flashed.rgba = FLASH_COLOUR

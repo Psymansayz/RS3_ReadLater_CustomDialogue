@@ -46,6 +46,7 @@ Settings.values.chatHeadsFollow = false
 require("tests/interface_names") -- (the game's constants by name)
 Player = { GetEntity = function() return { displayName = "" } end } -- (read as the reader state loads)
 local H = require("src/ui/chat_heads")
+require("src/ui/window_style").onTopLayer = function() return false end -- (as main.lua sets it)
 require("src/game/box_state").setOnScreen(1, 0) -- (a dialogue box up: the heads kept)
 -- A box head as capture passes it on: plain values (the player's own head as -1).
 local function head(c, speaker)
@@ -88,7 +89,7 @@ assert(math.abs(pitchOf(cam) - (10 - 30 * 0.625)) < 0.3, "lower: looks up " .. p
 local updates = groups[1].updated
 H.tick()
 assert(groups[1].updated == updates, "not moved again while the panel stays put")
-Settings.values.chatHeadsFollow = false H.settingsChanged()
+Settings.values.chatHeadsFollow = false H.settingsChanged() H.tick()
 assert(math.abs(seenFrom(cam) + nodded(30, 10)) < 0.01, "off again: the game's angle")
 print("ok")
 -- Your head: 30% more up and down.

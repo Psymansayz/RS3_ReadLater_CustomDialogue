@@ -96,15 +96,6 @@ Settings.values = deepCopy(DEFAULTS)
 
 -- Loading and saving
 
-local function save()
-    local savedValues = deepCopy(Settings.values)
-    -- Saved numbers lose precision and colours come back transparent, so colours are saved as hex strings.
-    for key in pairs(COLOUR_KEYS) do savedValues[key] = string.format("%08X", Settings.values[key]) end
-    local ok, err = pcall(function() PersistentDB:SetStructuredData(saveKey, savedValues) end)
-    -- Only when the game fails to write the save.
-    if not ok then print("[read_later] could not save settings: " .. tostring(err)) end
-end
-
 -- Features that depend on reading the game's dialogue boxes, which switch off while the boxes can't be replaced.
 
 -- The dialogue box mode in effect, which falls back to the game's own box when the chosen one can't be used.
@@ -157,8 +148,7 @@ end
 -- Loads a character's saved settings on top of the defaults.
 function Settings.load(characterName)
     saveKey = KEY_PREFIX .. characterName
-    local stored = nil
-    pcall(function() stored = PersistentDB:GetStructuredData(saveKey) end)
+    local stored = PersistentDB:GetStructuredData(saveKey)
     local values = deepCopy(DEFAULTS)
     Settings.values = values
     -- Colours are read back from the hex strings they are saved as.
@@ -167,21 +157,18 @@ function Settings.load(characterName)
             values[k] = COLOUR_KEYS[k] and (tonumber(v, 16) or DEFAULTS[k]) or deepCopy(v)
         end
     end
-    -- A font that is no longer offered is replaced by the first one the game has.
-    local function offered(familyID)
-        local family = Fonts.familyByID[familyID]
-        return family ~= nil and Fonts.usable(family)
-    end
-    local function firstOffered()
-        for _, family in ipairs(Fonts.FAMILIES) do
-            if Fonts.usable(family) then return family.id end
+    -- A font that is no longer offered is replaced by the first one the game has, then its size is moved to one that
+    -- font actually has, once here rather than wherever it is shown.
+    for familyKey, sizeKey in pairs({ family = "size", nameFamily = "nameSize" }) do
+        local family = Fonts.familyByID[values[familyKey]]
+        if family == nil or not Fonts.usable(family) then
+            for _, offered in ipairs(Fonts.FAMILIES) do
+                if Fonts.usable(offered) then family = offered break end
+            end
+            values[familyKey] = family.id
         end
+        values[sizeKey] = Fonts.snapSize(family, values[sizeKey], values[sizeKey], true)
     end
-    if not offered(values.family) then values.family = firstOffered() end
-    if not offered(values.nameFamily) then values.nameFamily = firstOffered() end
-    -- Each size is moved to one its font actually has, once here rather than wherever it is shown.
-    values.size = Fonts.snapSize(Settings.textFamily(), values.size, values.size, true)
-    values.nameSize = Fonts.snapSize(Settings.nameFamily(), values.nameSize, values.nameSize, true)
 end
 
 -- Settings are saved a moment after the last change instead of on every change, so dragging a slider or a window
@@ -191,7 +178,12 @@ local SAVE_JOB = "settings save"
 -- Saves now, in place of a save waiting to happen.
 function Settings.flush()
     Later.cancel(SAVE_JOB)
-    save()
+    local savedValues = deepCopy(Settings.values)
+    -- Saved numbers lose precision and colours come back transparent, so colours are saved as hex strings.
+    for key in pairs(COLOUR_KEYS) do savedValues[key] = string.format("%08X", Settings.values[key]) end
+    local ok, err = pcall(function() PersistentDB:SetStructuredData(saveKey, savedValues) end)
+    -- Only when the game fails to write the save.
+    if not ok then print("[read_later] could not save settings: " .. tostring(err)) end
 end
 
 -- Puts every setting back to its default and saves at once, optionally keeping the dialogue box mode.

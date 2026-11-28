@@ -36,8 +36,7 @@ end
 -- A book's first few words, used to tell apart books with the same title.
 local FIRST_WORDS = 4
 local function firstWords(book)
-    local paragraph = book.pages[1].paragraphs[1]
-    local text = paragraph and paragraph.text or ""
+    local text = book.pages[1].paragraphs[1].text
     local words = {}
     for word in text:gmatch("%S+") do
         if #words == FIRST_WORDS then return table.concat(words, " ") .. "..." end
@@ -59,10 +58,7 @@ local function bookLabel(book, counts)
         return cached.label, cached.order
     end
     local label = book.title
-    if shared then
-        local words = firstWords(book)
-        if words ~= "" then label = label .. " (" .. words .. ")" end
-    end
+    if shared then label = label .. " (" .. firstWords(book) .. ")" end
     label = label .. (next(incompletePages(book)) ~= nil and " (incomplete)" or "")
     labels[book] = { revision = revision, shared = shared, label = label, order = label:lower() }
     return label, labels[book].order
@@ -269,11 +265,6 @@ BooksTab.searchToggle = SPRITES.scanOn and SPRITES.scanOff and {
     isOn = Documents.scanning,
     onClick = Documents.setScanning,
 }
-
--- Shows the scan button as off once the scan has ended by itself.
-function BooksTab.scanEnded()
-    SearchBar.setToggle("books", false)
-end
 
 -- Builds the Books tab on a page with the dropdown on top, leaving room beside it for a separate panel's search.
 function BooksTab.build(page, search)

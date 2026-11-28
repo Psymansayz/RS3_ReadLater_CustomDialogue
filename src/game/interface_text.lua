@@ -16,12 +16,12 @@ end
 
 local MAX_SCAN_ID = 120
 
-local function getComponent(interfaceID, staticID)
+function InterfaceText.getComponent(interfaceID, staticID)
     return ui.Interfaces:GetComponent(interfaceID, staticID)
 end
 
 -- Returns a visible label's text, position and height.
-local function visibleLabel(component)
+function InterfaceText.visibleLabel(component)
     if not (component.type == ui.ComponentType.LABEL and component.visibleGlobal == true) then return nil end
     local position = component.xyGlobal
     return component.content, position.x, position.y, component.height
@@ -35,40 +35,35 @@ local function collectChild(child)
     return false
 end
 
-local function iterateChildren(component)
-    component:IterateDynamicComponents(collectChild)
-end
-
 -- Returns a component's dynamic children.
--- Some components can't list their children at all, so the call is guarded.
-local function dynamicChildren(component)
+-- Some components, dynamic children among them, have no way to list children.
+function InterfaceText.dynamicChildren(component)
     collected = nil
-    pcall(iterateChildren, component)
-    local children = collected
-    collected = nil
-    return children or EMPTY
+    local iterate = component.IterateDynamicComponents
+    if iterate then iterate(component, collectChild) end
+    return collected or EMPTY
 end
 
 -- Returns the part if it is visible.
 function InterfaceText.shownComponent(interfaceID, staticID)
-    local component = getComponent(interfaceID, staticID)
+    local component = InterfaceText.getComponent(interfaceID, staticID)
     return component ~= nil and component.visibleGlobal == true and component or nil
 end
 
 -- Whether any of a layer's dynamic children is visible, such as a button's pressed look.
 function InterfaceText.childShown(layer)
-    for _, child in ipairs(dynamicChildren(layer)) do
+    for _, child in ipairs(InterfaceText.dynamicChildren(layer)) do
         if child.visibleGlobal == true then return true end
     end
     return false
 end
 
 -- Finds the visible label at a part or among its dynamic children.
-local function findLabel(interfaceID, staticID)
-    local component = getComponent(interfaceID, staticID)
+function InterfaceText.findLabel(interfaceID, staticID)
+    local component = InterfaceText.getComponent(interfaceID, staticID)
     if component == nil then return nil end
     if component.type == ui.ComponentType.LABEL and component.visibleGlobal == true then return component end
-    for _, child in ipairs(dynamicChildren(component)) do
+    for _, child in ipairs(InterfaceText.dynamicChildren(component)) do
         if child.type == ui.ComponentType.LABEL and child.visibleGlobal == true then return child end
     end
     return nil
@@ -77,7 +72,7 @@ end
 -- Cleans label text, remembering recent results because the same labels are read again and again.
 local PLAIN_MEMO_SIZE = 500
 local plainMemo, plainMemoCount = {}, 0
-local function plainOf(raw)
+function InterfaceText.plainOf(raw)
     local text = plainMemo[raw]
     if text == nil then
         text = TextClean.plain(raw)
@@ -89,10 +84,10 @@ end
 
 -- Returns a visible label's cleaned and raw text.
 function InterfaceText.labelText(interfaceID, staticID)
-    local label = findLabel(interfaceID, staticID)
+    local label = InterfaceText.findLabel(interfaceID, staticID)
     if label == nil then return nil end
     local raw = label.content
-    local text = plainOf(raw)
+    local text = InterfaceText.plainOf(raw)
     if text == "" or PLACEHOLDERS[text] then return nil end
     return text, raw
 end
@@ -102,7 +97,7 @@ function InterfaceText.isLoaded(interfaceID)
 end
 
 -- Lists the part ids that exist in a loaded interface.
-local function scanParts(interfaceID, lastStaticID, maxGap)
+function InterfaceText.scanParts(interfaceID, lastStaticID, maxGap)
     local parts = {}
     local handle = ui.Interfaces:GetInterface(interfaceID)
     local gap = 0
@@ -121,40 +116,33 @@ end
 -- while the plugin runs.
 local existingParts = {}
 
-local function partsOf(interfaceID)
-    existingParts[interfaceID] = existingParts[interfaceID] or scanParts(interfaceID)
+function InterfaceText.partsOf(interfaceID)
+    existingParts[interfaceID] = existingParts[interfaceID] or InterfaceText.scanParts(interfaceID)
     return existingParts[interfaceID]
 end
 
 -- Describes a visible label's text and position.
-local function labelEntry(component, staticID)
-    local raw, x, y, height = visibleLabel(component)
+function InterfaceText.labelEntry(component, staticID)
+    local raw, x, y, height = InterfaceText.visibleLabel(component)
     if raw == nil then return nil end
-    local text = plainOf(raw)
+    local text = InterfaceText.plainOf(raw)
     if text == "" then return nil end
     return { staticID = staticID, text = text, raw = raw, x = x, y = y, height = height }
 end
 
--- Collects every visible label in an interface in reading order, apart from the parts to skip. A label that is a
--- dynamic child of its part is marked `dynamic`.
+-- Collects every visible label in an interface, and its parts' dynamic children, in reading order, apart from the
+-- parts to skip. A part that isn't a visible label adds nothing, as its entry is nil.
 function InterfaceText.visibleLabels(interfaceID, skip)
     local labels = {}
-    local function add(component, staticID, dynamic)
-        local entry = labelEntry(component, staticID)
-        if entry ~= nil then
-            entry.dynamic = dynamic
-            labels[#labels + 1] = entry
-        end
-    end
     local handle = ui.Interfaces:GetInterface(interfaceID)
-    -- Only if the box closed between being found and being read.
-    if handle == nil then return labels end
-    for _, staticID in ipairs(partsOf(interfaceID)) do
+    for _, staticID in ipairs(InterfaceText.partsOf(interfaceID)) do
         if not (skip and skip[staticID]) then
             local component = handle:GetComponent(staticID)
             if component ~= nil then
-                add(component, staticID)
-                for _, child in ipairs(dynamicChildren(component)) do add(child, staticID, true) end
+                labels[#labels + 1] = InterfaceText.labelEntry(component, staticID)
+                for _, child in ipairs(InterfaceText.dynamicChildren(component)) do
+                    labels[#labels + 1] = InterfaceText.labelEntry(child, staticID)
+                end
             end
         end
     end
@@ -164,14 +152,5 @@ function InterfaceText.visibleLabels(interfaceID, skip)
     end)
     return labels
 end
-
-InterfaceText.getComponent = getComponent
-InterfaceText.visibleLabel = visibleLabel
-InterfaceText.dynamicChildren = dynamicChildren
-InterfaceText.findLabel = findLabel
-InterfaceText.plainOf = plainOf
-InterfaceText.scanParts = scanParts
-InterfaceText.partsOf = partsOf
-InterfaceText.labelEntry = labelEntry
 
 return InterfaceText

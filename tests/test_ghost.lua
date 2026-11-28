@@ -4,6 +4,7 @@ ui = { Interfaces = { GetComponent = function() return {} end, GetInterface = fu
 id = { Component = {}, VarPlayer = { TOPLEVEL_V2_SKINS_VARP = 3, TOPLEVEL_V2_CUSTOMIZATION_LOCK = -4,
   TOPLEVEL_V2_TRANSPARENCY = 5 } }
 local W = require("src/ui/window_style")
+W.onTopLayer = function() return false end -- (as main.lua sets it)
 local function c(t) return t or { hidden = false, clickthrough = false, MoveToFront = function() end } end
 local win = {}
 for _, name in ipairs({ "background", "leftBorder", "rightBorder", "bottomBorder", "bottomLeft", "bottomRight",

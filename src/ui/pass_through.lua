@@ -118,12 +118,11 @@ local windowArea = {} -- reused every frame, and copied where it is kept
 local function startPassThrough(target, flow, rects, linesContainer, shift)
     local root = target.root
     local position = root.xyGlobal
-    local area = windowArea
-    area.x, area.y, area.width, area.height = position.x, position.y, root.width, root.height
+    windowArea.x, windowArea.y, windowArea.width, windowArea.height = position.x, position.y, root.width, root.height
     local current = passThrough
     if current ~= nil and current.root == root and current.flow == flow
         and current.linesContainer == linesContainer then
-        if Rects.same(area, current.area) and Rects.sameSet(rects, current.rects) then return end
+        if Rects.same(windowArea, current.area) and Rects.sameSet(rects, current.rects) then return end
     else
         stopPassThrough()
         if blockersRoot ~= root then
@@ -167,9 +166,9 @@ local function startPassThrough(target, flow, rects, linesContainer, shift)
             end)
         end
     end
-    passThrough.area, passThrough.rects = Rects.copyOne(area), Rects.copySet(rects)
+    passThrough.area, passThrough.rects = Rects.copyOne(windowArea), Rects.copySet(rects)
     -- Raise the window above any new blockers.
-    if placeBlockers(target, flow, area, rects) then target:Show() end
+    if placeBlockers(target, flow, windowArea, rects) then target:Show() end
 end
 
 -- The option lines' clickable areas, reused every frame: what keeps them for later keeps its own copy.
@@ -295,9 +294,8 @@ function PassThrough.tickQuestHighlights(dt)
         if colours ~= nil then
             local marks = {}
             for index, colour in pairs(colours) do
-                local label = liveOptions.labels[index]
-                if label ~= nil then
-                    local covered = liveOptions.areas[index]
+                local covered = liveOptions.areas[index]
+                if covered ~= nil then
                     marks[index] = flow:Rect(covered.x, covered.y, colour, false)
                     marks[index]:SetSize(liveOptions.textWidths[index], covered.height)
                 end

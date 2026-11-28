@@ -13,10 +13,9 @@ function OptionPicks.fromClick(entry, openChoice)
     local y, height = clickedComponent.xyGlobal.y, clickedComponent.height
     local text = clickedComponent.type == ui.ComponentType.LABEL and clickedComponent.content or nil
     if Dev.log then
-        local dynamicID = pcall(function() return clickedComponent.dynamicID end) and clickedComponent.dynamicID or "?"
         Dev.log(("click while choosing: '%s' on %s/%s (dynamic %s) y=%s height=%s text=%s"):format(
-            entryText, tostring(clickedComponent.interfaceID), tostring(clickedComponent.staticID), tostring(dynamicID),
-            tostring(y), tostring(height), tostring(text)))
+            entryText, clickedComponent.interfaceID, clickedComponent.staticID, clickedComponent.dynamicID, y, height,
+            tostring(text)))
     end
     text = text and TextClean.plain(text)
 

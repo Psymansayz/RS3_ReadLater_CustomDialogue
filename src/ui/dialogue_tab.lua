@@ -150,23 +150,19 @@ local function optionLook(flow, line, onButtons, newest)
     return OptionButtons.isOpenAndEnabled(line) and liveHere and "open" or false
 end
 
--- The layout carried from one line to the next: the lines drawn, the labels added, the last speaker, the lines' end
--- below the panel's top, and each choice line's look, so a panel can later add only its new lines, or be drawn again
--- when a choice's options look different. `top` is the panel's top in the flow.
-local function newWriter(top)
-    return { linesDrawn = 0, labelsAdded = 0, lastSpeaker = nil, y = 0, choiceLooks = {}, top = top }
-end
-
 -- Lays out a conversation's lines after those the writer has drawn, with speaker names, chosen options and any
 -- options still waiting to be picked. When the options are open in game, their labels are remembered so the game's
--- buttons can be placed under them.
+-- buttons can be placed under them. Returns the writer, made new when none is given.
 local function addLines(flow, conversation, style, layout, writer)
-    writer = writer or newWriter(0)
+    -- The layout carried from one line to the next: the lines drawn, the labels added, the last speaker, the lines'
+    -- end below the panel's top (`top` in the flow), and each choice line's look, so a panel can later add only its
+    -- new lines, or be drawn again when a choice's options look different.
+    writer = writer
+        or { linesDrawn = 0, labelsAdded = 0, lastSpeaker = nil, y = 0, choiceLooks = {}, top = layout.top or 0 }
     local firstRight, noNames, standIn = layout.firstRight or PANEL_PAD, layout.noNames, layout.standIn
     local values = Settings.values
     local textColour = standIn and values.activeTextColour or values.textColour
     local onButtons = standIn == true and values.optionButtons -- Options standing in for the game's go on buttons.
-    writer.onButtons = onButtons
     local gap = values.paragraphGap
     local centreNames = values.centreNamesReader
     -- Adds one label with search matches highlighted, centring it when asked or when the style is centred.
@@ -208,6 +204,9 @@ local function addLines(flow, conversation, style, layout, writer)
     end
     local lines = conversation.lines
     local choiceLooks = writer.choiceLooks
+    -- Lines standing in for the game's box are on its background, which decides their shadow; it is put back after.
+    local outerBackground = flow.background
+    if standIn then flow.background = (State.boxBackground()) end
     for index = writer.linesDrawn + 1, #lines do
         local line = lines[index]
         -- The player's lines that only repeat the option they just chose are skipped.
@@ -299,7 +298,9 @@ local function addLines(flow, conversation, style, layout, writer)
             addSpeech(line.speaker, displayText(line), nameColour, nil, names)
         end
     end
+    flow.background = outerBackground
     writer.linesDrawn, writer.y = #lines, flow.y - writer.top
+    return writer
 end
 
 -- Lays out the newest line of the dialogue in progress in the custom dialogue box window.
@@ -350,9 +351,7 @@ end
 -- Adds a conversation's panel below the last one, with its lines or a collapsed preview, its icons and its clicks.
 local function addPanel(flow, conversation, style, layout)
     local values = Settings.values
-    local inProgress = layout.inProgress
-    local standsIn = standsInForBox(conversation)
-    local isOpen = standsIn or isExpanded(conversation, style.latest)
+    local inProgress, standsIn, isOpen = layout.inProgress, layout.standsIn, layout.isOpen
     local top = flow.y + (layout.first and 0 or PANEL_GAP)
     local x, y = PAD, flow.top + top
     -- A panel beside a separate window's search button is narrowed to keep clear of it.
@@ -364,11 +363,7 @@ local function addPanel(flow, conversation, style, layout)
 
     -- A panel replacing the game's dialogue box uses the dialogue box's background, as the custom box does.
     local panelColour, panelSprite = PANEL_COLOUR, nil
-    local outerBackground = flow.background
-    if standsIn then
-        panelColour, panelSprite = State.boxBackground()
-        flow.background = panelColour -- Lets the text decide on its shadow, and is put back afterwards.
-    end
+    if standsIn then panelColour, panelSprite = State.boxBackground() end
     local background = flow:Rect(x, y, panelColour, false)
     local picture = nil -- The background picture, stretched under the panel's border and text.
     if panelSprite ~= nil then
@@ -392,8 +387,7 @@ local function addPanel(flow, conversation, style, layout)
     end
     if isOpen then
         -- An expanded panel starts straight with its lines, leaving room for the icons.
-        local writer = newWriter(top)
-        addLines(flow, conversation, style, { firstRight = ICONS_WIDTH, standIn = standsIn }, writer)
+        local writer = addLines(flow, conversation, style, { firstRight = ICONS_WIDTH, standIn = standsIn, top = top })
         -- The conversation in progress keeps its layout so the lines that come next can be added on their own.
         if inProgress then panel.writer = remember(writer, conversation) end
     else
@@ -444,7 +438,6 @@ local function addPanel(flow, conversation, style, layout)
             return false
         end)
     end
-    flow.background = outerBackground
     flow.narrow = 0
     flow.panels[#flow.panels + 1] = panel
 end
@@ -453,7 +446,6 @@ end
 local function sameLooks(flow, panel)
     local lines, writer = panel.conversation.lines, panel.writer
     local onButtons = panel.colour ~= nil and Settings.values.optionButtons
-    if onButtons ~= writer.onButtons then return false end
     for _, mark in ipairs(writer.choiceLooks) do
         if optionLook(flow, lines[mark.index], onButtons, mark.index == #lines) ~= mark.look then return false end
     end
@@ -473,8 +465,9 @@ manuallyOpen[WELCOME] = true
 -- appears, the view sticks there; otherwise it keeps the panel at the top of the view in place, so new conversations
 -- don't move it.
 local function captureView(flow)
-    if Flow.atBottom(flow.page) then return { stick = true } end
-    local scrollY = flow.page._scroll.scrollY
+    local scroll = flow.page._scroll
+    local scrollY = scroll.scrollY
+    if scrollY >= math.max(0, scroll.scrollHeight - scroll.height) - 4 then return { stick = true } end
     for _, panel in ipairs(flow.panels) do
         if panel.bottom > scrollY then
             return { key = panel.conversation.id, offset = panel.top - scrollY, scrollY = scrollY }
@@ -499,30 +492,20 @@ end
 -- An expanded panel of a conversation in progress leaves out its lines: lines added since it was drawn are added to
 -- it. Panels placed specially (beside the search button, the welcome panel) get no key and are always
 -- rebuilt, as are panels filling the view that aren't in progress.
-local function keepKey(flow, conversation, first, style, inProgress, fill)
+local function keepKey(flow, conversation, first, style, inProgress, fill, standsIn, isOpen)
     local searchCorner = flow.searchCorner
     local besideSearch = searchCorner ~= nil and flow.top + flow.y + (first and 0 or PANEL_GAP) < searchCorner.bottom
     if besideSearch or conversation.id == nil or (fill and not inProgress) then return nil end
-    local standsIn = standsInForBox(conversation)
-    local isOpen = standsIn or isExpanded(conversation, style.latest)
     local parts = { tostring(conversation), tostring(isOpen), style.query, flow:Width(), flow.top,
         style.body.id, style.bold.id, style.name.id, State.renderGeneration }
     if not (inProgress and isOpen) then parts[#parts + 1] = History.revision(conversation) end
     if inProgress then
-        -- What else a panel in progress is drawn from: standing in for the game's box with its colours, being
+        -- What else a panel in progress is drawn from: standing in for the game's box with its background, being
         -- where the options are picked, and whether it can show the continue arrow.
-        local values = Settings.values
-        parts[#parts + 1] = "in progress"
-        parts[#parts + 1] = tostring(standsIn)
-        parts[#parts + 1] = tostring(flow == select(2, State.targetWindow()))
-        parts[#parts + 1] = tostring(ContinueArrow.canShow(flow, conversation, false) and true)
-        parts[#parts + 1] = values.optionColour
-        if standsIn then
-            local colour, sprite = State.boxBackground()
-            parts[#parts + 1] = values.activeTextColour
-            parts[#parts + 1] = colour
-            parts[#parts + 1] = tostring(sprite)
-        end
+        local colour, sprite = State.boxBackground()
+        parts[#parts + 1] = table.concat({ "in progress", tostring(standsIn),
+            tostring(flow == select(2, State.targetWindow())),
+            tostring(ContinueArrow.canShow(flow, conversation, false)), colour, tostring(sprite) }, "\0")
     end
     return table.concat(parts, "\0")
 end
@@ -544,9 +527,8 @@ local function renderDialogue()
     local style = State.textStyle()
     -- The most recent conversation is the one expanded automatically.
     local dialogue, chat = History.currentConversation(), Chatbox.lastConversation()
-    local latest = dialogue or chat
-    if dialogue ~= nil and chat ~= nil and chat.id > dialogue.id then latest = chat end
-    style.query, style.latest = query, latest
+    local latest = chat and (dialogue == nil or chat.id > dialogue.id) and chat or dialogue
+    style.query = query
     if #conversations == 0 and not values.welcomeDismissed and not searching then shownConversations[1] = WELCOME end
     local inProgressConversation = Capture.inConversation() and History.currentConversation() or nil
     local inProgressShown = false
@@ -593,7 +575,9 @@ local function renderDialogue()
     for position, conversation in ipairs(shownConversations) do
         -- A chatbox scene still going on is in progress too.
         local inProgress = conversation == inProgressConversation or conversation == Chatbox.conversation()
-        local key = keepKey(flow, conversation, position == 1, style, inProgress, fill)
+        local standsIn = standsInForBox(conversation)
+        local isOpen = standsIn or isExpanded(conversation, latest)
+        local key = keepKey(flow, conversation, position == 1, style, inProgress, fill, standsIn, isOpen)
         local panel = key and keptPanels[key]
         -- A panel in progress whose lines changed other than by new ones at the end, or whose options look
         -- different, is drawn again.
@@ -620,18 +604,16 @@ local function renderDialogue()
                 writer.top = panel.top - flow.top
                 flow.liveOptions = writer.liveOptions
                 flow.y = writer.top + writer.y
-                local outerBackground = flow.background
-                if panel.colour ~= nil then flow.background = panel.colour end
                 local first = #flow.components + 1
                 addLines(flow, conversation, style, { firstRight = ICONS_WIDTH, standIn = panel.colour ~= nil }, writer)
                 table.move(flow.components, first, #flow.components, #panel.components + 1, panel.components)
-                flow.background = outerBackground
                 remember(writer, conversation)
                 sizePanel(flow, panel, fill, style.lineHeight)
             end
         else
             local first = #flow.components + 1
-            addPanel(flow, conversation, style, { first = position == 1, inProgress = inProgress, fill = fill })
+            addPanel(flow, conversation, style,
+                { first = position == 1, inProgress = inProgress, fill = fill, standsIn = standsIn, isOpen = isOpen })
             local made = flow.panels[#flow.panels]
             made.key, made.components = key, table.move(flow.components, first, #flow.components, 1, {})
         end
@@ -642,18 +624,15 @@ local function renderDialogue()
     end
     flow:Finish()
     -- Puts the view back where the player was reading.
-    if view.stick then
-        flow.pendingScroll = { toBottom = true }
-    else
-        local position = view.scrollY
-        for _, panel in ipairs(flow.panels) do
-            if view.key ~= nil and panel.conversation.id == view.key then
-                position = panel.top - view.offset
-                break
-            end
+    -- A view stuck to the bottom has no position, which scrolls to the bottom.
+    local position = view.scrollY
+    for _, panel in ipairs(flow.panels) do
+        if view.key ~= nil and panel.conversation.id == view.key then
+            position = panel.top - view.offset
+            break
         end
-        flow.pendingScroll = { position = math.max(0, math.floor(position)) }
     end
+    flow.pendingScroll = { position = position and math.max(0, math.floor(position)) }
     flow:ScrollNow()
 end
 

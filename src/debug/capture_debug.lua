@@ -79,8 +79,7 @@ function CaptureDebug.labelNames(interface, allLabels, isContent)
     for _, label in ipairs(allLabels) do
         local name = constantName(id.Component, (interface << 16) | label.staticID)
             or (interfaceName .. " static " .. label.staticID)
-        Dev.log(("LABELNAMES|%s|%s|static %d|%s|%s"):format(interfaceName,
-            label.dynamic and ("dynamic child of " .. name) or name, label.staticID,
+        Dev.log(("LABELNAMES|%s|%s|static %d|%s|%s"):format(interfaceName, name, label.staticID,
             isContent(label.text) and "read" or "skipped", label.text:sub(1, 40)))
     end
 end

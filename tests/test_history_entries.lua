@@ -99,8 +99,9 @@ restart("Zez")
 assert(#H.conversations == 2 and H.conversations[1].title == "Hans" and H.conversations[2].title == "Cook", "reloaded in order")
 assert(H.conversations[2].lines[2].chosen == 1 and #H.books[1].pages == 2, "with its changes")
 
--- Past 200 conversations, the oldest go, and their entries with them.
+-- Past 200 conversations, the oldest go when pruned (as main.lua does), and their entries with them.
 for i = 1, 205 do H.addLine({ role = "npc", speaker = "N" .. i, text = "x" }, true) end
+H.prune(200, function() return false end)
 flush()
 assert(#H.conversations == 200 and H.conversations[200].title == "N205", "200 kept")
 local entries = 0

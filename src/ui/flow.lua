@@ -94,18 +94,17 @@ function Flow.WrappedWidth(text, font, width)
     local wholeWidth = Flow.TextWidth(text, font)
     if wholeWidth <= width then return wholeWidth end
     local spaceWidth = Flow.TextWidth(" ", font)
-    local longest, lineWidth = 0, nil
+    local longest, lineWidth = 0, -spaceWidth -- (a space short, so none goes before the first word)
     for word in text:gmatch("%S+") do
         local wordWidth = Flow.TextWidth(word, font)
-        if lineWidth ~= nil and lineWidth + spaceWidth + wordWidth > width then
+        if lineWidth + spaceWidth + wordWidth > width then
             longest = math.max(longest, lineWidth)
             lineWidth = wordWidth
         else
-            lineWidth = lineWidth and (lineWidth + spaceWidth + wordWidth) or wordWidth
+            lineWidth = lineWidth + spaceWidth + wordWidth
         end
     end
-    if lineWidth ~= nil then longest = math.max(longest, lineWidth) end
-    return math.min(longest, width)
+    return math.min(math.max(longest, lineWidth), width)
 end
 
 -- Adds a label of text below the last one, styled by the given font, colour, spacing and alignment.
@@ -166,12 +165,6 @@ function Flow:Finish()
     for component, x in pairs(self.keptRight) do
         component:SetPos(x - contentWidth, component.y, 1.0, 0)
     end
-end
-
--- Whether a page is scrolled to its bottom.
-function Flow.atBottom(page)
-    local scroll = page._scroll
-    return scroll.scrollY >= math.max(0, scroll.scrollHeight - scroll.height) - 4
 end
 
 -- Asks for a page to be scrolled to a position on the next frame, once its size and content are settled.

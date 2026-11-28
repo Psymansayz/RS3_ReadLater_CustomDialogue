@@ -79,8 +79,8 @@ local function fontAt(spec, size)
         local fontID = id.Font[name]
         -- Only left false when the game no longer has this font.
         if fontID >= 0 then
-            local ok, fontConfig = pcall(function() return config.Font.FromID(fontID) end)
-            if ok and fontConfig ~= nil then font = { id = fontID, config = fontConfig } end
+            local fontConfig = config.Font.FromID(fontID)
+            if fontConfig ~= nil then font = { id = fontID, config = fontConfig, size = size } end
         end
         fontsByName[name] = font
     end
@@ -92,15 +92,13 @@ local fontsFound = {}
 
 -- Returns the family's font closest to the wanted size, in regular or bold.
 function Fonts.inFamily(family, bold, wantedSize)
-    bold = bold == true
     local byWeight = fontsFound[family] or { [true] = {}, [false] = {} }
     fontsFound[family] = byWeight
     local found = byWeight[bold][wantedSize]
     if found ~= nil then return found end
     local preferredNames, fallbackNames = family.regular, family.bold
     if bold then preferredNames, fallbackNames = family.bold, family.regular end
-    local sizes = {}
-    for _, size in ipairs(family.sizes) do sizes[#sizes + 1] = size end
+    local sizes = { table.unpack(family.sizes) }
     table.sort(sizes, function(a, b)
         local distanceA, distanceB = math.abs(a - wantedSize), math.abs(b - wantedSize)
         if distanceA ~= distanceB then return distanceA < distanceB end
@@ -110,9 +108,8 @@ function Fonts.inFamily(family, bold, wantedSize)
     for _, size in ipairs(sizes) do
         local font = fontAt(preferredNames, size) or fontAt(fallbackNames, size)
         if font then
-            found = { id = font.id, config = font.config, size = size }
-            byWeight[bold][wantedSize] = found
-            return found
+            byWeight[bold][wantedSize] = font
+            return font
         end
     end
 end

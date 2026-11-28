@@ -14,7 +14,6 @@ local SearchBar = {}
 local SEARCH_FIELD_WIDTH, SEARCH_FIELD_HEIGHT = 150, 24
 SearchBar.BUTTON_SIZE = 24
 SearchBar.GAP = 4
-SearchBar.WIDTH = SEARCH_FIELD_WIDTH + SearchBar.GAP + SearchBar.BUTTON_SIZE
 local SEARCH_HIDE_DELAY = 1.5
 
 local searches = {} -- Each page's search, by tab key.
@@ -55,7 +54,7 @@ end
 function SearchBar.add(key, host, inTabs, toggle)
     local rowHeight = inTabs and State.TAB_ROW or SearchBar.BUTTON_SIZE
     local toggleRoom = toggle and SearchBar.BUTTON_SIZE + SearchBar.GAP or 0
-    local width = SearchBar.WIDTH + toggleRoom
+    local width = SEARCH_FIELD_WIDTH + SearchBar.GAP + SearchBar.BUTTON_SIZE + toggleRoom
     local bar = State.PrettyUI.NewComponent(ui.Layer, host)
     bar.clickthrough = true
     bar:SetPos(-(width + SearchBar.GAP), 0, 1.0)
@@ -87,7 +86,7 @@ function SearchBar.add(key, host, inTabs, toggle)
                     end
                 end)
             else
-                Later.cancel("search " .. key)
+                Later.cancel("search " .. search.key)
             end
         end,
         onSubmit = function(_, content) setSearchText(content) end,

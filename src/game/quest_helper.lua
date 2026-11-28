@@ -9,7 +9,7 @@ local HIGHLIGHT_CATEGORY = 224
 -- Quest Helper's highlight at an option label's place in the label's parent, and its colour.
 local function highlightAt(handle, staticID)
     local optionLabel = handle:GetComponent(staticID)
-    if optionLabel == nil or optionLabel.visibleGlobal ~= true or optionLabel.parent == nil then return nil end
+    if optionLabel.visibleGlobal ~= true then return nil end
     local x, y, found, colour = optionLabel.x, optionLabel.y, nil, nil
     optionLabel.parent:IterateDynamicComponents(function(child)
         if child.categoryID == HIGHLIGHT_CATEGORY and child.hidden ~= true and child.x == x and child.y == y then
@@ -26,7 +26,6 @@ end
 function QuestHelper.highlights(interfaceID, optionIDs)
     if optionIDs == nil then return nil end
     local handle = ui.Interfaces:GetInterface(interfaceID)
-    if handle == nil then return nil end
     local colours, highlights = {}, {}
     for index, staticID in ipairs(optionIDs) do
         local ok, highlight, colour = pcall(highlightAt, handle, staticID)

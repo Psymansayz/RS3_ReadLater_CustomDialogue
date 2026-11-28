@@ -92,8 +92,8 @@ Chatbox.onChatLine = function(line, group)
 end
 
 -- A cutscene starting or ending ends the conversation in progress and shows or hides the chat head panels.
-Cutscene.onChanged = function(playing)
-    Capture.cutsceneChanged(playing)
+Cutscene.onChanged = function()
+    Capture.cutsceneChanged()
     ChatHeads.cutsceneChanged()
     Chatbox.endScene()
     saveEnded()
@@ -109,7 +109,7 @@ Documents.onRead = History.saveBooks
 Documents.onScanEnded = Reader.scanEnded
 
 -- Whether a window should sit above the game's interfaces, which is true for the one the player picks dialogue in.
-WindowStyle.isKeptOnTop = function(key) return key == Reader.replaceTarget() end
+WindowStyle.onTopLayer = function(key) return key ~= nil and key == Reader.replaceTarget() end
 
 Reader.init(PrettyUI)
 ChatHeads.init(PrettyUI)
@@ -129,45 +129,42 @@ Chatbox.hasAccess = Plugin.HasPermission(PluginPermissions.chatAccess) == true
 local function syncModules(key)
     ChatHeads.settingsChanged()
     Reader.settingsChanged(key)
-    if History.sessionOnly ~= Settings.values.sessionOnlyDialogue then
+    local sessionChanged = History.sessionOnly ~= Settings.values.sessionOnlyDialogue
+    if sessionChanged then
         History.setSessionOnly(Settings.values.sessionOnlyDialogue)
         Reader.dialogueChanged()
-        saveEnded()
-    elseif key == "conversationsKept" then
-        saveEnded()
     end
+    if sessionChanged or key == "conversationsKept" then saveEnded() end
 end
 Settings.onChanged = syncModules
 syncModules()
 guarded("chat input", Chatbox.detectIconInChatInput)()
 
 -- The work done once per server tick, each step guarded separately so one module's error doesn't stop the others.
-local captureStep = guarded("capture", Capture.onServerTick)
-local cutsceneStep = guarded("cutscene", Cutscene.poll)
-local chatboxStep = guarded("chatbox", Chatbox.tick)
-local documentsStep = guarded("documents", Documents.poll)
+local serverTickSteps = {
+    guarded("capture", Capture.onServerTick),
+    guarded("cutscene", Cutscene.poll),
+    guarded("chatbox", Chatbox.tick),
+    guarded("documents", Documents.poll),
+}
 
 Event.ServerLogic.Subscribe("read_later_capture", function()
     BoxState.serverTick()
-    captureStep()
-    cutsceneStep()
-    chatboxStep()
-    documentsStep()
+    for _, step in ipairs(serverTickSteps) do step() end
 end)
 
 -- The work done every frame, which reads the dialogue box on screen and keeps the windows up to date.
 -- Each step is guarded separately, as on the server tick.
-local laterStep = guarded("draw: later", Later.tick)
-local boxStep = guarded("draw: dialogue box", Capture.onFrame)
-local readerStep = guarded("draw: reader", Reader.tick)
-local chatHeadsStep = guarded("draw: chat heads", ChatHeads.tick)
+-- Later runs first, so work asked for during this frame waits for the next one.
+local drawSteps = {
+    guarded("draw: later", Later.tick),
+    guarded("draw: dialogue box", Capture.onFrame),
+    guarded("draw: reader", Reader.tick),
+    guarded("draw: chat heads", ChatHeads.tick),
+}
 
 Event.Draw.Subscribe("read_later_draw", function(event)
-    local deltaSeconds = event.timeDeltaSecs
-    laterStep(deltaSeconds) -- Runs first, so work asked for during this frame waits for the next one.
-    boxStep(deltaSeconds)
-    readerStep(deltaSeconds)
-    chatHeadsStep()
+    for _, step in ipairs(drawSteps) do step(event.timeDeltaSecs) end
 end)
 
 -- Notes which dialogue option was picked, or what was acted on in case it opens a book.
@@ -176,8 +173,7 @@ Event.MiniMenuEntrySelected.Subscribe("read_later_choice", guarded("choice", fun
 end))
 
 Event.KeyDown.Subscribe("read_later_keys", guarded("key", function(event)
-    if event.isRepeat then return end
-    Capture.onKeyDown(event.gameKey)
+    if not event.isRepeat then Capture.onKeyDown(event.gameKey) end
 end))
 
 -- Listens for chatbox messages, again each time the permission is granted so no reload is needed.

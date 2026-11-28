@@ -23,16 +23,13 @@ Chatbox.onChatLine = nil
 Chatbox.onSceneChanged = nil
 local playerName = GamePlayer.name
 
-local CHAT_GAME_MESSAGE, CHAT_PUBLIC, CHAT_NPC = ChatType.GENERAL, ChatType.PUBLIC, ChatType.NPC_CHAT
 local SCENE_QUIET_TICKS = 50
 
 -- Splits a game message into an NPC's name and text.
 local function splitNpcLine(text)
     local name, speech = text:match("^([^:]+):%s+(.+)$")
     if name == nil or #name > Capture.MAX_SPEAKER_LENGTH then return nil end
-    if Capture.isSpeaking(name) then return name, speech end
-    local ok, npcs = pcall(function() return NPCList.ByName(name) end)
-    if ok and type(npcs) == "table" and #npcs > 0 then return name, speech end
+    if Capture.isSpeaking(name) or #NPCList.ByName(name) > 0 then return name, speech end
     return nil
 end
 
@@ -92,13 +89,13 @@ function Chatbox.onChatMessage(event)
     if text == "" then return end
 
     local line
-    if chatType == CHAT_GAME_MESSAGE or (chatType == CHAT_NPC and sender == "") then
+    if chatType == ChatType.GENERAL or (chatType == ChatType.NPC_CHAT and sender == "") then
         local name, speech = splitNpcLine(text)
         if name == nil then return end
         line = { role = "npc", speaker = name, text = speech, source = "chat" }
-    elseif chatType == CHAT_NPC then
+    elseif chatType == ChatType.NPC_CHAT then
         line = { role = "npc", speaker = sender, text = text, source = "chat" }
-    elseif chatType == CHAT_PUBLIC and sender == playerName then
+    elseif chatType == ChatType.PUBLIC and sender == playerName then
         -- The event doesn't say whether the player typed a line, so a chat icon is taken to mean it was typed.
         -- Lines without one are then known to be scripted by the game.
         if hasIcon(taggedSender, sender) then
@@ -116,8 +113,9 @@ function Chatbox.onChatMessage(event)
     if markup then line.markup = (markup:gsub("^" .. line.speaker:gsub("%p", "%%%0") .. ":%s*", "", 1)) end
 
     -- Chatbox lines are only grouped with other chatbox lines, joining the scene in progress or starting a new one.
-    local conversation = Chatbox.onChatLine(line, Chatbox.conversation())
-    local started = quietTicks == nil or lastChatConversation ~= conversation
+    local inProgress = Chatbox.conversation()
+    local conversation = Chatbox.onChatLine(line, inProgress)
+    local started = conversation ~= inProgress
     -- Only NPC lines keep a scene going.
     if started or line.role == "npc" then quietTicks = 0 end
     lastChatConversation = conversation

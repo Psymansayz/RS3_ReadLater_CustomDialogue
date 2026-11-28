@@ -45,6 +45,7 @@ Settings.values.chatHeadsFollow = false -- (turned by the game's angle, until a 
 require("tests/interface_names") -- (the game's constants by name)
 Player = { GetEntity = function() return { displayName = "" } end } -- (read as the reader state loads)
 local H = require("src/ui/chat_heads")
+require("src/ui/window_style").onTopLayer = function() return false end -- (as main.lua sets it)
 require("src/game/box_state").setOnScreen(1, 0) -- (a dialogue box up: the heads kept)
 -- A box head as capture passes it on: plain values (the player's own head as -1).
 local function head(c, speaker)

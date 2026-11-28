@@ -73,13 +73,8 @@ local function dropConversation(index)
     forget(conversation, conversationEntryKey)
 end
 
-local function readStored(entryKey)
-    local ok, value = pcall(function() return PersistentDB:GetStructuredData(entryKey) end)
-    return ok and value or nil
-end
-
 local function loadEntry(entryID, keyFor)
-    local entry = readStored(keyFor(entryID))
+    local entry = PersistentDB:GetStructuredData(keyFor(entryID))
     -- Only when the index lists an entry that was never written, as after the client crashed.
     if entry == nil then return nil end
     entry.id = entryID
@@ -98,7 +93,7 @@ end
 function History.load(characterName)
     indexKey = KEY_PREFIX .. characterName
     History.sessionOnly = Settings.values.sessionOnlyDialogue
-    local stored = readStored(indexKey) or { conversations = {}, books = {} }
+    local stored = PersistentDB:GetStructuredData(indexKey) or { conversations = {}, books = {} }
     storedConversationIDs = stored.conversations
     -- New ids follow every saved one, so a conversation from this session never takes a saved one's id.
     for _, list in ipairs({ stored.conversations, stored.books }) do
@@ -166,15 +161,13 @@ function History.setSessionOnly(on)
     for _, conversation in ipairs(History.conversations) do session[conversation.id] = conversation end
     local merged = {}
     for _, entryID in ipairs(storedConversationIDs) do
-        local conversation = session[entryID] or loadEntry(entryID, conversationEntryKey)
+        merged[#merged + 1] = session[entryID] or loadEntry(entryID, conversationEntryKey)
         session[entryID] = nil
-        merged[#merged + 1] = conversation
     end
     for _, conversation in ipairs(History.conversations) do
         if session[conversation.id] then merged[#merged + 1] = conversation end
     end
     History.conversations = merged
-    while #merged > Settings.KEEP_MAX do dropConversation(1) end
     indexChanged = true
 end
 
@@ -201,7 +194,6 @@ function History.addLine(line, startNew, separate)
         conversation = { lines = {} }
         History.conversations[#History.conversations + 1] = conversation
         if not separate then current = conversation end
-        if #History.conversations > Settings.KEEP_MAX then dropConversation(1) end
     end
     appendLine(conversation, line)
     return conversation
@@ -250,7 +242,7 @@ local function splitPart(title)
         if bookTitle ~= nil and bookTitle ~= "" then
             local partTitleFormat = title:sub(1, numberStart - 1):gsub("%%", "%%%%") .. "%d"
                 .. title:sub(numberEnd):gsub("%%", "%%%%")
-            return title:sub(1, #bookTitle), math.tointeger(tonumber(number)), partTitleFormat
+            return title:sub(1, #bookTitle), tonumber(number), partTitleFormat
         end
     end
     return nil

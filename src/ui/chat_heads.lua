@@ -114,13 +114,6 @@ local function screenTurn(panel)
     return math.floor(towards(root.x, root.width, screen.width) * 100 + 0.5) / 100, math.floor(tilt * 100 + 0.5) / 100
 end
 
--- Sets a slot's turn and returns whether it changed.
-local function turnSlot(slot, turn, tilt)
-    if slot.turn == turn and slot.tilt == tilt then return false end
-    slot.turn, slot.tilt = turn, tilt
-    return true
-end
-
 -- Shows the given heads in the panel, turned to suit its place on screen, placing each camera once if needed.
 local function showHeads(panel, heads)
     local refit = layoutModels(panel, #heads)
@@ -128,7 +121,9 @@ local function showHeads(panel, heads)
     for index, head in ipairs(heads) do
         local slot = panel.slots[index]
         local newHead = HeadView.show(slot, head, panel.kind)
-        if turnSlot(slot, turn, tilt) or refit or newHead then HeadView.placeCamera(slot) end
+        local turned = slot.turn ~= turn or slot.tilt ~= tilt
+        slot.turn, slot.tilt = turn, tilt
+        if turned or refit or newHead then HeadView.placeCamera(slot) end
         if newHead and Dev.log then
             Dev.log(("chat heads: camera for %s %s: the game's view distance %s, ours %d"):format(
                 head.modelType == PLAYER_HEAD and "player" or "NPC",
@@ -137,22 +132,14 @@ local function showHeads(panel, heads)
     end
 end
 
--- Turns a panel's heads to suit its place on screen.
-local function followScreen(panel)
-    local turn, tilt = screenTurn(panel)
-    for _, slot in ipairs(panel.slots) do
-        if turnSlot(slot, turn, tilt) then HeadView.placeCamera(slot) end
-    end
-end
-
 local shownHeads = {} -- The heads last shown in each panel.
 
--- Saves a panel's new place and refits or turns its heads after it is moved or resized.
+-- Saves a panel's new place and refits and turns its heads after it is moved or resized.
 local function placeChanged(panel)
     local kind = panel.kind
     if panels[kind] ~= panel then return end -- The panel is going away.
     Settings.trackWindow(KINDS[kind].placeSetting, panel.window.root)
-    if shownHeads[kind] ~= nil then showHeads(panel, shownHeads[kind]) else followScreen(panel) end
+    if shownHeads[kind] ~= nil then showHeads(panel, shownHeads[kind]) end
 end
 
 local function createPanel(kind)
@@ -222,26 +209,17 @@ function ChatHeads.init(prettyui)
     PrettyUI = prettyui
 end
 
-local pending = nil -- The heads awaiting the tick.
-
 local lastHeads, lastShowing = {}, false
+local pending = false -- Whether the last heads await the tick.
 
 -- Stores new heads, and whether any dialogue box is up, for the tick to apply.
 function ChatHeads.headsChanged(heads, dialogueShowing)
-    lastHeads, lastShowing = heads, dialogueShowing
-    local enabled = Settings.chatHeadsOn()
-    pending = { dialogueShowing = dialogueShowing }
-    for kind in pairs(KINDS) do
-        pending[kind] = enabled and heads[kind] or false
-    end
+    lastHeads, lastShowing, pending = heads, dialogueShowing, true
 end
 
 -- Applies changed settings to the panels and reapplies the heads.
 function ChatHeads.settingsChanged()
-    for _, panel in pairs(panels) do
-        applyTransparency(panel)
-        followScreen(panel)
-    end
+    for _, panel in pairs(panels) do applyTransparency(panel) end
     ChatHeads.headsChanged(lastHeads, lastShowing)
 end
 
@@ -249,12 +227,6 @@ end
 local function clearHeads(panel)
     layoutModels(panel, 0)
     shownHeads[panel.kind] = nil
-end
-
--- The kind's panel, made if needed.
-local function panelFor(kind)
-    panels[kind] = panels[kind] or createPanel(kind)
-    return panels[kind]
 end
 
 -- Hides the panels whose side isn't talking when a cutscene starts, and shows them again when it ends.
@@ -267,37 +239,32 @@ end
 function ChatHeads.tick()
     local boxGone = not BoxState.recentlyUp()
     -- Once the box has been gone a moment, as the dialogue windows hide, nobody is talking.
-    if boxGone and pending == nil and (lastShowing or next(shownHeads) ~= nil) then
-        lastHeads, lastShowing = {}, false
-        pending = { dialogueShowing = false, npc = false, player = false }
+    if boxGone and not pending and (lastShowing or next(shownHeads) ~= nil) then
+        lastHeads, lastShowing, pending = {}, false, true
     end
-    if pending == nil then return end
-    local reading = pending
-    pending = nil
+    if not pending then return end
+    pending = false
     local enabled = Settings.chatHeadsOn()
     for kind in pairs(KINDS) do
         local always = enabled and Settings.values[KINDS[kind].alwaysSetting]
-        local heads = reading[kind]
+        local heads = enabled and lastHeads[kind]
         local panel = panels[kind]
-        if heads then
-            -- This side is talking, so its panel is made if needed and shows the new heads.
-            -- A panel that couldn't be made is retried only when the heads next change.
-            panel = panelFor(kind)
+        if heads or always then
+            -- The panel is made if needed; one that couldn't be made is retried only when the heads next change.
+            panel = panels[kind] or createPanel(kind)
+            panels[kind] = panel
             if panel ~= nil then
-                shownHeads[kind] = heads
-                -- A panel closed with its button comes back when this side next starts talking.
-                if not panel.talking then panel.dismissed = false end
-                panel.talking = true
+                if heads then
+                    shownHeads[kind] = heads
+                    -- A panel closed with its button comes back when this side next starts talking.
+                    if not panel.talking then panel.dismissed = false end
+                elseif shownHeads[kind] ~= nil and (lastShowing or boxGone) then
+                    -- Kept up while nobody talks, its last heads stay until the dialogue moves on.
+                    clearHeads(panel)
+                end
+                panel.talking = heads and true or false
                 setShown(panel, not panel.dismissed)
-                if not panel.dismissed then showHeads(panel, heads) end
-            end
-        elseif always then
-            -- The panel is kept up while nobody talks, so its last heads stay until the dialogue moves on.
-            panel = panelFor(kind)
-            if panel ~= nil then
-                if shownHeads[kind] ~= nil and (reading.dialogueShowing or boxGone) then clearHeads(panel) end
-                panel.talking = false
-                setShown(panel, not panel.dismissed)
+                if heads and not panel.dismissed then showHeads(panel, heads) end
             end
         elseif panel ~= nil then
             -- This side stopped talking, so its panel is hidden and emptied.
@@ -313,15 +280,14 @@ end
 function ChatHeads.rebuild()
     local heads = shownHeads
     ChatHeads.destroy()
-    pending = { dialogueShowing = true }
-    for kind in pairs(KINDS) do pending[kind] = heads[kind] or false end
+    ChatHeads.headsChanged(heads, true)
 end
 
 -- Destroys the panels.
 function ChatHeads.destroy()
     -- Forget the panels first so a failed Destroy can't leave a dead panel in use.
     local old = panels
-    pending, shownHeads, panels = nil, {}, {}
+    pending, shownHeads, panels = false, {}, {}
     for _, panel in pairs(old) do WindowStyle.destroy(panel.window) end
 end
 

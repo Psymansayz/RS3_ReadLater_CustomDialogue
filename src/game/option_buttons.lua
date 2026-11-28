@@ -43,12 +43,8 @@ local function place(control, x, y, width, height)
 end
 
 -- The game can call two different components equal, so components are compared by their ids instead.
-local function dynamicIDOf(control)
-    local dynamicID = control.dynamicID
-    return (dynamicID ~= nil and dynamicID >= 0) and dynamicID or -1
-end
 local function sameIds(a, b)
-    return a.interfaceID == b.interfaceID and a.staticID == b.staticID and dynamicIDOf(a) == dynamicIDOf(b)
+    return a.interfaceID == b.interfaceID and a.staticID == b.staticID and a.dynamicID == b.dynamicID
 end
 local function sameComponent(a, b)
     local ok, same = pcall(sameIds, a, b)
@@ -268,7 +264,7 @@ local unreadInterface, unreadFrames = nil, 0
 function OptionButtons.setShowing(interfaceID, continue, signature)
     local wasContinue = showingContinue
     local changed = interfaceID ~= showingInterface or signature ~= showingSignature
-    showingInterface, showingContinue, showingSignature = interfaceID, interfaceID ~= nil and continue, signature
+    showingInterface, showingContinue, showingSignature = interfaceID, continue, signature
     if interfaceID ~= nil then boxContinue = showingContinue end
     if showingContinue ~= wasContinue then OptionButtons.onContinueChanged() end
     local onScreen = BoxState.onScreen
@@ -407,7 +403,7 @@ end
 local function anyReplaced(goals)
     local handles = {}
     for control in pairs(goals) do
-        if dynamicIDOf(control) < 0 then
+        if control.dynamicID < 0 then
             local interfaceID = control.interfaceID
             local handle = handles[interfaceID] or ui.Interfaces:GetInterface(interfaceID)
             if handle == nil then return true end
@@ -420,8 +416,7 @@ local function anyReplaced(goals)
 end
 
 -- Whether the game rebuilt the open options box since its buttons were laid out.
-function OptionButtons.rebuilt(line)
-    if not OptionButtons.isOpenAndEnabled(line) then return false end
+function OptionButtons.rebuilt()
     local ok, replaced = pcall(anyReplaced, session.goals)
     return ok and replaced
 end
@@ -478,8 +473,7 @@ function OptionButtons.placeAll(rects, bounds)
         if session.settled then
             if not (nearTick or session.recheck) then return true end
             session.recheck = nearTick
-            local okReplaced, replaced = pcall(anyReplaced, session.goals)
-            if not (okReplaced and replaced) then return true end
+            if not OptionButtons.rebuilt() then return true end
             -- The box was rebuilt, so the old components are let go and the new ones laid out.
             if Dev.log then
                 Dev.log("option buttons: the game rebuilt dialogue box " .. tostring(session.interfaceID)

@@ -23,22 +23,14 @@ Documents.onRetitle = nil
 Documents.onRead = nil
 -- Called when the scan ends by itself, because the player clicked away or the document closed.
 Documents.onScanEnded = nil
-local PLACEHOLDERS = InterfaceText.PLACEHOLDERS
 local partID, getComponent = InterfaceText.partID, InterfaceText.getComponent
-local visibleLabel, findLabel = InterfaceText.visibleLabel, InterfaceText.findLabel
-local plainOf, labelText, isLoaded = InterfaceText.plainOf, InterfaceText.labelText, InterfaceText.isLoaded
-local scanParts, dynamicChildren = InterfaceText.scanParts, InterfaceText.dynamicChildren
-
-local ticks = 0 -- Server ticks counted so far.
-
-local ENTRY_INTERFACE, ENTRY_OBJ, ENTRY_LOC = MiniMenuEntryType.INTERFACE, MiniMenuEntryType.OBJ,
-    MiniMenuEntryType.LOC
+local visibleLabel, plainOf, isLoaded = InterfaceText.visibleLabel, InterfaceText.plainOf, InterfaceText.isLoaded
 
 -- What the player last acted on, such as an item or a bookcase, so a document it opens can be named after it.
 -- Time is counted in server ticks because the game's Lua has no clock.
 local lastSubject = nil
 local SUBJECT_TICKS = 17
-local lastActionAt = -SUBJECT_TICKS - 1 -- The tick of the player's last action.
+local ticksSinceAction = SUBJECT_TICKS + 1 -- Server ticks since the player's last action.
 
 local scanning = false -- Whether every listed window is being looked for, not just the common ones.
 local scanFound = false -- Whether the scan has read a document, after which a click away or its closing ends it.
@@ -68,29 +60,26 @@ local documentInterfaceIDs = {} -- The interface ids of the document windows, fi
 -- scan that has found its document, as it ends a conversation.
 function Documents.acted(entry)
     local entryType = entry.actionEntryType
-    local componentData = entryType == ENTRY_INTERFACE and entry.componentData or nil
+    local componentData = entryType == MiniMenuEntryType.INTERFACE and entry.componentData or nil
     local clickedInterfaceID = componentData and componentData.component and componentData.component.interfaceID
     if documentInterfaceIDs[clickedInterfaceID] then return end
     -- Finds the name of what the player acted on and which thing it was, so items sharing a name stay apart.
     local name, source = nil, nil
-    local function from(kind, read)
-        if name ~= nil and name ~= "" then return end
-        pcall(function()
-            local objectConfig = read()
-            name = objectConfig.name
-            if objectConfig.id ~= nil then source = kind .. ":" .. tostring(objectConfig.id) end
-        end)
+    local function from(kind, objectConfig)
+        if objectConfig == nil or (name ~= nil and name ~= "") then return end
+        name = objectConfig.name
+        if objectConfig.id ~= nil then source = kind .. ":" .. tostring(objectConfig.id) end
     end
-    from("obj", function() return entry.componentData.objConfig end) -- An item in an interface.
-    from("obj", function() return entry.objData.config end)           -- An item on the floor.
-    from("loc", function() return entry.locData.config end)           -- A thing in the world.
-    local namedEntry = entryType == ENTRY_INTERFACE or entryType == ENTRY_OBJ or entryType == ENTRY_LOC
-    if (name == nil or name == "") and namedEntry then
-        pcall(function() name = entry.subjectText end)
+    from("obj", componentData and componentData.objConfig) -- An item in an interface.
+    from("obj", entry.objData and entry.objData.config)    -- An item on the floor.
+    from("loc", entry.locData and entry.locData.config)    -- A thing in the world.
+    if (name == nil or name == "") and (entryType == MiniMenuEntryType.INTERFACE or entryType == MiniMenuEntryType.OBJ
+        or entryType == MiniMenuEntryType.LOC) then
+        name = entry.subjectText
     end
     name = TextClean.plain(name)
     lastSubject = name ~= "" and { name = name, source = source } or nil
-    lastActionAt = ticks
+    ticksSinceAction = 0
     endScan()
 end
 
@@ -219,12 +208,12 @@ end
 
 -- Document windows show their labels' own names until they're filled, so such text means nothing is loaded yet.
 local function isDocumentPlaceholder(text)
-    return text == "Book Title" or text:match("^%l+%d+$") ~= nil
+    return InterfaceText.PLACEHOLDERS[text] or text == "Book Title" or text:match("^%l+%d+$") ~= nil
 end
 
 -- Reads a document with a known layout, returning its title, lines and page numbers.
 local function readKnownDocument(spec)
-    local title = labelText(spec.interfaceID, spec.titleID)
+    local title = InterfaceText.labelText(spec.interfaceID, spec.titleID)
     if title == nil or isDocumentPlaceholder(title) then return nil end
     local lines = {}
     for staticID = spec.firstLineID, spec.lastLineID do
@@ -233,14 +222,14 @@ local function readKnownDocument(spec)
             local raw, x, y = visibleLabel(component)
             if raw ~= nil then
                 local text = plainOf(raw)
-                if PLACEHOLDERS[text] or isDocumentPlaceholder(text) then return nil end
+                if isDocumentPlaceholder(text) then return nil end
                 lines[#lines + 1] = { text = text, raw = raw, x = x, y = y }
             end
         end
     end
     local pageNumbers = {}
     for _, staticID in ipairs(spec.pageNumberIDs) do
-        local component = findLabel(spec.interfaceID, staticID)
+        local component = InterfaceText.findLabel(spec.interfaceID, staticID)
         if component ~= nil then
             local raw, x = visibleLabel(component)
             local value = tonumber(plainOf(raw))
@@ -262,13 +251,13 @@ local function readGenericDocument(spec)
         local text = plainOf(raw)
         -- An "X" here is the close button rather than a loading placeholder, so it is just skipped.
         if text == "X" then return true end
-        if PLACEHOLDERS[text] or isDocumentPlaceholder(text) then return false end
+        if isDocumentPlaceholder(text) then return false end
         if isTitle then
             if title == nil and text ~= "" then title = text end
         elseif BUTTON_TEXT[text] then
             return true
         elseif text:match("^%d+$") then
-            pageNumbers[#pageNumbers + 1] = { number = math.tointeger(tonumber(text)), x = x }
+            pageNumbers[#pageNumbers + 1] = { number = tonumber(text), x = x }
         else
             lines[#lines + 1] = { text = text, raw = raw, x = x, y = y }
             textLength = textLength + #text
@@ -276,12 +265,13 @@ local function readGenericDocument(spec)
         return true
     end
 
-    openDocument.partIDs = openDocument.partIDs or scanParts(spec.interfaceID, MAX_DOCUMENT_SCAN_ID, MAX_DOCUMENT_GAP)
+    openDocument.partIDs = openDocument.partIDs or InterfaceText.scanParts(spec.interfaceID,
+        MAX_DOCUMENT_SCAN_ID, MAX_DOCUMENT_GAP)
     for _, staticID in ipairs(openDocument.partIDs) do
         local component = getComponent(spec.interfaceID, staticID)
         if component ~= nil then
             if not collectLabel(component, false) then return nil end
-            for _, child in ipairs(dynamicChildren(component)) do
+            for _, child in ipairs(InterfaceText.dynamicChildren(component)) do
                 local isTitle = child.categoryID == TITLE_CATEGORY and child.dynamicID == TITLE_DYNAMIC
                 if not collectLabel(child, isTitle) then return nil end
             end
@@ -397,14 +387,14 @@ end
 
 -- Runs every server tick to read the open document window and report any page not seen yet.
 function Documents.poll()
-    ticks = ticks + 1
+    ticksSinceAction = ticksSinceAction + 1
     if not Settings.values.captureBooks then return end
     if openDocument ~= nil and not isLoaded(openDocument.spec.interfaceID) then
         openDocument = nil
         endScan()
     end
     -- Whether the player acted recently enough, or a scan is on, for the last thing acted on to name a document.
-    local actedRecently = scanning or ticks - lastActionAt <= SUBJECT_TICKS
+    local actedRecently = scanning or ticksSinceAction <= SUBJECT_TICKS
     -- RAND_BOOK stays loaded with nothing in it (seen in game), so an empty window is looked past soon after a click
     -- and all through a scan.
     if openDocument == nil or (openDocument.empty and actedRecently) then

@@ -16,7 +16,6 @@ function Later.cancel(key)
 end
 
 function Later.tick(dt)
-    if next(jobs) == nil then return end
     local due = nil
     for key, job in pairs(jobs) do
         job.secondsLeft = job.secondsLeft - dt

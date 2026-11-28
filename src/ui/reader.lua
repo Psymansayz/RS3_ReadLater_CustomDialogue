@@ -196,13 +196,7 @@ local function createReader()
         -- The close button closes only the tab on show, and closes the reader once no tabs are left.
         onClose = function()
             if #State.tabKeys > 1 then
-                closedTabs[State.openTabKey] = true
-                for _, key in ipairs(State.tabKeys) do
-                    if not closedTabs[key] then
-                        State.openTabKey = key
-                        break
-                    end
-                end
+                closedTabs[State.openTabKey] = true -- The rebuild then shows the first tab left.
                 Reader.rebuildSoon()
                 return
             end
@@ -216,7 +210,9 @@ local function createReader()
     local record = { window = window, kind = "reader" }
     State.windows.reader = record
     madeOnTop = State.replaceTarget()
-    -- Destroys the separate panels that are turned off or need to change layer, before the reader's tabs are built.
+    -- Destroys the separate panels that are turned off or need to change layer, and lists the reader's tabs: those
+    -- neither closed nor in their own window.
+    local entries, openIndex = {}, 1
     for _, tab in ipairs(TABS) do
         local key = tab.windowKey
         local panelRecord = State.windows[key]
@@ -224,11 +220,6 @@ local function createReader()
             or panelRecord.onTopLayer ~= WindowStyle.onTopLayer(key)) then
             destroySeparate(key)
         end
-    end
-
-    -- Only the tabs that are neither closed nor in their own window go in the reader.
-    local entries, openIndex = {}, 1
-    for _, tab in ipairs(TABS) do
         if not Settings.values[tab.separateSetting] and not closedTabs[tab.key] then
             State.tabKeys[#State.tabKeys + 1] = tab.key
             -- The hover cursor is turned off because PrettyUI's would be a misleading arrow.
@@ -310,8 +301,8 @@ local REACTIONS = {
     size = LOOK, nameSize = LOOK, paragraphGap = LOOK, gameColours = LOOK,
     textColour = LOOK, accentColour = LOOK, searchColour = LOOK,
     playerColour = DIALOGUE_LOOK, messageColour = DIALOGUE_LOOK, centreNamesReader = DIALOGUE_LOOK,
-    optionColour = IN_PROGRESS, activeBackground = IN_PROGRESS, activeTextColour = IN_PROGRESS,
-    hideContinueArrow = IN_PROGRESS, optionButtons = IN_PROGRESS,
+    optionColour = DIALOGUE_LOOK, activeTextColour = DIALOGUE_LOOK, optionButtons = DIALOGUE_LOOK,
+    activeBackground = IN_PROGRESS, hideContinueArrow = IN_PROGRESS,
     gameBackground = { render = DIALOGUE_VIEWS, refreshSettings = true },
     npcNameColours = { restyle = DIALOGUE_VIEWS, refreshSettings = true },
     showMessages = SHOWN, showNarration = SHOWN, showChatbox = SHOWN,
@@ -452,7 +443,7 @@ function Reader.headsChanged(heads)
 end
 
 -- Shows the Books tab's scan button as off once the scan has ended by itself.
-Reader.scanEnded = BooksTab.scanEnded
+Reader.scanEnded = function() SearchBar.setToggle("books", false) end
 
 -- Shows the book whose page was just saved.
 function Reader.bookChanged(key)

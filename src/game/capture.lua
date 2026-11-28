@@ -222,13 +222,13 @@ end
 
 -- Whether a conversation is in progress, which a subtitled cutscene keeps going until it ends.
 function Capture.inConversation()
-    return conversationOpen and (ticksSinceDialogue < FINISHED_TICKS or (inSubtitledScene and Cutscene.playing))
+    return conversationOpen and (ticksSinceDialogue < FINISHED_TICKS or inSubtitledScene)
 end
 
 -- Makes a change to the conversation's state and reports it if that started or ended a conversation, or closed it to
 -- new dialogue.
-local function changingConversation(change, wasInConversation)
-    if wasInConversation == nil then wasInConversation = Capture.inConversation() end
+local function changingConversation(change)
+    local wasInConversation = Capture.inConversation()
     local wasGoing = Capture.conversationGoing()
     change()
     if Capture.inConversation() ~= wasInConversation then Capture.onConversationChanged() end
@@ -261,8 +261,7 @@ end
 
 -- Takes a newly read line into the conversation and reports it.
 local function emit(interfaceID, signature, line, joinsLast)
-    -- The speaker and text are kept beside the line so the next reads can be compared with them field by field.
-    takenLines[interfaceID] = { signature = signature, line = line, speaker = line.speaker, text = line.text }
+    takenLines[interfaceID] = { signature = signature, line = line }
     if joinsLast == nil then joinsLast = Capture.conversationGoing() end
     local startNew = not joinsLast
     if Dev.log and conversationOpen and startNew then Dev.log("new panel: " .. line.text) end
@@ -413,13 +412,13 @@ local function pollSpeech(spec)
     end
     DialogueHeads.addToPanels()
     local earlier = takenLines[spec.interfaceID]
-    if earlier ~= nil and earlier.speaker == speaker and earlier.text == text then return true end
+    if earlier ~= nil and earlier.line.speaker == speaker and earlier.line.text == text then return true end
     local signature = speaker .. "\n" .. text
     -- Heads can show after the text, so the line already taken is named now rather than taken again.
-    if spec.namedByHeads and earlier ~= nil and earlier.text == text then
+    if spec.namedByHeads and earlier ~= nil and earlier.line.text == text then
         if speaker ~= "" then
             nameSpeakers(earlier.line, speaker, role, headNames)
-            earlier.signature, earlier.speaker = signature, speaker
+            earlier.signature = signature
             Capture.onLineChanged(earlier.line)
         end
         return true
@@ -446,11 +445,11 @@ local function pollNarration(spec)
     if #labels == 0 then return false end
     local text = joinedText(labels)
     local earlier = takenLines[spec.interfaceID]
-    if earlier ~= nil and earlier.text == text then return true end
+    if earlier ~= nil and earlier.line.text == text then return true end
     local markup = joinedMarkup(labels)
     -- The real line after the box's filler text replaces the filler rather than becoming a line of its own.
-    if earlier ~= nil and BOX_FILLER[earlier.text] then
-        earlier.signature, earlier.text, earlier.line.text, earlier.line.markup = text, text, text, markup
+    if earlier ~= nil and BOX_FILLER[earlier.line.text] then
+        earlier.signature, earlier.line.text, earlier.line.markup = text, text, markup
         Capture.onLineChanged(earlier.line)
         return true
     end
@@ -515,7 +514,7 @@ local function pollChoice(spec)
     if earlier ~= nil and earlier.signature == signature then return true end
     -- Fewer options than before are the same box only if the game hasn't rebuilt it.
     if live and prompt == openChoice.line.text and isSubset(options, openChoice.line.options)
-        and not OptionButtons.rebuilt(openChoice.line) then
+        and not OptionButtons.rebuilt() then
         return true
     end
     -- The options are the player's to say, so the line carries their name even if none is picked.
@@ -533,11 +532,15 @@ local function pollChoice(spec)
     return true
 end
 
+-- Each box is read by its kind's reader.
+for _, spec in ipairs(SPEECH_BOXES) do spec.poll = pollSpeech end
+for _, spec in ipairs(NARRATION_BOXES) do spec.poll = pollNarration end
+for _, spec in ipairs(CHOICE_BOXES) do spec.poll = pollChoice end
+
 -- Counts a server tick with no dialogue up towards the end of the conversation.
 local function quietTick()
     ticksSinceDialogue = ticksSinceDialogue + 1
-    if conversationOpen and ticksSinceDialogue >= NEW_CONVERSATION_TICKS
-        and not (inSubtitledScene and Cutscene.playing) then
+    if conversationOpen and ticksSinceDialogue >= NEW_CONVERSATION_TICKS and not inSubtitledScene then
         conversationOpen = false
     end
 end
@@ -576,10 +579,10 @@ function Capture.readBox(onScreen)
     local anyOpen, shownInterface, shownContinue = false, nil, false
     DialogueHeads.beginFrame()
     -- Boxes can stay loaded between conversations, so only shown dialogue counts and anything else is forgotten.
-    local function readOrRelease(spec, poll)
+    for _, spec in ipairs(ALL_BOXES) do
         -- The subtitle panel can hold an old line while hidden, so it is read only while it is up.
         if Settings.values.readDialogueBoxes and (spec.interfaceID == onScreen or (spec.subtitles and subtitlesUp()))
-            and poll(spec) then
+            and spec.poll(spec) then
             anyOpen = true
             -- Notes the box shown and whether it waits to be continued; the subtitle panel, the last speech box, counts
             -- only if no other box shows.
@@ -597,9 +600,6 @@ function Capture.readBox(onScreen)
             end
         end
     end
-    for _, spec in ipairs(SPEECH_BOXES) do readOrRelease(spec, pollSpeech) end
-    for _, spec in ipairs(NARRATION_BOXES) do readOrRelease(spec, pollNarration) end
-    for _, spec in ipairs(CHOICE_BOXES) do readOrRelease(spec, pollChoice) end
     pickPressed()
 
     Capture.dialogueShowing = anyOpen
@@ -613,14 +613,13 @@ function Capture.readBox(onScreen)
 end
 
 -- Ends the conversation when a cutscene starts or ends, so the next line starts a new one.
-function Capture.cutsceneChanged(playing)
-    -- Passes whether a conversation was going before the cutscene changed.
+function Capture.cutsceneChanged()
     changingConversation(function()
         conversationOpen, conversationSpeakers = false, {}
         interactedSinceLine, lastChoiceLine = false, nil
         ticksSinceDialogue = NEW_CONVERSATION_TICKS
         inSubtitledScene = false
-    end, conversationOpen and (ticksSinceDialogue < FINISHED_TICKS or (inSubtitledScene and not playing)))
+    end)
 end
 
 -- Whether someone speaks in the conversation in progress.

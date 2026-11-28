@@ -42,7 +42,7 @@ assert(scanToggle and F.spriteNames[scanToggle.spriteID] == "ABILITY_ICON_MAGIC_
   "the scan toggle beside the books glass, off")
 scanToggle.hooks[ui.Hook.ONCLICK]()
 assert(F.spriteNames[scanToggle.spriteID] == "ABILITY_ICON_MAGIC_BOOK_24PX", "clicked: on")
-require("src/ui/books_tab").scanEnded()
+Reader.scanEnded()
 assert(F.spriteNames[scanToggle.spriteID] == "ABILITY_ICON_MAGIC_BOOK_24PX_INACTIVE", "ended by itself: off")
 local dialogueBar = fields[1].root.parent
 assert(dialogueBar.parent == tabsRoot and buttons[2].root.parent.parent == tabsRoot, "in the tab row")

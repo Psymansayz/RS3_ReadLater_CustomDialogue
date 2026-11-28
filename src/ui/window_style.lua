@@ -25,13 +25,8 @@ WindowStyle.MIN_HEIGHT = WindowStyle.TITLE_BAR + WindowStyle.BORDER + WindowStyl
 -- How far a titled window may go past the screen's edges, since its border sprites have a transparent strip outside.
 WindowStyle.TITLED_EDGES = { left = 2, top = 0, right = 2, bottom = 2 }
 
--- Set by main.lua at load to say whether the window with a given key should sit above the game's interfaces.
-WindowStyle.isKeptOnTop = nil
-
--- Whether the window with this key goes in the top plugin layer.
-function WindowStyle.onTopLayer(key)
-    return key ~= nil and WindowStyle.isKeptOnTop(key)
-end
+-- Set by main.lua to say whether the window with a given key goes in the top plugin layer.
+WindowStyle.onTopLayer = nil
 
 -- The layer a window is made in, which is above the game's interfaces for the window kept on top and below otherwise.
 function WindowStyle.parentLayer(key)
