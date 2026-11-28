@@ -13,12 +13,6 @@ function InterfaceText.partID(spec, part)
     return part ~= nil and GameIDs.staticID(spec.name .. "__" .. part) or nil
 end
 
-local MAX_SCAN_ID = 120 -- the highest part id scanned in a box
-
-function InterfaceText.getComponent(interfaceID, staticID)
-    return ui.Interfaces:GetComponent(interfaceID, staticID)
-end
-
 -- Returns a visible label's raw text, position and height.
 function InterfaceText.visibleLabel(component)
     if not (component.type == ui.ComponentType.LABEL and component.visibleGlobal == true) then return nil end
@@ -45,7 +39,7 @@ end
 
 -- Returns the part if it is visible.
 function InterfaceText.shownComponent(interfaceID, staticID)
-    local component = InterfaceText.getComponent(interfaceID, staticID)
+    local component = ui.Interfaces:GetComponent(interfaceID, staticID)
     return component ~= nil and component.visibleGlobal == true and component or nil
 end
 
@@ -59,7 +53,7 @@ end
 
 -- Finds the visible label at a part or among its dynamic children.
 function InterfaceText.findLabel(interfaceID, staticID)
-    local component = InterfaceText.getComponent(interfaceID, staticID)
+    local component = ui.Interfaces:GetComponent(interfaceID, staticID)
     -- If the part doesn't exist, there is no label.
     if component == nil then return nil end
     if component.type == ui.ComponentType.LABEL and component.visibleGlobal == true then return component end
@@ -92,9 +86,7 @@ function InterfaceText.labelText(interfaceID, staticID)
     return text, raw
 end
 
-function InterfaceText.isLoaded(interfaceID)
-    return ui.Interfaces:GetInterface(interfaceID) ~= nil
-end
+local MAX_SCAN_ID = 120 -- the highest part id scanned in a box
 
 -- Lists the part ids that exist in a loaded interface.
 function InterfaceText.scanParts(interfaceID, lastStaticID, maxGap)

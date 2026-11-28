@@ -1,6 +1,6 @@
 -- The reader's text layout. A flow stacks labels down a page, each sized to fit its wrapped text, and places
 -- the other components that go among them, such as panel backgrounds, icons and the continue arrow. Clearing a
--- flow destroys everything it made.
+-- flow destroys what it made, except what the caller keeps.
 
 local State = require("src/ui/reader_state")
 local PAD = State.PAD
@@ -71,7 +71,7 @@ end
 
 -- The width text can use on the page, which stays the same whether or not the scrollbar shows.
 function Flow:Width()
-    local width = self.page.root.width
+    local width = self.page._scroll.root.width
     -- If the page hasn't been sized yet, assume it is 400 wide.
     if width <= 0 then width = 400 end
     local right = self.besideScrollbar and SCROLLBAR_WIDTH or SCROLLBAR_RESERVE + PAD
@@ -178,7 +178,7 @@ function Flow:ApplyPendingScroll()
     local pending = self.pendingScroll
     if pending == nil or pending.frame == State.frame then return end
     State.refreshScroll(self.page)
-    Flow.ScrollNow(self) -- Also used on the Settings page's scroll, which isn't a flow.
+    Flow.ScrollNow(self) -- self may be the Settings page's scroll, which isn't a flow.
     self.pendingScroll = nil
 end
 

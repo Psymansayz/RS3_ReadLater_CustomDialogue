@@ -57,19 +57,30 @@ local function markChanged(entry)
     changed[entry] = true
 end
 
--- Stops saving an entry and deletes its written copy, unless it's a conversation in session-only mode.
+-- Stops saving an entry and deletes its written copy.
 local function forget(entry, keyFor)
     changed[entry] = nil
-    if not written[entry] or (History.sessionOnly and entry.pages == nil) then return end
+    if not written[entry] then return end
     written[entry] = nil
     removed[keyFor(entry.id)] = true
     indexChanged = true
+end
+
+local function indexOf(list, entry)
+    for index, listed in ipairs(list) do
+        if listed == entry then return index end
+    end
+    return nil
 end
 
 -- Removes a conversation from the history.
 local function dropConversation(index)
     local conversation = table.remove(History.conversations, index)
     if conversation == current then current = nil end
+    -- While dialogue isn't being saved the index is written from the list of saved conversations, so one saved
+    -- earlier this session leaves that list too.
+    local storedIndex = History.sessionOnly and indexOf(storedConversationIDs, conversation.id)
+    if storedIndex then table.remove(storedConversationIDs, storedIndex) end
     forget(conversation, conversationEntryKey)
 end
 
@@ -200,13 +211,6 @@ function History.addLine(line, startNew, separate)
     return conversation
 end
 
-local function indexOf(list, entry)
-    for index, listed in ipairs(list) do
-        if listed == entry then return index end
-    end
-    return nil
-end
-
 -- Adds a line to a given conversation.
 function History.appendTo(conversation, line)
     if indexOf(History.conversations, conversation) == nil then return nil end
@@ -321,35 +325,63 @@ end
 -- Renames a book, merging its pages into an existing book of the new title if there is one. The change is written by
 -- History.saveBooks.
 function History.retitleBook(oldTitle, newTitle, source)
-    if splitPart(oldTitle) ~= nil then return end
-    local fromIndex = findBook(oldTitle, source)
+    -- A book saved under a part title is found as History.setBookPage saved it: under the book's own title, with no
+    -- source. Only that part's pages move, and the book's other parts stay where they are.
+    local oldBookTitle, oldPart = splitPart(oldTitle)
+    local fromIndex = findBook(oldBookTitle or oldTitle, oldBookTitle == nil and source or nil)
     if fromIndex == nil then return end
     local from = History.books[fromIndex]
+    local moving, staying = from.pages, {}
+    if oldPart ~= nil then
+        moving = {}
+        for _, page in ipairs(from.pages) do
+            local list = page.part == oldPart and moving or staying
+            list[#list + 1] = page
+        end
+        if #moving == 0 then return end
+    end
     -- A part title moves the pages into that part of the book's own title, as History.setBookPage saves parts.
     local bookTitle, part, partFormat = splitPart(newTitle)
     if bookTitle ~= nil then newTitle, source = bookTitle, nil end
+    for _, page in ipairs(moving) do
+        if oldPart ~= nil then page.part = part else page.part = page.part or part end
+    end
     local toIndex, gainsSource = findBook(newTitle, source)
-    if bookTitle ~= nil then
-        from.source, from.partFormat = nil, partFormat
-        for _, page in ipairs(from.pages) do page.part = page.part or part end
-    end
-    if toIndex == nil or toIndex == fromIndex then
-        from.title = newTitle
-        markChanged(from)
-        return History.bookKey(from)
-    end
-    local to = History.books[toIndex]
+    local to = toIndex and History.books[toIndex]
     if gainsSource then to.source = source end
-    to.partFormat = from.partFormat or to.partFormat
-    local held = {}
-    for _, page in ipairs(to.pages) do held[(page.part or 0) .. ":" .. page.number] = true end
-    for _, page in ipairs(from.pages) do
-        if not held[(page.part or 0) .. ":" .. page.number] then to.pages[#to.pages + 1] = page end
+    -- With no book of the new title, the book is renamed, or its moving part becomes a new book.
+    if not to and #staying == 0 then
+        to = from
+    elseif not to then
+        to = { title = newTitle, source = source, pages = {} }
+        table.insert(History.books, 1, to)
+        indexChanged = true
+    end
+    -- Adds the moving pages that the other book lacks, and deletes the old book if none of its pages stay.
+    if to ~= from then
+        local held = {}
+        for _, page in ipairs(to.pages) do held[(page.part or 0) .. ":" .. page.number] = true end
+        for _, page in ipairs(moving) do
+            if not held[(page.part or 0) .. ":" .. page.number] then to.pages[#to.pages + 1] = page end
+        end
+        from.pages = staying
+        if #staying == 0 then
+            table.remove(History.books, indexOf(History.books, from))
+            forget(from, bookEntryKey)
+        else
+            markChanged(from)
+        end
+    end
+    to.title = newTitle
+    if bookTitle ~= nil then
+        to.source, to.partFormat = nil, partFormat
+    elseif oldPart == nil then
+        to.partFormat = from.partFormat or to.partFormat
+    elseif to == from and #staying == 0 then
+        to.source, to.partFormat = source, nil -- A part renamed to a title of its own is no longer a book in parts.
     end
     table.sort(to.pages, pageOrder)
     markChanged(to)
-    table.remove(History.books, fromIndex)
-    forget(from, bookEntryKey)
     return History.bookKey(to)
 end
 

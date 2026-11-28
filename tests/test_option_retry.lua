@@ -63,8 +63,12 @@ B.begin(1188, stuck, { 6, 33 }, BUTTON_IDS)
 B.setShowing(1188, false, "stuck")
 B.cover(window)
 assert(box.alpha == 0, "covered while its buttons are looked for")
-for _ = 1, 180 do assert(not B.placeAll(rects, window)) B.cover(window) end
+-- (the time is counted in seconds from the first look, whatever the frame rate: 3 are allowed)
+local BoxState = require("src/game/box_state")
+assert(not B.placeAll(rects, window))
+for _ = 1, 300 do BoxState.setOnScreen(1188, 0.01) assert(not B.placeAll(rects, window)) B.cover(window) end
 assert(box.alpha == 0, "still covered within the time allowed")
+BoxState.setOnScreen(1188, 0.1)
 assert(not B.placeAll(rects, window))
 B.cover(window)
 assert(box.alpha == 1 and box.position.x == 300 and not B.covering(), "back in its own place")

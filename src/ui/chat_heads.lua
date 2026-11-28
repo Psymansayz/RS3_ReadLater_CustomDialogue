@@ -187,8 +187,11 @@ local function createPanel(kind)
         label.clickthrough = true
         panel.label = label
     end)
-    -- If PrettyUI fails to make the panel, return nil.
-    if not made then return nil end
+    -- If PrettyUI fails to make the panel, destroy what was made of it and return nil.
+    if not made then
+        if panel.window ~= nil then panel.window:Destroy() end
+        return nil
+    end
     WindowStyle.attachPlainPanel(panel.window)
     applyTransparency(panel)
     -- Hooks into PrettyUI's drag and resize callbacks so the panel's place is followed without checking every frame.

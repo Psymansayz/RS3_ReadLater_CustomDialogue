@@ -78,7 +78,8 @@ local DEFAULTS = {
     booksWindow = { x = 1000, y = 80, width = 440, height = 520 },
 }
 
--- Values that aren't really settings, so restoring the defaults leaves them alone.
+-- Values that aren't really settings, so restoring the defaults leaves them alone. The learnt chat icon isn't among
+-- them, so restoring the defaults is the way to forget it if the character's icon ever changes.
 local KEPT_ON_RESTORE = { windowOpen = true, welcomeDismissed = true }
 
 local COLOUR_KEYS = { textColour = true, accentColour = true, playerColour = true, messageColour = true,
@@ -144,6 +145,21 @@ end
 
 -- Loading and saving
 
+-- Snaps each font size to one its font has, for saved and default values alike.
+local function snapFonts(values)
+    for familyKey, sizeKey in pairs({ family = "size", nameFamily = "nameSize" }) do
+        local family = Fonts.familyByID[values[familyKey]]
+        -- If the game no longer has the font, use the first font it has.
+        if family == nil or not Fonts.usable(family) then
+            for _, offered in ipairs(Fonts.FAMILIES) do
+                if Fonts.usable(offered) then family = offered break end
+            end
+            values[familyKey] = family.id
+        end
+        values[sizeKey] = Fonts.snapSize(family, values[sizeKey], values[sizeKey], true)
+    end
+end
+
 -- Loads a character's saved settings on top of the defaults.
 function Settings.load(characterName)
     saveKey = KEY_PREFIX .. characterName
@@ -156,18 +172,7 @@ function Settings.load(characterName)
             values[k] = COLOUR_KEYS[k] and tonumber(v, 16) or deepCopy(v)
         end
     end
-    -- Snaps each size to one its font has.
-    for familyKey, sizeKey in pairs({ family = "size", nameFamily = "nameSize" }) do
-        local family = Fonts.familyByID[values[familyKey]]
-        -- If the game no longer has the saved font, use the first font it has.
-        if family == nil or not Fonts.usable(family) then
-            for _, offered in ipairs(Fonts.FAMILIES) do
-                if Fonts.usable(offered) then family = offered break end
-            end
-            values[familyKey] = family.id
-        end
-        values[sizeKey] = Fonts.snapSize(family, values[sizeKey], values[sizeKey], true)
-    end
+    snapFonts(values)
 end
 
 -- Settings are saved a moment after the last change instead of on every change, so dragging a slider or a window
@@ -195,6 +200,7 @@ function Settings.restoreDefaults(keepDialogueBox)
     end
     Settings.values = deepCopy(DEFAULTS)
     for key, value in pairs(kept) do Settings.values[key] = value end
+    snapFonts(Settings.values)
     Settings.flush()
     Settings.onChanged()
 end

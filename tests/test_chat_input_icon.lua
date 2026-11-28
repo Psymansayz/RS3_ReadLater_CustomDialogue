@@ -18,6 +18,9 @@ NPCList = { ByName = function() return {} end }
 id.Component = { TOPLEVEL_V2__GAME_AREA = 1477 << 16 | 1, TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP = 1477 << 16 | 2,
     CHATDEFAULT__PLAYER_NAME = INPUT }
 id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
+-- (the default fonts, which restoring the defaults snaps the sizes to)
+id.Font = setmetatable({ NOTOSANS_20 = 120, CINZEL_18PT_BOLD = 118 }, { __index = function() return -1 end })
+config = { Font = { FromID = function() return { baseline = 0 } end } }
 require("tests/interface_names") -- (the game's interface ids by name)
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")

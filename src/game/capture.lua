@@ -21,7 +21,7 @@ local Settings = require("src/data/settings")
 local Capture = {}
 
 -- Callbacks set by main.lua.
-Capture.onLine = nil      -- a new line was read, perhaps starting a new conversation
+Capture.onLine = nil -- a new line was read, perhaps starting a new conversation
 Capture.onLineChanged = nil -- a line already reported was updated
 Capture.onConversationChanged = nil -- whether a conversation is in progress changed
 Capture.onConversationEnded = nil -- the conversation is no longer in progress and can't be joined
@@ -246,7 +246,7 @@ local playerName = GamePlayer.name
 
 -- The options box on screen, whose pick is learnt from clicks, keys or pressed buttons.
 local openChoice = nil
-local lastChoiceLine = nil   -- the latest choice line, until the next line is captured
+local lastChoiceLine = nil -- the latest choice line, until the next line is captured
 
 local function choose(line, index)
     if line.chosen ~= nil or line.options[index] == nil then return end
@@ -394,7 +394,7 @@ local function pollSpeech(spec)
         end
         speaker = spec.speakerID ~= nil and labelText(spec.interfaceID, spec.speakerID) or ""
     else
-        -- Reads a box of unknown layout, taking a short top label as the speaker.
+        -- Without a known text part, read the visible labels, taking a short top label as the speaker.
         labels = contentLabels(spec.interfaceID)
         if Dev.capture then Dev.capture.layout(spec, labels) end
         if #labels == 0 then return false end

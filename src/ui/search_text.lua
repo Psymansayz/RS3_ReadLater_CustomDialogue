@@ -8,9 +8,17 @@ local Later = require("src/later")
 
 local SearchText = {}
 
--- Turns text into the plain lower-case form that searches compare against.
-function SearchText.plain(text)
-    return TextClean.plain(text):lower()
+-- Each entry's lower-cased searchable text, cached between searches and cleared 5 minutes after the last.
+local SEARCH_CACHE_IDLE = 300
+local searchCache = setmetatable({}, { __mode = "k" })
+local function dropSearchCache() searchCache = setmetatable({}, { __mode = "k" }) end
+
+-- Turns a search box's text into the plain lower-case form that searches compare against. Each render of a page
+-- being searched asks for it once, which keeps the cache for another 5 minutes.
+function SearchText.query(text)
+    local query = TextClean.plain(text):lower()
+    if query ~= "" then Later.schedule("search cache", SEARCH_CACHE_IDLE, dropSearchCache) end
+    return query
 end
 
 -- Colours every match of the query in the search colour while leaving the game's markup intact.
@@ -52,11 +60,6 @@ function SearchText.highlight(text, query)
     return table.concat(out)
 end
 
--- Each entry's lower-cased searchable text, cached between searches and cleared 5 minutes after the last.
-local SEARCH_CACHE_IDLE = 300
-local searchCache = setmetatable({}, { __mode = "k" })
-local function dropSearchCache() searchCache = setmetatable({}, { __mode = "k" }) end
-
 -- Whether an entry's text contains the query, where textsOf returns the entry's pieces of text.
 function SearchText.entryMatches(entry, query, textsOf)
     local revision = History.revision(entry)
@@ -65,7 +68,6 @@ function SearchText.entryMatches(entry, query, textsOf)
         cached = { revision = revision, text = table.concat(textsOf(entry), "\n"):lower() }
         searchCache[entry] = cached
     end
-    Later.schedule("search cache", SEARCH_CACHE_IDLE, dropSearchCache)
     return cached.text:find(query, 1, true) ~= nil
 end
 

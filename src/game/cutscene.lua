@@ -1,7 +1,6 @@
 -- Whether a cutscene is playing, read from the game.
 
 local GameIDs = require("src/game/game_ids")
-local InterfaceText = require("src/game/interface_text")
 local Dev = require("src/dev")
 
 local Cutscene = {}
@@ -27,6 +26,7 @@ function Cutscene.read()
     local status = GameIDs.playerValue("CUTSCENE_STATUS")
     local hidesInterface = GameIDs.playerValue("CUTSCENE_HIDETOPLEVELFEATURES")
     local keepsInterface = GameIDs.playerValue("CUTSCENE_KEEP_UI")
+    -- If a flag's variable is missing, it counts as unset.
     flaggedByVariable = (status == 1 or hidesInterface == 1) and keepsInterface ~= 1
     if Dev.log then
         Dev.log(("cutscene flags: status %s, hides the interface %s, keeps it %s"):format(tostring(status),
@@ -44,7 +44,7 @@ end
 -- Checks once per server tick whether a cutscene told in pictures is open.
 function Cutscene.poll()
     -- If the game has no picture cutscene interface, never count one as open.
-    local open = IMAGE_SEQUENCE ~= nil and InterfaceText.isLoaded(IMAGE_SEQUENCE)
+    local open = IMAGE_SEQUENCE ~= nil and ui.Interfaces:GetInterface(IMAGE_SEQUENCE) ~= nil
     if open == pictureSceneOpen then return end
     pictureSceneOpen = open
     if Dev.log then Dev.log("cutscene interface " .. (open and "open" or "closed")) end

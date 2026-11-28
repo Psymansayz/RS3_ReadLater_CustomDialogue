@@ -27,13 +27,11 @@ OptionButtons.onContinueChanged = nil
 local MOUSE_HOOK = "read_later_option_hover"
 local WHEEL_HOOK = "read_later_option_wheel"
 
--- How many frames an options box's buttons are looked for before the box is left in its own place.
-local FIND_FRAMES = 180
+-- How many seconds an options box's buttons are looked for before the box is left in its own place.
+local FIND_SECONDS = 3
 
 -- The box whose buttons are being laid under the reader, with everything moved and how to put it back.
 local session = nil
-
-local getComponent = InterfaceText.getComponent
 
 -- Components anchored to their parent's centre or far edge would shift as the parent is resized, so they are placed
 -- by plain offsets from its top-left.
@@ -190,7 +188,7 @@ local showingSignature = nil
 -- The chat area holding an interface.
 local function hostOf(interfaceID)
     for _, staticID in ipairs(InterfaceText.partsOf(interfaceID)) do
-        local control = getComponent(interfaceID, staticID)
+        local control = ui.Interfaces:GetComponent(interfaceID, staticID)
         if control ~= nil then
             local chain = findChain(control)
             if chain ~= nil then return chain[#chain] end
@@ -252,8 +250,9 @@ function OptionButtons.setContinuePart(interfaceID, staticID, pressedID)
 end
 
 -- Some boxes show before their text can be read, so the box on screen is laid under the reader early for a while.
-local EARLY_FRAMES = 300
-local unreadInterface, unreadFrames = nil, 0
+local EARLY_SECONDS = 5
+-- The box on screen, and when it appeared or was last read.
+local unreadInterface, unreadSince = nil, 0
 
 -- Records the dialogue box capture read, whether it is continued, and what it says.
 function OptionButtons.setShowing(interfaceID, continue, signature)
@@ -263,14 +262,12 @@ function OptionButtons.setShowing(interfaceID, continue, signature)
     if interfaceID ~= nil then boxContinue = showingContinue end
     if showingContinue ~= wasContinue then OptionButtons.onContinueChanged() end
     local onScreen = BoxState.onScreen
-    if onScreen ~= unreadInterface then unreadInterface, unreadFrames = onScreen, 0 end
+    if onScreen ~= unreadInterface then unreadInterface, unreadSince = onScreen, BoxState.seconds end
     if interfaceID ~= nil then
-        unreadFrames = 0
+        unreadSince = BoxState.seconds
         -- A new box gets one more try, while one read again keeps the mark so it isn't looked for every frame.
         if changed then unmovable[interfaceID] = nil end
-    elseif onScreen ~= nil then
-        unreadFrames = unreadFrames + 1
-    else
+    elseif onScreen == nil then
         endContinue()
     end
 end
@@ -297,7 +294,8 @@ end
 -- Lays the chat area of the box on screen invisibly under the reader window, at the window's place and size.
 function OptionButtons.cover(bounds)
     -- A box on screen that is unread yet still new enough is laid under the reader early.
-    local interfaceID = showingInterface or (unreadFrames <= EARLY_FRAMES and BoxState.onScreen) or nil
+    local early = BoxState.seconds - unreadSince <= EARLY_SECONDS
+    local interfaceID = showingInterface or (early and BoxState.onScreen) or nil
     if not (Settings.replacing() and interfaceID ~= nil and bounds ~= nil) then
         uncover()
         return
@@ -324,7 +322,7 @@ function OptionButtons.cover(bounds)
     end
     -- Hides the box's chat heads every frame, because the game sometimes shows them again.
     for _, staticID in ipairs(headParts[interfaceID] or NONE) do
-        local control = getComponent(interfaceID, staticID)
+        local control = ui.Interfaces:GetComponent(interfaceID, staticID)
         if control ~= nil and control.hidden == false then
             control.hidden = true
             hiddenHeads[interfaceID << 16 | staticID] = control
@@ -403,6 +401,7 @@ local function anyReplaced(goals)
         if control.dynamicID < 0 then
             local interfaceID = control.interfaceID
             local handle = handles[interfaceID] or ui.Interfaces:GetInterface(interfaceID)
+            -- If the box's interface or a part is gone, count the box as rebuilt.
             if handle == nil then return true end
             handles[interfaceID] = handle
             local now = handle:GetComponent(control.staticID)
@@ -429,10 +428,10 @@ function OptionButtons.placeAll(rects, bounds)
                 session.buttonIDs)
             if found then session.buttons = buttons end
         end
-        -- If the buttons aren't found within FIND_FRAMES, or the game names none, give the box back to the game.
+        -- If the buttons aren't found within FIND_SECONDS, or the game names none, give the box back to the game.
         if session.buttons == nil then
-            session.searchFrames = (session.searchFrames or 0) + 1
-            if session.buttonIDs == nil or session.searchFrames > FIND_FRAMES then
+            session.searchSince = session.searchSince or BoxState.seconds
+            if session.buttonIDs == nil or BoxState.seconds - session.searchSince > FIND_SECONDS then
                 markUnmovable(session.interfaceID, "its option buttons can't be found")
                 uncover()
             end
@@ -544,7 +543,7 @@ end
 -- The box to continue and what it says, counting a new box before its text can be read so a quick click isn't lost.
 local function continueBox()
     if showingContinue then return showingInterface, showingSignature end
-    if showingInterface == nil and BoxState.onScreen ~= nil and unreadFrames <= EARLY_FRAMES
+    if showingInterface == nil and BoxState.onScreen ~= nil and BoxState.seconds - unreadSince <= EARLY_SECONDS
         and continueButtonIDs[BoxState.onScreen] ~= nil then
         return BoxState.onScreen, "unread"
     end
@@ -555,7 +554,7 @@ end
 function OptionButtons.continuePressed()
     local interfaceID = continueBox()
     local pressedID = interfaceID and continuePressedIDs[interfaceID]
-    local layer = pressedID and getComponent(interfaceID, pressedID)
+    local layer = pressedID and ui.Interfaces:GetComponent(interfaceID, pressedID)
     return layer ~= nil and InterfaceText.childShown(layer)
 end
 

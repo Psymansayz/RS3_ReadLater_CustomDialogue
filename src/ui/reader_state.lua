@@ -143,22 +143,7 @@ function State.addNoMatches(flow, query, what)
         { font = Settings.font(false), colour = State.dimmed(Settings.values.textColour), indent = State.PAD })
 end
 
--- Wraps a window or NIS panel so a flow can draw on it as if it were a tab page.
-function State.pageOver(owner)
-    local page = {
-        content = owner.content, root = owner._scroll.root, _scroll = owner._scroll,
-        _onScrollWheel = owner._onScrollWheel,
-    }
-    return setmetatable(page, { __index = function(self, key)
-        local value = owner[key]
-        if type(value) ~= "function" then return value end
-        local bound = function(_, ...) return owner[key](owner, ...) end -- Looks the method up on every call.
-        rawset(self, key, bound)
-        return bound
-    end })
-end
-
--- Makes a window through PrettyUI, printing any error.
+-- Makes a window through PrettyUI.
 function State.makeWindow(what, make)
     local ok, problem = pcall(make)
     -- If PrettyUI fails, print why.
@@ -201,11 +186,6 @@ State.renderGeneration = 0
 function State.restyle(...)
     State.renderGeneration = State.renderGeneration + 1
     for _, what in ipairs({ ... }) do State.pending[what] = true end
-end
-
--- Whether a dropdown's change event is a selection.
-function State.isSelected(eventType)
-    return eventType == ui.SelectionChangeEvent.SELECTED
 end
 
 -- Whether a tab's page is on screen, either in its own panel or in the reader.

@@ -152,7 +152,7 @@ local function createSeparate(tab)
         x = x, y = y, width = width, height = height,
         minHeight = WindowStyle.MIN_HEIGHT,
         buildContent = function(panel)
-            buildTab(tab.key, State.pageOver(panel), true)
+            buildTab(tab.key, panel, true)
             State.renderSoon(tab.key)
             return function()
                 SearchBar.destroyFor(tab.key)

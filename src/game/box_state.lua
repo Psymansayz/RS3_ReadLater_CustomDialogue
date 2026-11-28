@@ -10,6 +10,7 @@ local TICK_FRAMES = 8
 
 BoxState.onScreen = nil -- The interface id of the box on screen this frame.
 local goneFor = math.huge -- seconds since a box was last on screen
+BoxState.seconds = 0 -- Seconds since the plugin started, for timeouts that mustn't depend on the frame rate.
 
 local framesSinceTick = math.huge
 
@@ -29,6 +30,7 @@ end
 -- Records the box on screen this frame.
 function BoxState.setOnScreen(onScreen, dt)
     BoxState.onScreen = onScreen
+    BoxState.seconds = BoxState.seconds + dt
     goneFor = onScreen ~= nil and 0 or goneFor + dt
 end
 

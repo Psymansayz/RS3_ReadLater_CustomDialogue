@@ -4,7 +4,6 @@
 local GamePlayer = require("src/game/player")
 local TextClean = require("src/data/text_clean")
 local OptionButtons = require("src/game/option_buttons")
-local InterfaceText = require("src/game/interface_text")
 
 local DialogueHeads = {}
 
@@ -27,7 +26,7 @@ local lastDialogueShowing = nil
 function DialogueHeads.read(spec)
     boxHeadCount, boxNpcCount = 0, 0
     for _, staticID in ipairs(spec.headIDs) do
-        local control = InterfaceText.getComponent(spec.interfaceID, staticID)
+        local control = ui.Interfaces:GetComponent(spec.interfaceID, staticID)
         -- If a head part is missing, skip it.
         if control ~= nil
             and (control.visibleGlobal == true or OptionButtons.hidesHead(spec.interfaceID, staticID)) then
@@ -37,6 +36,7 @@ function DialogueHeads.read(spec)
                 if modelType == NPC_HEAD then boxNpcCount = boxNpcCount + 1 end
                 local at = (boxHeadCount - 1) * FIELDS_PER_HEAD
                 boxHeadValues[at + 1] = modelType
+                -- A player head's model id means nothing.
                 boxHeadValues[at + 2] = modelType == PLAYER_HEAD and -1 or control.modelID1
                 boxHeadValues[at + 3], boxHeadValues[at + 4] = control.animID, control.viewDistance
                 boxHeadValues[at + 5] = control.orthographic == true

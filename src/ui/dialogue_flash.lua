@@ -156,6 +156,7 @@ function DialogueFlash.tick(dt, boxUp)
     elseif kind == "arrow" then
         flashed.rgba = FLASH_COLOUR
     else
+        -- If the game has no sprite for a part, that part keeps its own look.
         for part, sprite in pairs(CURRENT_TAB_SPRITES) do flashed[part].spriteID = sprite end
         flashed.label.rgba, flashed.label.alpha = FLASH_COLOUR, 1
     end

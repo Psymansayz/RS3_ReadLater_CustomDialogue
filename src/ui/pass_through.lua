@@ -284,7 +284,6 @@ function PassThrough.tickQuestHighlights(dt)
         -- If Quest Helper shows no highlight in time, stop looking until the options change.
         if quest.searchSeconds > QUEST_LOOK_SECONDS then return end
         quest.searchSeconds = quest.searchSeconds + dt
-        -- Look for Quest Helper's highlights on the live options, and mark the options it highlights.
         local colours, highlights = QuestHelper.highlights(interfaceID, optionIDs)
         if colours ~= nil then
             local marks = {}

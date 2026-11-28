@@ -181,7 +181,7 @@ local function makeCombo(entries, selectedID)
         width = comboWidth, widthAnchor = comboWidth and 1.0 or nil,
         entries = entries, selectedID = selectedID,
         onChange = function(_, entryID, _, eventType)
-            if not State.isSelected(eventType) then return end
+            if eventType ~= ui.SelectionChangeEvent.SELECTED then return end
             local bookKey = entries[entryID].key
             if bookKey ~= State.selectedBookKey then
                 State.selectedBookKey = bookKey
@@ -198,7 +198,7 @@ function BooksTab.render()
     for _, titledBook in ipairs(History.books) do counts[titledBook.title] = (counts[titledBook.title] or 0) + 1 end
     -- Only books matching the search are listed. Show the chosen book if it is listed, or otherwise the first listed
     -- one (the most recently read), without forgetting the choice.
-    local query = SearchText.plain(State.searchText.books)
+    local query = SearchText.query(State.searchText.books)
     local showBlank = State.selectedBookKey == BLANK_BOOK
     local sorted, book, shownKey = {}, nil, nil
     for _, listedBook in ipairs(History.books) do

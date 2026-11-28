@@ -78,15 +78,17 @@ end
 -- Turns a chat message into a dialogue line when it belongs to a chatbox scene.
 function Chatbox.onChatMessage(event)
     local chatType, raw = event.chatType, event.chatMessage
-    local sender, taggedSender = TextClean.plain(event.senderNameSimple), event.senderNameFiltered
+    local taggedSender = event.senderNameFiltered
     if Dev.log then
         -- The console hides anything in angle brackets, so tags are shown with { instead.
         local function shown(text) return (tostring(text):gsub("<", "{")) end
-        Dev.log(("chat message type %s from '%s' (unfiltered '%s', filtered '%s'): %s"):format(
-            tostring(chatType), sender, shown(event.senderNameUnfiltered), shown(taggedSender), shown(raw)))
+        Dev.log(("chat message type %s from '%s' (unfiltered '%s', filtered '%s'): %s"):format(tostring(chatType),
+            TextClean.plain(event.senderNameSimple), shown(event.senderNameUnfiltered), shown(taggedSender),
+            shown(raw)))
     end
     -- The player's choice is kept, so chatbox capture resumes if the permission is granted again.
     if not (Settings.values.captureChatbox and Chatbox.hasAccess) then return end
+    local sender = TextClean.plain(event.senderNameSimple)
     local text = TextClean.plain(raw)
     if text == "" then return end
 

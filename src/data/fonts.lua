@@ -103,7 +103,7 @@ function Fonts.inFamily(family, bold, wantedSize)
         if distanceA ~= distanceB then return distanceA < distanceB end
         return a < b
     end)
-    -- If the game lacks the wanted weight at the nearest size, use the other weight, then the next nearest size.
+    -- If the nearest size has no font in the wanted weight, use the other weight, then the next nearest size.
     for _, size in ipairs(sizes) do
         local font = fontAt(preferredNames, size) or fontAt(fallbackNames, size)
         if font then

@@ -23,8 +23,7 @@ Documents.onRetitle = nil
 Documents.onRead = nil
 -- Called when the scan ends by itself, because the player clicked away or the document closed.
 Documents.onScanEnded = nil
-local partID, getComponent = InterfaceText.partID, InterfaceText.getComponent
-local visibleLabel, plainOf, isLoaded = InterfaceText.visibleLabel, InterfaceText.plainOf, InterfaceText.isLoaded
+local partID, visibleLabel, plainOf = InterfaceText.partID, InterfaceText.visibleLabel, InterfaceText.plainOf
 
 -- What the player last acted on, such as an item or a bookcase, so a document it opens can be named after it.
 -- Time is counted in server ticks because the game's Lua has no clock.
@@ -73,6 +72,7 @@ function Documents.acted(entry)
     from("obj", componentData and componentData.objConfig) -- An item in an interface.
     from("obj", entry.objData and entry.objData.config)    -- An item on the floor.
     from("loc", entry.locData and entry.locData.config)    -- A thing in the world.
+    -- If none of them has a name, use the menu entry's subject text.
     if (name == nil or name == "") and (entryType == MiniMenuEntryType.INTERFACE or entryType == MiniMenuEntryType.OBJ
         or entryType == MiniMenuEntryType.LOC) then
         name = entry.subjectText
@@ -218,7 +218,7 @@ local function readKnownDocument(spec)
     if title == nil or isDocumentPlaceholder(title) then return nil end
     local lines = {}
     for staticID = spec.firstLineID, spec.lastLineID do
-        local component = getComponent(spec.interfaceID, staticID)
+        local component = ui.Interfaces:GetComponent(spec.interfaceID, staticID)
         if component ~= nil then
             local raw, x, y = visibleLabel(component)
             if raw ~= nil then
@@ -269,7 +269,7 @@ local function readGenericDocument(spec)
     openDocument.partIDs = openDocument.partIDs or InterfaceText.scanParts(spec.interfaceID,
         MAX_DOCUMENT_SCAN_ID, MAX_DOCUMENT_GAP)
     for _, staticID in ipairs(openDocument.partIDs) do
-        local component = getComponent(spec.interfaceID, staticID)
+        local component = ui.Interfaces:GetComponent(spec.interfaceID, staticID)
         if component ~= nil then
             if not collectLabel(component, false) then return nil end
             for _, child in ipairs(InterfaceText.dynamicChildren(component)) do
@@ -381,7 +381,9 @@ local function nextLoadedWindow()
     local count, start = #candidates, openDocument and openDocument.spec.index or 0
     for step = 1, count do
         local spec = candidates[(start + step - 1) % count + 1]
-        if spec ~= (openDocument and openDocument.spec) and isLoaded(spec.interfaceID) then return spec end
+        if spec ~= (openDocument and openDocument.spec) and ui.Interfaces:GetInterface(spec.interfaceID) ~= nil then
+            return spec
+        end
     end
     return nil
 end
@@ -390,7 +392,7 @@ end
 function Documents.poll()
     ticksSinceAction = ticksSinceAction + 1
     if not Settings.values.captureBooks then return end
-    if openDocument ~= nil and not isLoaded(openDocument.spec.interfaceID) then
+    if openDocument ~= nil and ui.Interfaces:GetInterface(openDocument.spec.interfaceID) == nil then
         openDocument = nil
         endScan()
     end

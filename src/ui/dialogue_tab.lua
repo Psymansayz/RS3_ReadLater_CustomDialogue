@@ -527,7 +527,7 @@ function DialogueTab.render()
 
     local conversations = History.conversations
     local shownConversations = {}
-    local query = SearchText.plain(State.searchText.dialogue)
+    local query = SearchText.query(State.searchText.dialogue)
     local searching, found = query ~= "", 0
     local style = State.textStyle()
     -- The most recent conversation is the one expanded automatically.

@@ -312,7 +312,7 @@ assert(dialogueFlow.top == 12, "no row kept for it: " .. dialogueFlow.top)
 local firstPanel = dialogueFlow.components[1]
 assert(firstPanel.width == right - 24 - 6 - 12, "the first conversation narrowed: " .. firstPanel.width)
 -- The right margin is the scrollbar's room (18: the bar and PrettyUI's gap), which it takes when it shows.
-local pageWidth = dialogueFlow.page.root.width
+local pageWidth = dialogueFlow.page._scroll.root.width -- (the page is the panel itself: its scroll area's width)
 assert(right == pageWidth - 18, "the scrollbar's room on the right: " .. right .. " of " .. pageWidth)
 buttons[#buttons].action()
 fields[#fields]:type("axes")

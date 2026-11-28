@@ -14,31 +14,30 @@ game's plugin API, measurements, and problems that are still open.
 
 ### Style
 
-The code follows the `rsplugin` skill (the user's rules for every plugin): nothing runs every frame unless
-it must; the plugin's own components and data are trusted (`pcall` only round the game's components,
-PersistentDB writes, making a PrettyUI window, and each event handler); ids are preferred to
-names, and name-derived data is made static when it is stable or costly to derive (the two name scans here,
-document interfaces and continue buttons, run once over a few hundred names and the set changes with game
-updates, so they stay at runtime); dev-only code stays on `dev`. `main.lua` catches an error once per
-event handler and prints each distinct message once.
+The code follows the `rsplugin` skill (the user's rules for every plugin): nothing runs every frame unless it must;
+the plugin's own components and data are trusted (`pcall` only round the game's components, PersistentDB writes,
+making a PrettyUI window, and each event handler); ids are preferred to names, and name-derived data is made static
+when it is stable or costly to derive (the two name scans here, document interfaces and continue buttons, run once
+over a few hundred names and the set changes with game updates, so they stay at runtime); dev-only code stays on
+`dev`. `main.lua` guards each event handler, and each step of the tick and frame handlers, printing each distinct
+error once.
 
-What runs every frame (`Event.Draw` in `main.lua`): `Capture.onFrame`, the look for the dialogue box on screen, only in
-the 8 frames after a server tick (the game shows and changes its boxes on a tick, seen in game) and while a box is up
-(it can go at any frame); it's kept in `BoxState`, shared by the option buttons, the chat heads, the current dialogue
-window and the tab flash. Then the read of that one box while it's up (the options box by its option parts' text,
-where the game names them, and only until its options are taken or in the frames just after a tick, as the game
-changes an options box only by rebuilding it; their places are read only on a click), and once more as it goes,
-which tells the option buttons what it found (a box on screen it can't read yet is still laid under the window, for
-its first 300 frames) and the chat heads what changed (`Capture.onHeadsChanged`, told only while a box is up and its
-heads' values differ from the last change, kept as flat values so an unchanged frame makes no tables); a line
-already taken is compared field by field, with no signature string made (options boxes, reread only near a tick,
-compare a signature). The server tick only counts the dialogue's
-quiet time. The reader's
-tick (the replace lock, the current dialogue window, the dialogue flash while there's something
-to do, the game's box and buttons under the window while a box is up (placed when our window or lines change,
-and otherwise checked only in the frames after a server tick, as the game never moved its box between ticks in
-play), pending renders of what's on screen, and the
-cutscene hiding when what it depends on changes); delayed jobs (`Later`), and the chat heads' tick.
+What runs every frame (`Event.Draw` in `main.lua`), in order: delayed jobs (`Later`), so work asked for during a
+frame waits for the next one; then `Capture.onFrame`, the look for the dialogue box on screen, only in the 8 frames
+after a server tick (the game shows and changes its boxes on a tick, seen in game) and while a box is up (it can go
+at any frame); it's kept in `BoxState`, shared by the option buttons, the chat heads, the current dialogue window
+and the tab flash. Then the read of that one box while it's up (the options box by its option parts' text, where the
+game names them, and only until its options are taken or in the frames just after a tick, as the game changes an
+options box only by rebuilding it; their places are read only on a click), and once more as it goes, which tells the
+option buttons what it found (a box on screen it can't read yet is still laid under the window, for its first 300
+frames) and the chat heads what changed (`Capture.onHeadsChanged`, told only while a box is up and its heads' values
+differ from the last change, kept as flat values so an unchanged frame makes no tables); a line already taken is
+compared field by field, with no signature string made (options boxes, reread only near a tick, compare a
+signature). Then the reader's tick (the replace lock, the current dialogue window, the dialogue flash while there's
+something to do, the game's box and buttons under the window while a box is up (placed when our window or lines
+change, and otherwise checked only in the frames after a server tick, as the game never moved its box between ticks
+in play), pending renders of what's on screen, and the cutscene hiding when what it depends on changes), and last
+the chat heads' tick. On the server tick, capture only counts ticks (for quiet time, key picks and subtitle gaps).
 
 ### Debug builds
 
@@ -52,8 +51,8 @@ up where it would run, `if Dev.log then Dev.log(...) end`, so with no hooks set 
 built and nothing runs. `src/dev.lua` itself ships on `main`: it is an empty table there.
 
 The release (`main`) has no `DEBUG` flag and no `src/debug/`: `main.lua` differs between the branches there,
-so edits to it are applied to each. (At the time of writing `main` still carries both; stripping them is
-open.) 
+so edits to it are applied to each. (At the time of writing `main` is older: it has no `src/dev.lua` and still
+carries both; stripping them is open.)
 
 ## Workarounds
 
@@ -76,7 +75,7 @@ The main groups:
 | CHOICE_V2 (options) | 1188 | 3 title (a dynamic child). Each option has five same-sized components (8-12, 13-17, ...): OPTION_1 (the button), OPTION_1_ON, _OVER, _HIT (pressed), OPTION_1_TEXT; its text label is OPTION_TEXT_1. The option buttons are found by these names. Seen in game: CHOICE_V2, CHOICE_V2_OVERLAY and CHOICE_V2_FREM
 name OPTION_1-5 and OPTION_TEXT_1-5 (FREM has OPTION_n_HIT only for 1-4); CHAT_V3_CHOICE and MULTICHOICE name none.
 A box without named buttons (MULTICHOICE; the full-screen box is never replaced) stays in its own place, and one
-whose options don't match its buttons within about 3 seconds (180 frames) is given back to the game. A pick, by key or click (on the game's box or on a button moved under the reader), is read from the _HIT layer showing; only boxes without pressed layers take it from the click's text or row (`OptionPicks`). |
+whose options don't match its buttons within 3 seconds is given back to the game. A pick, by key or click (on the game's box or on a button moved under the reader), is read from the _HIT layer showing; only boxes without pressed layers take it from the click's text or row (`OptionPicks`). |
 | CHAT_V2_PAIR | 1187 | two heads, no speaker label |
 | MESBOX_V2 / OBJBOX_V2 / OBJBOX_OVERLAY_V2 | 1186 / 1189 / 1190 | 1189: continue button 20 |
 | CHAT_V3 / CHAT_V3_CHOICE / CHAT_V3_OVERLAY (full-screen) | 327 / 387 / 416 | 387: 8 prompt, 19 player name, 22 options |
@@ -213,25 +212,26 @@ renamed book whose number the other already has is dropped even if its text diff
 
 ### Which document windows are watched
 
-Most of the 60-odd listed document windows come up once or twice, in quests. Looking for every one of them on
-every server tick cost about 66 interface lookups per tick for windows that are almost never open. So only the
-common ones are watched every tick (`common` in `src/data/document_windows.lua`, which also holds the layouts of
-the windows read part by part). The rest are looked for only while the Books tab's scan (the magic book beside
-its search) is on. The game gives plugins no way to list the open interfaces, so the scan still goes through the
-list. It goes on until it reads a document, however many clicks that takes (the click opening the book among them),
-and then until the player clicks something outside the document, the same click that ends a conversation (a click
-inside any listed document window, such as a page arrow, doesn't count), or the document closes. The scan then turns
-itself off and the book goes back to its inactive sprite. Turning the scan off, by hand or by itself, also stops
-reading a window that only the scan looks for. RAND_BOOK stays loaded with nothing in it (seen in game), so it is
-usually the window being watched; an empty window is looked past soon after a click and all through a scan. A click
-inside a document window also keeps what the document was opened from: the Fairy dossier has no title, so a page
-turned before the scan found it used to leave it nameless, and it wasn't saved. Whether a book has been read to the
-end is only told for the common windows: the rare ones come in too many layouts, many without page numbers, to tell
-reliably, so they are never marked incomplete. A common window whose next page arrow the game no longer names is
-still read (by its layout, if it has one) but is never marked incomplete either. Documents are read once per tick
-only: some windows skip pages that are clicked through too fast, which no reading speed can catch, so reading every
-frame wasn't worth it. A scan is usually started after the document is open, so the document is named after the last
-thing acted on, however long ago that was.
+Most of the 60-odd listed document windows come up once or twice, in quests. Looking for every one of them on every
+server tick cost about 66 interface lookups per tick for windows that are almost never open. So only the common ones
+are watched every tick (`common` in `src/data/document_windows.lua`, which also holds the layouts of the windows
+read part by part). The rest are looked for only while the Books tab's scan (the magic book beside its search) is
+on. The game gives plugins no way to list the open interfaces, so the scan still goes through the list. It goes on
+until it reads a document, however many clicks that takes (the click opening the book among them), and then until
+the player clicks something outside the document, the same click that ends a conversation (a click inside any listed
+document window, such as a page arrow, doesn't count), or the document closes. The scan then turns itself off and
+the book goes back to its inactive sprite. Turning the scan off, by hand or by itself, also stops reading a window
+that only the scan looks for. RAND_BOOK stays loaded with nothing in it (seen in game), so it is usually the window
+being watched; an empty window is looked past soon after a click and all through a scan. A click inside a document
+window also keeps what the document was opened from: the Fairy dossier has no title, so a page turned before the
+scan found it used to leave it nameless, and it wasn't saved. Whether a book has been read to the end is told only
+for the common windows that list a next page arrow (the three book windows: BOOK_BIG, RAND_BOOK and BOOK_INDEXED):
+the rare ones come in too many layouts, many without page numbers, to tell reliably, so they are never marked
+incomplete. A common window whose next page arrow the game no longer names is still read (by its layout, if it has
+one) but is never marked incomplete either. Documents are read once per tick only: some windows skip pages that are
+clicked through too fast, which no reading speed can catch, so reading every frame wasn't worth it. A scan is
+usually started after the document is open, so the document is named after the last thing acted on, however long ago
+that was.
 
 ### Dragging over higher layers (GitHub issue #1)
 

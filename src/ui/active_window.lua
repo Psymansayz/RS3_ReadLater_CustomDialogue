@@ -64,7 +64,7 @@ local function createActive()
     State.active.backgroundLayer, State.active.backgroundFill = backgroundLayer, backgroundFill
     State.active.backgroundPicture = backgroundPicture
     window.background.hidden = true
-    State.active.flow = Flow.new(State.pageOver(window), TEXT_MARGIN, nil, TEXT_MARGIN)
+    State.active.flow = Flow.new(window, TEXT_MARGIN, nil, TEXT_MARGIN)
     -- Saves the window's place and redraws its text when it is resized.
     WindowStyle.follow(window, {
         isCurrent = function() return window == State.active.window end,
@@ -247,7 +247,6 @@ function ActiveWindow.renderActive()
     flow:Clear()
     local style = State.textStyle()
     if newest ~= nil then
-        -- Shows just the newest line, as one dialogue box would.
         -- Measure a line's height again only when the font changes.
         if style.body.id ~= measuredFont then
             measuredFont, lineHeight = style.body.id, Flow.Measure("A", style.body, flow:Width())

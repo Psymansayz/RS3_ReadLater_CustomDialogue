@@ -149,7 +149,7 @@ end
 function CaptureDebug.boxLayouts(boxes)
     if not CaptureDebug.logLayouts then return end
     for _, spec in ipairs(boxes) do
-        if InterfaceText.isLoaded(spec.interfaceID) then documentLayout(spec) end
+        if ui.Interfaces:GetInterface(spec.interfaceID) ~= nil then documentLayout(spec) end
     end
 end
 

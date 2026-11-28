@@ -183,7 +183,9 @@ local function fontPicker(owner, spec)
         entries = entries,
         selectedID = Settings.values[familyKey],
         onChange = function(_, entryID, _, eventType)
-            if not State.isSelected(eventType) or entryID == Settings.values[familyKey] then return end
+            if eventType ~= ui.SelectionChangeEvent.SELECTED or entryID == Settings.values[familyKey] then
+                return
+            end
             -- Snap the size to one the new font has, saving the font and size as a single change.
             Settings.values[familyKey] = entryID
             local current = Settings.values[sizeKey]
@@ -421,6 +423,7 @@ local function buildCaptured(owner)
                 number = math.max(0, math.min(number, Settings.KEEP_MAX))
                 field:SetText(tostring(number))
             end
+            -- Escape, or leaving the box empty, puts the saved number back.
             if reason == INPUT.SUBMIT_ON_ESCAPE or (number == nil and reason ~= INPUT.CONTENT_CHANGE) then
                 field:SetText(tostring(Settings.values.conversationsKept))
                 return
@@ -472,7 +475,9 @@ local function buildBehaviour(owner)
             selectedID = current,
             onChange = function(_, entryID, _, eventType)
                 local entry = Settings.DIALOGUE_MODES[entryID]
-                if not State.isSelected(eventType) or entry.mode == Settings.values.dialogueMode then return end
+                if eventType ~= ui.SelectionChangeEvent.SELECTED or entry.mode == Settings.values.dialogueMode then
+                    return
+                end
                 Settings.set("dialogueMode", entry.mode)
             end,
         }))

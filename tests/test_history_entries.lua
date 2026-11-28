@@ -206,6 +206,11 @@ flush()
 assert(#store["history:Sess"].conversations == 3 and store["history:Sess:c:" .. mine.id] ~= nil, "now saved")
 H.setSessionOnly(true)
 assert(#H.conversations == 1 and H.conversations[1] == mine, "only this session's shown")
+-- A conversation saved earlier this session and deleted now is deleted for good: it doesn't come back with the others.
+H.removeConversation(mine)
+assert(store["history:Sess:c:" .. mine.id] == nil and #store["history:Sess"].conversations == 2, "its entry deleted")
+H.setSessionOnly(false)
+assert(#H.conversations == 2 and H.conversations[2].title == "Older", "only the older ones back: " .. #H.conversations)
 values.sessionOnlyDialogue = nil
 
 package.loaded["src/data/settings"] = nil

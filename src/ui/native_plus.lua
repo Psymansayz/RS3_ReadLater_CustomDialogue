@@ -234,7 +234,7 @@ end
 function NativePlus.optionWidth(flow, texts, font)
     local widest = 0
     for _, text in ipairs(texts) do widest = math.max(widest, Flow.TextWidth(text, font)) end
-    -- Keep room free at each end of a button, so the text stays centred and clear of the number.
+    -- The ends keep the text centred and clear of the number.
     local numberLeft, numberWidth = numberPlace(#texts .. ".", font)
     local ends = math.max(OPTION.cap, numberLeft + numberWidth + NUMBER_GAP)
     return math.min(flow:Width(), math.max(OPTION.width, widest + ends * 2)), ends
