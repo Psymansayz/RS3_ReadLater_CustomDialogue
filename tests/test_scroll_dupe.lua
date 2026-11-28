@@ -35,7 +35,7 @@ assert(#lines == 1, "back: not again")
 -- (options taken already are read again only just after a tick).
 choice({ "Tell me more", "Bye" })
 assert(#lines == 1, "options taken: not read again away from a tick")
-require("src/game/box_state").serverTick()
+require("src/game/box_state").onServerTick()
 C.readBox(C.boxOnScreen())
 assert(#lines == 2, "a new box is captured")
 close()

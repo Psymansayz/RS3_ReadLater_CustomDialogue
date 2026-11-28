@@ -56,13 +56,13 @@ local Documents = require("src/game/documents")
 local function none() end
 Documents.onRead, Documents.onRetitle, Documents.onScanEnded = none, none, none
 -- (as main.lua's server tick; documents twice, as a window's first view after it opens is skipped)
-local function pollOnce() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end
-local function poll() pollOnce() Documents.poll() end
+local function pollOnce() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.onServerTick() Documents.onServerTick() end
+local function poll() pollOnce() Documents.onServerTick() end
 -- (a click, as main.lua passes it on)
 local function act(entry) if C.onMiniMenuEntrySelected(entry) then Documents.acted(entry) end end
 local got = {}
-Documents.onBookPage = function(title, number, paragraphs, more, source) got[#got + 1] = { title = title, number = number, paragraphs = paragraphs, more = more, source = source } end
-require("src/data/settings").values.readDialogueBoxes = false
+Documents.onBookPage = function(title, number, paragraphs, more, source) got[#got + 1] = { title = title, number = number, paragraphs = paragraphs, more = more, openedFrom = source } end
+require("src/data/settings").values.captureDialogueBoxes = false
 -- (one document window open at a time, as in the game: the scroll, then the book)
 poll()
 poll() -- second poll must not re-report
@@ -188,13 +188,13 @@ assert(got[1].more == nil, "a scroll: can't be told")
 -- What it was opened from goes with each page, so two items of the same name keep their documents apart.
 readItem("Notes", 101)
 reopen()
-assert(got[1].title == "Notes" and got[1].source == "obj:101", "from item 101: " .. tostring(got[1].source))
+assert(got[1].title == "Notes" and got[1].openedFrom == "obj:101", "from item 101: " .. tostring(got[1].openedFrom))
 readItem("Notes", 202)
 reopen()
-assert(got[1].source == "obj:202", "from item 202: " .. tostring(got[1].source))
+assert(got[1].openedFrom == "obj:202", "from item 202: " .. tostring(got[1].openedFrom))
 act({ actionEntryType = 3, actionType = 3, subjectText = "Bookcase", locData = { config = { name = "Dusty bookcase", id = 77 } } })
 reopen()
-assert(got[1].source == "loc:77", "from a bookcase: " .. tostring(got[1].source))
+assert(got[1].openedFrom == "loc:77", "from a bookcase: " .. tostring(got[1].openedFrom))
 -- An older book window, read generically: its next page arrow known by the game's name for it (the list made in
 -- development), so a book read only part way can be told apart from a finished one.
 interfaces[220] = nil

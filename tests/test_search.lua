@@ -1,5 +1,3 @@
--- "Show the current dialogue in its own window": shown with a dialogue box (or always), takes the
--- game's box and the option picking from the reader, and shows only the dialogue in progress.
 local F = require("tests/reader_fixture")({ sampleLines = true })
 local windows, pages, PrettyUI, Settings, History = F.windows, F.pages, F.PrettyUI, F.Settings, F.History
 local Reader = F.Reader
@@ -18,7 +16,7 @@ local BoxStateStub = require("src/game/box_state")
 local boxRecentlyUp = BoxStateStub.recentlyUp
 BoxStateStub.recentlyUp = function() return inProgress or boxRecentlyUp() end -- (its box up while it goes)
 Reader.show()
-for _ = 1, 3 do Reader.tick(0.5) end
+for _ = 1, 3 do Reader.onFrame(0.5) end
 
 local function shownText(content)
     local t = {}
@@ -27,7 +25,7 @@ local function shownText(content)
     end
     return table.concat(t, " | ")
 end
-local function refresh() for _ = 1, 3 do Reader.tick(0.5) end end
+local function refresh() for _ = 1, 3 do Reader.onFrame(0.5) end end
 local dialoguePage, booksPage = pages[1], pages[2]
 
 -- A magnifying glass for the Dialogue and Books tabs, in the tab row (not Settings), the box closed.
@@ -59,7 +57,7 @@ buttons[1].action()
 assert(fields[1].root.hidden == false, "opened")
 assert((dialogueBar.raised or 0) > raisedBefore, "raised as it opens")
 local raisedOpen = dialogueBar.raised
-Reader.tick(0.01)
+Reader.onFrame(0.01)
 assert(dialogueBar.raised == raisedOpen, "not raised every frame")
 tabsMade[#tabsMade].onChange(nil, 1) -- (the Dialogue tab chosen again)
 assert(dialogueBar.raised > raisedOpen, "raised as a tab is chosen")
@@ -165,8 +163,8 @@ Reader.dialogueChanged()
 refresh()
 text = shownText(dialoguePage.content)
 assert(text:find("Axes", 1, true) and not text:find("friend", 1, true), "the current one kept: " .. text)
--- ...but not with the current dialogue's own window on (picked there).
-Settings.values.dialogueMode = "window"
+-- ...but not with the custom dialogue box on (picked there).
+Settings.values.dialogueMode = "custom"
 Reader.dialogueChanged()
 refresh()
 assert(not shownText(dialoguePage.content):find("Axes", 1, true), "filtered with its own window on")
@@ -176,31 +174,31 @@ inProgress = false
 -- Emptied: everything again, straight away; the box closes a moment after it's clicked away from.
 field:type("")
 field.o.onChange(field, "SUBMIT_ON_FOCUS_LOSS", "")
-Reader.tick(0.5)
-Reader.tick(0.5)
+Reader.onFrame(0.5)
+Reader.onFrame(0.5)
 text = shownText(dialoguePage.content)
 assert(text:find("friend", 1, true) and text:find("Axes", 1, true), "unfiltered: " .. text)
 assert(fields[1].root.hidden == false, "still open just after")
-Reader.tick(0.6)
+Reader.onFrame(0.6)
 assert(fields[1].root.hidden == true, "closed after the delay")
 -- Typing again before then keeps it open.
 buttons[1].action()
 field:type("")
 field.o.onChange(field, "SUBMIT_ON_FOCUS_LOSS", "")
-Reader.tick(1.0)
+Reader.onFrame(1.0)
 field:type("a")
-Reader.tick(1.0)
+Reader.onFrame(1.0)
 assert(fields[1].root.hidden == false, "kept open while there's text")
 -- Still focused (clicked into) when the delay's up: left open until it loses focus, then closed a
 -- moment later.
 field.root.hooks.ONCLICK()
 field:type("")
-Reader.tick(2)
+Reader.onFrame(2)
 assert(fields[1].root.hidden == false, "open while focused")
 field.o.onChange(field, "SUBMIT_ON_FOCUS_LOSS", "")
-Reader.tick(1.0)
+Reader.onFrame(1.0)
 assert(fields[1].root.hidden == false, "not straight away")
-Reader.tick(0.6)
+Reader.onFrame(0.6)
 assert(fields[1].root.hidden == true, "closed after losing focus")
 buttons[1].action()
 -- The glass with it empty closes it.
@@ -225,7 +223,7 @@ assert(fields[1].root.hidden == true, "closed again")
 
 -- Books: the list filtered, the book shown one that matches.
 tabsMade[#tabsMade].onChange(nil, 2) -- (the Books tab opened: a tab not shown is drawn once it's opened)
-Reader.tick(0.5)
+Reader.onFrame(0.5)
 -- (the books dropdown in use: it's made again to show another book, BooksTab.render)
 local combo = setmetatable({}, { __index = function(_, key) return F.booksCombo()[key] end,
     __newindex = function(_, key, value) F.booksCombo()[key] = value end })
@@ -271,7 +269,7 @@ Reader.rebuild()
 refresh()
 assert(fields[#fields - 1].o.text == "axes", "the search kept: " .. tostring(fields[#fields - 1].o.text))
 assert(fields[#fields - 1].root.hidden == false and fields[#fields].root.hidden == true, "open as it was")
--- A separate panel, still searching: the box and glass take a row of their own above the conversations, as
+-- A separate window, still searching: the box and glass take a row of their own above the conversations, as
 -- wide as they are (its header is only a thin strip, shown unlocked).
 Settings.values.separateDialogue = true
 Reader.rebuild()
@@ -281,7 +279,7 @@ for i = #windows, 1, -1 do if windows[i].title == "Dialogue" and not windows[i].
 assert(own ~= nil, "its window")
 local bar = fields[#fields].root.parent
 local dialogueFlow = package.loaded["src/ui/reader_state"].flows.dialogue
-local right = 12 + dialogueFlow:Width()
+local right = 12 + dialogueFlow:width()
 assert(bar.parent == own.content and bar.x == 12 and bar.y == 12 and bar.width == right - 12,
     "a row of its own: " .. bar.x .. "," .. bar.y .. " " .. bar.width)
 assert(dialogueFlow.top == 12 + 24 + 12, "the conversations below it: " .. dialogueFlow.top)

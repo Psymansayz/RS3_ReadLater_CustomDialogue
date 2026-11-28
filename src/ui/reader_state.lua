@@ -24,7 +24,7 @@ State.tabKeys = {}           -- The key of each of the reader's tabs, in order.
 State.closeHiddenWindow = nil
 State.openTabKey = "dialogue" -- The reader's tab on show.
 State.wantOpen = false       -- Whether the reader should be open.
-State.readerClosed = false   -- Whether only the reader is hidden while a tab's own panel stays open.
+State.readerDismissed = false   -- Whether only the reader is hidden while a tab's separate window stays open.
 State.swapping = false       -- Whether new windows are being made to replace the old ones.
 
 -- The search text each page is filtered by.
@@ -40,16 +40,16 @@ State.nativeHeads = {} -- The dialogue box's chat heads, for the Native + style.
 State.replaceLocked = false  -- Whether a dialogue box is up, which stops the dialogue box mode being changed.
 
 -- The views waiting to be drawn again.
-State.pending = { dialogue = false, books = false, active = false }
+State.pending = { dialogue = false, books = false, customBox = false }
 -- The pages that changed while hidden, to be drawn once they are shown.
-State.drawWhenShown = {}
+State.renderWhenShown = {}
 State.sinceRender = State.RENDER_INTERVAL
 
 -- Where the Dialogue tab was being read, kept while the windows are made again.
-State.savedView = nil
+State.savedReadingPlace = nil
 
--- The state of the current dialogue's own window.
-State.active = {}
+-- The state of the custom dialogue box.
+State.customBox = {}
 
 -- Returns the window made with this key.
 function State.windowOf(key)
@@ -57,15 +57,76 @@ function State.windowOf(key)
     return record and record.window
 end
 
--- The key of a tab's separate panel.
+-- The key of a tab's separate window.
 function State.separateKey(key)
     return "separate:" .. key
 end
 
--- Whether a conversation is in progress or may still continue, which protects it from being pruned or cleared.
-function State.stillGoing(conversation)
-    return (conversation == History.currentConversation() and (Capture.conversationGoing() or Capture.inConversation()))
-        or conversation == Chatbox.conversation()
+-- Whether a conversation hasn't ended: its box is up, new dialogue would still join it, or its chatbox scene goes on.
+-- One that hasn't ended is neither saved nor pruned or cleared.
+function State.notEnded(conversation)
+    local current = conversation == History.currentConversation()
+    return (current and (Capture.conversationJoinable() or Capture.inConversation()))
+        or conversation == Chatbox.sceneConversation()
+end
+
+-- Windows, and the window dialogue is picked in
+
+-- Whether a tab's separate window is showing with its page built.
+local function separateShown(key)
+    local separate = State.windowOf(State.separateKey(key))
+    return separate ~= nil and separate.content ~= nil and separate.root.hidden ~= true
+end
+
+-- The key of the window the player picks and continues dialogue in.
+function State.targetKey()
+    if Settings.customBoxOn() then return "customBox" end
+    if Settings.values.separateDialogue then return State.separateKey("dialogue") end
+    return "reader"
+end
+
+-- The key of that window while the game's dialogue box sits under it.
+function State.replaceTarget()
+    return Settings.replacing() and State.targetKey() or nil
+end
+
+-- Returns the window the dialogue in progress is picked in, its flow and whether it is on screen.
+function State.targetWindow()
+    local flow = State.targetFlow()
+    if Settings.customBoxOn() then return State.customBox.window, flow, State.customBox.shown == true end
+    local separate = State.windowOf(State.separateKey("dialogue"))
+    if separate ~= nil then return separate, flow, State.wantOpen and separateShown("dialogue") end
+    -- A Dialogue tab closed with the reader's X isn't shown, so the game's box comes back.
+    local reader = State.windowOf("reader")
+    return reader, flow, State.wantOpen and not State.readerDismissed and reader ~= nil and flow ~= nil
+end
+
+-- The flow of the window the dialogue in progress is picked in.
+function State.targetFlow()
+    if Settings.customBoxOn() then return State.customBox.flow end
+    return State.flows.dialogue
+end
+
+-- Whether a tab's page is on screen, either in its separate window or in the reader.
+function State.tabOnScreen(key)
+    if State.windows[State.separateKey(key)] ~= nil then return State.swapping or separateShown(key) end
+    local reader = State.windowOf("reader")
+    return reader ~= nil and (State.swapping or reader.root.hidden ~= true) and State.openTabKey == key
+end
+
+-- Makes a window through PrettyUI.
+function State.makeWindow(what, make)
+    local ok, problem = pcall(make)
+    -- If PrettyUI fails, print why.
+    if not ok then print("[read_later] could not open the " .. what .. ": " .. tostring(problem)) end
+    return ok
+end
+
+-- The Dialogue tab's place among the reader's tabs.
+function State.dialogueTabIndex()
+    for index, key in ipairs(State.tabKeys) do
+        if key == "dialogue" then return index end
+    end
 end
 
 -- Layout
@@ -95,40 +156,7 @@ function State.textStyle()
     return { body = Settings.font(false), bold = Settings.font(true), name = Settings.nameFont() }
 end
 
--- Whether a tab's separate panel is showing with its page built.
-local function separateShown(key)
-    local panel = State.windowOf(State.separateKey(key))
-    return panel ~= nil and panel.content ~= nil and panel.root.hidden ~= true
-end
-
--- The key of the window the player picks and continues dialogue in.
-function State.targetKey()
-    if Settings.activeWindowOn() then return "active" end
-    if Settings.values.separateDialogue then return State.separateKey("dialogue") end
-    return "reader"
-end
-
--- The key of that window while the game's dialogue box sits under it.
-function State.replaceTarget()
-    return Settings.replacing() and State.targetKey() or nil
-end
-
--- Returns the window the dialogue in progress is picked in, its flow and whether it is on screen.
-function State.targetWindow()
-    local flow = State.targetFlow()
-    if Settings.activeWindowOn() then return State.active.window, flow, State.active.shown == true end
-    local panel = State.windowOf(State.separateKey("dialogue"))
-    if panel ~= nil then return panel, flow, State.wantOpen and separateShown("dialogue") end
-    -- A Dialogue tab closed with the reader's X isn't shown, so the game's box comes back.
-    local reader = State.windowOf("reader")
-    return reader, flow, State.wantOpen and not State.readerClosed and reader ~= nil and flow ~= nil
-end
-
--- The flow of the window the dialogue in progress is picked in.
-function State.targetFlow()
-    if Settings.activeWindowOn() then return State.active.flow end
-    return State.flows.dialogue
-end
+-- Pages
 
 -- Makes the mouse wheel scroll the page while it is over one of our components.
 function State.bindWheel(component, page)
@@ -145,26 +173,11 @@ function State.viewArea(page)
 end
 
 function State.addNoMatches(flow, query, what)
-    flow:Add("No " .. what .. " with \"" .. TextClean.escape(query) .. "\".",
+    flow:add("No " .. what .. " with \"" .. TextClean.escape(query) .. "\".",
         { font = Settings.font(false), colour = State.dimmed(Settings.values.textColour), indent = State.PAD })
 end
 
--- Makes a window through PrettyUI.
-function State.makeWindow(what, make)
-    local ok, problem = pcall(make)
-    -- If PrettyUI fails, print why.
-    if not ok then print("[read_later] could not open the " .. what .. ": " .. tostring(problem)) end
-    return ok
-end
-
--- The Dialogue tab's place among the reader's tabs.
-function State.dialogueTabIndex()
-    for index, key in ipairs(State.tabKeys) do
-        if key == "dialogue" then return index end
-    end
-end
-
--- Sprites and drawing again
+-- Sprites and rendering
 
 local spriteID = GameIDs.sprite
 
@@ -194,19 +207,12 @@ function State.restyle(...)
     for _, what in ipairs({ ... }) do State.pending[what] = true end
 end
 
--- Whether a tab's page is on screen, either in its own panel or in the reader.
-function State.tabOnScreen(key)
-    if State.windows[State.separateKey(key)] ~= nil then return State.swapping or separateShown(key) end
-    local reader = State.windowOf("reader")
-    return reader ~= nil and (State.swapping or reader.root.hidden ~= true) and State.openTabKey == key
-end
-
--- Returns the background colour for our stand-in dialogue box and the game's background sprite.
+-- Returns the background colour for dialogue standing in for the game's box, and the game's background sprite.
 function State.boxBackground()
     local values, sprite = Settings.values, State.SPRITES.dialogueBackground
     -- If the game has no dialogue background sprite, use the picked colour.
     if values.gameBackground and sprite then return Settings.GAME_BACKGROUND_TONE, sprite end
-    return (values.activeBackground & 0xFFFFFF00) | 0xFF, nil
+    return (values.boxBackgroundColour & 0xFFFFFF00) | 0xFF, nil
 end
 
 return State

@@ -16,53 +16,53 @@ local FIELDS_PER_HEAD = 5
 local boxHeadCount, boxNpcCount = 0, 0
 local boxHeadValues = {} -- FIELDS_PER_HEAD values per head, the first telling the player's head from an NPC's
 
--- The heads for each panel read this frame and those at the last change, as flat values (FIELDS_PER_HEAD per head).
+-- The heads for each side read this frame and those at the last change, as flat values (FIELDS_PER_HEAD per head).
 local frameHeads, frameCounts = { npc = {}, player = {} }, { npc = 0, player = 0 }
 local lastHeads, lastCounts = { npc = {}, player = {} }, { npc = 0, player = 0 }
-local lastDialogueShowing = nil
+local lastBoxRead = nil -- whether a box was read at the last change
 
 -- Reads the heads shown in a speech box, as plain values for the chat head panels and for naming the speakers.
 -- Copying the game's own objects onto the plugin's models crashed the game, so only plain values are passed on.
 function DialogueHeads.read(spec)
     boxHeadCount, boxNpcCount = 0, 0
     for _, staticID in ipairs(spec.headIDs) do
-        local control = ui.Interfaces:GetComponent(spec.interfaceID, staticID)
+        local component = ui.Interfaces:GetComponent(spec.interfaceID, staticID)
         -- If a head part is missing, skip it.
-        if control ~= nil
-            and (control.visibleGlobal == true or OptionButtons.hidesHead(spec.interfaceID, staticID)) then
-            local modelType = control.modelType
+        if component ~= nil
+            and (component.visibleGlobal == true or OptionButtons.hidesHead(spec.interfaceID, staticID)) then
+            local modelType = component.modelType
             if modelType == PLAYER_HEAD or modelType == NPC_HEAD then
                 boxHeadCount = boxHeadCount + 1
                 if modelType == NPC_HEAD then boxNpcCount = boxNpcCount + 1 end
                 local at = (boxHeadCount - 1) * FIELDS_PER_HEAD
                 boxHeadValues[at + 1] = modelType
                 -- A player head's model id means nothing.
-                boxHeadValues[at + 2] = modelType == PLAYER_HEAD and -1 or control.modelID1
-                boxHeadValues[at + 3], boxHeadValues[at + 4] = control.animID, control.viewDistance
-                boxHeadValues[at + 5] = control.orthographic == true
+                boxHeadValues[at + 2] = modelType == PLAYER_HEAD and -1 or component.modelID1
+                boxHeadValues[at + 3], boxHeadValues[at + 4] = component.animID, component.viewDistance
+                boxHeadValues[at + 5] = component.orthographic == true
             end
         end
     end
 end
 
--- Clears this frame's panel heads before the boxes add theirs.
+-- Clears the heads read for each side this frame, before the boxes add theirs.
 function DialogueHeads.beginFrame()
     frameCounts.npc, frameCounts.player = 0, 0
 end
 
--- Adds the heads last read to this frame's panels, split so two NPCs talking together face each other.
-function DialogueHeads.addToPanels()
+-- Adds the heads last read to this frame's sides, split so two NPCs talking together face each other.
+function DialogueHeads.addToSides()
     local npcs = 0
     for index = 1, boxHeadCount do
-        local panel = boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 1] == PLAYER_HEAD and "player" or "npc"
-        if panel == "npc" then
+        local side = boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 1] == PLAYER_HEAD and "player" or "npc"
+        if side == "npc" then
             npcs = npcs + 1
-            if npcs == 2 and boxNpcCount == boxHeadCount then panel = "player" end
+            if npcs == 2 and boxNpcCount == boxHeadCount then side = "player" end
         end
-        local panelValues, toOffset = frameHeads[panel], frameCounts[panel] * FIELDS_PER_HEAD
+        local sideValues, toOffset = frameHeads[side], frameCounts[side] * FIELDS_PER_HEAD
         local fromOffset = (index - 1) * FIELDS_PER_HEAD
-        for field = 1, FIELDS_PER_HEAD do panelValues[toOffset + field] = boxHeadValues[fromOffset + field] end
-        frameCounts[panel] = frameCounts[panel] + 1
+        for field = 1, FIELDS_PER_HEAD do sideValues[toOffset + field] = boxHeadValues[fromOffset + field] end
+        frameCounts[side] = frameCounts[side] + 1
     end
 end
 
@@ -94,32 +94,32 @@ function DialogueHeads.speaker()
     return speaker, boxNpcCount == 0 and "player" or "npc", names
 end
 
-local function samePanel(kind)
-    local count = frameCounts[kind]
-    if count ~= lastCounts[kind] then return false end
-    local now, before = frameHeads[kind], lastHeads[kind]
+local function sameSide(side)
+    local count = frameCounts[side]
+    if count ~= lastCounts[side] then return false end
+    local now, before = frameHeads[side], lastHeads[side]
     for index = 1, count * FIELDS_PER_HEAD do
         if now[index] ~= before[index] then return false end
     end
     return true
 end
 
--- Whether the heads or the box showing changed since the last change, which this frame then becomes.
-function DialogueHeads.changed(dialogueShowing)
-    if dialogueShowing == lastDialogueShowing and samePanel("npc") and samePanel("player") then
+-- Whether the heads, or whether a box was read, changed since the last change, which this frame then becomes.
+function DialogueHeads.changed(boxRead)
+    if boxRead == lastBoxRead and sameSide("npc") and sameSide("player") then
         return false
     end
-    lastDialogueShowing = dialogueShowing
+    lastBoxRead = boxRead
     frameHeads, lastHeads = lastHeads, frameHeads
     frameCounts, lastCounts = lastCounts, frameCounts
     return true
 end
 
--- The heads at the last change as a list of plain values per panel, leaving out a panel with none.
-function DialogueHeads.panels()
-    local panels = {}
-    for kind, list in pairs(lastHeads) do
-        local count = lastCounts[kind]
+-- The heads at the last change as a list of plain values per side, leaving out a side with none.
+function DialogueHeads.sides()
+    local sides = {}
+    for side, list in pairs(lastHeads) do
+        local count = lastCounts[side]
         if count > 0 then
             local heads = {}
             for index = 1, count do
@@ -127,10 +127,10 @@ function DialogueHeads.panels()
                 heads[index] = { modelType = list[at + 1], modelID = list[at + 2], animationID = list[at + 3],
                     viewDistance = list[at + 4], orthographic = list[at + 5] }
             end
-            panels[kind] = heads
+            sides[side] = heads
         end
     end
-    return panels
+    return sides
 end
 
 return DialogueHeads

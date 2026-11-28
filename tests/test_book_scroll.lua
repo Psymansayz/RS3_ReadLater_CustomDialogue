@@ -1,5 +1,5 @@
 -- The Books page keeps its scroll as its dropdown is made again (a book opened, a page read, the tab moved to its
--- own panel and back). PrettyUI lays a page's own controls out again as one is placed, which sets the page's content
+-- own window and back). PrettyUI lays a page's own controls out again as one is placed, which sets the page's content
 -- height to theirs (only the dropdown's) and so cuts its scroll to the top: the book's own height must come after.
 local F = require("tests/reader_fixture")({ scrollMoves = true })
 local windows, pages, checkboxes = F.windows, F.pages, F.checkboxes
@@ -26,7 +26,7 @@ F.PrettyUI.Window.new = function(...)
 end
 F.init()
 local State = require("src/ui/reader_state")
-local function frames(n) for _ = 1, n do Reader.tick(0.5) end end
+local function frames(n) for _ = 1, n do Reader.onFrame(0.5) end end
 local function bookHeight()
     local flow = State.flows.books
     return flow.top + flow.y + flow.bottom
@@ -68,7 +68,7 @@ local function checkbox(value)
 end
 local box = checkbox("separateBooks")
 box.options.onChange(box, nil, "separateBooks", true)
-for _ = 1, 10 do Reader.tick(0.05) end
+for _ = 1, 10 do Reader.onFrame(0.05) end
 local panel = live("Books")
 assert(panel ~= nil, "the Books panel")
 assert(panel.contentHeight == bookHeight() and panel.contentHeight > LAYOUT_HEIGHT,
@@ -78,7 +78,7 @@ assert(panel._scroll.scrollY == 240, "the panel at the book's place: " .. tostri
 panel._scroll.scrollY = 300
 box = checkbox("separateBooks")
 box.options.onChange(box, nil, "separateBooks", false)
-for _ = 1, 10 do Reader.tick(0.05) end
+for _ = 1, 10 do Reader.onFrame(0.05) end
 for index, tabKey in ipairs(State.tabKeys) do
     if tabKey == "books" then tabsMade[#tabsMade].onChange(nil, index) end
 end

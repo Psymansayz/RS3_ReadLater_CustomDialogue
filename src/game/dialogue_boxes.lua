@@ -1,6 +1,6 @@
 -- The game's dialogue boxes: the boxes someone speaks in, message and item boxes, options boxes and a cutscene's
 -- subtitles. Boxes and their parts are known by the game's names for them and turned into ids once, here. Capture
--- reads each box by these parts, and OptionButtons lays the box and its buttons under the reader by them.
+-- reads each box by these parts, and OptionButtons lays the box and its buttons under our window by them.
 
 local GameIDs = require("src/game/game_ids")
 local InterfaceText = require("src/game/interface_text")
@@ -28,19 +28,19 @@ local SPEECH_BOXES = {
 }
 
 -- Message and item boxes, which have no speaker, so all of their visible text is read.
-local NARRATION_BOXES = {
+local MESSAGE_BOXES = {
     { name = "MESBOX_V2" },
     { name = "OBJBOX_V2" },
     { name = "OBJBOX_OVERLAY_V2" },
 }
 
 -- The options boxes, with the part that holds each one's prompt and any other parts that aren't options.
-local CHOICE_BOXES = {
-    { name = "CHOICE_V2", title = "BORDER" },
-    { name = "CHOICE_V2_OVERLAY", title = "BORDER" },
-    { name = "CHOICE_V2_FREM", title = "BORDER" },
+local OPTIONS_BOXES = {
+    { name = "CHOICE_V2", prompt = "BORDER" },
+    { name = "CHOICE_V2_OVERLAY", prompt = "BORDER" },
+    { name = "CHOICE_V2_FREM", prompt = "BORDER" },
     -- The full-screen options box stays shown all through a full-screen conversation, so it counts only with options.
-    { name = "CHAT_V3_CHOICE", title = "TITLE_TEXT", skip = { "CHAT_RIGHT_NAME_TEXT" }, fullScreen = true },
+    { name = "CHAT_V3_CHOICE", prompt = "TITLE_TEXT", skip = { "CHAT_RIGHT_NAME_TEXT" }, fullScreen = true },
     { name = "MULTICHOICE" },
 }
 local MAX_OPTIONS = 5 -- the most options the game's options box can show at once
@@ -49,12 +49,12 @@ DialogueBoxes.all = {} -- Every box the game knows: speech, then message boxes, 
 DialogueBoxes.byInterface = {} -- Each box by its interface id.
 DialogueBoxes.subtitles = nil -- The subtitle panel, which is looked at only during a cutscene.
 
-for _, group in ipairs({ { "speech", SPEECH_BOXES }, { "narration", NARRATION_BOXES }, { "choice", CHOICE_BOXES } }) do
+for _, group in ipairs({ { "speech", SPEECH_BOXES }, { "message", MESSAGE_BOXES }, { "options", OPTIONS_BOXES } }) do
     local kind = group[1]
     -- If the game doesn't know a box's interface, the box is left out.
     for _, spec in ipairs(GameIDs.withInterfaces(group[2])) do
         spec.kind = kind
-        -- The chat head parts, which are hidden when the box is laid under the reader.
+        -- The chat head parts, which are hidden when the box is laid under our window.
         spec.headIDs = {}
         for _, part in ipairs(spec.heads or {}) do
             local staticID = partID(spec, part)
@@ -68,9 +68,9 @@ for _, group in ipairs({ { "speech", SPEECH_BOXES }, { "narration", NARRATION_BO
                 spec.speakerID, spec.textID = speakerID, textID
             end
         end
-        if kind == "choice" then
+        if kind == "options" then
             -- Options are picked, not continued. The box's pressed layers, option labels and option buttons (laid
-            -- under the reader) are numbered, and its other labels start with its prompt.
+            -- under our window) are numbered, and its other labels start with its prompt.
             spec.noContinue = true
             -- If no pressed layer is known, picks come from clicks and keys; if any option label or button is
             -- unknown, that list is dropped.
@@ -80,10 +80,10 @@ for _, group in ipairs({ { "speech", SPEECH_BOXES }, { "narration", NARRATION_BO
             spec.optionIDs = optionsFound == MAX_OPTIONS and optionIDs or nil
             local buttonIDs, buttonsFound = GameIDs.numberedStaticIDs(spec.name .. "__OPTION_", "", MAX_OPTIONS)
             spec.buttonIDs = buttonsFound == MAX_OPTIONS and buttonIDs or nil
-            spec.titleID = partID(spec, spec.title)
+            spec.promptID = partID(spec, spec.prompt)
             -- If the prompt part is unknown, no part is skipped and the prompt is left empty.
-            if spec.titleID ~= nil then
-                spec.skipIDs = { [spec.titleID] = true }
+            if spec.promptID ~= nil then
+                spec.skipIDs = { [spec.promptID] = true }
                 for _, part in ipairs(spec.skip or {}) do
                     local staticID = partID(spec, part)
                     -- If a part to skip is unknown, it is read like any other.
@@ -94,8 +94,8 @@ for _, group in ipairs({ { "speech", SPEECH_BOXES }, { "narration", NARRATION_BO
             -- The continue button shows only while the box waits for the player; if it is unknown, the box counts
             -- as always waiting to be continued.
             spec.continueButtonID = GameIDs.staticID(spec.name .. "__CLICK_CONTINUE_BUTTON")
-            -- The click layer is what is laid under the reader, and its pressed layer shows while it is pressed. If
-            -- the click layer is unknown, the box's continue button isn't laid under the reader.
+            -- The click layer is what is laid under our window, and its pressed layer shows while it is pressed. If
+            -- the click layer is unknown, the box's continue button isn't laid under our window.
             spec.continueClickID = GameIDs.staticID(spec.name .. "__CLICK_CONTINUE")
             spec.continuePressedID = spec.continueClickID
                 and GameIDs.staticID(spec.name .. "__CLICK_CONTINUE_BUTTON_HIT")

@@ -46,7 +46,7 @@ local function press(box, index) box[HIT[index]].pieces[1].visibleGlobal = true 
 
 -- A number key the game takes: its option shows pressed, and is picked at once, while the box is still up.
 local box = choice({ "Bank", "PIN", "Collect" })
-assert(lines[1].role == "choice" and #lines[1].options == 3, "the options read")
+assert(lines[1].role == "options" and #lines[1].options == 3, "the options read")
 C.onKeyDown(GameKey._2)
 read()
 assert(lines[1].chosen == nil, "nothing shows pressed yet: not picked")
@@ -75,7 +75,7 @@ press(box, 2)
 read()
 local pickedBefore = lines[#lines]
 box[100 + 1].content, box[100 + 2].content = "Left", "Right" -- (new options in the same box, button 2 still down)
-require("src/game/box_state").serverTick() -- (the game rebuilds a box just after a server tick)
+require("src/game/box_state").onServerTick() -- (the game rebuilds a box just after a server tick)
 read()
 local refilled = lines[#lines]
 assert(refilled ~= pickedBefore and refilled.options[1] == "Left", "a new options box read")

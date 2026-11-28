@@ -13,7 +13,7 @@ Chatbox.hasAccess = true -- (chat access granted, as main.lua reports it)
 Chatbox.onSceneChanged = function() end
 require("src/data/settings").onChanged = function() end
 local Documents = require("src/game/documents")
-local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.onServerTick() Documents.onServerTick() end -- (as main.lua's server tick)
 local dialogue, chat, groups = {}, {}, {}
 C.onLine = function(line) dialogue[#dialogue + 1] = line end
 Chatbox.onChatLine = function(line, group)
@@ -41,15 +41,15 @@ assert(#chat == 2, "game messages that aren't nearby NPCs: not taken")
 msg(0, "Snotgut: Quiet, stupid human!")
 msg(0, "Scrambles: Shut up human!")
 assert(#chat == 4 and #groups == 1 and groups[1].count == 4, "one scene, one panel")
-assert(Chatbox.conversation() == groups[1] and Chatbox.lastConversation() == groups[1], "the scene in progress")
+assert(Chatbox.sceneConversation() == groups[1] and Chatbox.lastSceneConversation() == groups[1], "the scene in progress")
 msg(0, "Snotgut: Say <col=ff0000>sorry</col>!")
 assert(chat[5].text == "Say sorry!" and chat[5].markup == "Say <col=ff0000>sorry</col>!", "colours kept, name taken off: " .. tostring(chat[5].markup))
 local changed = 0
 Chatbox.onSceneChanged = function() changed = changed + 1 end
 for _ = 1, 49 do poll() end
-assert(Chatbox.conversation() == groups[1], "still going after 49 quiet ticks")
+assert(Chatbox.sceneConversation() == groups[1], "still going after 49 quiet ticks")
 poll()
-assert(Chatbox.conversation() == nil and Chatbox.lastConversation() == groups[1] and changed >= 1, "over after 50 ticks: reader told")
+assert(Chatbox.sceneConversation() == nil and Chatbox.lastSceneConversation() == groups[1] and changed >= 1, "over after 50 ticks: reader told")
 msg(2, "Anyone?", "Mage\194\160Lady")
 assert(#chat == 5, "scene over: your chat isn't taken")
 msg(0, "Scrambles: Much later.")

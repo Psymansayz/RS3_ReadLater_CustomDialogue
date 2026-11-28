@@ -60,7 +60,7 @@ require("src/data/settings").values.dialogueMode = "reader"
 local line = { options = options }
 require("src/game/dialogue_boxes").byInterface[1188].optionIDs, require("src/game/dialogue_boxes").byInterface[1188].buttonIDs = TEXT_IDS, BUTTON_IDS B.begin(1188, line)
 require("src/game/box_state").setRead(1188, false, "options")
-assert(B.isOpenAndEnabled(line) and B.isLive(line), "live at once: no fixed wait")
+assert(B.isOpenAndEnabled(line) and B.isPickable(line), "live at once: no fixed wait")
 -- (as the reader does: the chat area laid under the window first, then the buttons in it)
 local function place(r, w) B.cover(w) return B.placeAll(r, w) end
 
@@ -118,7 +118,7 @@ assert(statics[18].hooks["overread_later_option_hover"] == nil, "its hover hook 
 -- The game moves the chat area back after a server tick: laid over the window again.
 local Ticks = require("src/game/box_state")
 chatArea.position = { x = 100, y = 700 }
-Ticks.serverTick()
+Ticks.onServerTick()
 assert(place({ [1] = rects[1], [2] = rects[2] }, window) and chatArea.xyGlobal.x == 1200, "moved again")
 while Ticks.nearTick() do Ticks.newFrame() end
 assert(place({ [1] = rects[1], [2] = rects[2] }, window), "the one look after the tick's frames")
@@ -139,7 +139,7 @@ assert(oldButton.xyGlobal.y == 424, "the old handle still reads where it was put
 assert(B.rebuilt(), "told as rebuilt (capture reads its labels as a new box's)")
 -- The game rebuilds a box only on a server tick: between ticks, the old buttons aren't looked at again.
 assert(place(rects, moved) and B.rebuilt(), "between server ticks: not looked at")
-require("src/game/box_state").serverTick()
+require("src/game/box_state").onServerTick()
 require("src/game/box_state").newFrame()
 assert(place(rects, moved), "laid out again")
 assert(not B.rebuilt(), "laid out: no longer")
@@ -192,7 +192,7 @@ assert(pressed[2] == true, "still shown pressed after the pick")
 B.onPress = function() end
 assert(chatArea.xyGlobal.x == 1200 and chatArea.alpha == 0, "the chat area stays under the reader")
 assert(container.position.x == 10 and statics[13].position.y == 20 and statics[13].width == 300, "inside back")
-assert(not B.isLive(line2), "no longer live: nothing will move it again")
+assert(not B.isPickable(line2), "no longer live: nothing will move it again")
 assert(optionOf(statics[13]) == nil)
 B.finish()
 

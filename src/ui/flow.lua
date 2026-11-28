@@ -22,7 +22,7 @@ function Flow.new(page, top, besideScrollbar, bottom)
 end
 
 -- Shifts components up or down the page, leaving tooltips alone since they place themselves.
-function Flow:Move(components, dy)
+function Flow:move(components, dy)
     if dy == 0 then return end
     for _, component in ipairs(components) do
         if not self.tooltips[component] then component:SetPos(component.x, component.y + dy) end
@@ -30,7 +30,7 @@ function Flow:Move(components, dy)
 end
 
 -- Destroys every component the flow made except any the caller wants to keep and place again.
-function Flow:Clear(keep)
+function Flow:clear(keep)
     for index = #self.components, 1, -1 do
         local component = self.components[index]
         if not (keep and keep[component]) then component:Destroy() end
@@ -50,7 +50,7 @@ local function newOwnedComponent(self, kind, x, y, width, height)
 end
 
 -- Creates a filled or outlined rectangle, to be sized once its contents are placed.
-function Flow:Rect(x, y, colour, outline)
+function Flow:rect(x, y, colour, outline)
     local rect = newOwnedComponent(self, ui.Rectangle, x, y, 0, 0)
     rect.fill = not outline
     if outline then rect.outlineThickness = 1 end
@@ -59,18 +59,18 @@ function Flow:Rect(x, y, colour, outline)
 end
 
 -- Creates a layer on the page to hold a caller's own components.
-function Flow:Layer(x, y, width, height)
+function Flow:layer(x, y, width, height)
     return newOwnedComponent(self, ui.Layer, x, y, width, height)
 end
 
-function Flow:Sprite(spriteID, x, y, size)
+function Flow:sprite(spriteID, x, y, size)
     local sprite = newOwnedComponent(self, ui.Sprite, x, y, size, size)
     sprite.spriteID = spriteID
     return sprite
 end
 
 -- The width text can use on the page, which stays the same whether or not the scrollbar shows.
-function Flow:Width()
+function Flow:width()
     local width = self.page._scroll.root.width
     -- If the page hasn't been sized yet, assume it is 400 wide.
     if width <= 0 then width = 400 end
@@ -79,25 +79,25 @@ function Flow:Width()
 end
 
 -- The height that text takes when wrapped to a width, optionally limited to a number of lines.
-function Flow.Measure(text, font, width, maxLines)
+function Flow.measure(text, font, width, maxLines)
     local config = font.config
     local height, lines = config:GetStringHeightAndLineCount(text, width, config.baseline, false, false, false)
     if maxLines and lines > maxLines then height = math.ceil(height * maxLines / lines) end
     return height + 2
 end
 
-function Flow.TextWidth(text, font)
+function Flow.textWidth(text, font)
     return font.config:GetStringWidth(text, false)
 end
 
 -- The width of the longest line when text is wrapped to a width, found by measuring each word once.
-function Flow.WrappedWidth(text, font, width)
-    local wholeWidth = Flow.TextWidth(text, font)
+function Flow.wrappedWidth(text, font, width)
+    local wholeWidth = Flow.textWidth(text, font)
     if wholeWidth <= width then return wholeWidth end
-    local spaceWidth = Flow.TextWidth(" ", font)
+    local spaceWidth = Flow.textWidth(" ", font)
     local longest, lineWidth = 0, -spaceWidth -- (a space short, so none goes before the first word)
     for word in text:gmatch("%S+") do
-        local wordWidth = Flow.TextWidth(word, font)
+        local wordWidth = Flow.textWidth(word, font)
         if lineWidth + spaceWidth + wordWidth > width then
             longest = math.max(longest, lineWidth)
             lineWidth = wordWidth
@@ -109,11 +109,11 @@ function Flow.WrappedWidth(text, font, width)
 end
 
 -- Adds a label of text below the last one, styled by the given font, colour, spacing and alignment.
-function Flow:Add(text, style)
+function Flow:add(text, style)
     local font = style.font
     local indent = style.indent or 0
-    local width = self:Width() - indent - (style.right or 0)
-    local height = Flow.Measure(text, font, width, style.maxLines)
+    local width = self:width() - indent - (style.right or 0)
+    local height = Flow.measure(text, font, width, style.maxLines)
 
     self.y = self.y + (style.gap or 0)
     local label = newOwnedComponent(self, ui.Text, PAD + indent, self.top + self.y, width, height)
@@ -132,10 +132,10 @@ function Flow:Add(text, style)
 end
 
 -- Adds a centred button below the last component; its click handler must not destroy the button itself.
-function Flow:Button(text, onClick)
+function Flow:button(text, onClick)
     local button = State.PrettyUI.SimpleButton.new(self.page.content, text, onClick, { categoryID = "auto" })
     local root = button.root
-    root:SetPos(PAD + math.floor((self:Width() - root.width) / 2), self.top + self.y)
+    root:SetPos(PAD + math.floor((self:width() - root.width) / 2), self.top + self.y)
     State.bindWheel(root, self.page)
     self.y = self.y + root.height
     self.components[#self.components + 1] = button
@@ -143,7 +143,7 @@ function Flow:Button(text, onClick)
 end
 
 -- Attaches a tooltip that shows while the mouse is over the target.
-function Flow:Tooltip(target, text)
+function Flow:tooltip(target, text)
     local tooltip = State.PrettyUI.Tooltip.attach(target, self.page.content,
         { text = text, maxWidth = TOOLTIP_WIDTH, placement = "left" })
     self.tooltips[tooltip] = true
@@ -152,14 +152,14 @@ function Flow:Tooltip(target, text)
 end
 
 -- Places a component that stays pinned to the page's right edge.
-function Flow:KeepRight(component, x, y)
+function Flow:keepRight(component, x, y)
     component:SetPos(x, y)
     self.keptRight[component] = x
 end
 
 -- Sizes the page's content to what was laid out and anchors pinned components to its right edge.
 -- Pages are only laid out again a moment after a resize, so anchoring keeps those components in place meanwhile.
-function Flow:Finish()
+function Flow:finish()
     local page = self.page
     page:SetContentHeight(self.top + self.y + self.bottom)
     local contentWidth = page._scroll.contentWidth
@@ -174,17 +174,17 @@ function Flow.scrollNextFrame(flow, y)
 end
 
 -- Carries out a requested scroll on the frame after it was asked for, once the scroll area knows the new height.
-function Flow:ApplyPendingScroll()
+function Flow:applyPendingScroll()
     local pending = self.pendingScroll
     if pending == nil or pending.frame == State.frame then return end
     State.refreshScroll(self.page)
-    Flow.ScrollNow(self) -- self may be the Settings page's scroll, which isn't a flow.
+    Flow.scrollNow(self) -- self may be the Settings page's scroll, which isn't a flow.
     self.pendingScroll = nil
 end
 
 -- Also carries out a requested scroll straight after layout, so the scrollbar doesn't jump for a frame. No position
 -- means the bottom.
-function Flow:ScrollNow()
+function Flow:scrollNow()
     if self.pendingScroll ~= nil then self.page:SetScrollPosition(self.pendingScroll.position or math.maxinteger) end
 end
 

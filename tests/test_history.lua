@@ -31,7 +31,7 @@ H.clearBooks()
 H.setBookPage("Dusty journal", 1, { { text = "Two." } }, false, "obj:5")
 key = H.retitleBook("Dusty journal", "Old Notes (Part 2)", "obj:5")
 local book = H.books[1]
-assert(#H.books == 1 and book.title == "Old Notes" and book.source == nil and book.pages[1].part == 2, "renamed part")
+assert(#H.books == 1 and book.title == "Old Notes" and book.openedFrom == nil and book.pages[1].part == 2, "renamed part")
 assert(key == H.bookKey(book) and book.partFormat:format(2) == "Old Notes (Part 2)", "part format kept")
 H.setBookPage("Old Notes (Part 1)", 1, { { text = "One." } }, false, "obj:4")
 H.setBookPage("Dusty journal", 1, { { text = "Three." } }, false, "obj:6")
@@ -54,7 +54,7 @@ H.clearBooks()
 H.setBookPage("Faded Notes (Part 2)", 1, { { text = "Two." } }, false, "obj:5")
 key = H.retitleBook("Faded Notes (Part 2)", "The Faded Notes", "obj:5")
 book = H.books[1]
-assert(#H.books == 1 and book.title == "The Faded Notes" and book.source == "obj:5", "the only part renamed")
+assert(#H.books == 1 and book.title == "The Faded Notes" and book.openedFrom == "obj:5", "the only part renamed")
 assert(key == H.bookKey(book) and book.partFormat == nil and book.pages[1].part == nil, "no longer in parts")
 assert(not H.setBookPage("The Faded Notes", 1, { { text = "Two." } }, false, "obj:5") and #H.books == 1,
     "its page saved again under the new title changes nothing")

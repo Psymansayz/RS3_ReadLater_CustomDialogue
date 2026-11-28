@@ -52,7 +52,7 @@ assert(#writes == 2 and writes[1] == "history:Zez" and writes[2] == "history:Zez
 
 -- A choice picked: its conversation again.
 reset()
-H.addLine({ role = "choice", speaker = "", text = "?", options = { "a", "b" } }, false)
+H.addLine({ role = "options", speaker = "", text = "?", options = { "a", "b" } }, false)
 flush()
 reset()
 local choice = new.lines[2]
@@ -90,7 +90,7 @@ assert(#writes == 1 and writes[1] == "history:Zez", "only the index: " .. table.
 
 -- A changed line no longer in the history: nothing written.
 reset()
-H.lineChanged({ role = "choice", options = { "a" }, chosen = 1 })
+H.lineChanged({ role = "options", options = { "a" }, chosen = 1 })
 flush()
 assert(#writes == 0, "a line not stored: nothing to save")
 
@@ -148,7 +148,7 @@ assert(changed and key == "Mapobj:42", "the source taken counts as a change")
 flush()
 assert(#writes > 0, "written")
 restart("Src")
-assert(#H.books == 1 and H.books[1].source == "obj:42", "the source kept after loading")
+assert(#H.books == 1 and H.books[1].openedFrom == "obj:42", "the source kept after loading")
 assert(not H.setBookPage("Map", 1, { { text = "North." } }, nil, "obj:42"), "then unchanged")
 
 -- A conversation is written only once it has ended; a book once per read of its window (both pages of a spread in one
@@ -218,9 +218,9 @@ store["settings:x"] = nil
 local S = require("src/data/settings")
 S.load("x")
 assert(S.values.conversationsKept == 200, "default 200")
-store["settings:x"] = { size = 22, nameSize = 15 }
+store["settings:x"] = { textSize = 22, nameSize = 15 }
 S.load("x")
-assert(S.values.nameSize == 15 and S.values.size == 22, "saved sizes kept")
+assert(S.values.nameSize == 15 and S.values.textSize == 22, "saved sizes kept")
 -- A line named after it was added (a pair box's heads showing after its text): its conversation titled then.
 local unnamed = { role = "npc", speaker = "", text = "Yes!" }
 local paired = H.addLine(unnamed, true)

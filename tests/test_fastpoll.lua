@@ -26,7 +26,7 @@ local function frame()
     C.onFrame(0.016)
     return started > before
 end
-local function tick() BoxState.serverTick() C.onServerTick() end
+local function tick() BoxState.onServerTick() C.onServerTick() end
 local function frames(count)
     local reads = 0
     for _ = 1, count do if frame() then reads = reads + 1 end end
@@ -74,8 +74,8 @@ frames(1)
 for _ = 1, 10 do C.onServerTick() end
 assert(C.inConversation() == true, "a box up: the ticks don't end it")
 -- "Dialogue boxes" turned off with a box showing: one read more lets it go, then nothing is read.
-require("src/data/settings").values.readDialogueBoxes = false
+require("src/data/settings").values.captureDialogueBoxes = false
 assert(frames(1) == 1, "let go of")
 assert(frames(10) == 0, "then nothing read")
-require("src/data/settings").values.readDialogueBoxes = true
+require("src/data/settings").values.captureDialogueBoxes = true
 print("ok")

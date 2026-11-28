@@ -18,7 +18,7 @@ local Reader = State.Reader
 local SettingsPage = {}
 
 -- The two font choices, each with its labels, the settings it saves to, and its current family and font.
-local TEXT_FONT = { label = "Text font", sizeLabel = "Text size: ", familyKey = "family", sizeKey = "size",
+local TEXT_FONT = { label = "Text font", sizeLabel = "Text size: ", familyKey = "textFamily", sizeKey = "textSize",
     family = Settings.textFamily, font = function() return Settings.font(false) end }
 local NAME_FONT = { label = "Names and headings font", sizeLabel = "Names and headings size: ",
     familyKey = "nameFamily", sizeKey = "nameSize",
@@ -87,7 +87,7 @@ function SettingsPage.refresh() rerun("updates") end
 -- Updates only the controls locked while a dialogue box is up, since that happens often; a hidden tab catches up once
 -- it shows.
 function SettingsPage.lockChanged()
-    if State.tabOnScreen("settings") then rerun("lockUpdates") else State.drawWhenShown.settings = true end
+    if State.tabOnScreen("settings") then rerun("lockUpdates") else State.renderWhenShown.settings = true end
 end
 
 -- Registers a control's update function to rerun on changes, and runs it once now.
@@ -127,11 +127,13 @@ local function leaveInfoRoom(owner, options)
     options.widthAnchor = 1.0
     return options
 end
--- Adds checkboxes for on-off settings, greyed out whenever they can't apply or can't be changed right now.
+-- Adds checkboxes for on-off settings, each given as { label, setting key }, greyed out whenever they can't apply
+-- or can't be changed right now.
 local function settingCheckboxes(owner, settings, conditions)
     local items = {}
     for index, setting in ipairs(settings) do
-        items[index] = { text = setting[1], value = setting[2], selected = Settings.values[setting[2]] }
+        local label, key = setting[1], setting[2]
+        items[index] = { text = label, value = key, selected = Settings.values[key] }
     end
     -- Adds the checkboxes with an optional information icon.
     local options = { onChange = function(_, _, key, on) Settings.set(key, on) end, maxLines = Flow.TITLE_LINES }
@@ -144,7 +146,8 @@ local function settingCheckboxes(owner, settings, conditions)
             local off = conditions.off ~= nil and conditions.off()
             control:SetDisabled(off or (conditions.locked ~= nil and conditions.locked()))
             for _, setting in ipairs(settings) do
-                control:SetSelected(setting[2], Settings.values[setting[2]] and not off, false)
+                local key = setting[2]
+                control:SetSelected(key, Settings.values[key] and not off, false)
             end
             if conditions.infoNow then icon:SetTooltip(tooltip(conditions.infoNow())) end
         end, conditions.locked ~= nil)
@@ -252,9 +255,9 @@ local function buildText(owner)
                 })
             end },
         { key = "searchColour", label = "Search matches" },
-        { key = "activeTextColour", label = "Current Dialogue text color", off = notReplacing,
+        { key = "boxTextColour", label = "Dialogue box text", off = notReplacing,
             info = "The dialogue in progress, where it stands in for the game's dialogue box." },
-        { key = "activeBackground", label = "Dialogue box background",
+        { key = "boxBackgroundColour", label = "Dialogue box background",
             off = function() return notReplacing() or Settings.values.gameBackground end,
             info = "Behind the dialogue in progress, where it stands in for the game's dialogue box." },
     }
@@ -304,7 +307,7 @@ local function buildHeads(owner)
                 .. "heads."
         elseif Settings.nativePlus() then
             return "Not available with the Native + dialogue box, which shows the chat heads in the box."
-        elseif not values.readDialogueBoxes then
+        elseif not values.captureDialogueBoxes then
             return NEEDS_BOXES
         end
         return nil
@@ -376,7 +379,7 @@ end
 
 local function buildCaptured(owner)
     -- Reading dialogue boxes can't be switched while one is open, because other features depend on it.
-    settingCheckbox(owner, "Dialogue boxes", "readDialogueBoxes", {
+    settingCheckbox(owner, "Dialogue boxes", "captureDialogueBoxes", {
         info = "What NPCs and your character say in the game's dialogue boxes, the options you're offered (and "
             .. "which one you picked), game messages and narration, saved as conversations on the Dialogue tab "
             .. "(\"Shown on the Dialogue tab\" picks which kinds it shows).<br>Replacing the game's dialogue box "
@@ -441,7 +444,7 @@ local function buildCaptured(owner)
     owner:AddSimpleButton("Clear dialogue", function()
         confirm("Clear dialogue", "Delete all saved dialogue for this character? (Any conversation still going "
             .. "on is kept.)", function()
-            History.clearDialogue(State.stillGoing)
+            History.clearDialogue(State.notEnded)
             State.renderSoon("dialogue")
         end)
     end)
@@ -495,7 +498,7 @@ local function buildBehaviour(owner)
         if menu:GetSelectedID() ~= current then menu = ViewLayout.replace(owner, menu, makeMenu) end
         -- The menu is greyed out while a dialogue box is up, and for the reasons the explanation adds.
         local disabledReason = Settings.fullScreenDialogue and FULL_SCREEN_NOTE
-            or not Settings.values.readDialogueBoxes and NEEDS_BOXES or nil
+            or not Settings.values.captureDialogueBoxes and NEEDS_BOXES or nil
         menu:SetDisabled(State.replaceLocked or disabledReason ~= nil)
         local text = disabledReason and (MENU_INFO .. "<br>" .. disabledReason) or MENU_INFO
         if text ~= shownInfo then
@@ -503,10 +506,10 @@ local function buildBehaviour(owner)
             menuInfo:SetTooltip(tooltip(text))
         end
     end, true)
-    settingCheckbox(owner, "Always show dialogue box", "activeWindowAlways", {
+    settingCheckbox(owner, "Always show dialogue box", "customBoxAlways", {
         info = "Keeps the dialogue box window up with no dialogue going on, so you can move and resize it. Only with "
             .. "\"Custom dialogue box\" and \"Native +\".",
-        off = function() return not Settings.activeWindowOn() end,
+        off = function() return not Settings.customBoxOn() end,
     })
     settingCheckbox(owner, "Show Quest Helper highlights", "showQuestHelper", {
         infoNow = withReplaceNote("The option Quest Helper highlights for your quest, highlighted on the options you "
@@ -532,8 +535,8 @@ function SettingsPage.build(page)
         { "captured", "Transcribed text", buildCaptured },
         { "behaviour", "Plugin behaviour", buildBehaviour },
     }) do
-        local key = category[1]
-        local header = page:AddCollapseButton(category[2], {
+        local key, title, build = category[1], category[2], category[3]
+        local header = page:AddCollapseButton(title, {
             expanded = openSections[key] == true,
             indent = 0,
             onToggle = function(_, expanded) openSections[key] = expanded end,
@@ -553,7 +556,7 @@ function SettingsPage.build(page)
             return HEADER_HEIGHT + CONTENT_GAP + self.contentHeight + SECTION_BOTTOM
         end
         header:_Resize()
-        category[3](header)
+        build(header)
     end
     -- Restores every setting to its default after asking, keeping saved dialogue and books.
     -- The windows are rebuilt on the next frame rather than inside this click.

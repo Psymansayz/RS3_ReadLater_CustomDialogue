@@ -1,5 +1,3 @@
--- "Show the current dialogue in its own window": shown with a dialogue box (or always), takes the
--- game's box and the option picking from the reader, and shows only the dialogue in progress.
 local F = require("tests/reader_fixture")({ sampleLines = true })
 local pages, page, screen, Settings, History, Reader = F.pages, F.page, F.screen, F.Settings, F.History, F.Reader
 Settings.values.dialogueMode = "reader" -- (written when this defaulted to off)
@@ -12,7 +10,7 @@ History.setBookPage("Notes", 1, { { text = "Remember to feed the cat." } })
 -- The same item read again: that book, now knowing its source (not split in two).
 local changed, key = History.setBookPage("Notes", 1, { { text = "Remember to feed the cat today please." } }, nil, "obj:101")
 assert(changed and #History.books == 1, "the old one took the source, not a new book")
-assert(History.books[1].source == "obj:101" and key == History.bookKey(History.books[1]), "its key")
+assert(History.books[1].openedFrom == "obj:101" and key == History.bookKey(History.books[1]), "its key")
 -- Another item named Notes: a book of its own.
 local _, other = History.setBookPage("Notes", 1, { { text = "The treasure lies under the old oak tree." } }, nil, "obj:202")
 assert(#History.books == 2 and other ~= key, "a second Notes, kept apart")
@@ -20,7 +18,7 @@ assert(#History.books == 2 and other ~= key, "a second Notes, kept apart")
 History.setBookPage("Notes", 1, { { text = "Remember to feed the cat today please now." } }, nil, "obj:101")
 local first, second
 for _, book in ipairs(History.books) do
-    if book.source == "obj:101" then first = book else second = book end
+    if book.openedFrom == "obj:101" then first = book else second = book end
 end
 assert(first.pages[1].paragraphs[1].text:find("now", 1, true), "the first updated")
 assert(second.pages[1].paragraphs[1].text:find("treasure", 1, true), "the second untouched")
@@ -30,7 +28,7 @@ History.setBookPage("Atlas", 1, { { text = "Maps of the world." } })
 Reader.show()
 require("src/ui/reader_state").openTabKey = "books" -- (the Books tab shown: only a page on screen is drawn)
 Reader.bookChanged(other)
-for _ = 1, 3 do Reader.tick(0.5) end
+for _ = 1, 3 do Reader.onFrame(0.5) end
 -- (the books dropdown in use: it's made again to show another book, BooksTab.render)
 local combo = setmetatable({}, { __index = function(_, key) return F.booksCombo()[key] end,
     __newindex = function(_, key, value) F.booksCombo()[key] = value end })
@@ -49,13 +47,13 @@ local function shown()
 end
 assert(shown():find("treasure", 1, true), "the one just read is shown: " .. shown())
 -- Picking the other Notes in the dropdown: that one shown.
-for _ = 1, 3 do Reader.tick(0.5) end
+for _ = 1, 3 do Reader.onFrame(0.5) end
 labels = {}
 for _, e in ipairs(combo.entries) do labels[e.label] = e.id end
 local id = labels["Notes (Remember to feed the...)"]
 combo.selected = id
 combo.options.onChange(combo, id, nil, "SELECTED")
-for _ = 1, 3 do Reader.tick(0.5) end
+for _ = 1, 3 do Reader.onFrame(0.5) end
 assert(shown():find("feed the cat", 1, true) and not shown():find("treasure", 1, true), "the other shown: " .. shown())
 -- The dropdown: the blank page first, then the books A to Z (not by when they were read).
 local order = {}
@@ -68,13 +66,13 @@ page._scroll.scrollY = 240
 id = labels["Atlas"]
 combo.selected = id
 combo.options.onChange(combo, id, nil, "SELECTED")
-for _ = 1, 3 do Reader.tick(0.5) end
+for _ = 1, 3 do Reader.onFrame(0.5) end
 assert(page.scrolledTo == 0, "a book not read here yet: at its top: " .. tostring(page.scrolledTo))
 page._scroll.scrollY = 0
 id = labels["Notes (Remember to feed the...)"]
 combo.selected = id
 combo.options.onChange(combo, id, nil, "SELECTED")
-for _ = 1, 3 do Reader.tick(0.5) end
+for _ = 1, 3 do Reader.onFrame(0.5) end
 assert(page.scrolledTo == 240, "back where it was left: " .. tostring(page.scrolledTo))
 -- At the end of the book, a button deleting it: gone from the saved books and the dropdown.
 local delete
@@ -82,8 +80,8 @@ for _, b in ipairs(SIMPLE_BUTTONS) do if not b.destroyed and b.text == "Delete t
 assert(delete ~= nil, "the delete button")
 local before = #History.books
 delete.action()
-for _ = 1, 3 do Reader.tick(0.5) end
-assert(#History.books == before - 1 and first.source == "obj:101", "one book deleted")
+for _ = 1, 3 do Reader.onFrame(0.5) end
+assert(#History.books == before - 1 and first.openedFrom == "obj:101", "one book deleted")
 for _, book in ipairs(History.books) do assert(book ~= first, "the one shown deleted") end
 for _, e in ipairs(combo.entries) do assert(e.label ~= "Notes (Remember to feed the...)", "gone from the dropdown") end
 assert(not shown():find("feed the cat", 1, true), "no longer shown: " .. shown())
@@ -95,11 +93,11 @@ BooksTab.render = function(...) renders = renders + 1 return renderBooks(...) en
 ReaderState.openTabKey = "dialogue"
 History.setBookPage("Atlas", 2, { { text = "More maps." } })
 Reader.bookChanged("Atlas")
-for _ = 1, 3 do Reader.tick(0.5) end
-assert(renders == 0 and ReaderState.drawWhenShown.books == true, "not on screen: not drawn")
+for _ = 1, 3 do Reader.onFrame(0.5) end
+assert(renders == 0 and ReaderState.renderWhenShown.books == true, "not on screen: not drawn")
 ReaderState.openTabKey = "books"
-ReaderState.drawWhenShown.books, ReaderState.pending.books = nil, true -- (as choosing the tab does)
-for _ = 1, 2 do Reader.tick(0.5) end
+ReaderState.renderWhenShown.books, ReaderState.pending.books = nil, true -- (as choosing the tab does)
+for _ = 1, 2 do Reader.onFrame(0.5) end
 assert(renders == 1, "drawn once shown")
 BooksTab.render = renderBooks
 print("ok")

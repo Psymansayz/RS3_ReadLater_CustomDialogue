@@ -23,7 +23,7 @@ local PLAYER_TILT = 1.3 -- The player's head tilts this much more to follow the 
 function HeadView.placeCamera(slot)
     local isPlayer = slot.modelType == ui.ModelType.PLAYER_HEAD
     local tuning = isPlayer and CAMERAS.player or CAMERAS.npc
-    local turn = slot.turn or CAMERAS[slot.kind].sign
+    local turn = slot.turn or CAMERAS[slot.side].sign
     local tilt = (slot.tilt or 0) * (isPlayer and PLAYER_TILT or 1)
     local yaw, pitch = math.rad((slot.yaw or tuning.yaw) * turn), math.rad(tuning.pitch + tuning.yaw * tilt)
     local distance = slot.viewDistance / tuning.size * slot.fit / (slot.scale or 1)
@@ -77,7 +77,7 @@ function HeadView.place(slot, x, y, width, height, lift)
 end
 
 -- Shows a head in the slot, writing only what changed, and returns whether its camera needs placing again.
-function HeadView.show(slot, head, kind)
+function HeadView.show(slot, head, side)
     local model = slot.model
     local newType = head.modelType ~= slot.modelType
     if newType or head.modelID ~= slot.id then
@@ -93,8 +93,8 @@ function HeadView.show(slot, head, kind)
         model.orthographic = head.orthographic
         slot.orthographic = head.orthographic
     end
-    if newType or slot.kind ~= kind or slot.viewDistance ~= head.viewDistance then
-        slot.kind, slot.viewDistance = kind, head.viewDistance
+    if newType or slot.side ~= side or slot.viewDistance ~= head.viewDistance then
+        slot.side, slot.viewDistance = side, head.viewDistance
         return true
     end
     return false

@@ -8,13 +8,13 @@ local NameColours = require("src/ui/name_colours")
 
 History.addLine({ role = "npc", speaker = "Hans", text = "Hi." }, true)
 History.addLine({ role = "player", speaker = "Zezima", text = "Hmm." }, true)
-History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
+History.addLine({ role = "message", speaker = "", text = "You find a coin." }, true)
 -- The newest conversation (expanded): options under a generic prompt.
 History.addLine({ role = "npc", speaker = "Ted", text = "Hello." }, true)
-local ask = { role = "choice", speaker = "Zezima", text = "What would you like to say?", options = { "Hi.", "Bye." } }
+local ask = { role = "options", speaker = "Zezima", text = "What would you like to say?", options = { "Hi.", "Bye." } }
 History.addLine(ask, false)
 Reader.show()
-local function settle() for _ = 1, 3 do Reader.tick(0.5) end end
+local function settle() for _ = 1, 3 do Reader.onFrame(0.5) end end
 settle()
 
 local function labels()

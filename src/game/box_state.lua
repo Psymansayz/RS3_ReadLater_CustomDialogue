@@ -26,7 +26,7 @@ local unreadSince = 0 -- when the box on screen appeared or was last read
 
 local framesSinceTick = math.huge
 
-function BoxState.serverTick()
+function BoxState.onServerTick()
     framesSinceTick = 0
 end
 

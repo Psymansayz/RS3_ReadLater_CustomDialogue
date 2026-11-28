@@ -32,7 +32,7 @@ end
 
 -- Creates the arrow before the panel's text so it is drawn behind it, to be placed once the panel's size is known.
 function ContinueArrow.add(flow, x, y)
-    local arrow = flow:Sprite(ARROW_SPRITE, x, y, 0)
+    local arrow = flow:sprite(ARROW_SPRITE, x, y, 0)
     arrow.alpha = ALPHA
     ContinueArrow.matchContinueButton(arrow)
     return arrow
@@ -43,7 +43,7 @@ function ContinueArrow.place(flow, arrow, top, height, rightEdge, lineHeight, ce
     local size = math.max(MIN_SIZE, math.min(math.floor(lineHeight * MAX_LINES), height - EDGE_GAP * 2))
     local y = centred and math.floor(top + (height - size) / 2) or top + height - EDGE_GAP - size
     arrow:SetSize(size, size)
-    flow:KeepRight(arrow, rightEdge - RIGHT_GAP - size, y)
+    flow:keepRight(arrow, rightEdge - RIGHT_GAP - size, y)
 end
 
 return ContinueArrow

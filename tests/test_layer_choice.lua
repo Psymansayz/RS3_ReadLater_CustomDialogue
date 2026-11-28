@@ -10,12 +10,12 @@ WindowStyle.onTopLayer = function(key) return key ~= nil and key == onTop end --
 
 assert(WindowStyle.parentLayer().name == "game", "no key: the game area")
 assert(WindowStyle.parentLayer("head:npc").name == "game", "nothing on top: the game area")
-onTop = "active"
-assert(WindowStyle.parentLayer("active").name == "top", "the window kept on top: the top layer")
+onTop = "customBox"
+assert(WindowStyle.parentLayer("customBox").name == "top", "the window kept on top: the top layer")
 assert(WindowStyle.parentLayer("reader").name == "game" and WindowStyle.parentLayer("head:player").name == "game",
     "the rest: the game area")
 onTop = "reader"
-assert(WindowStyle.parentLayer("reader").name == "top" and WindowStyle.parentLayer("active").name == "game", "follows the choice")
+assert(WindowStyle.parentLayer("reader").name == "top" and WindowStyle.parentLayer("customBox").name == "game", "follows the choice")
 onTop = nil
 assert(WindowStyle.parentLayer("reader").name == "game", "none kept on top: all in the game area")
 print("ok")

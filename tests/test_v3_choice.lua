@@ -26,7 +26,7 @@ local function wasShowing()
   C.readBox(nil)
   return starts > before
 end
-require("src/data/settings").values.readDialogueBoxes = true
+require("src/data/settings").values.captureDialogueBoxes = true
 -- Shown, but only the prompt and the name: not open, nothing captured.
 interfaces[387] = { [8] = label("Choose an option . . .", 741, 8), [19] = label("Mage Lady", 711, 19), [22] = layer(22, {}) }
 C.readBox(C.boxOnScreen()) C.onServerTick()
@@ -42,7 +42,7 @@ for n, text in ipairs(opts) do
 end
 interfaces[387][22] = layer(22, children)
 C.readBox(C.boxOnScreen()) C.onServerTick()
-assert(#lines == 1 and lines[1].role == "choice", "an options line")
+assert(#lines == 1 and lines[1].role == "options", "an options line")
 assert(#lines[1].options == 3 and lines[1].options[1] == opts[1] and lines[1].options[3] == opts[3],
   "the three options: " .. table.concat(lines[1].options, " | "))
 assert(lines[1].text == "", "the generic prompt left out: '" .. tostring(lines[1].text) .. "'")

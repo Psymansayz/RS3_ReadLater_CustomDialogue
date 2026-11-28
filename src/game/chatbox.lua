@@ -56,17 +56,17 @@ local lastChatConversation = nil -- The latest scene's conversation, kept after 
 local quietTicks = nil -- How many ticks the scene in progress has been quiet, or nil with no scene.
 
 -- The saved conversation of the chatbox scene in progress.
-function Chatbox.conversation()
+function Chatbox.sceneConversation()
     return quietTicks and lastChatConversation
 end
 
 -- The latest chatbox scene's conversation, in progress or not.
-function Chatbox.lastConversation()
+function Chatbox.lastSceneConversation()
     return lastChatConversation
 end
 
 -- Runs every server tick to end a scene that has gone quiet.
-function Chatbox.tick()
+function Chatbox.onServerTick()
     if quietTicks == nil then return end
     quietTicks = quietTicks + 1
     if quietTicks >= SCENE_QUIET_TICKS then
@@ -117,7 +117,7 @@ function Chatbox.onChatMessage(event)
     if markup then line.markup = (markup:gsub("^" .. line.speaker:gsub("%p", "%%%0") .. ":%s*", "", 1)) end
 
     -- Chatbox lines are only grouped with other chatbox lines, joining the scene in progress or starting a new one.
-    local inProgress = Chatbox.conversation()
+    local inProgress = Chatbox.sceneConversation()
     local conversation = Chatbox.onChatLine(line, inProgress)
     local started = conversation ~= inProgress
     -- Only NPC lines keep a scene going.

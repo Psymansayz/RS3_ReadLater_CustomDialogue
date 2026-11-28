@@ -28,7 +28,7 @@ end
 
 -- The narrowest a window showing the dialogue in progress can be while still fitting a character of its text.
 function WindowSizes.dialogueMinWidth()
-    return math.max(WindowStyle.MIN_WIDTH, Settings.values.size
+    return math.max(WindowStyle.MIN_WIDTH, Settings.values.textSize
         + State.SCROLLBAR_RESERVE + State.PAD * 2 + State.PANEL_PAD * 2 + WINDOW_BORDER * 2)
 end
 
@@ -49,8 +49,8 @@ function WindowSizes.setMinimumSize(window, minimumWidth, minimumHeight)
 end
 
 -- The settings the smallest sizes depend on.
-WindowSizes.DEPENDS_ON_SETTINGS = { size = true, dialogueMode = true,
-    fullScreenDialogue = true, separateDialogue = true, readDialogueBoxes = true }
+WindowSizes.DEPENDS_ON_SETTINGS = { textSize = true, dialogueMode = true,
+    fullScreenDialogue = true, separateDialogue = true, captureDialogueBoxes = true }
 
 -- The reader and the separate Dialogue panel, with each one's own smallest height.
 local OWN_MIN_HEIGHT = {

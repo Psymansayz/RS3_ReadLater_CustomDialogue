@@ -78,8 +78,8 @@ return function(opts)
         -- (as if capture read the box every frame: the game's box laid under the window every frame)
         continuePressed = function() return CONTINUE_PRESSED == true end, -- (the game's own continue button pressed)
         enabled = true,
-        isOpenAndEnabled = function() return true end, isLive = function() return true end,
-        liveInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
+        isOpenAndEnabled = function() return true end, isPickable = function() return true end,
+        pickableInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
         optionsOpen = function() return false end,
         placeAll = function() F.placed = F.placed + 1 return true end,
         placeContinue = function() return CONTINUE_PLACED end,
@@ -92,7 +92,7 @@ return function(opts)
     screen.width, screen.height = 1920, 1080
     F.screen = screen
     package.loaded["src/ui/window_style"] = require("tests/window_style_mock")({ hoverSprite = function() end,
-        onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
+        onTopLayer = function() return false end, attachNisPanel = function() end, -- (NIS panels)
         parentLayer = function() return screen end,
         bringToFront = function() end, attach = function() end, detach = function() end,
         destroy = function(window) window:Destroy() end,
@@ -399,9 +399,9 @@ return function(opts)
     F.PrettyUI = PrettyUI
     -- The game modules the reader reads (the dialogue in progress, the chatbox scene), as stand-ins.
     package.loaded["src/game/capture"] = { inConversation = function() return false end,
-        conversationGoing = function() return false end }
-    package.loaded["src/game/chatbox"] = { hasAccess = false, conversation = function() end,
-        lastConversation = function() end }
+        conversationJoinable = function() return false end }
+    package.loaded["src/game/chatbox"] = { hasAccess = false, sceneConversation = function() end,
+        lastSceneConversation = function() end }
     package.loaded["src/ui/chat_heads"] = { rebuild = function() end } -- (made again with the settings restored)
     -- (the Books tab's scan, off)
     package.loaded["src/game/documents"] = package.loaded["src/game/documents"]
@@ -414,18 +414,18 @@ return function(opts)
     local History = require("src/data/history")
     History.load("x")
     if opts.sampleLines then
-        History.addLine({ role = "narration", speaker = "", text = "You find a coin." }, true)
+        History.addLine({ role = "message", speaker = "", text = "You find a coin." }, true)
         History.addLine({ role = "npc", speaker = "Hans", text = "Hello there, friend." }, true)
         History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
     end
     local Reader = require("src/ui/reader")
     F.Settings, F.History, F.Reader = Settings, History, Reader
     do -- a frame as main.lua's Draw runs it: what was put off (Later) first
-        local Later, readerTick = require("src/later"), Reader.tick
+        local Later, readerTick = require("src/later"), Reader.onFrame
         -- (and the box on screen, as main.lua keeps it: BoxState, from the test's Reader.boxOnScreen)
         local BoxState = require("src/game/box_state")
-        Reader.tick = function(dt, ...)
-            Later.tick(dt)
+        Reader.onFrame = function(dt, ...)
+            Later.onFrame(dt)
             BoxState.setOnScreen(Reader.boxOnScreen and Reader.boxOnScreen() or nil, dt)
             return readerTick(dt, ...)
         end
@@ -438,8 +438,8 @@ return function(opts)
         Reader.init(PrettyUI)
         Settings.onChanged = Reader.settingsChanged -- (as main.lua passes changes on: syncModules)
         package.loaded["src/game/capture"].inConversation = function() return false end
-        package.loaded["src/game/chatbox"].conversation = function() return nil end
-        package.loaded["src/game/chatbox"].lastConversation = function() return nil end
+        package.loaded["src/game/chatbox"].sceneConversation = function() return nil end
+        package.loaded["src/game/chatbox"].lastSceneConversation = function() return nil end
     end
     return F
 end

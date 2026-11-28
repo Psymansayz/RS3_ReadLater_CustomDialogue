@@ -93,7 +93,7 @@ local function stubWindow(_, o)
 end
 local panel = require("tests/nis_stub")(stubWindow).new(nil, { id = "test:panel" })
 panel.locked = false
-W.attachPanel(panel)
+W.attachNisPanel(panel)
 panel:_SetBackgroundTransparency(0.4)
 assert(panel.transparency == 0.4, "follows the game's transparency")
 W.setOpaque(panel, true)

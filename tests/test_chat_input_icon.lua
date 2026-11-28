@@ -27,7 +27,7 @@ local Chatbox = require("src/game/chatbox")
 Chatbox.hasAccess = true -- (chat access granted, as main.lua reports it)
 Chatbox.onSceneChanged = function() end
 local Documents = require("src/game/documents")
-local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.onServerTick() Documents.onServerTick() end -- (as main.lua's server tick)
 local Settings = require("src/data/settings")
 Settings.onChanged = function() end
 local function saved() return Settings.values.chatIcon end -- (saved as a setting, per character)

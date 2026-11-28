@@ -1,5 +1,3 @@
--- "Show the current dialogue in its own window": shown with a dialogue box (or always), takes the
--- game's box and the option picking from the reader, and shows only the dialogue in progress.
 local F = require("tests/reader_fixture")({ sampleLines = true })
 local page, combos, History, Reader = F.page, F.combos, F.History, F.Reader
 F.init()
@@ -10,7 +8,7 @@ F.init()
 History.setBookPage("Prifddinas Report", 1, { { text = "The city stands." } })
 History.setBookPage("Notes", nil, { { text = "Some notes." } })
 Reader.show()
-local function frames(n) for _ = 1, n do Reader.tick(0.5) end end
+local function frames(n) for _ = 1, n do Reader.onFrame(0.5) end end
 frames(1)
 tabsMade[#tabsMade].onChange(nil, 2) -- (the Books tab opened: a tab not shown is drawn once it's opened)
 frames(1)

@@ -96,17 +96,17 @@ local function layOut(flow, book, shownKey, query)
     local sectionGap = gap * 2 + 10 -- The larger space that separates a book's sections.
     -- Centred headings for titles and dimmed notes for page numbers and unread parts.
     local function heading(text, headingGap)
-        flow:Add(SearchText.highlight(TextClean.escape(text), query), { font = headingFont,
+        flow:add(SearchText.highlight(TextClean.escape(text), query), { font = headingFont,
             colour = values.accentColour, gap = headingGap, align = ui.AlignMode.CENTRE, maxLines = Flow.TITLE_LINES })
     end
     local function note(text)
-        flow:Add(text, { font = bodyFont, colour = State.dimmed(values.textColour), gap = sectionGap,
+        flow:add(text, { font = bodyFont, colour = State.dimmed(values.textColour), gap = sectionGap,
             align = ui.AlignMode.CENTRE })
     end
     if book == nil and #History.books > 0 then
         State.addNoMatches(flow, State.searchText.books, "books")
     elseif book == nil then
-        flow:Add("No books yet. Open a book in game and turn its pages; every page you see is saved here.",
+        flow:add("No books yet. Open a book in game and turn its pages; every page you see is saved here.",
             { font = bodyFont, colour = State.dimmed(values.textColour) })
     else
         heading(book.title, 0)
@@ -145,7 +145,7 @@ local function layOut(flow, book, shownKey, query)
                 local displayText = (values.gameColours and paragraph.markup) or TextClean.escape(paragraph.text)
                 local first = true
                 for line in (displayText .. "\n"):gmatch("(.-)\n") do
-                    flow:Add(SearchText.highlight(line, query), {
+                    flow:add(SearchText.highlight(line, query), {
                         font = isHeading and headingFont or bodyFont,
                         colour = isHeading and values.accentColour or values.textColour,
                         gap = first and (isHeading and gap + 6 or gap) or 0,
@@ -155,15 +155,15 @@ local function layOut(flow, book, shownKey, query)
             end
             if incomplete[page] then
                 flow.y = flow.y + sectionGap
-                local x = PAD + math.floor((flow:Width() - ICON_SIZE) / 2)
-                local arrow = flow:Sprite(SPRITES.expanded, x, flow.top + flow.y, ICON_SIZE)
-                flow:Tooltip(arrow, INCOMPLETE_TIP)
+                local x = PAD + math.floor((flow:width() - ICON_SIZE) / 2)
+                local arrow = flow:sprite(SPRITES.expanded, x, flow.top + flow.y, ICON_SIZE)
+                flow:tooltip(arrow, INCOMPLETE_TIP)
                 flow.y = flow.y + ICON_SIZE
             end
         end
         -- A button at the end deletes the book from the saved books.
         flow.y = flow.y + sectionGap
-        flow:Button("Delete this book", function()
+        flow:button("Delete this book", function()
             History.removeBook(book)
             scrollPositions[shownKey] = nil
             if State.selectedBookKey == shownKey then State.selectedBookKey = nil end
@@ -172,12 +172,12 @@ local function layOut(flow, book, shownKey, query)
     end
 end
 
-local comboWidth = nil -- The dropdown's width, narrowed to leave room for a separate panel's search.
-local bookPage, combo = nil, nil -- The tab's page and its dropdown while the tab is open.
+local comboWidth = nil -- The dropdown's width, narrowed to leave room for a separate window's search.
+local tabPage, combo = nil, nil -- The tab's page and its dropdown while the tab is open.
 
 -- Creates the dropdown with the given entries and selection.
 local function makeCombo(entries, selectedID)
-    return bookPage:AddComboBox({
+    return tabPage:AddComboBox({
         width = comboWidth, widthAnchor = comboWidth and 1.0 or nil,
         entries = entries, selectedID = selectedID,
         onChange = function(_, entryID, _, eventType)
@@ -233,8 +233,8 @@ function BooksTab.render()
     local keptY = nil
     local signature = table.concat(entrySignatures, "\n")
     if signature ~= combo.readLaterSignature or combo:GetSelectedID() ~= selectedID then
-        keptY = bookPage._scroll.scrollY
-        combo = ViewLayout.replace(bookPage, combo, function() return makeCombo(entries, selectedID) end)
+        keptY = tabPage._scroll.scrollY
+        combo = ViewLayout.replace(tabPage, combo, function() return makeCombo(entries, selectedID) end)
         combo.readLaterSignature = signature
     end
     local flow = State.flows.books
@@ -245,11 +245,11 @@ function BooksTab.render()
         Flow.scrollNextFrame(flow, scrollPositions[shownKey] or 0)
     end
     -- The book is laid out again, and a remade dropdown's page goes back to where it was scrolled.
-    flow:Clear()
+    flow:clear()
     if not showBlank then layOut(flow, book, shownKey, query) end -- The blank page shows nothing.
     if keptY ~= nil then flow.pendingScroll = flow.pendingScroll or { position = keptY } end
-    flow:Finish()
-    flow:ScrollNow()
+    flow:finish()
+    flow:scrollNow()
 end
 
 local PRETTYUI_PADDING = 14 -- PrettyUI's default padding at the sides of a page.
@@ -264,10 +264,10 @@ BooksTab.searchToggle = SPRITES.scanOn and SPRITES.scanOff and {
     onClick = Documents.setScanning,
 }
 
--- Builds the Books tab on a page with the dropdown on top, leaving room beside it for a separate panel's search.
+-- Builds the Books tab on a page with the dropdown on top, leaving room beside it for a separate window's search.
 function BooksTab.build(page, search)
     comboWidth = search and -(PRETTYUI_PADDING + SearchBar.BUTTON_SIZE * 2 + SearchBar.GAP * 3) or nil
-    bookPage = page
+    tabPage = page
     combo = makeCombo({}, nil)
     State.flows.books = Flow.new(page, combo.root.y + combo.root.height + 12, true)
     if search ~= nil then
@@ -280,7 +280,7 @@ end
 function BooksTab.forget()
     local flow = State.flows.books
     if flow.shownBookKey ~= nil then scrollPositions[flow.shownBookKey] = flow.page._scroll.scrollY end
-    State.flows.books, combo, bookPage = nil, nil, nil
+    State.flows.books, combo, tabPage = nil, nil, nil
 end
 
 return BooksTab

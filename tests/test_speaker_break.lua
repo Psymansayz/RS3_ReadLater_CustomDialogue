@@ -1,5 +1,3 @@
--- "Show the current dialogue in its own window": shown with a dialogue box (or always), takes the
--- game's box and the option picking from the reader, and shows only the dialogue in progress.
 local F = require("tests/reader_fixture")({ sampleLines = true })
 local pages, Settings, History, Reader = F.pages, F.Settings, F.History, F.Reader
 Settings.values.dialogueMode = "reader" -- (written when this defaulted to off)
@@ -16,7 +14,7 @@ Settings.values.npcNameColours = true
 History.addLine({ role = "npc", speaker = "Snotgut and Zezima", text = "Five.",
     speakers = { { name = "Snotgut" }, { name = "Zezima", player = true } } }, false)
 Reader.show()
-for _ = 1, 3 do Reader.tick(0.5) end
+for _ = 1, 3 do Reader.onFrame(0.5) end
 local labels = {}
 for _, c in ipairs(pages[1].content.children) do
     if not c.destroyed and type(c.content) == "string" then labels[#labels + 1] = c end
@@ -29,7 +27,7 @@ local function label(text, after)
 end
 local gap = Settings.values.paragraphGap
 assert(gap == 3, "paragraph spacing 3")
-local line = Settings.font(false).size + 4 + 2 -- (a line of text in these mocks, as Flow.Measure gives it)
+local line = Settings.font(false).size + 4 + 2 -- (a line of text in these mocks, as Flow.measure gives it)
 local one, two, three, four = label("One."), label("Two."), label("Three."), label("Four.")
 local zezima, ted2 = label("Zezima"), label("Ted", three)
 -- The same speaker: as before (spacing and the small space in place of the name).

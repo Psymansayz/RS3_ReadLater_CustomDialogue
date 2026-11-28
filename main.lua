@@ -48,11 +48,11 @@ History.load(character)
 
 -- Deletes the oldest finished conversations beyond the number the player keeps, then saves the ones that have ended.
 -- Pruning first means a conversation that won't be kept is never written.
-local function pruneAndSave(isGoing)
-    if History.prune(Settings.values.conversationsKept, isGoing) then Reader.dialogueChanged() end
-    History.save(isGoing)
+local function pruneAndSave(notEnded)
+    if History.prune(Settings.values.conversationsKept, notEnded) then Reader.dialogueChanged() end
+    History.save(notEnded)
 end
-local function saveEnded() pruneAndSave(ReaderState.stillGoing) end
+local function saveEnded() pruneAndSave(ReaderState.notEnded) end
 
 -- Connects the modules: lines read from the game are saved and shown, and books are saved page by page.
 Capture.onLine = function(line, startNew)
@@ -102,12 +102,12 @@ Cutscene.onChanged = function()
     Reader.dialogueChanged()
 end
 
-Documents.onBookPage = function(title, number, paragraphs, more, source)
-    local changed, key = History.setBookPage(title, number, paragraphs, more, source)
+Documents.onBookPage = function(title, number, paragraphs, more, openedFrom)
+    local changed, key = History.setBookPage(title, number, paragraphs, more, openedFrom)
     if changed then Reader.bookChanged(key) end
 end
-Documents.onRetitle = function(oldTitle, newTitle, source)
-    local key = History.retitleBook(oldTitle, newTitle, source)
+Documents.onRetitle = function(oldTitle, newTitle, openedFrom)
+    local key = History.retitleBook(oldTitle, newTitle, openedFrom)
     if key ~= nil then Reader.bookChanged(key) end
 end
 -- Both pages of a spread, and any new title, are written in one save.
@@ -143,32 +143,32 @@ guarded("chat input", Chatbox.detectIconInChatInput)()
 -- The work done once per server tick, each step guarded separately so one module's error doesn't stop the others.
 local serverTickSteps = {
     guarded("capture", Capture.onServerTick),
-    guarded("cutscene", Cutscene.poll),
-    guarded("chatbox", Chatbox.tick),
-    guarded("documents", Documents.poll),
+    guarded("cutscene", Cutscene.onServerTick),
+    guarded("chatbox", Chatbox.onServerTick),
+    guarded("documents", Documents.onServerTick),
 }
 
 Event.ServerLogic.Subscribe("read_later_capture", function()
-    BoxState.serverTick()
+    BoxState.onServerTick()
     for _, step in ipairs(serverTickSteps) do step() end
 end)
 
 -- The work done every frame, which reads the dialogue box on screen and keeps the windows up to date.
 -- Each step is guarded separately, as on the server tick.
 -- Later runs first, so work asked for during this frame waits for the next one.
-local drawSteps = {
-    guarded("draw: later", Later.tick),
-    guarded("draw: dialogue box", Capture.onFrame),
-    guarded("draw: reader", Reader.tick),
-    guarded("draw: chat heads", ChatHeads.tick),
+local frameSteps = {
+    guarded("frame: later", Later.onFrame),
+    guarded("frame: dialogue box", Capture.onFrame),
+    guarded("frame: reader", Reader.onFrame),
+    guarded("frame: chat heads", ChatHeads.onFrame),
 }
 
 Event.Draw.Subscribe("read_later_draw", function(event)
-    for _, step in ipairs(drawSteps) do step(event.timeDeltaSecs) end
+    for _, step in ipairs(frameSteps) do step(event.timeDeltaSecs) end
 end)
 
 -- Notes which dialogue option was picked, or what was acted on in case it opens a book.
-Event.MiniMenuEntrySelected.Subscribe("read_later_choice", guarded("choice", function(event)
+Event.MiniMenuEntrySelected.Subscribe("read_later_choice", guarded("options", function(event)
     if Capture.onMiniMenuEntrySelected(event.entry) then Documents.acted(event.entry) end
 end))
 

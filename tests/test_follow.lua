@@ -62,7 +62,7 @@ local function away(c)
 end
 local function seenFrom(c) local _, dx, dz = away(c) return math.deg(math.atan(dx, -dz)) end
 local function nodded(yaw, pitch) return math.deg(math.atan(math.tan(math.rad(yaw)) / math.cos(math.rad(pitch)))) end
-H.headsChanged({ npc = { head({ modelType = 2, modelID1 = 77, animID = 9, viewDistance = 2000 }, "X") } }) H.tick()
+H.headsChanged({ npc = { head({ modelType = 2, modelID1 = 77, animID = 9, viewDistance = 2000 }, "X") } }) H.onFrame()
 local cam = groups[1].camera
 local win = windows[1]
 assert(math.abs(seenFrom(cam) + nodded(30, 10)) < 0.01, "off: the game's angle")
@@ -87,14 +87,14 @@ assert(math.abs(pitchOf(cam) - (10 + 30 * 0.625 * 0.7)) < 0.3, "higher: looks do
 win.root.y = 510 win.dockBounds:RememberPosition()
 assert(math.abs(pitchOf(cam) - (10 - 30 * 0.625)) < 0.3, "lower: looks up " .. pitchOf(cam))
 local updates = groups[1].updated
-H.tick()
+H.onFrame()
 assert(groups[1].updated == updates, "not moved again while the panel stays put")
-Settings.values.chatHeadsFollow = false H.settingsChanged() H.tick()
+Settings.values.chatHeadsFollow = false H.settingsChanged() H.onFrame()
 assert(math.abs(seenFrom(cam) + nodded(30, 10)) < 0.01, "off again: the game's angle")
 print("ok")
 -- Your head: 30% more up and down.
 Settings.values.chatHeadsFollow = true
-H.headsChanged({ player = { head({ modelType = 3, modelID1 = 8, animID = 5, viewDistance = 2150 }, "Me") } }) H.tick()
+H.headsChanged({ player = { head({ modelType = 3, modelID1 = 8, animID = 5, viewDistance = 2150 }, "Me") } }) H.onFrame()
 local me, mw = groups[#groups].camera, windows[#windows]
 mw.root.x, mw.root.width, mw.root.y, mw.root.height = 420, 160, 510, 180 mw.dockBounds:RememberPosition()
 assert(math.abs(pitchOf(me) - (5 - 23 * 0.625 * 1.3)) < 0.3, "you, lower: looks up 30% more " .. pitchOf(me))

@@ -6,8 +6,8 @@ local TextClean = require("src/data/text_clean")
 
 local OptionPicks = {}
 
--- The number of the option a click picked in the open choice.
-function OptionPicks.fromClick(entry, openChoice)
+-- The number of the option a click picked in the open options box.
+function OptionPicks.fromClick(entry, openOptions)
     local entryText = TextClean.plain(entry.fullText)
     local clickedComponent = entry.componentData.component
     local y, height = clickedComponent.xyGlobal.y, clickedComponent.height
@@ -20,7 +20,7 @@ function OptionPicks.fromClick(entry, openChoice)
     text = text and TextClean.plain(text)
 
     -- First, an option named by the click, preferring the longest so that "No" doesn't beat "Not now".
-    local options = openChoice.line.options
+    local options = openOptions.line.options
     local namedIndex, namedLength = nil, 0
     for index, option in ipairs(options) do
         local inEntry = entryText == option
@@ -32,10 +32,10 @@ function OptionPicks.fromClick(entry, openChoice)
     if namedIndex then return namedIndex end
     -- If the click names no option, fall back to the one option whose label lies within the clicked row, using
     -- positions read now because the list is laid out again after its text arrives.
-    if clickedComponent.interfaceID ~= openChoice.interfaceID then return nil end
+    if clickedComponent.interfaceID ~= openOptions.interfaceID then return nil end
     -- If more than one option lies in the row, none is picked.
     local rowIndex = nil
-    for _, label in ipairs(openChoice.readLabels()) do
+    for _, label in ipairs(openOptions.readLabels()) do
         local middle = label.y + label.height / 2
         if middle >= y and middle <= y + height then
             for index, option in ipairs(options) do
@@ -45,7 +45,7 @@ function OptionPicks.fromClick(entry, openChoice)
     end
     if Dev.log and not rowIndex then
         local parts = {}
-        for _, label in ipairs(openChoice.readLabels()) do parts[#parts + 1] = label.y .. "='" .. label.text .. "'" end
+        for _, label in ipairs(openOptions.readLabels()) do parts[#parts + 1] = label.y .. "='" .. label.text .. "'" end
         Dev.log("no option at that row; labels now: " .. table.concat(parts, " | "))
     end
     return rowIndex or nil

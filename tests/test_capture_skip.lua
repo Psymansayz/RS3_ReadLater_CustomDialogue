@@ -13,7 +13,7 @@ local Chatbox = require("src/game/chatbox")
 Chatbox.hasAccess = true -- (chat access granted, as main.lua reports it)
 local Documents = require("src/game/documents")
 Documents.onRead = function() end
-local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.onServerTick() Documents.onServerTick() end -- (as main.lua's server tick)
 local lines, pages = {}, {}
 C.onLine = function(line) lines[#lines + 1] = line end
 Documents.onBookPage = function(title, number, paragraphs) pages[#pages + 1] = { title = title, number = number } end
@@ -31,7 +31,7 @@ assert(nameReads == reads, "the same line doesn't read the player's name: " .. n
 interfaces[1184] = nil
 interfaces[1188] = { [3] = label("Select an Option", 0, 0), [5] = label("Yes", 0, 20), [6] = label("No", 0, 40) }
 poll()
-assert(#lines == 2 and lines[2].role == "choice", "options captured")
+assert(#lines == 2 and lines[2].role == "options", "options captured")
 reads = nameReads
 for _ = 1, 5 do poll() end
 assert(#lines == 2 and nameReads == reads, "the same options don't read the player's name")

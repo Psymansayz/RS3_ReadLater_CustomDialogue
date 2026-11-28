@@ -1,7 +1,8 @@
 -- The captured dialogue and books for the logged-in character, saved in PersistentDB.
 --
 -- Conversations are kept oldest first, each with a title and a list of lines. Every line has a role (npc, player,
--- narration or choice), a speaker, its text and any options.
+-- narration, message or options), a speaker, its text and any options. A line from a cutscene's subtitles or the
+-- chatbox also says so (openedFrom).
 -- Books are kept most recently read first, each with a title, the object it was opened from and its pages. Books
 -- that come in numbered parts are stored as one book with each page remembering its part.
 --
@@ -121,8 +122,8 @@ local function ids(list)
 end
 
 -- Writes the changed books and the conversations that have ended, then the index and the deletions. The index can list
--- a conversation still in progress, which loading skips until it is written.
-function History.save(isGoing)
+-- a conversation that hasn't ended, which loading skips until it is written.
+function History.save(notEnded)
     local failed = nil
     -- If a write fails, keep its error to print and go on with the other writes.
     local function store(action)
@@ -130,7 +131,7 @@ function History.save(isGoing)
         if not ok then failed = failed or err end
     end
     for entry in pairs(changed) do
-        if entry.pages ~= nil or not (History.sessionOnly or isGoing(entry)) then
+        if entry.pages ~= nil or not (History.sessionOnly or notEnded(entry)) then
             changed[entry] = nil
             if not written[entry] then
                 written[entry] = true
@@ -199,7 +200,7 @@ local function appendLine(conversation, line)
     markChanged(conversation)
 end
 
--- Adds a dialogue line to the current conversation, a new one, or a separate panel that doesn't interrupt it.
+-- Adds a dialogue line to the current conversation, a new one, or a conversation of its own that doesn't interrupt it.
 function History.addLine(line, startNew, separate)
     local conversation = current
     if startNew or separate or conversation == nil then
@@ -230,7 +231,7 @@ end
 
 -- A key that tells a book apart from others with the same title.
 function History.bookKey(book)
-    return book.source and book.title .. "\1" .. book.source or book.title
+    return book.openedFrom and book.title .. "\1" .. book.openedFrom or book.title
 end
 
 -- Splits "Behemoth Notes (Part 3)" into its title, part number and a format for part titles.
@@ -258,17 +259,17 @@ local function pageOrder(a, b)
     return a.number < b.number
 end
 
--- Finds the saved book a page belongs to, and whether it is one whose source wasn't known yet.
-local function findBook(title, source)
+-- Finds the saved book a page belongs to, and whether it is one whose openedFrom wasn't known yet.
+local function findBook(title, openedFrom)
     local unsourced = nil
     for i, book in ipairs(History.books) do
         if book.title == title then
-            if book.source == source then return i, false end
-            -- A book in parts never gains a source, since its parts are saved without one.
-            if book.source == nil and book.partFormat == nil and unsourced == nil then unsourced = i end
+            if book.openedFrom == openedFrom then return i, false end
+            -- A book in parts never gains a openedFrom, since its parts are saved without one.
+            if book.openedFrom == nil and book.partFormat == nil and unsourced == nil then unsourced = i end
         end
     end
-    if unsourced ~= nil and source ~= nil then return unsourced, true end
+    if unsourced ~= nil and openedFrom ~= nil then return unsourced, true end
     return nil
 end
 
@@ -288,13 +289,13 @@ end
 
 -- Stores one page of a book and moves the book to the top, returning whether anything changed and the book's key.
 -- History.saveBooks writes it.
-function History.setBookPage(title, number, paragraphs, more, source)
-    -- Every part of a book is saved under the book's own title, with no source, so they all go into one book.
+function History.setBookPage(title, number, paragraphs, more, openedFrom)
+    -- Every part of a book is saved under the book's own title, with no openedFrom, so they all go into one book.
     local bookTitle, part, partFormat = splitPart(title)
-    if bookTitle ~= nil then title, source = bookTitle, nil end
-    local index, gainsSource = findBook(title, source)
-    if gainsSource then History.books[index].source = source end
-    local book = index and History.books[index] or { title = title, source = source, pages = {} }
+    if bookTitle ~= nil then title, openedFrom = bookTitle, nil end
+    local index, gainsSource = findBook(title, openedFrom)
+    if gainsSource then History.books[index].openedFrom = openedFrom end
+    local book = index and History.books[index] or { title = title, openedFrom = openedFrom, pages = {} }
     local bookKey = History.bookKey(book)
     local formatChanged = partFormat ~= nil and book.partFormat ~= partFormat
     if partFormat ~= nil then book.partFormat = partFormat end
@@ -324,11 +325,11 @@ end
 
 -- Renames a book, merging its pages into an existing book of the new title if there is one. The change is written by
 -- History.saveBooks.
-function History.retitleBook(oldTitle, newTitle, source)
+function History.retitleBook(oldTitle, newTitle, openedFrom)
     -- A book saved under a part title is found as History.setBookPage saved it: under the book's own title, with no
-    -- source. Only that part's pages move, and the book's other parts stay where they are.
+    -- openedFrom. Only that part's pages move, and the book's other parts stay where they are.
     local oldBookTitle, oldPart = splitPart(oldTitle)
-    local fromIndex = findBook(oldBookTitle or oldTitle, oldBookTitle == nil and source or nil)
+    local fromIndex = findBook(oldBookTitle or oldTitle, oldBookTitle == nil and openedFrom or nil)
     if fromIndex == nil then return end
     local from = History.books[fromIndex]
     local moving, staying = from.pages, {}
@@ -342,18 +343,18 @@ function History.retitleBook(oldTitle, newTitle, source)
     end
     -- A part title moves the pages into that part of the book's own title, as History.setBookPage saves parts.
     local bookTitle, part, partFormat = splitPart(newTitle)
-    if bookTitle ~= nil then newTitle, source = bookTitle, nil end
+    if bookTitle ~= nil then newTitle, openedFrom = bookTitle, nil end
     for _, page in ipairs(moving) do
         if oldPart ~= nil then page.part = part else page.part = page.part or part end
     end
-    local toIndex, gainsSource = findBook(newTitle, source)
+    local toIndex, gainsSource = findBook(newTitle, openedFrom)
     local to = toIndex and History.books[toIndex]
-    if gainsSource then to.source = source end
+    if gainsSource then to.openedFrom = openedFrom end
     -- With no book of the new title, the book is renamed, or its moving part becomes a new book.
     if not to and #staying == 0 then
         to = from
     elseif not to then
-        to = { title = newTitle, source = source, pages = {} }
+        to = { title = newTitle, openedFrom = openedFrom, pages = {} }
         table.insert(History.books, 1, to)
         indexChanged = true
     end
@@ -374,11 +375,12 @@ function History.retitleBook(oldTitle, newTitle, source)
     end
     to.title = newTitle
     if bookTitle ~= nil then
-        to.source, to.partFormat = nil, partFormat
+        to.openedFrom, to.partFormat = nil, partFormat
     elseif oldPart == nil then
         to.partFormat = from.partFormat or to.partFormat
     elseif to == from and #staying == 0 then
-        to.source, to.partFormat = source, nil -- A part renamed to a title of its own is no longer a book in parts.
+        -- A part renamed to a title of its own is no longer a book in parts.
+        to.openedFrom, to.partFormat = openedFrom, nil
     end
     table.sort(to.pages, pageOrder)
     markChanged(to)
@@ -394,7 +396,7 @@ local function holds(conversation, line)
     return false
 end
 
--- Saves the conversation of a line that was changed in place, such as a choice getting its chosen option.
+-- Saves the conversation of a line that was changed in place, such as an options line getting its chosen option.
 function History.lineChanged(line)
     for index = #History.conversations, 1, -1 do
         local conversation = History.conversations[index]
@@ -413,10 +415,10 @@ function History.removeConversation(conversation)
 end
 
 -- Deletes the oldest finished conversations beyond the number to keep, returning whether any were deleted.
-function History.prune(keepCount, isGoing)
+function History.prune(keepCount, notEnded)
     local finished, deletedAny = 0, false
     for index = #History.conversations, 1, -1 do
-        if not isGoing(History.conversations[index]) then
+        if not notEnded(History.conversations[index]) then
             finished = finished + 1
             if finished > keepCount then
                 dropConversation(index)
@@ -432,9 +434,9 @@ function History.currentConversation()
     return current
 end
 
--- Deletes every conversation except the ones still in progress.
-function History.clearDialogue(isGoing)
-    History.prune(0, isGoing)
+-- Deletes every conversation except the ones that haven't ended.
+function History.clearDialogue(notEnded)
+    History.prune(0, notEnded)
     History.saveBooks()
 end
 

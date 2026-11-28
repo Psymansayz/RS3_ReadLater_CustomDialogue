@@ -5,7 +5,7 @@ local pages, History, Reader = F.pages, F.History, F.Reader
 for i = 1, 6 do History.addLine({ role = "npc", speaker = "NPC", text = "Line " .. i .. "." }, false) end
 F.init()
 Reader.show()
-for _ = 1, 3 do Reader.tick(0.5) end
+for _ = 1, 3 do Reader.onFrame(0.5) end
 
 -- The Dialogue page's scroll area as PrettyUI's: a content height given at once, the position kept within it.
 local page = pages[1]
@@ -18,7 +18,7 @@ page.SetContentHeight = function(_, height)
 end
 page.SetScrollPosition = function(_, y) scroll.scrollY = math.max(0, math.min(math.floor(y), maxScroll())) end
 Reader.dialogueChanged()
-for _ = 1, 4 do Reader.tick(0.2) end
+for _ = 1, 4 do Reader.onFrame(0.2) end
 assert(scroll.scrollHeight > scroll.height, "taller than the view: " .. scroll.scrollHeight)
 assert(scroll.scrollY == maxScroll(), "at the bottom to start")
 
@@ -28,7 +28,7 @@ for n = 1, 3 do
   History.addLine({ role = "npc", speaker = "NPC", text = "More " .. n .. "." }, false)
   Reader.dialogueChanged()
   for frame = 1, 4 do
-    Reader.tick(0.2)
+    Reader.onFrame(0.2)
     assert(scroll.scrollY == maxScroll(),
       ("line %d, frame %d: scrolled to %d of %d"):format(n, frame, scroll.scrollY, maxScroll()))
   end
@@ -39,6 +39,6 @@ end
 scroll.scrollY = 10
 History.addLine({ role = "npc", speaker = "NPC", text = "Later." }, false)
 Reader.dialogueChanged()
-for _ = 1, 4 do Reader.tick(0.2) end
+for _ = 1, 4 do Reader.onFrame(0.2) end
 assert(scroll.scrollY == 10, "left where it was read: " .. scroll.scrollY)
 print("ok")

@@ -66,7 +66,7 @@ require("src/game/dialogue_boxes").byInterface[1188].headIDs = { 40, 41 } -- (it
 require("src/data/settings").values.dialogueMode = "reader"
 local line = { options = options }
 require("src/game/dialogue_boxes").byInterface[1188].optionIDs, require("src/game/dialogue_boxes").byInterface[1188].buttonIDs = TEXT_IDS, BUTTON_IDS B.begin(1188, line)
-assert(B.isOpenAndEnabled(line) and B.isLive(line), "live at once: no fixed wait")
+assert(B.isOpenAndEnabled(line) and B.isPickable(line), "live at once: no fixed wait")
 
 -- The reader window, and option text rects inside it (2nd option wraps: two lines tall).
 local function rectOf(c) local g = c.xyGlobal return g.x, g.y, c.width, c.height end
@@ -88,7 +88,7 @@ local Ticks = require("src/game/box_state")
 chatArea.position = { x = 100, y = 700 }
 B.cover(window)
 assert(chatArea.xyGlobal.x == 100, "not checked between ticks")
-Ticks.serverTick()
+Ticks.onServerTick()
 B.cover(window)
 assert(chatArea.xyGlobal.x == 1200, "moved again")
 while Ticks.nearTick() do Ticks.newFrame() end

@@ -10,7 +10,7 @@ F.Settings.values.optionButtons = false -- (plain options, as these checks were 
 local Capture = require("src/game/capture")
 Capture.inConversation = function() return true end
 require("src/game/box_state").recentlyUp = function() return true end -- (its box up)
-Capture.conversationGoing = function() return true end
+Capture.conversationJoinable = function() return true end
 Settings.values.dialogueMode = "reader" -- (the dialogue picked in the reader: its panel stands in for the box)
 CONTINUE_SHOWING = true
 -- A long conversation: speakers taking turns and repeating, a pick with the player's line repeating it.
@@ -21,14 +21,14 @@ for n = 1, 99 do
   History.addLine({ role = speaker == "Zezima" and "player" or "npc", speaker = speaker, text = "Line " .. n .. "." },
     false)
   if n == 50 then
-    History.addLine({ role = "choice", speaker = "Zezima", text = "Select an Option", options = { "Yes.", "No." },
+    History.addLine({ role = "options", speaker = "Zezima", text = "Select an Option", options = { "Yes.", "No." },
       chosen = 1 }, false)
     History.addLine({ role = "player", speaker = "Zezima", text = "Yes." }, false)
   end
 end
 local conversation = History.currentConversation()
 Reader.show()
-local function settle() for _ = 1, 3 do Reader.tick(0.5) end end
+local function settle() for _ = 1, 3 do Reader.onFrame(0.5) end end
 settle()
 
 -- What the Dialogue page shows, top to bottom: every label, rectangle and sprite on it.
@@ -100,20 +100,20 @@ newLine({ role = "player", speaker = "Zezima", text = "Me now." }, 2, "the playe
 
 -- Options waiting to be picked (pickable here: coloured and laid over the game's buttons), then picked: the panel is
 -- drawn again with the pick, matching a whole draw.
-addLine({ role = "choice", speaker = "Zezima", text = "Select an Option", options = { "Left.", "Right." } })
+addLine({ role = "options", speaker = "Zezima", text = "Select an Option", options = { "Left.", "Right." } })
 settle()
 local choice = conversation.lines[#conversation.lines]
 local flow = State.flows.dialogue
-assert(flow.liveOptions ~= nil and flow.liveOptions.line == choice, "the options pickable here")
+assert(flow.pickableOptions ~= nil and flow.pickableOptions.line == choice, "the options pickable here")
 matchesFullDraw("options waiting")
-assert(flow.liveOptions ~= nil and flow.liveOptions.line == choice, "still pickable after a whole draw")
+assert(flow.pickableOptions ~= nil and flow.pickableOptions.line == choice, "still pickable after a whole draw")
 -- The game's options box goes (the continue button back): the options are no longer pickable here.
 OptionButtons.isOpenAndEnabled = function(line) return line ~= choice end
 State.pending.dialogue = false
 require("src/game/box_state").onContinueChanged()
 assert(State.pending.dialogue, "options no longer pickable: drawn again")
 settle()
-assert(flow.liveOptions == nil, "no options pickable")
+assert(flow.pickableOptions == nil, "no options pickable")
 matchesFullDraw("options no longer pickable")
 OptionButtons.isOpenAndEnabled = function() return true end
 choice.chosen = 2
@@ -160,21 +160,21 @@ assert(not State.pending.dialogue and #ui.madeTexts == count and arrowsShown() =
 -- line, and the next line shows the pick as the player's line instead.
 Settings.set("optionButtons", true)
 OptionButtons.isOpenAndEnabled = function() return true end
-addLine({ role = "choice", speaker = "Zezima", text = "Select an Option", options = { "Up.", "Down." } })
+addLine({ role = "options", speaker = "Zezima", text = "Select an Option", options = { "Up.", "Down." } })
 settle()
 local onButtons = conversation.lines[#conversation.lines]
-assert(flow.liveOptions ~= nil and flow.liveOptions.buttons ~= nil and #flow.liveOptions.buttons == 2, "on buttons")
+assert(flow.pickableOptions ~= nil and flow.pickableOptions.buttons ~= nil and #flow.pickableOptions.buttons == 2, "on buttons")
 matchesFullDraw("options on buttons")
 onButtons.chosen = 1
 History.lineChanged(onButtons)
 Reader.dialogueChanged()
 settle()
-assert(flow.liveOptions ~= nil and flow.liveOptions.buttons[1].top.sprites[1].spriteID == id.Sprite.AIF_NPC_CHAT_SELECTBTN_1_6,
+assert(flow.pickableOptions ~= nil and flow.pickableOptions.buttons[1].top.sprites[1].spriteID == id.Sprite.AIF_NPC_CHAT_SELECTBTN_1_6,
     "the pick pressed")
 addLine({ role = "player", speaker = "Zezima", text = "Up." })
 settle()
 local pickShown = false
 for _, label in ipairs(labels()) do pickShown = pickShown or label.content == "1. Up." end
-assert(pickShown and flow.liveOptions == nil, "the pick shown once the options aren't the newest line")
+assert(pickShown and flow.pickableOptions == nil, "the pick shown once the options aren't the newest line")
 matchesFullDraw("after a pick on buttons")
 print("ok")

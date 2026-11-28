@@ -3,13 +3,43 @@
 Background that was too long for code comments: how the code is laid out, what's been learned about the
 game's plugin API, measurements, and problems that are still open.
 
+## Terms
+
+The code and its comments use one name for each thing:
+
+| Term | Meaning |
+|---|---|
+| dialogue box | One of the game's own boxes (`src/game/dialogue_boxes.lua`): a speech box, a message box (messages and items), an options box, or a cutscene's subtitles. |
+| part | A named component of a box (its text, its continue button), looked up by the game's name and held as a static id. |
+| component | One of the game's or PrettyUI's interface components. |
+| on screen / read | A box is on screen as soon as the game shows it (`BoxState.onScreen`), and read once capture could read its text (`BoxState.readInterface`); it can be on screen a while before it is read. "Up" means on screen. |
+| line, role | A line of dialogue. Its role is `npc`, `player`, `narration` (the story told with no speaker), `message` (the game telling the player something) or `options` (an options box, with its prompt as the text). `source` is only set for `subtitle` and `chat` lines. |
+| prompt | What an options box asks above its options. |
+| conversation | The lines grouped together. It is in progress while its box is up, joinable while new dialogue would still be added to it, and not ended while either holds or its chatbox scene goes on. Only an ended conversation is saved or pruned. The current conversation is the one new lines go to. |
+| scene | A run of chatbox dialogue (`chatbox.lua`). A cutscene is always called a cutscene. |
+| book, document | A document is one of the game's windows (`documents.lua`); a book is what is saved from it, with pages. `openedFrom` is the item or object it was opened from. |
+| reader | The main window, with its Dialogue, Books and Settings tabs. |
+| separate window | A tab's own window, when its setting is on (a PrettyUI NIS panel). |
+| custom dialogue box | Our own dialogue box (`custom_box.lua`, `State.customBox`), in the "custom" and "nativePlus" modes. |
+| our window, target | Whichever of those three the dialogue is picked in (`State.targetWindow`); the game's box is laid under it. |
+| replacing, stands in | The mode replaces the game's box (`Settings.replacing`); the conversation, panel or box shown in its place stands in for it. |
+| chat area | The game's container holding a dialogue box, which is what gets laid under our window. |
+| panel | A conversation's panel on the Dialogue tab, or a chat head panel. Never a separate window. |
+| side | The NPC's or the player's half of a box: its chat head panel, or its head ring in Native +. |
+| pickable | Options that can be picked in our window now. |
+| view, render | A view is something rendered again when it changes: the Dialogue tab, the Books tab, the custom dialogue box. |
+| reading place | Where the player has scrolled to on the Dialogue tab, kept while it is rendered again. |
+| page | A PrettyUI page a tab is built on (`tabPage`), or a book's page. |
+| onFrame, onServerTick | Work done every frame, and every server tick (about 0.6 s). |
+| camelCase / PascalCase | Our own functions are camelCase; a PascalCase call is PrettyUI's or the game's. |
+
 ## Layout of the code
 
 | Folder | What it holds | Review |
 |---|---|---|
 | `src/game/` | Reads from the game: the dialogue boxes (`capture`, with `dialogue_boxes` listing each box and its parts by the game's names, `interface_text` for reading interfaces, `dialogue_heads` for their chat heads, `option_picks` for which option was picked, `box_state` for the box on screen and what capture read in it), books (`documents`), chatbox dialogue (`chatbox`), cutscenes (`cutscene`), the game's dialogue buttons moved under our windows (`option_buttons`, with `rects`), Quest Helper's highlights (`quest_helper`), the player (`player`), and the game's constants by name (`game_ids`). The game's components are read directly where they're known to exist; `pcall` guards only what can fail. | Depends on the game's interface ids and behaviour (by the game's names, seen in game). |
 | `src/data/` | Saved state and fixed data: `history`, `settings` (with `fonts`, the font families, and the game's full-screen dialogue option), text cleaning (`text_clean`), the options boxes' prompts (`option_prompts`), and the document windows with their layouts (`document_windows`). | |
-| `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab` (with `continue_arrow`), `books_tab`, `settings_page` (both with `view_layout`, for changing a PrettyUI page after it is made), `search_bar`, `search_text`, `name_colours`, `dialogue_flash`, `window_sizes` (the windows' smallest sizes), `active_window` (the current dialogue's own window, with `native_plus` and `banded_sprite`) and `pass_through` (the game's box laid under a window, and clicks let through to its buttons). `src/later.lua` runs delayed jobs: saves, rebuilds, search box closing, cache clean-up. The three tab modules have one shape (`build(page, search)`, `forget()`, `render()` for Dialogue and Books, their flow or scroll state in `State.flows`), so `reader.lua` builds, forgets and draws them by looping over its tab list; a page's place is restored on the next frame with `Flow.scrollNextFrame`, and a page laid out again (a new line followed at the newest end) is scrolled in the same frame too (`Flow:ScrollNow`), so no frame shows the taller content at the old scroll position. There are also `chat_heads` (with `head_view`) and `window_style` (shared window behaviour: the layer, opaque windows, invisible panels, click-through; PrettyUI 1.4.0 does the lock, transparency, showing and hiding). | |
+| `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab` (with `continue_arrow`), `books_tab`, `settings_page` (both with `view_layout`, for changing a PrettyUI page after it is made), `search_bar`, `search_text`, `name_colours`, `dialogue_flash`, `window_sizes` (the windows' smallest sizes), `custom_box` (the custom dialogue box, with `native_plus` and `banded_sprite`) and `pass_through` (the game's box laid under a window, and clicks let through to its buttons). `src/later.lua` runs delayed jobs: saves, rebuilds, search box closing, cache clean-up. The three tab modules have one shape (`build(page, search)`, `forget()`, `render()` for Dialogue and Books, their flow or scroll state in `State.flows`), so `reader.lua` builds, forgets and draws them by looping over its tab list; a page's place is restored on the next frame with `Flow.scrollNextFrame`, and a page laid out again (a new line followed at the newest end) is scrolled in the same frame too (`Flow:scrollNow`), so no frame shows the taller content at the old scroll position. There are also `chat_heads` (with `head_view`) and `window_style` (shared window behaviour: the layer, opaque windows, invisible panels, click-through; PrettyUI 1.4.0 does the lock, transparency, showing and hiding). | |
 | `src/debug/` | Debug-only tools: logging, the interface probe, and debug settings, hooked in through `src/dev.lua` (empty without them). | Never on `main` (`src/dev.lua` is). |
 
 ### Style
@@ -25,7 +55,7 @@ error once.
 What runs every frame (`Event.Draw` in `main.lua`), in order: delayed jobs (`Later`), so work asked for during a
 frame waits for the next one; then `Capture.onFrame`, the look for the dialogue box on screen, only in the 8 frames
 after a server tick (the game shows and changes its boxes on a tick, seen in game) and while a box is up (it can go
-at any frame); it's kept in `BoxState`, shared by the option buttons, the chat heads, the current dialogue window
+at any frame); it's kept in `BoxState`, shared by the option buttons, the chat heads, the custom dialogue box
 and the tab flash. Then the read of that one box while it's up (the options box by its option parts' text, where the
 game names them, and only until its options are taken or in the frames just after a tick, as the game changes an
 options box only by rebuilding it; their places are read only on a click), and once more as it goes, which records
@@ -33,7 +63,7 @@ what it found in `BoxState` (a box on screen it can't read yet is still laid und
 seconds) and tells the chat heads what changed (`Capture.onHeadsChanged`, told only while a box is up and its heads' values
 differ from the last change, kept as flat values so an unchanged frame makes no tables); a line already taken is
 compared field by field, with no signature string made (options boxes, reread only near a tick, compare a
-signature). Then the reader's tick (the replace lock, the current dialogue window, the dialogue flash while there's
+signature). Then the reader's tick (the replace lock, the custom dialogue box, the dialogue flash while there's
 something to do, the game's box and buttons under the window while a box is up (placed when our window or lines
 change, and otherwise checked only in the frames after a server tick, as the game never moved its box between ticks
 in play), pending renders of what's on screen; a cutscene hides and shows the windows when it starts and ends,
@@ -95,7 +125,7 @@ ids resolved once from `id.VarPlayer`):
 
 ## The game's dialogue box style
 
-The game's native dialogue box (the current dialogue's defaults borrow its text colour, title gold and background):
+The game's native dialogue box (the custom dialogue box's defaults borrow its text colour, title gold and background):
 
 | Part | Font | Colour |
 |---|---|---|
@@ -103,7 +133,7 @@ The game's native dialogue box (the current dialogue's defaults borrow its text 
 | Speaker | `CINZEL_12PT_BOLD` | `F0BE79` |
 | Options | `MUSEO_SANS_11PT` | `E3D7CF` |
 
-The background is `CCBA9A` (`activeBackground`).
+The background is `CCBA9A` (`boxBackgroundColour`).
 
 ## Window sizes
 
@@ -115,7 +145,7 @@ The background is `CCBA9A` (`activeBackground`).
   - minimum height 121: the game's box needs 113, plus the 8-unit border;
   - the reader also adds its tab row;
   - any shorter, and the game's option buttons overlapped and stopped taking clicks.
-- **Current dialogue window:** its title takes at most `Flow.TITLE_LINES` (2) lines, like the other titles, and
+- **Current custom dialogue box:** its title takes at most `Flow.TITLE_LINES` (2) lines, like the other titles, and
   with the game's box under it only as many as leave room for the text, so the window never has to grow past the
   minimum; the title's text component cuts a longer one short (`maxLines`).
 - **Box placement:** the game's box laid under a window starts a few units below the window's top
@@ -129,7 +159,7 @@ full-screen dialogue box's, 64x64 there), so no shape is drawn by the plugin.
 - **Look:** half see-through (`alpha` 0.5), and made before the panel's text, so it's drawn behind it. No room is
   kept for it: the text takes the panel's whole width, and the windows' smallest width doesn't count it.
 - **Resizing:** a page is laid out again only a moment after its window is resized (`State.RENDER_INTERVAL`), so
-  the arrow is anchored to the right edge of the scroll area's content (`Flow:KeepRight`, applied in `Flow:Finish`
+  the arrow is anchored to the right edge of the scroll area's content (`Flow:keepRight`, applied in `Flow:finish`
   once the scrollbar's share of the width is known), which PrettyUI moves at once. The panel and its text follow
   at the next layout. A height-only resize that shows or hides the scrollbar moves it 18 across till then.
 - **Clipping:** a sprite on the page is cut off by the scroll area like the panels' icons, so nothing is done per
@@ -137,12 +167,12 @@ full-screen dialogue box's, 64x64 there), so no shape is drawn by the plugin.
 - **Size and position:**
   - With the Dialogue box set to "In the reader", it is 3 lines of text tall and
     as wide, or the panel's height if that's less. It sits at the bottom of the panel.
-  - In the current dialogue window, it is centred vertically.
+  - In the custom dialogue box, it is centred vertically.
 - **Showing and hiding:** on the Dialogue tab, a panel that can show the arrow (the dialogue in progress, continued
   there) always has it, hidden while the game's continue button is away. The button comes and goes about twice a
   line, so `BoxState.onContinueChanged` only shows or hides it (`ContinueArrow.matchContinueButton`) instead of drawing the
-  tab again; the tab is drawn again only if the options drawn in it can no longer be picked. The current dialogue
-  window makes its arrow the same way, but is still drawn again.
+  tab again; the tab is drawn again only if the options drawn in it can no longer be picked. The custom dialogue
+  box makes its arrow the same way, but is still drawn again.
 - If the game doesn't know the sprite's name, no arrow is shown.
 
 ## Dialogue tab panels (src/ui/dialogue_tab.lua)
@@ -184,8 +214,8 @@ change or its selection isn't the shown book. Checked in game: it works.
 
 Making a control on a PrettyUI page lays the page's own controls out again, which sets the page's content
 height to theirs (here only the dropdown's) and cuts its scroll to fit. Done after the book's text was laid out,
-it left the book with no scrollbar, at its top (seen in game, most plainly as the Books tab moved to its own panel
-and back). So the dropdown is made first, the flow's height set after it (`Flow:Finish`), and the book put back
+it left the book with no scrollbar, at its top (seen in game, most plainly as the Books tab moved to its own window
+and back). So the dropdown is made first, the flow's height set after it (`Flow:finish`), and the book put back
 where it was scrolled to (tests/test_book_scroll.lua).
 
 ### Books saved twice, and the Fairy dossier never complete

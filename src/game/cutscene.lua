@@ -42,7 +42,7 @@ function Cutscene.onVarTransmit(variableID)
 end
 
 -- Checks once per server tick whether a cutscene told in pictures is open.
-function Cutscene.poll()
+function Cutscene.onServerTick()
     -- If the game has no picture cutscene interface, never count one as open.
     local open = IMAGE_SEQUENCE ~= nil and ui.Interfaces:GetInterface(IMAGE_SEQUENCE) ~= nil
     if open == pictureSceneOpen then return end

@@ -5,7 +5,7 @@ local pages, History, Reader = F.pages, F.History, F.Reader
 for i = 1, 6 do History.addLine({ role = "npc", speaker = "NPC " .. i, text = "Line " .. i .. "." }, true) end
 F.init()
 Reader.show()
-for _ = 1, 3 do Reader.tick(0.5) end
+for _ = 1, 3 do Reader.onFrame(0.5) end
 
 -- The Dialogue tab's panels, top to bottom (their backgrounds).
 local function panelRects()
@@ -17,7 +17,7 @@ local function panelRects()
   return list
 end
 local scroll = pages[1]._scroll
-local function settle() for _ = 1, 4 do Reader.tick(0.2) end end
+local function settle() for _ = 1, 4 do Reader.onFrame(0.2) end end
 settle()
 assert(pages[1].scrolledTo == math.maxinteger, "opened: at the newest end (the bottom)")
 
@@ -62,7 +62,7 @@ assert(pages[1].scrolledTo == math.maxinteger, "at the bottom: follows the new o
 local State = require("src/ui/reader_state")
 require("src/game/capture").inConversation = function() return true end
 local going = History.currentConversation()
-local message = History.addLine({ role = "narration", source = "message", speaker = "", text = "You feel tired." },
+local message = History.addLine({ role = "message", speaker = "", text = "You feel tired." },
   false, true)
 Reader.dialogueChanged()
 settle()

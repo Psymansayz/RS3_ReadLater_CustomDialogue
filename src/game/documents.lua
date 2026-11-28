@@ -17,7 +17,7 @@ local Documents = {}
 
 -- Called with each newly read page of a book and its number.
 Documents.onBookPage = nil
--- Called when a book saved under a stand-in title turns out to have a title of its own.
+-- Called when a book saved under the name of what opened it turns out to have a title of its own.
 Documents.onRetitle = nil
 -- Called once after each new read, so its pages and any new title are saved together.
 Documents.onRead = nil
@@ -63,11 +63,11 @@ function Documents.acted(entry)
     local clickedInterfaceID = componentData and componentData.component and componentData.component.interfaceID
     if documentInterfaceIDs[clickedInterfaceID] then return end
     -- Finds the name of what the player acted on and which thing it was, so items sharing a name stay apart.
-    local name, source = nil, nil
+    local name, openedFrom = nil, nil
     local function from(kind, objectConfig)
         if objectConfig == nil or (name ~= nil and name ~= "") then return end
         name = objectConfig.name
-        if objectConfig.id ~= nil then source = kind .. ":" .. tostring(objectConfig.id) end
+        if objectConfig.id ~= nil then openedFrom = kind .. ":" .. tostring(objectConfig.id) end
     end
     from("obj", componentData and componentData.objConfig) -- An item in an interface.
     from("obj", entry.objData and entry.objData.config)    -- An item on the floor.
@@ -78,7 +78,7 @@ function Documents.acted(entry)
         name = entry.subjectText
     end
     name = TextClean.plain(name)
-    lastSubject = name ~= "" and { name = name, source = source } or nil
+    lastSubject = name ~= "" and { name = name, openedFrom = openedFrom } or nil
     ticksSinceAction = 0
     endScan()
 end
@@ -305,7 +305,7 @@ end
 local function emitDocument(title, lines, pageNumbers, hasNextPage)
     if #lines == 0 then return end
     local spec, subject = openDocument.spec, openDocument.subject
-    local subjectName, source = subject and subject.name, subject and subject.source
+    local subjectName, openedFrom = subject and subject.name, subject and subject.openedFrom
     table.sort(pageNumbers, function(a, b) return a.x < b.x end)
 
     -- Lines spread across both halves of the window are split at its middle into a left and a right page.
@@ -358,7 +358,7 @@ local function emitDocument(title, lines, pageNumbers, hasNextPage)
     -- A window's own title can appear a tick after its text, so a book saved under the item's name is then moved.
     if openDocument.savedTitle ~= nil and openDocument.savedTitle ~= title and not openDocument.ownTitle
         and ownTitle then
-        Documents.onRetitle(openDocument.savedTitle, title, source)
+        Documents.onRetitle(openDocument.savedTitle, title, openedFrom)
     end
     for index, texts in ipairs(pageTexts) do
         local pageParagraphs = joinParagraphs(texts)
@@ -369,7 +369,7 @@ local function emitDocument(title, lines, pageNumbers, hasNextPage)
                 Dev.log("captured '" .. title .. "' page " .. (number or "without a number") .. " from " .. spec.name)
             end
             openDocument.savedTitle, openDocument.ownTitle = title, ownTitle
-            Documents.onBookPage(title, number, pageParagraphs, hasNextPage, source)
+            Documents.onBookPage(title, number, pageParagraphs, hasNextPage, openedFrom)
         end
     end
     Documents.onRead()
@@ -389,7 +389,7 @@ local function nextLoadedWindow()
 end
 
 -- Runs every server tick to read the open document window and report any page not seen yet.
-function Documents.poll()
+function Documents.onServerTick()
     ticksSinceAction = ticksSinceAction + 1
     if not Settings.values.captureBooks then return end
     if openDocument ~= nil and ui.Interfaces:GetInterface(openDocument.spec.interfaceID) == nil then
@@ -406,7 +406,7 @@ function Documents.poll()
             local subject = actedRecently and lastSubject or nil
             if Dev.log then
                 Dev.log("document " .. spec.name .. " opened from: "
-                    .. (subject and (subject.name .. " (" .. tostring(subject.source) .. ")") or "nothing"))
+                    .. (subject and (subject.name .. " (" .. tostring(subject.openedFrom) .. ")") or "nothing"))
                 if Dev.capture then Dev.capture.documentParts(spec) end -- Lists its parts to help find its arrow.
             end
             openDocument = { spec = spec, subject = subject }

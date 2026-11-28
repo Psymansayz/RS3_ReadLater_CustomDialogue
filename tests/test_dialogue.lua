@@ -33,5 +33,5 @@ for _ = 1, 10 do C.readBox(C.boxOnScreen()) C.onServerTick() end -- the empty ov
 interfaces[387] = { [8] = label("Select an Option", 10, 0), [5] = label("1.", 0, 20), [6] = label("Yes", 10, 20), [10] = label("No", 10, 40) } -- (8: its prompt)
 C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(#got == 5, "expected 5 lines, got " .. #got)
-assert(got[3].role == "player" and got[4].role == "narration" and got[5].role == "choice" and #got[5].options == 2)
+assert(got[3].role == "player" and got[4].role == "narration" and got[5].role == "options" and #got[5].options == 2)
 print("ok")

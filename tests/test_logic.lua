@@ -23,14 +23,14 @@ Player = { GetEntity = function() return { displayName = "" } end }
 local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
-local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.onServerTick() Documents.onServerTick() end -- (as main.lua's server tick)
 
 local S = require("src/data/settings")
 S.onChanged = function() end
-S.load("x"); eq(S.values.size, 20, "default size")
+S.load("x"); eq(S.values.textSize, 20, "default size")
 local f = S.font(false); eq(f.id, 211, "font id"); eq(f.size, 16, "font size")
 eq(S.font(true).id, 171, "bold font")
-S.set("size", 40); eq(S.font(false).size, 16, "falls back to nearest existing")
+S.set("textSize", 40); eq(S.font(false).size, 16, "falls back to nearest existing")
 
 local H = require("src/data/history")
 H.load("Mage Lady")

@@ -10,7 +10,7 @@ local Chatbox = require("src/game/chatbox")
 Chatbox.hasAccess = true -- (chat access granted, as main.lua reports it)
 Chatbox.onSceneChanged = function() end
 local Documents = require("src/game/documents")
-local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.onServerTick() Documents.onServerTick() end -- (as main.lua's server tick)
 local dialogue, chat = {}, {}
 C.onLine = function(line, startNew, separate) dialogue[#dialogue + 1] = { line = line, startNew = startNew } end
 local scene = { name = "scene" }
@@ -48,7 +48,7 @@ for _ = 1, 4 do
   for _ = 1, 15 do poll() end
   msg(2, "Still talking.", me)
 end
-assert(Chatbox.conversation() == nil, "the player's lines don't keep the scene going")
+assert(Chatbox.sceneConversation() == nil, "the player's lines don't keep the scene going")
 local taken = #chat
 msg(2, "After the scene.", me)
 assert(#chat == taken, "the scene over: not taken")

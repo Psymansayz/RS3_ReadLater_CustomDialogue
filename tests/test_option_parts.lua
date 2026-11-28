@@ -32,7 +32,7 @@ interfaces[1188] = {
     [50] = label("Not an option", 120),
 }
 C.readBox(C.boxOnScreen())
-assert(#lines == 1 and lines[1].role == "choice", "the options read")
+assert(#lines == 1 and lines[1].role == "options", "the options read")
 local options = lines[1].options
 assert(#options == 3 and options[1] == "Bank" and options[2] == "PIN" and options[3] == "Collect",
     "its shown option texts, in order: " .. table.concat(options, ", "))
@@ -40,9 +40,9 @@ assert(reads[50] == nil, "the box's other parts aren't read")
 -- Its options read again (the same box): still only its named parts.
 C.readBox(C.boxOnScreen())
 assert(#lines == 1 and reads[50] == nil, "the same box, its named parts only")
--- Its option texts' ids given to the option buttons, for Quest Helper's highlights (OptionButtons.liveInterface).
+-- Its option texts' ids given to the option buttons, for Quest Helper's highlights (OptionButtons.pickableInterface).
 local OptionButtons = require("src/game/option_buttons")
 require("src/data/settings").values.dialogueMode = "reader"
-local interfaceID, optionIDs = OptionButtons.liveInterface(lines[1])
+local interfaceID, optionIDs = OptionButtons.pickableInterface(lines[1])
 assert(interfaceID == 1188 and optionIDs ~= nil and optionIDs[1] == 6 and optionIDs[5] == 26, "option ids told")
 print("ok")

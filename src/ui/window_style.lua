@@ -1,4 +1,4 @@
--- The behaviour shared by all of the plugin's PrettyUI windows: the reader, the current dialogue's window, the
+-- The behaviour shared by all of the plugin's PrettyUI windows: the reader, the custom dialogue box, the
 -- separate Dialogue and Books panels, and the chat head panels. It decides which layer each window sits in, how its
 -- background follows or overrides the game's transparency setting, and how a chat head panel can become see-through
 -- or let clicks through. It also makes the reader-style windows and tells callers when a window moves or resizes.
@@ -125,7 +125,7 @@ end
 
 -- Starts keeping the shared state for a newly made NIS panel. PrettyUI resets a panel's frame whenever it lays it
 -- out, so the panel's methods are wrapped to apply the hidden close button and opacity again afterwards.
-function WindowStyle.attachPanel(panel)
+function WindowStyle.attachNisPanel(panel)
     local state = { nis = true, opaque = false, closeHidden = false, transparency = 1 - panel.transparencyScale }
     windowStates[panel] = state
     local syncChrome = panel._SyncChrome

@@ -15,7 +15,7 @@ function Later.cancel(key)
     jobs[key] = nil
 end
 
-function Later.tick(dt)
+function Later.onFrame(dt)
     local due = nil
     for key, job in pairs(jobs) do
         job.secondsLeft = job.secondsLeft - dt

@@ -8,8 +8,8 @@ end
 
 -- Whether a component covers nearly the whole screen.
 local SCREEN_FRACTION = 0.9
-function Rects.isScreenSized(control, screen)
-    return control.width >= screen.width * SCREEN_FRACTION and control.height >= screen.height * SCREEN_FRACTION
+function Rects.isScreenSized(component, screen)
+    return component.width >= screen.width * SCREEN_FRACTION and component.height >= screen.height * SCREEN_FRACTION
 end
 
 function Rects.copyOne(rect)

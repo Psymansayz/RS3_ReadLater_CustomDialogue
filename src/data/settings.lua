@@ -20,16 +20,16 @@ local SAVE_DELAY = 3.0 -- Seconds to wait after the last change before saving.
 Settings.DIALOGUE_MODES = {
     { mode = "native", label = "Game's own" },      -- The game's box, left as it is.
     { mode = "reader", label = "In the reader" },   -- Dialogue is picked and continued in the reader.
-    { mode = "window", label = "Custom dialogue box" }, -- Dialogue gets a window of its own.
+    { mode = "custom", label = "Custom dialogue box" }, -- Dialogue gets a window of its own.
     { mode = "nativePlus", label = "Native +" },    -- That window, laid out like the game's box.
 }
 -- The overall colour of the game's dialogue box background, used as the default background colour.
 Settings.GAME_BACKGROUND_TONE = 0xCCBA9AFF
 
 local DEFAULTS = {
-    family = 1,                 -- The dialogue text's font, Noto Sans.
+    textFamily = 1,             -- The dialogue text's font, Noto Sans.
     nameFamily = 7,             -- The font for names and headings, Cinzel.
-    size = 20,                  -- The dialogue text's size.
+    textSize = 20,               -- The dialogue text's size.
     nameSize = 18,              -- The size of names and headings.
     paragraphGap = 3,
     chatHeadPanels = true,      -- Whether panels show the heads of whoever is talking.
@@ -43,8 +43,8 @@ local DEFAULTS = {
     hideContinueArrow = false,  -- Whether to hide the arrow beside dialogue waiting to be continued.
     centreNamesReader = false,  -- Whether speakers' names are centred on the Dialogue tab.
     -- The head panels have no position until moved, so they start beside the reader.
-    npcHeadWindow = { width = 180, height = 200 },
-    playerHeadWindow = { width = 180, height = 200 },
+    npcHeadPanel = { width = 180, height = 200 },
+    playerHeadPanel = { width = 180, height = 200 },
     textColour = 0xFFFF00FF,
     accentColour = 0xFF00FFFF,  -- The colour of NPC names, headings and book titles.
     playerColour = 0xCC66FFFF,  -- The colour of the player's name.
@@ -53,11 +53,11 @@ local DEFAULTS = {
     optionColour = 0xFFFFFFFF,  -- The colour of options that can be picked now.
     optionButtons = true,       -- Whether options in place of the game's box go on its button pictures.
     searchColour = 0xFF3333FF,  -- The colour of search matches.
-    activeBackground = Settings.GAME_BACKGROUND_TONE, -- The dialogue box's background colour.
+    boxBackgroundColour = Settings.GAME_BACKGROUND_TONE, -- The dialogue box's background colour.
     gameBackground = true,      -- Whether to use the game's own background picture instead of a plain colour.
-    activeTextColour = 0x000000FF, -- The colour of the current dialogue's text.
+    boxTextColour = 0x000000FF, -- The colour of the text where it stands in for the game's box.
     npcNameColours = true,      -- Whether each NPC's name gets a colour of its own.
-    readDialogueBoxes = true,   -- Whether the game's dialogue boxes are read, which most dialogue features need.
+    captureDialogueBoxes = true,   -- Whether the game's dialogue boxes are read, which most dialogue features need.
     captureBooks = true,
     captureChatbox = true,      -- Whether NPC dialogue in the chatbox is captured.
     showMessages = true,        -- Whether game messages are shown on the Dialogue tab.
@@ -66,24 +66,24 @@ local DEFAULTS = {
     conversationsKept = Settings.KEEP_MAX, -- How many finished conversations to keep.
     sessionOnlyDialogue = false, -- Whether dialogue is kept for this session only, never saved or loaded.
     dialogueMode = "nativePlus", -- How the game's dialogue box is shown or replaced.
-    activeWindowAlways = false, -- Whether the dialogue window stays up even when there is no dialogue.
+    customBoxAlways = false, -- Whether the custom dialogue box stays up even when there is no dialogue.
     showQuestHelper = true,     -- Whether Quest Helper's highlighted options are shown on ours.
-    activeWindow = { x = 300, y = 560, width = 520, height = 200 },
-    windowOpen = true,
-    window = { width = 440, height = 520 }, -- The reader has no position until moved, so it starts centred.
+    customBoxWindow = { x = 300, y = 560, width = 520, height = 200 },
+    readerOpen = true,
+    readerWindow = { width = 440, height = 520 }, -- The reader has no position until moved, so it starts centred.
     separateDialogue = false,   -- Whether the Dialogue tab has a window of its own.
     separateBooks = false,      -- Whether the Books tab has a window of its own.
     -- Where the separate Dialogue and Books windows first appear.
-    dialogueWindow = { x = 540, y = 80, width = 440, height = 520 },
-    booksWindow = { x = 1000, y = 80, width = 440, height = 520 },
+    separateDialogueWindow = { x = 540, y = 80, width = 440, height = 520 },
+    separateBooksWindow = { x = 1000, y = 80, width = 440, height = 520 },
 }
 
 -- Values that aren't really settings, so restoring the defaults leaves them alone. The learnt chat icon isn't among
 -- them, so restoring the defaults is the way to forget it if the character's icon ever changes.
-local KEPT_ON_RESTORE = { windowOpen = true, welcomeDismissed = true }
+local KEPT_ON_RESTORE = { readerOpen = true, welcomeDismissed = true }
 
 local COLOUR_KEYS = { textColour = true, accentColour = true, playerColour = true, messageColour = true,
-    optionColour = true, searchColour = true, activeBackground = true, activeTextColour = true }
+    optionColour = true, searchColour = true, boxBackgroundColour = true, boxTextColour = true }
 
 local function deepCopy(value)
     if type(value) ~= "table" then return value end
@@ -98,7 +98,7 @@ Settings.values = deepCopy(DEFAULTS)
 -- The dialogue box mode in effect, which falls back to the game's own box when the chosen one can't be used.
 function Settings.dialogueMode()
     local values = Settings.values
-    if not values.readDialogueBoxes or Settings.fullScreenDialogue then return "native" end
+    if not values.captureDialogueBoxes or Settings.fullScreenDialogue then return "native" end
     return values.dialogueMode
 end
 
@@ -106,12 +106,12 @@ function Settings.replacing()
     return Settings.dialogueMode() ~= "native"
 end
 
-function Settings.activeWindowOn()
+function Settings.customBoxOn()
     local mode = Settings.dialogueMode()
-    return mode == "window" or mode == "nativePlus"
+    return mode == "custom" or mode == "nativePlus"
 end
 
--- Whether the dialogue window is laid out like the game's box, with the chat heads inside it.
+-- Whether the custom dialogue box is laid out like the game's box, with the chat heads inside it.
 function Settings.nativePlus()
     return Settings.dialogueMode() == "nativePlus"
 end
@@ -119,7 +119,7 @@ end
 function Settings.chatHeadsOn()
     local values = Settings.values
     -- Native + shows the heads inside the box instead.
-    return values.readDialogueBoxes and values.chatHeadPanels and not Settings.fullScreenDialogue
+    return values.captureDialogueBoxes and values.chatHeadPanels and not Settings.fullScreenDialogue
         and not Settings.nativePlus()
 end
 
@@ -147,7 +147,7 @@ end
 
 -- Snaps each font size to one its font has, for saved and default values alike.
 local function snapFonts(values)
-    for familyKey, sizeKey in pairs({ family = "size", nameFamily = "nameSize" }) do
+    for familyKey, sizeKey in pairs({ textFamily = "textSize", nameFamily = "nameSize" }) do
         local family = Fonts.familyByID[values[familyKey]]
         -- If the game no longer has the font, use the first font it has.
         if family == nil or not Fonts.usable(family) then
@@ -173,6 +173,10 @@ function Settings.load(characterName)
         end
     end
     snapFonts(values)
+    -- If the saved dialogue box mode is no longer offered, use the default.
+    local offered = false
+    for _, entry in ipairs(Settings.DIALOGUE_MODES) do offered = offered or entry.mode == values.dialogueMode end
+    if not offered then values.dialogueMode = DEFAULTS.dialogueMode end
 end
 
 -- Settings are saved a moment after the last change instead of on every change, so dragging a slider or a window
@@ -196,7 +200,7 @@ function Settings.restoreDefaults(keepDialogueBox)
     for key in pairs(KEPT_ON_RESTORE) do kept[key] = Settings.values[key] end
     if keepDialogueBox then
         kept.dialogueMode = Settings.values.dialogueMode
-        kept.readDialogueBoxes = Settings.values.readDialogueBoxes
+        kept.captureDialogueBoxes = Settings.values.captureDialogueBoxes
     end
     Settings.values = deepCopy(DEFAULTS)
     for key, value in pairs(kept) do Settings.values[key] = value end
@@ -235,7 +239,7 @@ end
 
 -- Where the reader goes, which is where it was left or else the middle of the screen.
 function Settings.readerRect(screenWidth, screenHeight)
-    local saved = Settings.values.window
+    local saved = Settings.values.readerWindow
     local width, height = saved.width, saved.height
     local x = saved.x or math.floor((screenWidth - width) / 2)
     local y = saved.y or math.floor((screenHeight - height) / 2)
@@ -249,7 +253,7 @@ function Settings.headRect(setting, screenWidth, screenHeight)
     local x, y, width, height = saved.x, saved.y, saved.width, saved.height
     if x == nil then
         local readerX, readerY, readerWidth, readerHeight = Settings.readerRect(screenWidth, screenHeight)
-        x = setting == "npcHeadWindow" and readerX - HEAD_GAP - width or readerX + readerWidth + HEAD_GAP
+        x = setting == "npcHeadPanel" and readerX - HEAD_GAP - width or readerX + readerWidth + HEAD_GAP
         y = readerY + math.floor((readerHeight - height) / 2)
     end
     return Settings.fitToScreen(x, y, width, height, screenWidth, screenHeight)
@@ -259,7 +263,7 @@ end
 
 -- The dialogue text's font family.
 function Settings.textFamily()
-    return Fonts.familyByID[Settings.values.family]
+    return Fonts.familyByID[Settings.values.textFamily]
 end
 
 -- The font family for names and headings.
@@ -269,7 +273,7 @@ end
 
 -- The dialogue text's font, in bold for an option under the mouse.
 function Settings.font(bold)
-    return Fonts.inFamily(Settings.textFamily(), bold, Settings.values.size)
+    return Fonts.inFamily(Settings.textFamily(), bold, Settings.values.textSize)
 end
 
 -- The font for names and headings, in bold where the family has one.

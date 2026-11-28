@@ -3,7 +3,7 @@
 -- box can show several heads side by side. The panels are thin PrettyUI frames that move with Alt held down, resize
 -- by their edges and have a small close button of ours.
 --
--- Capture reads the heads into plain values as it reads the box, and the panels' tick builds and updates them from
+-- Capture reads the heads into plain values as it reads the box, and each frame the panels are built and updated from
 -- those. The heads themselves are drawn by src/ui/head_view.lua.
 
 local BoxState = require("src/game/box_state")
@@ -17,10 +17,10 @@ local WindowStyle = require("src/ui/window_style")
 local ChatHeads = {}
 
 -- Each panel's name, its placeholder text, the setting that remembers its place and the setting that keeps it shown.
-local KINDS = {
-    npc = { title = "NPC chat head", label = "NPC Chathead", placeSetting = "npcHeadWindow",
+local SIDES = {
+    npc = { title = "NPC chat head", label = "NPC Chathead", placeSetting = "npcHeadPanel",
         alwaysSetting = "chatHeadsAlwaysNpc" },
-    player = { title = "Your chat head", label = "Your Chathead", placeSetting = "playerHeadWindow",
+    player = { title = "Your chat head", label = "Your Chathead", placeSetting = "playerHeadPanel",
         alwaysSetting = "chatHeadsAlwaysPlayer" },
 }
 local PLAYER_HEAD = ui.ModelType.PLAYER_HEAD
@@ -33,20 +33,20 @@ local CLOSE_SIZE, CLOSE_INSET = 14, 4
 local LABEL_HINT = "<br>Alt + drag to move"
 local LABEL_COLOUR = 0xFFFFFFFF
 
--- Each kind's panel, with its window, placeholder text, head slots and the state last applied to it.
+-- Each side's panel, with its window, placeholder text, head slots and the state last applied to it.
 local panels = {}
 
 -- Shows or hides a panel to match whether it is wanted, hiding panels whose side isn't talking during a cutscene.
 local function refreshVisible(panel)
-    local visible = panel.shown and not (Cutscene.playing and not panel.talking)
+    local visible = panel.wanted and not (Cutscene.playing and not panel.talking)
     if visible == panel.visible then return end
     panel.visible = visible
     if visible then panel.window:Show() else panel.window:Hide() end
 end
 
 -- Records whether a panel is wanted, then applies it.
-local function setShown(panel, shown)
-    panel.shown = shown
+local function setWanted(panel, wanted)
+    panel.wanted = wanted
     refreshVisible(panel)
 end
 
@@ -60,7 +60,7 @@ end
 -- A fully opaque panel takes clicks, while any see-through one lets them through to the game.
 local function applyTransparency(panel)
     local transparency = Settings.values.chatHeadTransparency / 100
-    local keepFrame = Settings.values[KINDS[panel.kind].alwaysSetting]
+    local keepFrame = Settings.values[SIDES[panel.side].alwaysSetting]
     if transparency == panel.transparency and keepFrame == panel.keepFrame then return end
     panel.transparency, panel.keepFrame = transparency, keepFrame
     panel.fullyTransparent = WindowStyle.setPanelTransparency(panel.window, transparency, keepFrame)
@@ -116,7 +116,7 @@ local function showHeads(panel, heads)
     local turn, tilt = screenTurn(panel)
     for index, head in ipairs(heads) do
         local slot = panel.slots[index]
-        local newHead = HeadView.show(slot, head, panel.kind)
+        local newHead = HeadView.show(slot, head, panel.side)
         local turned = slot.turn ~= turn or slot.tilt ~= tilt
         slot.turn, slot.tilt = turn, tilt
         if turned or refit or newHead then HeadView.placeCamera(slot) end
@@ -132,20 +132,20 @@ local shownHeads = {} -- The heads last shown in each panel.
 
 -- Saves a panel's new place and refits and turns its heads after it is moved or resized.
 local function placeChanged(panel)
-    local kind = panel.kind
-    if panels[kind] ~= panel then return end -- The panel is going away.
-    Settings.trackWindow(KINDS[kind].placeSetting, panel.window.root)
-    if shownHeads[kind] ~= nil then showHeads(panel, shownHeads[kind]) end
+    local side = panel.side
+    if panels[side] ~= panel then return end -- The panel is going away.
+    Settings.trackWindow(SIDES[side].placeSetting, panel.window.root)
+    if shownHeads[side] ~= nil then showHeads(panel, shownHeads[side]) end
 end
 
-local function createPanel(kind)
+local function createPanel(side)
     -- The panels always go in the game area, never above the game's own interfaces.
     local parent = WindowStyle.parentLayer()
-    local kindInfo, PrettyUI = KINDS[kind], State.PrettyUI
+    local sideInfo, PrettyUI = SIDES[side], State.PrettyUI
     -- Use where it was left last time, or a spot beside the reader.
-    local x, y, width, height = Settings.headRect(kindInfo.placeSetting, parent.width, parent.height)
-    local panel = { kind = kind, shown = true, visible = true, parent = parent, slots = {} }
-    local made = State.makeWindow(kindInfo.title .. " panel", function()
+    local x, y, width, height = Settings.headRect(sideInfo.placeSetting, parent.width, parent.height)
+    local panel = { side = side, wanted = true, visible = true, parent = parent, slots = {} }
+    local made = State.makeWindow(sideInfo.title .. " panel", function()
         panel.window = PrettyUI.Panel.new(parent, {
             categoryID = "auto",
             x = x, y = y, width = width, height = height,
@@ -154,8 +154,8 @@ local function createPanel(kind)
             scrollable = false,
             -- A closed panel stays hidden until this side starts talking again, and stops being always shown.
             onClose = function()
-                panel.dismissed, panel.shown, panel.visible = true, false, false
-                local always = kindInfo.alwaysSetting
+                panel.dismissed, panel.wanted, panel.visible = true, false, false
+                local always = sideInfo.alwaysSetting
                 if Settings.values[always] then Settings.set(always, false) end
             end,
         })
@@ -183,7 +183,7 @@ local function createPanel(kind)
         label.maxLines = 0
         label.alignHorizontal = ui.AlignMode.CENTRE
         label.alignVertical = ui.AlignMode.CENTRE
-        label.content = kindInfo.label .. LABEL_HINT
+        label.content = sideInfo.label .. LABEL_HINT
         label.clickthrough = true
         panel.label = label
     end)
@@ -207,9 +207,9 @@ local function createPanel(kind)
 end
 
 local lastHeads, lastShowing = {}, false
-local pending = false -- Whether the last heads await the tick.
+local pending = false -- Whether the last heads await the next frame.
 
--- Stores the heads of the dialogue box on screen for the tick to apply.
+-- Stores the heads of the dialogue box on screen for the next frame to apply.
 function ChatHeads.headsChanged(heads)
     lastHeads, lastShowing, pending = heads, true, true
 end
@@ -223,7 +223,7 @@ end
 -- Empties a panel of its heads.
 local function clearHeads(panel)
     layoutModels(panel, 0)
-    shownHeads[panel.kind] = nil
+    shownHeads[panel.side] = nil
 end
 
 -- Hides the panels whose side isn't talking when a cutscene starts, and shows them again when it ends.
@@ -232,40 +232,40 @@ function ChatHeads.cutsceneChanged()
 end
 
 -- Runs every frame to open, show, hide and update the panels from the latest reading.
-function ChatHeads.tick()
+function ChatHeads.onFrame()
     local boxGone = not BoxState.recentlyUp()
-    -- Once the box has been gone a moment, as the dialogue windows hide, nobody is talking.
+    -- Once the box has been gone a moment, as the windows shown with a box hide, nobody is talking.
     if boxGone and not pending and (lastShowing or next(shownHeads) ~= nil) then
         lastHeads, lastShowing, pending = {}, false, true
     end
     if not pending then return end
     pending = false
     local enabled = Settings.chatHeadsOn()
-    for kind, kindInfo in pairs(KINDS) do
-        local always = enabled and Settings.values[kindInfo.alwaysSetting]
-        local heads = enabled and lastHeads[kind]
-        local panel = panels[kind]
+    for side, sideInfo in pairs(SIDES) do
+        local always = enabled and Settings.values[sideInfo.alwaysSetting]
+        local heads = enabled and lastHeads[side]
+        local panel = panels[side]
         if heads or always then
             -- Makes the panel if needed; if PrettyUI fails, try again at the next update.
-            panel = panel or createPanel(kind)
-            panels[kind] = panel
+            panel = panel or createPanel(side)
+            panels[side] = panel
             if panel ~= nil then
                 if heads then
-                    shownHeads[kind] = heads
+                    shownHeads[side] = heads
                     -- A panel closed with its button comes back when this side next starts talking.
                     if not panel.talking then panel.dismissed = false end
-                elseif shownHeads[kind] ~= nil and (lastShowing or boxGone) then
+                elseif shownHeads[side] ~= nil and (lastShowing or boxGone) then
                     -- An always-shown panel is emptied once the dialogue moves on.
                     clearHeads(panel)
                 end
                 panel.talking = heads and true or false
-                setShown(panel, not panel.dismissed)
+                setWanted(panel, not panel.dismissed)
                 if heads and not panel.dismissed then showHeads(panel, heads) end
             end
         elseif panel ~= nil then
             -- This side stopped talking: hide and empty its panel so old heads don't reappear later.
             panel.dismissed, panel.talking = false, false
-            setShown(panel, false)
+            setWanted(panel, false)
             clearHeads(panel)
         end
     end

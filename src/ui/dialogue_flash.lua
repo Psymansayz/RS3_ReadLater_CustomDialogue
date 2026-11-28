@@ -1,5 +1,5 @@
 -- Flashes whatever leads to the dialogue waiting in the reader while the player can't see it. That can be the
--- Dialogue tab, the scrollbar arrow pointing towards it, or the frame of the separate Dialogue panel.
+-- Dialogue tab, the scrollbar arrow pointing towards it, or the frame of the separate Dialogue window.
 
 local Settings = require("src/data/settings")
 local GameIDs = require("src/game/game_ids")
@@ -7,7 +7,7 @@ local State = require("src/ui/reader_state")
 
 local DialogueFlash = {}
 
--- The flash on the separate Dialogue panel's frame, which stops once the player hovers over or clicks the panel.
+-- The flash on the separate Dialogue window's frame, which stops once the player hovers over or clicks the window.
 local windowFlash = {}
 
 -- The sprites that make a tab look like the one currently shown.
@@ -16,11 +16,11 @@ local CURRENT_TAB_SPRITES = { left = GameIDs.sprite("RS3_PARENT_TAB_CURRENT_LEFT
 local FLASH_EVERY, FLASH_COLOUR = 0.5, 0xFAD794FF
 -- The pixels of the waiting panel that must be in view for it to count as seen (all of it when it is shorter).
 local MIN_SEEN_HEIGHT = 20
--- The frame and header parts of the panel that get tinted.
+-- The frame and header parts of the separate window that get tinted.
 local FLASH_PARTS = { "top", "bottom", "left", "right", "topLeft", "topRight", "bottomLeft", "bottomRight",
     "headerLeft", "headerRight", "headerTop", "headerFill" }
 
--- Puts the panel's frame back to its own colours, removes the overlay and forgets the panel.
+-- Puts the window's frame back to its own colours, removes the overlay and forgets the window.
 local function stopWindowFlash()
     for part, colour in pairs(windowFlash.saved) do part.rgba = colour end
     windowFlash.overlay:Destroy()
@@ -36,8 +36,8 @@ local function blink(state, dt)
     return true
 end
 
--- Flashes the separate panel's frame while its dialogue is out of view and the player hasn't noticed it yet.
-local function tickWindowFlash(dt, window)
+-- Flashes the separate window's frame while its dialogue is out of view and the player hasn't noticed it yet.
+local function windowFlashFrame(dt, window)
     if window == nil then windowFlash.noticed = nil end -- the flash may start again next time
     local wanted = window ~= nil and not windowFlash.noticed
     if windowFlash.window ~= nil and (not wanted or windowFlash.window ~= window) then stopWindowFlash() end
@@ -45,7 +45,7 @@ local function tickWindowFlash(dt, window)
     if windowFlash.window == nil then
         windowFlash.window, windowFlash.saved, windowFlash.time, windowFlash.on = window, {}, 0, false
         for _, name in ipairs(FLASH_PARTS) do
-            -- The frame's parts are on the panel's surface, the header's on the panel.
+            -- The frame's parts are on the window's surface, the header's on the window.
             local part = window.surface[name] or window[name]
             windowFlash.saved[part] = part.rgba
         end
@@ -83,7 +83,7 @@ local function showOwnLook()
 end
 
 -- Runs every frame to flash whatever leads to the waiting dialogue while it is out of sight.
-function DialogueFlash.tick(dt, boxUp)
+function DialogueFlash.onFrame(dt, boxUp)
     -- Nothing to do with no box up and nothing flashing or remembered.
     if not boxUp and flash.component == nil and windowFlash.window == nil and windowFlash.noticed == nil then return end
     -- Choose what to flash: the Dialogue tab when another tab is open, or the scrollbar arrow towards the panel.
@@ -95,9 +95,9 @@ function DialogueFlash.tick(dt, boxUp)
             local index = State.dialogueTabIndex()
             if index ~= nil then flashed, kind = State.tabs:GetTab(index), "tab" end
         else
-            local livePanel = State.flows.dialogue.livePanel
-            if livePanel ~= nil then
-                local scroll, panel = State.flows.dialogue.page._scroll, livePanel.background
+            local currentPanel = State.flows.dialogue.currentPanel
+            if currentPanel ~= nil then
+                local scroll, panel = State.flows.dialogue.page._scroll, currentPanel.background
                 local top, bottom = scroll.scrollY, scroll.scrollY + scroll.height
                 local visible = math.min(bottom, panel.y + panel.height) - math.max(top, panel.y)
                 if visible < math.min(panel.height, MIN_SEEN_HEIGHT) then
@@ -106,7 +106,7 @@ function DialogueFlash.tick(dt, boxUp)
             end
         end
     end
-    tickWindowFlash(dt, kind == "arrow" and targetKey == State.separateKey("dialogue") and State.windowOf(targetKey)
+    windowFlashFrame(dt, kind == "arrow" and targetKey == State.separateKey("dialogue") and State.windowOf(targetKey)
         or nil)
     -- Put back whatever was flashing if it stopped or something else flashes now.
     if flash.component ~= nil and flash.component ~= flashed then
@@ -130,11 +130,11 @@ function DialogueFlash.tick(dt, boxUp)
             State.bindWheel(catcher, State.flows.dialogue.page)
             catcher:Subscribe(ui.Hook.ONCLICK, function()
                 -- The dialogue may have stopped waiting since the flash started.
-                local live = State.flows.dialogue.livePanel
-                if live == nil then return false end
+                local current = State.flows.dialogue.currentPanel
+                if current == nil then return false end
                 -- The waiting dialogue is the newest, so below the view it is reached at the very bottom, past the
                 -- page's bottom margin.
-                State.flows.dialogue.pendingScroll = up and { position = math.max(0, math.floor(live.background.y)) }
+                State.flows.dialogue.pendingScroll = up and { position = math.max(0, math.floor(current.background.y)) }
                     or {}
                 return false
             end)
@@ -167,9 +167,9 @@ function DialogueFlash.tabFlashing()
     return flash.kind == "tab"
 end
 
--- Forgets the flashes when the windows are destroyed, restoring the separate panel's frame since it outlives its page.
+-- Forgets the flashes when the windows are destroyed, restoring the separate window's frame since it outlives its page.
 function DialogueFlash.forget()
-    -- A panel already destroyed has no frame to put back.
+    -- A window already destroyed has no frame to put back.
     if windowFlash.window ~= nil and windowFlash.window.root ~= nil then stopWindowFlash() end
     flash, windowFlash = {}, {}
 end

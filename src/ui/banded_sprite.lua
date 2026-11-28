@@ -1,6 +1,6 @@
 -- Draws artwork taller than it really is without stretching its edges. The artwork is split into three bands: its top
 -- half at the top, its bottom half at the bottom, and a few middle rows stretched to fill the gap between them. It is
--- used for the current dialogue window's title bar and Native +'s option buttons when their text takes more lines.
+-- used for the custom dialogue box's title bar and Native +'s option buttons when their text takes more lines.
 
 local BandedSprite = {}
 

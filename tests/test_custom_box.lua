@@ -1,5 +1,5 @@
--- "Show the current dialogue in its own window": shown with a dialogue box (or always), takes the
--- game's box and the option picking from the reader, and shows only the dialogue in progress.
+-- The custom dialogue box ("Custom dialogue box" and "Native +"): shown with a dialogue box (or always), takes
+-- the game's box and the option picking from the reader, and shows only the dialogue in progress.
 local CompMT = {}
 local methods = {
     SetPos = function(s, x, y, parentX) s.x, s.y, s.parentX = x, y, parentX end, -- (x as given: from parentX across)
@@ -71,8 +71,8 @@ package.loaded["src/game/option_buttons"] = {
     -- (as if capture read the box every frame: the game's box laid under the window every frame)
     continuePressed = function() return CONTINUE_PRESSED == true end, -- (the game's own continue button pressed)
     enabled = true,
-    isOpenAndEnabled = function() return true end, isLive = function() return true end,
-    liveInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
+    isOpenAndEnabled = function() return true end, isPickable = function() return true end,
+    pickableInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
     optionsOpen = function() return false end,
     placeAll = function() placed = placed + 1 return true end,
     placeContinue = function(rect) continueRect = rect return false end,
@@ -83,7 +83,7 @@ package.loaded["src/game/option_buttons"] = {
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
 package.loaded["src/ui/window_style"] = require("tests/window_style_mock")({ hoverSprite = function() end,
-    onTopLayer = function() return false end, attachPanel = function() end, -- (NIS panels)
+    onTopLayer = function() return false end, attachNisPanel = function() end, -- (NIS panels)
     parentLayer = function() return screen end,
     bringToFront = function() end, attach = function() end, detach = function() end, destroy = function(window) window:Destroy() end,
     show = function(w) w:Show() end, hide = function(w) w.root.hidden = true end, refresh = function() end,
@@ -152,26 +152,26 @@ local PrettyUI = { Window = { new = window }, CheckboxButton = { getSize = funct
 
 -- The game modules the reader reads (the dialogue in progress, the chatbox scene), as stand-ins.
 package.loaded["src/game/capture"] = { inConversation = function() return false end,
-    conversationGoing = function() return false end }
-package.loaded["src/game/chatbox"] = { hasAccess = false, conversation = function() end,
-    lastConversation = function() end }
+    conversationJoinable = function() return false end }
+package.loaded["src/game/chatbox"] = { hasAccess = false, sceneConversation = function() end,
+    lastSceneConversation = function() end }
 package.loaded["src/ui/chat_heads"] = { rebuild = function() end } -- (made again with the settings restored)
 package.loaded["src/game/documents"] = { scanning = function() return false end } -- (the Books tab's scan, off)
 local Settings = require("src/data/settings")
 Settings.load("x")
 Settings.values.gameBackground = false -- (the colour behind the dialogue, as these checks start from)
-Settings.values.size, Settings.values.nameSize = 16, 16 -- (written when both defaulted to 16)
+Settings.values.textSize, Settings.values.nameSize = 16, 16 -- (written when both defaulted to 16)
 Settings.values.npcNameColours = false -- (written when this defaulted to off)
 Settings.values.optionButtons = false -- (plain options, as these checks were written for)
 local History = require("src/data/history")
 History.load("x")
 local Reader = require("src/ui/reader")
 do -- a frame as main.lua's Draw runs it: what was put off (Later) first
-    local Later, readerTick = require("src/later"), Reader.tick
+    local Later, readerTick = require("src/later"), Reader.onFrame
     -- (and the box on screen, as main.lua keeps it: BoxState, from the test's Reader.boxOnScreen)
     local BoxState = require("src/game/box_state")
-    Reader.tick = function(dt, ...)
-        Later.tick(dt)
+    Reader.onFrame = function(dt, ...)
+        Later.onFrame(dt)
         BoxState.setOnScreen(Reader.boxOnScreen and Reader.boxOnScreen() or nil, dt)
         return readerTick(dt, ...)
     end
@@ -182,8 +182,8 @@ require("src/data/settings").onChanged = Reader.settingsChanged -- (as main.lua 
 local box = nil
 Reader.boxOnScreen = function() return box end
 require("src/game/capture").inConversation = function() return true end
-require("src/game/chatbox").conversation = function() return nil end
-require("src/game/chatbox").lastConversation = function() return nil end
+require("src/game/chatbox").sceneConversation = function() return nil end
+require("src/game/chatbox").lastSceneConversation = function() return nil end
 
 local function texts(w)
     local list = {}
@@ -193,19 +193,19 @@ local function texts(w)
     return table.concat(list, " | ")
 end
 local function tick(seconds)
-    for _ = 1, math.max(1, math.floor(seconds / 0.05)) do Reader.tick(0.05) end
+    for _ = 1, math.max(1, math.floor(seconds / 0.05)) do Reader.onFrame(0.05) end
 end
 
 -- Off: no window; the reader (closed here) has no box under it.
 tick(0.2)
 assert(#windows == 0 and covered == nil, "off: nothing")
 
-Settings.set("dialogueMode", "window")
+Settings.set("dialogueMode", "custom")
 tick(0.2)
 assert(#windows == 0, "on, but no box up: not shown")
 
 History.addLine({ role = "npc", speaker = "Hans", text = "Hello there." }, true)
-History.addLine({ role = "choice", speaker = "", text = "Are you sure?", options = { "Hi.", "Bye." } }, false)
+History.addLine({ role = "options", speaker = "", text = "Are you sure?", options = { "Hi.", "Bye." } }, false)
 box = 1184
 tick(0.3)
 local w = windows[1]
@@ -220,17 +220,17 @@ assert(w.minHeight == 121, "room for the game's box: " .. tostring(w.minHeight))
 -- Never narrower than a character of its text beside the room for a scrollbar, inside its borders and padding
 -- (22 + 12 * 2 + 8 * 2 + 8 * 2 = 78), following the text size. The continue arrow takes no room: it's behind the
 -- text.
-local sizeWas = Settings.values.size
+local sizeWas = Settings.values.textSize
 assert(w.minWidth == sizeWas + 78, "a character and a scrollbar wide: " .. tostring(w.minWidth))
-Settings.set("size", sizeWas + 10)
+Settings.set("textSize", sizeWas + 10)
 Reader.dialogueChanged()
 tick(0.3)
 assert(w.minWidth == sizeWas + 10 + 78, "follows the text size: " .. tostring(w.minWidth))
-Settings.set("size", sizeWas)
+Settings.set("textSize", sizeWas)
 Reader.dialogueChanged()
 tick(0.3)
 -- The title bar in three bands of copies of its pieces; PrettyUI's own hidden.
-local bands = require("src/ui/reader_state").active.titleBands
+local bands = require("src/ui/reader_state").customBox.titleBands
 assert(bands and bands.top and bands.middle and bands.bottom, "three bands")
 assert(w.titleLeft.hidden == true and w.titleRight.hidden == true and w.titleCentre.hidden == true, "PrettyUI's pieces hidden")
 local function barHeight() return bands.bottom.layer.y + 16 end
@@ -280,7 +280,7 @@ assert(backdrop ~= nil and w.background.hidden == true, "a backdrop instead of P
 assert(backdrop.rgba == 0xCCBA9AFF, ("background colour: %08X"):format(tonumber(backdrop.rgba) or 0))
 for _, c in ipairs(w.content.children) do
     if c.content == "Good choice." and not c.destroyed then
-        assert(c.rgba == Settings.values.activeTextColour and c.rgba == 0x000000FF and c.rgba ~= Settings.values.textColour,
+        assert(c.rgba == Settings.values.boxTextColour and c.rgba == 0x000000FF and c.rgba ~= Settings.values.textColour,
             ("text in its own colour, black: %08X"):format(c.rgba))
     end
 end
@@ -292,15 +292,15 @@ w.background.alpha = 1
 tick(0.05)
 -- A different colour picked, even a see-through one: opaque (on the render the colour picker asks for).
 local State = require("src/ui/reader_state")
-Settings.set("activeBackground", 0x20304080)
-State.restyle("dialogue", "books", "active")
+Settings.set("boxBackgroundColour", 0x20304080)
+State.restyle("dialogue", "books", "customBox")
 tick(0.3)
 assert(backdrop.rgba == 0x203040FF, ("colour changed, opaque: %08X"):format(backdrop.rgba))
 -- The game's background picture instead: its sprite stretched over the backdrop (in front of it, behind the
 -- text), the backdrop in the picture's tone (for the text's shadow), whatever colour was picked.
 assert(picture.hidden == true, "a picture, hidden while the colour is used")
 Settings.set("gameBackground", true)
-State.restyle("dialogue", "books", "active")
+State.restyle("dialogue", "books", "customBox")
 tick(0.3)
 assert(picture.hidden == false and picture.spriteID == 6963 and picture.isTiling == false, "the game's picture shown")
 -- Nothing over it: the dialogue's panel in this window has no fill of its own (see-through, still taking clicks).
@@ -311,11 +311,11 @@ assert(panelFill ~= nil and panelFill.rgba & 0xFF == 0 and panelFill.clickthroug
 assert(backdrop.hidden ~= true and backdrop.rgba == Settings.GAME_BACKGROUND_TONE,
     ("the backdrop kept behind it (the picture is see-through in places), in its tone: %08X"):format(backdrop.rgba))
 Settings.set("gameBackground", false)
-State.restyle("dialogue", "books", "active")
+State.restyle("dialogue", "books", "customBox")
 tick(0.3)
 assert(picture.hidden == true and backdrop.rgba == 0x203040FF, "the colour again")
-Settings.set("activeBackground", 0xCCBA9AFF)
-State.restyle("dialogue", "books", "active")
+Settings.set("boxBackgroundColour", 0xCCBA9AFF)
+State.restyle("dialogue", "books", "customBox")
 tick(0.3)
 assert(w.titleText.rgba == Settings.values.accentColour, "an NPC's name colour in the title")
 Settings.set("npcNameColours", true)
@@ -347,7 +347,7 @@ assert(Settings.nameFont().id == id.Font.PALATINO_LINOTYPE_14PT_REGULAR, "names 
 assert(Settings.font(false).id == id.Font.NOTOSANS_16, "text unchanged")
 assert(w.titleText.font == id.Font.PALATINO_LINOTYPE_14PT_REGULAR, "title follows the names' font")
 -- At 16 the name fits PrettyUI's 32-high bar: left as it is.
-Settings.set("nameFamily", Settings.values.family) -- (the text's font)
+Settings.set("nameFamily", Settings.values.textFamily) -- (the text's font)
 Reader.dialogueChanged()
 tick(0.3)
 assert(barHeight() == 32 and bands.middle.layer.hidden == true and w._scroll.root.y == 32, "bar not grown at 16")
@@ -426,7 +426,7 @@ tick(0.1)
 assert(w.root.hidden == true and covered == nil, "hidden once no box is up")
 
 -- Always shown: even with no box, and with no dialogue going it says so.
-Settings.set("activeWindowAlways", true)
+Settings.set("customBoxAlways", true)
 require("src/game/capture").inConversation = function() return false end
 Reader.dialogueChanged()
 tick(0.3)
@@ -439,7 +439,7 @@ assert(#windows == 1, "the same window again")
 require("src/game/capture").inConversation = function() return true end
 -- (added as main.lua adds it: a panel of its own, never the current conversation)
 local chat = History.addLine({ role = "npc", speaker = "Guard", text = "Move along." }, false, true)
-require("src/game/chatbox").conversation = function() return chat end
+require("src/game/chatbox").sceneConversation = function() return chat end
 Reader.dialogueChanged()
 tick(0.3)
 assert(not texts(w):find("Move along.", 1, true), "no chatbox dialogue: " .. texts(w))
@@ -451,11 +451,11 @@ tick(0.2)
 assert(w.destroyed == true, "off: destroyed")
 assert(covered == nil, "reader closed: nothing covered")
 -- Made again (a full-screen dialogue up: in the layer behind it): a new window in the layer given now.
-Settings.set("dialogueMode", "window")
-Settings.set("activeWindowAlways", true)
+Settings.set("dialogueMode", "custom")
+Settings.set("customBoxAlways", true)
 tick(0.2)
 local before = #windows
--- (made again in the same layer and place: kept, as the separate panels are)
+-- (made again in the same layer and place: kept, as the separate windows are)
 windows[before]:_SyncOverlays(false) -- (its place saved, as PrettyUI lays it out once shown)
 Reader.rebuild()
 for _ = 1, 10 do tick(0.05) end
@@ -464,7 +464,7 @@ assert(#windows == before and not windows[before].destroyed and windows[before].
 local behind = comp(nil)
 behind.width, behind.height = 1920, 1080
 package.loaded["src/ui/window_style"].parentLayer = function() return behind end
-package.loaded["src/ui/window_style"].onTopLayer = function(key) return key == "active" end -- (a layer change)
+package.loaded["src/ui/window_style"].onTopLayer = function(key) return key == "customBox" end -- (a layer change)
 Reader.rebuild()
 tick(0.05)
 -- The old window kept on screen while the new one is made hidden and drawn; then swapped in one frame.
@@ -479,23 +479,23 @@ Reader.rebuild()
 for _ = 1, 10 do tick(0.05) end
 assert(windows[#windows].parent == screen, "and back on top after")
 -- Made again in a smaller game window than where it was left: kept on the screen.
-local rectWas = Settings.values.activeWindow
+local rectWas = Settings.values.customBoxWindow
 local small = comp(nil)
 small.width, small.height = 800, 600
-Settings.set("activeWindow", { x = 1500, y = 900, width = 400, height = 200 })
+Settings.set("customBoxWindow", { x = 1500, y = 900, width = 400, height = 200 })
 package.loaded["src/ui/window_style"].parentLayer = function() return small end
 Reader.rebuild()
 for _ = 1, 10 do tick(0.05) end
 local fitted = windows[#windows].root
 -- (a titled window may sit 2 past the right and bottom edges: WindowStyle.TITLED_EDGES)
 assert(fitted.x == 402 and fitted.y == 402, ("on the screen: %s,%s"):format(tostring(fitted.x), tostring(fitted.y)))
-Settings.set("activeWindow", rectWas)
+Settings.set("customBoxWindow", rectWas)
 package.loaded["src/ui/window_style"].parentLayer = function() return screen end
 Reader.rebuild()
 for _ = 1, 10 do tick(0.05) end
 w = windows[#windows]
 -- A box to continue: the continue arrow (the game's sprite) centred top to bottom in the dialogue's panel there.
-require("src/game/chatbox").conversation = function() return nil end
+require("src/game/chatbox").sceneConversation = function() return nil end
 History.addLine({ role = "npc", speaker = "Hans", text = "Off you go." }, true)
 CONTINUE_SHOWING = true
 box = 1184
@@ -578,18 +578,18 @@ assert(back.height == back.width, "square")
 -- it; but it's cut off only at the window's top and the box's foot (here the ring, held to a quarter of the width, is
 -- smaller than the box): its box goes from the one to the other, the head lifted to stay where it was.
 local headSize = math.floor(back.height * 1.25)
-local areaBottom = State.active.titleHeight + w.root.height - State.active.titleHeight - 8
+local areaBottom = State.customBox.titleHeight + w.root.height - State.customBox.titleHeight - 8
 local headTop = back.y + back.height - headSize
 -- (kept to even sizes: at odd ones a dotted line showed along its top and right edges)
 assert(slot.y == 0 and slot.width == headSize - headSize % 2 and slot.width % 2 == 0 and slot.height % 2 == 0
     and areaBottom - (slot.y + slot.height) <= 1 and slot.x + slot.width / 2 >= back.x + back.width / 2 - 2,
     ("the head's box from the window's top to the box's foot: at %d,%d %dx%d"):format(slot.x, slot.y, slot.width,
         slot.height))
-local npcSlot = State.active.native.sides.npc.head
+local npcSlot = State.customBox.native.sides.npc.head
 assert(npcSlot.lift == ((areaBottom - (back.y + back.height)) - headTop) / 2, "the head lifted to stay where it was")
 -- As big as the box allows (from just under its top to its foot), at most a quarter of its width; here the width
 -- limits it, so it fits under the title bar, centred there, and the title stays where it is.
-local header = State.active.titleHeight
+local header = State.customBox.titleHeight
 local under = w.root.height - header - 8
 local size = math.floor(math.min(header + under - 12, (w.root.width - 16) * 0.25))
 assert(size <= under and back.height == size and back.y == header + math.floor((under - size) / 2),
@@ -619,20 +619,20 @@ local function textSpan()
 end
 local shortHeight = w.root.height
 w:SetSize(w.root.width, 700)
-w._scroll.root.height = 700 - State.active.titleHeight - 8 -- (the test components don't size it from the window)
-State.restyle("dialogue", "books", "active")
+w._scroll.root.height = 700 - State.customBox.titleHeight - 8 -- (the test components don't size it from the window)
+State.restyle("dialogue", "books", "customBox")
 tick(0.3)
 local textTop, textBottom = textSpan()
-local view = State.viewArea(State.active.flow.page).height
+local view = State.viewArea(State.customBox.flow.page).height
 assert(textTop > 40 and math.abs(textTop - (view - textBottom)) <= 13,
     ("centred down the box: %d above, %d below"):format(textTop, view - textBottom))
 w:SetSize(w.root.width, shortHeight)
-w._scroll.root.height = shortHeight - State.active.titleHeight - 8
-State.restyle("dialogue", "books", "active")
+w._scroll.root.height = shortHeight - State.customBox.titleHeight - 8
+State.restyle("dialogue", "books", "customBox")
 tick(0.3)
 local ringRight = back.x + back.width
 -- (the page's width is set from its parent's, which the test components don't work out: the room the rings take)
-local room = State.active.contentInsets
+local room = State.customBox.contentInsets
 assert(page.x > ringRight and room.left == page.x - 8 and room.right == 0,
     ("the text right of it: page at %d, ring to %d"):format(page.x, ringRight))
 local inside = w.root.width - 16
@@ -645,7 +645,7 @@ methods.UpdateCamera = function() cameraPlacements = cameraPlacements + 1 end
 Reader.headsChanged({ npc = { { modelType = 1, modelID = 78, animationID = 9742,
     orthographic = false, viewDistance = 1800 } } })
 assert(cameraPlacements == 1, "the new head's camera placed once: " .. cameraPlacements)
-assert(not State.pending.active, "the same room: no render")
+assert(not State.pending.customBox, "the same room: no render")
 w:SetSize(w.root.width + 40, w.root.height)
 tick(0.3)
 assert(cameraPlacements == 2, "placed once for the new size: " .. cameraPlacements)
@@ -658,7 +658,7 @@ tick(0.3)
 local narrowWidth = w.root.width
 w:SetSize(1200, w.root.height)
 tick(0.3)
-header, under = State.active.titleHeight, w.root.height - State.active.titleHeight - 8
+header, under = State.customBox.titleHeight, w.root.height - State.customBox.titleHeight - 8
 size = header + under - 12
 assert(back.height == size and back.y == 12 and back.y < header,
     ("up over the title bar, the game's room above it: at %d, %d high"):format(back.y, back.height))
@@ -674,12 +674,12 @@ assert(#shown == 2, "both rings")
 local playerRing = shown[1] == npcRing and shown[2] or shown[1]
 local pBack = playerRing.children[1]
 assert(pBack.x + pBack.width < w.root.width - 8 and pBack.x > back.x, "on the right, inside the border")
-room = State.active.contentInsets
+room = State.customBox.contentInsets
 assert(w.root.width - 8 - room.right < pBack.x + 4, "the text left of the player's ring")
 assert(playerRing.children[2].children[1].modelType == 2, "the player's head")
 -- The player's head drawn smaller than the panels' camera frames it, and further right in its ring (the NPC's not).
 local playerSlot = playerRing.children[2]
-local sides = State.active.native.sides
+local sides = State.customBox.native.sides
 assert(math.abs(sides.player.head.scale - 1 / 1.35) < 1e-9 and sides.npc.head.scale == 1, "the player's head smaller")
 -- ... and turned as far as the NPC's (mirrored): the NPC camera's yaw, not the player camera's.
 local HeadView = require("src/ui/head_view")
@@ -731,17 +731,17 @@ assert(continueSprite.parent.hidden == true, "hidden with no box to continue")
 -- A message box (no heads): the rings hidden, the text the whole width again.
 Reader.headsChanged({})
 tick(0.3)
-assert(#rings() == 0 and page.x == 8 and State.active.contentInsets.right == 0, "no rings, the whole width")
+assert(#rings() == 0 and page.x == 8 and State.customBox.contentInsets.right == 0, "no rings, the whole width")
 -- An options box: each option on the game's option button (its three pieces, end pieces the game's 35 across), all
 -- as wide (the game's 253 at least), centred, the text centred on it; the game's button laid under the whole of it;
 -- lit with the mouse over it. A button taller than the game's 20 (text on more lines) is drawn banded: its top and
 -- bottom edges at the artwork's size, only its middle rows stretched.
 Settings.values.optionButtons = true
-History.addLine({ role = "choice", speaker = "", text = "Select an Option", options = { "Yes.",
+History.addLine({ role = "options", speaker = "", text = "Select an Option", options = { "Yes.",
     string.rep("No, thank you, I would rather not do that today. ", 6) } }, false)
 Reader.dialogueChanged()
 tick(0.3)
-local live = State.active.flow.liveOptions
+local live = State.customBox.flow.pickableOptions
 assert(live ~= nil and live.buttons ~= nil and #live.buttons == 2 and #live.areas == 2, "on the game's buttons")
 local first, second = live.buttons[1], live.buttons[2]
 local firstRow, secondRow = live.areas[1], live.areas[2]
@@ -750,7 +750,7 @@ assert(pieces[1].spriteID == 9059 and pieces[2].spriteID == 9060 and pieces[3].s
 assert(first.pieces[1].width == 35 and first.pieces[3].width == 35, "end pieces the game's width")
 assert(firstRow.width == secondRow.width and firstRow.width >= 253, "as wide as each other, 253 at least")
 assert(secondRow.y >= firstRow.y + firstRow.height + 7, "the game's gap between them")
-local optionPage = State.active.flow:Width()
+local optionPage = State.customBox.flow:width()
 assert(math.abs((firstRow.x - 12) - (optionPage - firstRow.width) / 2) <= 1, "centred across the box")
 assert(live.labels[1].alignHorizontal == "CENTRE" and live.labels[1].y >= firstRow.y
     and live.labels[1].y + live.labels[1].height <= firstRow.y + firstRow.height, "the text centred on its button")
@@ -763,7 +763,7 @@ assert(live.labels[2].height + 6 <= secondRow.height, "its lines fit")
 -- Each number at its button's left end (centred 25 in, as the game's), centred down the button (whatever lines its
 -- text takes); the text without it.
 local numbers = {}
-for _, c in ipairs(State.active.flow.components) do
+for _, c in ipairs(State.customBox.flow.components) do
     if c.content == "1." or c.content == "2." then numbers[c.content] = c end
 end
 assert(numbers["1."] ~= nil and numbers["2."] ~= nil and live.labels[1].content == "Yes.", "the number on its own")
@@ -796,12 +796,12 @@ assert(second.middle.sprites[1].spriteID == 9059, "back off")
 -- With the game's buttons turned off, the options are plain numbered text lines that can still be picked.
 Settings.set("optionButtons", false)
 tick(0.3)
-local plain = State.active.flow.liveOptions
+local plain = State.customBox.flow.pickableOptions
 assert(plain ~= nil and plain.buttons == nil and #plain.labels == 2 and plain.labels[1].content == "1. Yes.",
     "plain options without the buttons")
 Settings.set("optionButtons", true)
 tick(0.3)
-live = State.active.flow.liveOptions
+live = State.customBox.flow.pickableOptions
 assert(live ~= nil and live.buttons ~= nil and #live.buttons == 2, "back on the game's buttons")
 -- Quest Helper's highlight ("Show Quest Helper highlights", on by default): the option it highlights in the game's box
 -- marked on ours (in Native +, over its button), in its colour as it pulses; kept until the options change, hidden
@@ -812,7 +812,7 @@ local realHighlights = QuestHelperModule.highlights
 local optionButtonsStub = package.loaded["src/game/option_buttons"]
 local highlight = { rgba = 0xFFD70080 }
 local quest, searches = nil, 0
-optionButtonsStub.liveInterface = function() return 1188, { 6, 11 } end
+optionButtonsStub.pickableInterface = function() return 1188, { 6, 11 } end
 optionButtonsStub.optionsOpen = function() return true end
 QuestHelperModule.highlights = function(interfaceID)
     searches = searches + 1
@@ -820,9 +820,9 @@ QuestHelperModule.highlights = function(interfaceID)
     return quest, { [2] = highlight }
 end
 tick(0.05)
-live = State.active.flow.liveOptions
+live = State.customBox.flow.pickableOptions
 -- The marks are the components the flow gains once Quest Helper's highlight is found.
-local flowComponents = State.active.flow.components
+local flowComponents = State.customBox.flow.components
 local before = #flowComponents
 assert(searches == 1, "searched as the options come: nothing yet")
 tick(0.5)
@@ -848,14 +848,14 @@ Settings.values.showQuestHelper = true
 tick(0.05)
 assert(marks[2].hidden == false and searches == 12, "back with the setting on, from what was found")
 QuestHelperModule.highlights = realHighlights
-optionButtonsStub.liveInterface = function() return nil end
+optionButtonsStub.pickableInterface = function() return nil end
 -- An option picked while the game's options box is still open (until the next box comes): the options kept on their
 -- buttons, the picked one pressed, as the game's box shows them (not replaced by the picked line at once).
 local optionsLine = History.currentConversation().lines[#History.currentConversation().lines]
 optionsLine.chosen = 2
 Reader.dialogueChanged()
 tick(0.3)
-live = State.active.flow.liveOptions
+live = State.customBox.flow.pickableOptions
 assert(live ~= nil and live.buttons ~= nil and #live.buttons == 2, "still on their buttons")
 assert(live.buttons[2].top.sprites[1].spriteID == 9065 and live.buttons[1].top.sprites[1].spriteID == 9059,
     "the picked one pressed")
@@ -865,14 +865,14 @@ local isOpen = optionButtons.isOpenAndEnabled
 optionButtons.isOpenAndEnabled = function() return false end
 Reader.dialogueChanged()
 tick(0.3)
-live = State.active.flow.liveOptions
+live = State.customBox.flow.pickableOptions
 assert(live ~= nil and live.buttons ~= nil and live.buttons[2].top.sprites[1].spriteID == 9065,
     "the box closed: the options still shown, the picked one pressed")
 optionButtons.isOpenAndEnabled = isOpen
 -- Back to the custom dialogue box: no rings, whatever the heads.
 Settings.values.optionButtons = false -- (option text on buttons is centred)
 Reader.headsChanged({ npc = { npcHead } })
-Settings.set("dialogueMode", "window")
+Settings.set("dialogueMode", "custom")
 for _ = 1, 10 do tick(0.05) end
 w = windows[#windows] -- (made again for the new mode, as above)
 page = w._scroll.root
@@ -882,7 +882,7 @@ for _, c in ipairs(w.content.children) do
         assert(c.alignHorizontal ~= "CENTRE", "the custom dialogue box's text left-aligned: " .. c.content)
     end
 end
-Settings.set("activeWindowAlways", false)
+Settings.set("customBoxAlways", false)
 Reader.destroy()
 assert(w.destroyed, "destroyed at logout")
 print("ok", chat ~= nil)

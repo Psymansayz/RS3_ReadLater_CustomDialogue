@@ -27,7 +27,7 @@ local function setOpen(search, open)
     search.field.root.clickthrough = not open
     -- PrettyUI raises its tab buttons over the search box, so the box is raised again as it opens.
     if open then search.bar:MoveToFront() end
-    -- The separate Dialogue panel's search moves to or from its own row, so the conversations move with it.
+    -- The separate Dialogue window's search moves to or from its own row, so the conversations move with it.
     if changed and search.right then
         SearchBar.placeDialogue(search, search.right)
         State.renderSoon(search.key)
@@ -48,7 +48,7 @@ function SearchBar.showTab()
     end
 end
 
--- Creates a page's search in either the reader's tab row or a separate panel's page, and returns it. The toggle, if
+-- Creates a page's search in either the reader's tab row or a separate window's page, and returns it. The toggle, if
 -- given, has its sprites while on and off, a tooltip, a function saying whether it is on and one called when it's
 -- clicked.
 function SearchBar.add(key, host, inTabs, toggle)
@@ -125,7 +125,7 @@ function SearchBar.add(key, host, inTabs, toggle)
     return search
 end
 
--- Places the separate Dialogue panel's search beside the first conversation, or on its own row when open.
+-- Places the separate Dialogue window's search beside the first conversation, or on its own row when open.
 -- Returns where the conversations should start and the corner they must keep clear of.
 function SearchBar.placeDialogue(search, right)
     search.right = right
@@ -141,8 +141,8 @@ function SearchBar.placeDialogue(search, right)
     return PAD, { bottom = glassY + SearchBar.BUTTON_SIZE, left = right - SearchBar.BUTTON_SIZE }
 end
 
--- A separate panel's conversations are drawn over its search, so the searches are raised after each render.
-function SearchBar.raisePanels()
+-- A separate window's conversations are drawn over its search, so the searches are raised after each render.
+function SearchBar.raiseSeparate()
     for _, search in pairs(searches) do
         if not search.inTabs then search.bar:MoveToFront() end
     end

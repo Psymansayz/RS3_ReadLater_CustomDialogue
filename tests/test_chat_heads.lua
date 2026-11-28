@@ -57,7 +57,7 @@ require("src/ui/window_style").onTopLayer = function() return false end -- (as m
 local BoxState = require("src/game/box_state")
 local function tick(dt, boxShown)
     BoxState.setOnScreen(boxShown and 1 or nil, dt)
-    H.tick()
+    H.onFrame()
 end
 -- A box head as capture passes it on: plain values (the player's own head as -1).
 local function head(c, speaker)

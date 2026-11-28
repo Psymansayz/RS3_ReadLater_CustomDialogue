@@ -14,7 +14,7 @@ id.VarPlayer.CUTSCENE_VAR = 1113
 local C = require("src/game/capture")
 require("tests/callback_stubs")()
 local Cutscene = require("src/game/cutscene")
-require("src/data/settings").values.readDialogueBoxes = true
+require("src/data/settings").values.captureDialogueBoxes = true
 local lines = {}
 C.onLine = function(line, startNew, separate) lines[#lines + 1] = { line = line, new = startNew, separate = separate } end
 local OptionButtons = require("src/game/option_buttons")
@@ -96,20 +96,20 @@ C.readBox(C.boxOnScreen()) C.onServerTick()
 cutscene(423)
 interfaces[1186] = { [3] = label("The god of chaos returned to Gielinor.", 0, 3) }
 C.readBox(C.boxOnScreen()) C.onServerTick()
-assert(lines[#lines].line.text == "The god of chaos returned to Gielinor." and lines[#lines].line.source == "dialogue",
+assert(lines[#lines].line.text == "The god of chaos returned to Gielinor." and lines[#lines].line.role == "narration",
   "in a cutscene: narration")
 cutscene(256)
 interfaces[1186] = { [3] = label("You find a chicken!", 0, 3) }
 C.readBox(C.boxOnScreen()) C.onServerTick()
-assert(lines[#lines].line.text == "You find a chicken!" and lines[#lines].line.source == "message",
+assert(lines[#lines].line.text == "You find a chicken!" and lines[#lines].line.role == "message",
   "outside one: a game message")
 cutscene(256)
 -- A cutscene told in still pictures (IMAGE_SEQUENCE) doesn't set CUTSCENE_VAR: one plays while it's open.
 interfaces[94] = {}
-Cutscene.poll() -- (main.lua's server tick)
+Cutscene.onServerTick() -- (main.lua's server tick)
 assert(Cutscene.playing and changes[7] == true, "pictures open: in a cutscene")
 interfaces[94] = nil
-Cutscene.poll()
+Cutscene.onServerTick()
 assert(not Cutscene.playing and changes[8] == false, "closed: over")
 -- In a cutscene, a message box with the subtitle panel still loaded (an earlier line, its text hidden): the
 -- message box is the one on screen.

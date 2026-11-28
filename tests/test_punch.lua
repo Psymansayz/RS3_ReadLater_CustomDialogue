@@ -10,7 +10,7 @@ local Chatbox = require("src/game/chatbox")
 Chatbox.hasAccess = true -- (chat access granted, as main.lua reports it)
 Chatbox.onSceneChanged = function() end
 local Documents = require("src/game/documents")
-local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.tick() Documents.poll() end -- (as main.lua's server tick)
+local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.onServerTick() Documents.onServerTick() end -- (as main.lua's server tick)
 local dialogue, chat, groups = {}, {}, {}
 C.onLine = function(line, startNew) dialogue[#dialogue + 1] = { line = line, startNew = startNew } end
 Chatbox.onChatLine = function(line, group)
@@ -27,10 +27,10 @@ interfaces[1184] = { [4] = label("Snotgut", 0), [10] = label("You play Punch The
 interfaces = {}; poll()
 local boxLines = #dialogue
 msg("Puuuunch!")
-assert(#dialogue == boxLines and #chat == 0 and Chatbox.conversation() == nil, "no scene yet: not taken")
+assert(#dialogue == boxLines and #chat == 0 and Chatbox.sceneConversation() == nil, "no scene yet: not taken")
 -- An NPC's line starts the scene; the player's next line joins it.
 msg("Snotgut: Snotgut hungry.", 0)
-assert(#chat == 1 and #groups == 1 and Chatbox.conversation() == groups[1], "the NPC starts a scene")
+assert(#chat == 1 and #groups == 1 and Chatbox.sceneConversation() == groups[1], "the NPC starts a scene")
 msg("Puuuunch!")
 assert(#chat == 2 and #groups == 1 and chat[2].text == "Puuuunch!", "the player joins it")
 -- Long after, with no scene and no icon known: can't tell it from typed chat, so not taken.

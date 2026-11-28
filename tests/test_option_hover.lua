@@ -1,5 +1,3 @@
--- "Show the current dialogue in its own window": shown with a dialogue box (or always), takes the
--- game's box and the option picking from the reader, and shows only the dialogue in progress.
 local F = require("tests/reader_fixture")({ sampleLines = true })
 local pages, page, Settings, History, Reader = F.pages, F.page, F.Settings, F.History, F.Reader
 F.init()
@@ -12,9 +10,9 @@ require("src/data/settings").values.dialogueMode = "reader"
 Settings.values.dialogueMode = "reader"
 Settings.values.optionColour = 0xFFFFFFFF -- (written with white options)
 require("src/game/capture").inConversation = function() return true end
-History.addLine({ role = "choice", speaker = "", text = "Select an Option", options = { "Who are you?", "Bye." } })
+History.addLine({ role = "options", speaker = "", text = "Select an Option", options = { "Who are you?", "Bye." } })
 Reader.show()
-for _ = 1, 3 do Reader.tick(0.5) end
+for _ = 1, 3 do Reader.onFrame(0.5) end
 local page = pages[1]
 local function optionLabel(prefix)
     for i = #page.content.children, 1, -1 do
@@ -35,7 +33,7 @@ assert(first.font == body.id, "back")
 local realFont = Settings.font
 Settings.font = function() return body end
 Reader.dialogueChanged()
-for _ = 1, 3 do Reader.tick(0.5) end
+for _ = 1, 3 do Reader.onFrame(0.5) end
 first = optionLabel("1. ")
 local second = optionLabel("2. ")
 assert(first.rgba == Settings.values.optionColour, "in the options' colour to start")

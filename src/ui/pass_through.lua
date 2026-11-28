@@ -12,15 +12,15 @@ local State = require("src/ui/reader_state")
 
 local PassThrough = {}
 
--- The flow of the window where dialogue is picked keeps the live option lines (flow.liveOptions) and the panel of the
--- conversation in progress (flow.livePanel), so the game's buttons can be laid under them.
+-- The flow of the window where dialogue is picked keeps the pickable option lines (flow.pickableOptions) and the
+-- current conversation's panel (flow.currentPanel), so the game's buttons can be laid under them.
 
 local MIN_OPTION_HEIGHT = 6 -- a line with less than this much in view isn't made clickable
 
 -- Native +'s button for this option or the continue button, if it has one.
 local function nativeButton(flow, index)
     if index == "continue" then return NativePlus.continueButton() end
-    local buttons = flow and flow.liveOptions and flow.liveOptions.buttons
+    local buttons = flow and flow.pickableOptions and flow.pickableOptions.buttons
     return buttons and buttons[index]
 end
 
@@ -29,11 +29,11 @@ OptionButtons.onHover = function(index, over)
     local flow = State.targetFlow()
     local button = nativeButton(flow, index)
     if button ~= nil then NativePlus.setButtonState(button, "over", over) end
-    local liveOptions = flow and flow.liveOptions
-    local label = liveOptions and liveOptions.labels[index]
+    local pickableOptions = flow and flow.pickableOptions
+    local label = pickableOptions and pickableOptions.labels[index]
     if label == nil then return end
-    if liveOptions.bold.id ~= liveOptions.body.id then
-        label.font = (over and liveOptions.bold or liveOptions.body).id
+    if pickableOptions.bold.id ~= pickableOptions.body.id then
+        label.font = (over and pickableOptions.bold or pickableOptions.body).id
     elseif over then
         -- Shade the colour darker if it is light and lighter if dark, so it is easy to tell apart.
         local colour = Settings.values.optionColour
@@ -54,7 +54,7 @@ OptionButtons.onPress = function(index, pressed)
     if button ~= nil then NativePlus.setButtonState(button, "pressed", pressed) end
 end
 
--- A component either takes all clicks or none, so while options are live the components over the lines let clicks
+-- A component either takes all clicks or none, so while options are pickable the components over the lines let clicks
 -- through and invisible blockers behind the window catch clicks everywhere else in it.
 
 -- The blockers are kept between pass-throughs on the same window, and destroyed on release or for another window.
@@ -173,8 +173,8 @@ local optionRects, optionRectPool = {}, {}
 -- Lays the game's option buttons under the option lines in view and lets clicks through, returning true if they're
 -- in place.
 local function placeOptionButtons(target, flow, bounds)
-    local liveOptions = flow.liveOptions
-    if liveOptions == nil or not OptionButtons.isLive(liveOptions.line) then return false end
+    local pickableOptions = flow.pickableOptions
+    if pickableOptions == nil or not OptionButtons.isPickable(pickableOptions.line) then return false end
     local page = flow.page
     -- The page's own box is what's on screen, while its content scrolls inside it.
     local area = State.viewArea(page)
@@ -183,9 +183,9 @@ local function placeOptionButtons(target, flow, bounds)
     local shift = page._scroll.scrollY
     local rects, anyLabel = optionRects, nil
     for index in pairs(rects) do rects[index] = nil end
-    for index, label in pairs(liveOptions.labels) do
+    for index, label in pairs(pickableOptions.labels) do
         -- The game's button goes under the whole of a Native + button, or else under the option's text.
-        local hit = liveOptions.areas[index]
+        local hit = pickableOptions.areas[index]
         local position = hit.xyGlobal
         local x, y, width, height = position.x, position.y - shift, hit.width, hit.height
         -- Only the part of the line in view can be clicked.
@@ -194,7 +194,7 @@ local function placeOptionButtons(target, flow, bounds)
             local rect = optionRectPool[index] or {}
             optionRectPool[index] = rect
             rect.x, rect.y = math.floor(x), math.floor(top)
-            rect.width = math.floor(math.min(width, liveOptions.textWidths[index]))
+            rect.width = math.floor(math.min(width, pickableOptions.textWidths[index]))
             rect.height = math.floor(bottom - top)
             rects[index] = rect
             anyLabel = anyLabel or label
@@ -213,28 +213,28 @@ local continueRows, continueRect = {}, {}
 -- Lays the game's continue button under whatever continues the conversation in this window, returning true if it is
 -- in place.
 local function placeContinueButton(target, flow, bounds)
-    local livePanel = flow.livePanel
+    local currentPanel = flow.currentPanel
     local shift = flow.page._scroll.scrollY
     local rect = nil
-    if target == State.active.window and Settings.nativePlus() then
+    if target == State.customBox.window and Settings.nativePlus() then
         -- Native + continues only from its own continue button, like the game's box, and from nothing until it shows.
         rect = NativePlus.continueRect()
-    elseif livePanel ~= nil then
+    elseif currentPanel ~= nil then
         -- Otherwise the panel of the conversation in progress continues it, once enough of it is in view.
-        local area, panel = State.viewArea(flow.page), livePanel.background
+        local area, panel = State.viewArea(flow.page), currentPanel.background
         local position = panel.xyGlobal
         local top = math.max(position.y - shift, area.xyGlobal.y)
         local bottom = math.min(position.y - shift + panel.height, area.xyGlobal.y + area.height)
         local inView = panel.visibleGlobal == true and bottom - top >= MIN_OPTION_HEIGHT
         if inView then
             local x, right = position.x, position.x + panel.width
-            if target == State.active.window then
+            if target == State.customBox.window then
                 -- Cover everything but a visible scrollbar, whose arrows must still scroll.
                 x, top, bottom = bounds.x, bounds.y, bounds.y + bounds.height
                 right = x + bounds.width - (target._scroll.scrollbarVisible and State.SCROLLBAR_RESERVE or 0)
             else
                 -- Elsewhere the panel is covered out to its continue arrow, which can reach past its right edge.
-                local arrow = livePanel.arrow
+                local arrow = currentPanel.arrow
                 if arrow ~= nil then right = math.max(right, arrow.xyGlobal.x + arrow.width) end
             end
             rect = continueRect
@@ -243,17 +243,17 @@ local function placeContinueButton(target, flow, bounds)
         end
     end
     -- Native +'s continue button can show before the reader has a panel in progress to lay the button under.
-    if rect == nil or livePanel == nil then
+    if rect == nil or currentPanel == nil then
         OptionButtons.placeContinue(nil)
         return false
     end
     if not OptionButtons.placeContinue(rect, bounds) then return false end
     continueRows[1] = rect
-    startPassThrough(target, flow, continueRows, livePanel.background.parent, shift)
+    startPassThrough(target, flow, continueRows, currentPanel.background.parent, shift)
     return true
 end
 
--- What was found of Quest Helper's highlights on the live options, forgotten when the options change or their flow
+-- What was found of Quest Helper's highlights on the pickable options, forgotten when the options change or their flow
 -- is drawn again.
 local quest = {}
 
@@ -267,14 +267,14 @@ end
 -- new options come. What was found stays marked until the options change, its colour following the highlight's as
 -- it pulses.
 local QUEST_LOOK_SECONDS = 1.5
-function PassThrough.tickQuestHighlights(dt)
+function PassThrough.followQuestHighlights(dt)
     local flow = State.targetFlow()
-    local liveOptions = flow and flow.liveOptions
-    if liveOptions == nil then return end
-    if quest.options ~= liveOptions then quest = { flow = flow, options = liveOptions, searchSeconds = 0 } end
+    local pickableOptions = flow and flow.pickableOptions
+    if pickableOptions == nil then return end
+    if quest.options ~= pickableOptions then quest = { flow = flow, options = pickableOptions, searchSeconds = 0 } end
     local interfaceID, optionIDs = nil, nil
     if Settings.values.showQuestHelper then
-        interfaceID, optionIDs = OptionButtons.liveInterface(liveOptions.line)
+        interfaceID, optionIDs = OptionButtons.pickableInterface(pickableOptions.line)
     end
     if interfaceID == nil then
         if quest.shown then showQuestMarks(false) end
@@ -288,11 +288,11 @@ function PassThrough.tickQuestHighlights(dt)
         if colours ~= nil then
             local marks = {}
             for index, colour in pairs(colours) do
-                local covered = liveOptions.areas[index]
+                local covered = pickableOptions.areas[index]
                 -- If Quest Helper highlights an option the reader doesn't show, skip it.
                 if covered ~= nil then
-                    marks[index] = flow:Rect(covered.x, covered.y, colour, false)
-                    marks[index]:SetSize(liveOptions.textWidths[index], covered.height)
+                    marks[index] = flow:rect(covered.x, covered.y, colour, false)
+                    marks[index]:SetSize(pickableOptions.textWidths[index], covered.height)
                 end
             end
             quest.marks, quest.colours, quest.highlights, quest.shown = marks, colours, highlights, true
@@ -325,7 +325,7 @@ function PassThrough.placeBox(target, flow, shown)
     if target ~= nil and shown and not target.root.hidden then
         local scrollRoot, top = target._scroll.root, target.root.xyGlobal.y + BOX_TOP_INSET
         -- Native + leaves room for its head rings and continue button, and the box goes under those too.
-        local nativeRoom = target == State.active.window and State.active.contentInsets or NO_ROOM
+        local nativeRoom = target == State.customBox.window and State.customBox.contentInsets or NO_ROOM
         local left, right = nativeRoom.left, nativeRoom.right
         local scrollRootPosition = scrollRoot.xyGlobal
         local bottom = scrollRootPosition.y + scrollRoot.height + nativeRoom.bottom
