@@ -78,7 +78,6 @@ State.ICON_SIZE = 20
 State.TAB_ROW = 42 -- The height of PrettyUI's tab row.
 State.TABS_TOP = 4 -- The gap between the title bar and the tabs.
 
-
 -- Colours and fonts
 
 -- How bright a colour looks to the eye, from 0 to 255.
@@ -90,7 +89,6 @@ end
 function State.dimmed(colour)
     return (colour & 0xFFFFFF00) | 0xA0
 end
-
 
 -- The fonts for body text, bold text and names, from the current settings.
 function State.textStyle()
@@ -163,7 +161,7 @@ end
 -- Makes a window through PrettyUI, printing any error.
 function State.makeWindow(what, make)
     local ok, problem = pcall(make)
-    -- Only if PrettyUI fails to make the window.
+    -- If PrettyUI fails, print why.
     if not ok then print("[read_later] could not open the " .. what .. ": " .. tostring(problem)) end
     return ok
 end
@@ -220,7 +218,7 @@ end
 -- Returns the background colour for our stand-in dialogue box and the game's background sprite.
 function State.boxBackground()
     local values, sprite = Settings.values, State.SPRITES.dialogueBackground
-    -- The picked colour stands in if the game lacks the dialogue background sprite.
+    -- If the game has no dialogue background sprite, use the picked colour.
     if values.gameBackground and sprite then return Settings.GAME_BACKGROUND_TONE, sprite end
     return (values.activeBackground & 0xFFFFFF00) | 0xFF, nil
 end

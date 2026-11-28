@@ -19,7 +19,7 @@ local Documents = {}
 Documents.onBookPage = nil
 -- Called when a book saved under a stand-in title turns out to have a title of its own.
 Documents.onRetitle = nil
--- Called once after a read that reported pages or a new title, so they can be saved together.
+-- Called once after each new read, so its pages and any new title are saved together.
 Documents.onRead = nil
 -- Called when the scan ends by itself, because the player clicked away or the document closed.
 Documents.onScanEnded = nil
@@ -83,7 +83,7 @@ function Documents.acted(entry)
     endScan()
 end
 
--- Looks up a known document's part ids by name, leaving it to be read generically if any are missing.
+-- Looks up a known document's part ids by name.
 local function resolveDocument(spec)
     local parts = spec.parts
     if parts == nil then return end
@@ -91,7 +91,7 @@ local function resolveDocument(spec)
     local firstLineID, lastLineID = partID(spec, parts.firstLine), partID(spec, parts.lastLine)
     local pageNumberIDs = {}
     for _, part in ipairs(parts.pageNumbers) do pageNumberIDs[#pageNumberIDs + 1] = partID(spec, part) end
-    -- Only when the game renames or drops one of the layout's parts.
+    -- If the game renames or drops one of the layout's parts, read the document generically.
     if titleID == nil or firstLineID == nil or lastLineID == nil or #pageNumberIDs ~= #parts.pageNumbers then return end
     spec.titleID, spec.firstLineID, spec.lastLineID = titleID, firstLineID, lastLineID
     spec.pageNumberIDs = pageNumberIDs
@@ -127,6 +127,7 @@ do
     end
     for _, name in ipairs(DocumentWindows.common) do list(name, true) end
     for _, name in ipairs(DocumentWindows.scanned) do list(name, nil) end
+    -- If the game no longer knows a window's name, leave that window out.
     documents = GameIDs.withInterfaces(listed)
     -- The common windows are listed first, so each has the same index in both lists.
     for index, spec in ipairs(documents) do
@@ -292,7 +293,7 @@ local function documentTitle(title, lines, hasNumbers, subject)
     for _, line in ipairs(lines) do
         if line.text ~= "" and line.y < firstY then first, firstY = line.text, line.y end
     end
-    -- Only when every line of the document is blank.
+    -- If every line is blank, use the window's title as it is, or none.
     if first == nil then return title end
     if #first > SHORT_TITLE_LENGTH then
         first = (first:sub(1, SHORT_TITLE_LENGTH):match("^(.*) ") or first:sub(1, SHORT_TITLE_LENGTH)) .. "..."
@@ -352,6 +353,7 @@ local function emitDocument(title, lines, pageNumbers, hasNextPage)
 
     local ownTitle
     title, ownTitle = documentTitle(title, lines, #pageNumbers > 0, subjectName)
+    -- If neither the window nor what opened it gives a title, the pages aren't saved.
     if title == nil then return end
     -- A window's own title can appear a tick after its text, so a book saved under the item's name is then moved.
     if openDocument.savedTitle ~= nil and openDocument.savedTitle ~= title and not openDocument.ownTitle
@@ -374,7 +376,6 @@ local function emitDocument(title, lines, pageNumbers, hasNextPage)
 end
 
 -- Finds a loaded document window other than the open one, searching onward from it so every window gets a turn.
--- Some document windows stay loaded but empty after use, so an empty open window doesn't stop the search.
 local function nextLoadedWindow()
     local candidates = scanning and documents or commonDocuments
     local count, start = #candidates, openDocument and openDocument.spec.index or 0
@@ -395,8 +396,7 @@ function Documents.poll()
     end
     -- Whether the player acted recently enough, or a scan is on, for the last thing acted on to name a document.
     local actedRecently = scanning or ticksSinceAction <= SUBJECT_TICKS
-    -- RAND_BOOK stays loaded with nothing in it (seen in game), so an empty window is looked past soon after a click
-    -- and all through a scan.
+    -- If a window stays loaded but empty (RAND_BOOK does), look past it soon after a click and all through a scan.
     if openDocument == nil or (openDocument.empty and actedRecently) then
         local spec = nextLoadedWindow()
         if spec ~= nil then
@@ -420,7 +420,7 @@ function Documents.poll()
     openDocument.empty = lines == nil
     if lines ~= nil then
         scanFound = scanFound or scanning
-        -- Only the common windows have their next page arrow listed.
+        -- Only some common windows have their next page arrow listed.
         local hasNextPage = spec.nextPageID and InterfaceText.shownComponent(spec.interfaceID, spec.nextPageID) ~= nil
         emitDocument(title, lines, pageNumbers, hasNextPage)
     end

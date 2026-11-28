@@ -1,5 +1,4 @@
--- Helpers that change a PrettyUI page or settings category after it has been built, such as moving or replacing a
--- control and changing a text's words. Each takes the page or category the control belongs to.
+-- Changes a PrettyUI page or settings category after it is built. Each helper takes the control's page or category.
 
 local ViewLayout = {}
 

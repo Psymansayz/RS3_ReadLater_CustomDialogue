@@ -45,8 +45,7 @@ local function firstWords(book)
     return table.concat(words, " ")
 end
 
--- Each book's dropdown label and its sorting order, kept until the book changes or its title stops or starts being
--- shared, so a render doesn't work out every label again.
+-- Each book's dropdown label and sort order, cached until the book changes or starts or stops sharing its title.
 local labels = setmetatable({}, { __mode = "k" })
 
 -- How a book is named in the dropdown, telling apart shared titles and marking incomplete books.
@@ -111,7 +110,7 @@ local function layOut(flow, book, shownKey, query)
             { font = bodyFont, colour = State.dimmed(values.textColour) })
     else
         heading(book.title, 0)
-        -- Pages followed by unread ones get an arrow, left out only if the game lacks its sprite.
+        -- If the game lacks the arrow sprite, pages followed by unread ones get no arrow.
         local incomplete = SPRITES.expanded ~= nil and incompletePages(book) or {}
         local previousNumber, currentPart = nil, nil
         -- A book of just its first page needs no page number.
@@ -257,6 +256,7 @@ local PRETTYUI_PADDING = 14 -- PrettyUI's default padding at the sides of a page
 
 -- The scan button beside the search, which looks for the rarer document windows until the player clicks away from
 -- the document or it closes.
+-- If the game lacks either scan sprite, the button is left out.
 BooksTab.searchToggle = SPRITES.scanOn and SPRITES.scanOff and {
     onSprite = SPRITES.scanOn, offSprite = SPRITES.scanOff,
     tooltip = "Scan for an open book. Use this for books, scrolls and notes that aren't saved by themselves.",

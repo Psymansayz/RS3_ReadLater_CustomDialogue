@@ -1,5 +1,4 @@
--- Helpers for rectangles and keyed sets of them. The game's buttons laid under the reader and the clicks passed
--- through to them use these to redo their work only when the rectangles change.
+-- Helpers for rectangles and keyed sets of them.
 
 local Rects = {}
 

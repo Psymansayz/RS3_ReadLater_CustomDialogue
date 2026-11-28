@@ -25,7 +25,7 @@ function Later.tick(dt)
         end
     end
     if due == nil then return end
-    -- Each job is removed before it runs, so a failing job doesn't repeat and a job can schedule itself again.
+    -- If a job fails, it doesn't repeat: each is removed before it runs, which also lets it schedule itself again.
     for _, key in ipairs(due) do
         local waiting = jobs[key]
         if waiting ~= nil and waiting.secondsLeft <= 0 then

@@ -28,6 +28,7 @@ function DialogueHeads.read(spec)
     boxHeadCount, boxNpcCount = 0, 0
     for _, staticID in ipairs(spec.headIDs) do
         local control = InterfaceText.getComponent(spec.interfaceID, staticID)
+        -- If a head part is missing, skip it.
         if control ~= nil
             and (control.visibleGlobal == true or OptionButtons.hidesHead(spec.interfaceID, staticID)) then
             local modelType = control.modelType
@@ -44,7 +45,7 @@ function DialogueHeads.read(spec)
     end
 end
 
--- Starts a frame's heads for the panels, which the boxes read in it then add to.
+-- Clears this frame's panel heads before the boxes add theirs.
 function DialogueHeads.beginFrame()
     frameCounts.npc, frameCounts.player = 0, 0
 end
@@ -66,13 +67,12 @@ function DialogueHeads.addToPanels()
 end
 
 -- An NPC's display name, looked up once per NPC.
--- Some NPCs have the placeholder name "null", so that is treated as having no name.
 local npcNames = {}
 local function npcName(npcID)
     local known = npcNames[npcID]
     if known ~= nil then return known or nil end
     local npc = config.NPC.FromID(npcID)
-    -- Only empty when the game can't give the NPC's config.
+    -- If the game can't give the NPC's config, or names it "null", it has no name.
     local name = TextClean.plain(npc and npc.name)
     if name == "" or name:lower() == "null" then name = false end
     npcNames[npcID] = name
@@ -83,8 +83,9 @@ end
 function DialogueHeads.speaker()
     local names = {}
     for index = 1, boxHeadCount do
-        local player = boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 1] == PLAYER_HEAD
-        local name = player and GamePlayer.name or npcName(boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 2])
+        local at = (index - 1) * FIELDS_PER_HEAD
+        local player = boxHeadValues[at + 1] == PLAYER_HEAD
+        local name = player and GamePlayer.name or npcName(boxHeadValues[at + 2])
         if name ~= nil then names[#names + 1] = name end
     end
     if #names == 0 then return nil end
@@ -103,8 +104,7 @@ local function samePanel(kind)
     return true
 end
 
--- Tells whether this frame's heads, or whether a dialogue box shows, have changed since the last change, so the
--- panels only update on a change.
+-- Whether the heads or the box showing changed since the last change, which this frame then becomes.
 function DialogueHeads.changed(dialogueShowing)
     if dialogueShowing == lastDialogueShowing and samePanel("npc") and samePanel("player") then
         return false

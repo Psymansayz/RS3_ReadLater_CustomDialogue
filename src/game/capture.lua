@@ -25,8 +25,7 @@ Capture.onLine = nil      -- a new line was read, perhaps starting a new convers
 Capture.onLineChanged = nil -- a line already reported was updated
 Capture.onConversationChanged = nil -- whether a conversation is in progress changed
 Capture.onConversationEnded = nil -- the conversation is no longer in progress and can't be joined
--- Called with the chat heads of the dialogue box on screen when they change.
-Capture.onHeadsChanged = nil
+Capture.onHeadsChanged = nil -- the chat heads on screen changed
 
 local partID, labelText = InterfaceText.partID, InterfaceText.labelText
 
@@ -78,21 +77,23 @@ local CHOICE_BOXES = {
 }
 local UNSAID = OptionPrompts.UNSAID -- prompts that say nothing worth keeping
 
--- Gives each box its interface id and leaves out the ones the game doesn't know.
+-- Gives each box its interface id.
 SPEECH_BOXES = GameIDs.withInterfaces(SPEECH_BOXES)
 NARRATION_BOXES = GameIDs.withInterfaces(NARRATION_BOXES)
 CHOICE_BOXES = GameIDs.withInterfaces(CHOICE_BOXES)
 
 -- Finds the ids of each speech box's chat head parts, which are hidden when the box is laid under the reader, and of
--- its speaker and text parts, leaving the box to be read generically if either is unknown.
+-- its speaker and text parts.
 for _, spec in ipairs(SPEECH_BOXES) do
     spec.headIDs = {}
     for _, part in ipairs(spec.heads or {}) do
         local staticID = partID(spec, part)
+        -- If a head part is unknown, leave it out.
         if staticID ~= nil then spec.headIDs[#spec.headIDs + 1] = staticID end
     end
     OptionButtons.setHeadParts(spec.interfaceID, spec.headIDs)
     local speakerID, textID = partID(spec, spec.speaker), partID(spec, spec.text)
+    -- If the text part, or a speaker part the box should have, is unknown, the box is read generically.
     if textID ~= nil and (speakerID ~= nil or spec.speaker == nil) then
         spec.speakerID, spec.textID = speakerID, textID
     end
@@ -102,8 +103,10 @@ end
 -- laid under the reader.
 for _, list in ipairs({ SPEECH_BOXES, NARRATION_BOXES }) do
     for _, spec in ipairs(list) do
+        -- If the continue button is unknown, the box counts as always waiting to be continued.
         spec.continueButtonID = GameIDs.staticID(spec.name .. "__CLICK_CONTINUE_BUTTON")
         local clickID = GameIDs.staticID(spec.name .. "__CLICK_CONTINUE")
+        -- If the click layer is unknown, it isn't laid under the reader.
         if clickID ~= nil then
             OptionButtons.setContinuePart(spec.interfaceID, clickID,
                 GameIDs.staticID(spec.name .. "__CLICK_CONTINUE_BUTTON_HIT"))
@@ -111,12 +114,13 @@ for _, list in ipairs({ SPEECH_BOXES, NARRATION_BOXES }) do
     end
 end
 
--- Options are picked, not continued. Finds each options box's pressed layers, which show the moment an option is
--- picked, its option text labels, which are read instead of every part of the box, its option buttons, which are laid
--- under the reader, and its labels that aren't options, starting with its prompt.
+-- Options are picked, not continued. Finds each options box's pressed layers, option labels, option buttons (laid
+-- under the reader) and non-option labels, starting with its prompt.
 local MAX_OPTIONS = 5 -- the most options the game's options box can show at once
 for _, spec in ipairs(CHOICE_BOXES) do
     spec.noContinue = true
+    -- If no pressed layer is known, picks come from clicks and keys; if any option label or button is unknown,
+    -- that list is dropped.
     local pressedIDs, pressedFound = GameIDs.numberedStaticIDs(spec.name .. "__OPTION_", "_HIT", MAX_OPTIONS)
     spec.pressedIDs = pressedFound > 0 and pressedIDs or nil
     local optionIDs, optionsFound = GameIDs.numberedStaticIDs(spec.name .. "__OPTION_TEXT_", "", MAX_OPTIONS)
@@ -128,12 +132,13 @@ for _, spec in ipairs(CHOICE_BOXES) do
         spec.skipIDs = { [spec.titleID] = true }
         for _, part in ipairs(spec.skip or {}) do
             local staticID = partID(spec, part)
+            -- If a part to skip is unknown, it is read like any other.
             if staticID ~= nil then spec.skipIDs[staticID] = true end
         end
     end
 end
 
--- Whether a cutscene's subtitles are being shown, which keeps them in one conversation until the cutscene ends.
+-- Whether this cutscene has shown a subtitle, which keeps its subtitles in one conversation until it ends.
 local inSubtitledScene = false
 
 -- Every dialogue box: speech, then message boxes, then options.
@@ -148,7 +153,7 @@ for _, list in ipairs({ SPEECH_BOXES, NARRATION_BOXES, CHOICE_BOXES }) do
     end
 end
 
--- The longest text that can count as a speaker's name when a box is read generically.
+-- The longest text that can count as a speaker's name.
 Capture.MAX_SPEAKER_LENGTH = 40
 
 local serverTicks = 0 -- server ticks counted since the plugin started
@@ -194,6 +199,7 @@ local subtitleShownTick = nil -- when a subtitle's text last showed
 
 -- Whether the subtitle panel is up, which needs a cutscene to be playing because it stays loaded after one is skipped.
 local function subtitlesUp()
+    -- If the game has no subtitle panel, subtitles are never up.
     if SUBTITLE_PANEL == nil or not Cutscene.playing then return false end
     -- Whether the panel is loaded and attached.
     local handle = ui.Interfaces:GetInterface(SUBTITLE_PANEL.interfaceID)
@@ -225,8 +231,7 @@ function Capture.inConversation()
     return conversationOpen and (ticksSinceDialogue < FINISHED_TICKS or inSubtitledScene)
 end
 
--- Makes a change to the conversation's state and reports it if that started or ended a conversation, or left it
--- neither in progress nor open to new dialogue.
+-- Makes a change and reports if it started or ended the conversation, or stopped it being joinable.
 local function changingConversation(change)
     local wasInConversation = Capture.inConversation()
     local wasGoing = wasInConversation or Capture.conversationGoing()
@@ -292,7 +297,7 @@ function Capture.onMiniMenuEntrySelected(entry)
     local onDialogue = false
     if entryType == MiniMenuEntryType.INTERFACE then
         local componentData = entry.componentData
-        -- Only if the game reports an interface click without the component clicked.
+        -- If the game reports an interface click without the component clicked, ignore the click.
         if componentData == nil or componentData.component == nil then return end
         local clickedInterface = componentData.component.interfaceID
         if pluginInterfaces[clickedInterface] then return end
@@ -472,9 +477,11 @@ end
 
 -- An options box's option labels worth reading, from top to bottom.
 local function optionLabels(spec)
+    -- If any option label is unknown, read the options generically from the box's visible labels.
     if spec.optionIDs == nil then return contentLabels(spec.interfaceID, spec.skipIDs) end
     local handle = ui.Interfaces:GetInterface(spec.interfaceID)
     local labels = {}
+    -- If the box has gone there are no labels; a missing option label is skipped.
     for _, staticID in ipairs(handle and spec.optionIDs or {}) do
         local component = handle:GetComponent(staticID)
         local label = component and InterfaceText.labelEntry(component, staticID)
@@ -498,9 +505,8 @@ end
 
 local function pollChoice(spec)
     local earlier = takenLines[spec.interfaceID]
-    -- An options box's text changes only when the game rebuilds the box, which it does just after a server tick, so
-    -- options already taken are read again only then. A box that goes or gives way to another is let go of by
-    -- Capture.readBox, so its next showing is read afresh.
+    -- The game changes an options box only by rebuilding it just after a server tick, so taken options are reread
+    -- only then (readBox forgets a box that goes).
     if earlier ~= nil and not BoxState.nearTick() then return true end
     local title = spec.titleID and labelText(spec.interfaceID, spec.titleID)
     local options = optionTexts(spec)
@@ -557,7 +563,7 @@ local function pickPressed()
     local first = choice.pressedBefore == nil
     if first then choice.pressedBefore = {} end
     for index, staticID in pairs(choice.pressedIDs) do
-        -- Whether the box shows this option's button pressed.
+        -- If the pressed layer is missing, the option counts as not pressed.
         local layer = handle:GetComponent(staticID)
         local pressed = layer ~= nil and InterfaceText.childShown(layer)
         if not pressed then
@@ -574,17 +580,16 @@ end
 -- Reads the box on screen every frame while one is up, and once more after it goes.
 function Capture.readBox(onScreen)
     if onScreen == nil and not dialogueShowing then return end
-    -- Reads the box on screen and any subtitles, notes what is shown, and lets every other box go unread.
     local anyOpen, shownInterface, shownContinue = false, nil, false
     DialogueHeads.beginFrame()
-    -- Boxes can stay loaded between conversations, so only shown dialogue counts and anything else is forgotten.
+    -- Reads the box on screen and any subtitles; other boxes, which can stay loaded, are forgotten.
     for _, spec in ipairs(ALL_BOXES) do
         -- The subtitle panel can hold an old line while hidden, so it is read only while it is up.
         if Settings.values.readDialogueBoxes and (spec.interfaceID == onScreen or (spec.subtitles and subtitlesUp()))
             and spec.poll(spec) then
             anyOpen = true
-            -- Notes the box shown and whether it waits to be continued; the subtitle panel, the last speech box, counts
-            -- only if no other box shows.
+            -- Notes the box shown and whether it waits to be continued; the subtitle panel counts only if no
+            -- other box shows.
             if not spec.subtitles or shownInterface == nil then
                 shownInterface, shownContinue = spec.interfaceID, not spec.noContinue
                     and (spec.continueButtonID == nil

@@ -63,7 +63,7 @@ function HeadView.newSlot(prettyui, parent)
 end
 
 -- Places the slot's box on its parent and fits its head to it, optionally lifting the head up the box.
--- Returns whether the camera needs placing again; the caller places it once after all its changes.
+-- Returns whether the camera needs placing again.
 function HeadView.place(slot, x, y, width, height, lift)
     -- Odd sizes left a dotted line along the box's edges, so the box is kept to even sizes.
     width, height = width - width % 2, height - height % 2

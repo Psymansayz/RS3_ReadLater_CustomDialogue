@@ -13,13 +13,13 @@ function InterfaceText.partID(spec, part)
     return part ~= nil and GameIDs.staticID(spec.name .. "__" .. part) or nil
 end
 
-local MAX_SCAN_ID = 120
+local MAX_SCAN_ID = 120 -- the highest part id scanned in a box
 
 function InterfaceText.getComponent(interfaceID, staticID)
     return ui.Interfaces:GetComponent(interfaceID, staticID)
 end
 
--- Returns a visible label's text, position and height.
+-- Returns a visible label's raw text, position and height.
 function InterfaceText.visibleLabel(component)
     if not (component.type == ui.ComponentType.LABEL and component.visibleGlobal == true) then return nil end
     local position = component.xyGlobal
@@ -35,10 +35,10 @@ local function collectChild(child)
 end
 
 -- Returns a component's dynamic children.
--- Some components, dynamic children among them, have no way to list children.
 function InterfaceText.dynamicChildren(component)
     collected = nil
     local iterate = component.IterateDynamicComponents
+    -- If the component can't list children, as dynamic children can't, return none.
     if iterate then iterate(component, collectChild) end
     return collected or EMPTY
 end
@@ -60,6 +60,7 @@ end
 -- Finds the visible label at a part or among its dynamic children.
 function InterfaceText.findLabel(interfaceID, staticID)
     local component = InterfaceText.getComponent(interfaceID, staticID)
+    -- If the part doesn't exist, there is no label.
     if component == nil then return nil end
     if component.type == ui.ComponentType.LABEL and component.visibleGlobal == true then return component end
     for _, child in ipairs(InterfaceText.dynamicChildren(component)) do
@@ -111,8 +112,7 @@ function InterfaceText.scanParts(interfaceID, lastStaticID, maxGap)
     return parts
 end
 
--- Each dialogue box's parts, found the first time it is loaded and kept, since a box's static parts can't change
--- while the plugin runs.
+-- Each box's part ids, scanned once since its static parts can't change.
 local existingParts = {}
 
 function InterfaceText.partsOf(interfaceID)
@@ -137,6 +137,7 @@ function InterfaceText.visibleLabels(interfaceID, skip)
     for _, staticID in ipairs(InterfaceText.partsOf(interfaceID)) do
         if not (skip and skip[staticID]) then
             local component = handle:GetComponent(staticID)
+            -- If a part found by the scan is gone, skip it.
             if component ~= nil then
                 labels[#labels + 1] = InterfaceText.labelEntry(component, staticID)
                 for _, child in ipairs(InterfaceText.dynamicChildren(component)) do

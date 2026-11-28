@@ -4,7 +4,7 @@
 
 local QuestHelper = {}
 
-local HIGHLIGHT_CATEGORY = 224
+local HIGHLIGHT_CATEGORY = 224 -- the category id Quest Helper gives its highlights
 
 -- Quest Helper's highlight at an option label's place in the label's parent, and its colour.
 local function highlightAt(handle, staticID)
@@ -22,12 +22,14 @@ local function highlightAt(handle, staticID)
 end
 
 -- The options Quest Helper highlights in an options box, as tables from option number to colour and to the highlight
--- itself. An option whose parts the game is changing counts as not highlighted.
+-- itself.
 function QuestHelper.highlights(interfaceID, optionIDs)
+    -- If the box's option labels are unknown, report no highlights.
     if optionIDs == nil then return nil end
     local handle = ui.Interfaces:GetInterface(interfaceID)
     local colours, highlights = {}, {}
     for index, staticID in ipairs(optionIDs) do
+        -- If reading an option fails, as while the game changes its parts, count it as not highlighted.
         local ok, highlight, colour = pcall(highlightAt, handle, staticID)
         if ok and highlight ~= nil then colours[index], highlights[index] = colour, highlight end
     end
@@ -41,6 +43,7 @@ end
 
 -- A highlight's colour now, as it pulses.
 function QuestHelper.colourOf(highlight)
+    -- If the highlight can't be read any more, return nil.
     local ok, colour = pcall(readColour, highlight)
     return ok and colour or nil
 end

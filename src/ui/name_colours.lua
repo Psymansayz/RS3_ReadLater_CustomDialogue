@@ -27,6 +27,7 @@ end
 -- An NPC's own colour, picked from a hash of its name so it never changes, or the accent colour if the setting is off.
 function NameColours.npcColour(name)
     local values = Settings.values
+    -- If the name is missing, use the accent colour too.
     if not values.npcNameColours or name == nil or name == "" then return values.accentColour end
     -- A hash of the lower-case name, which picks the hue, saturation and brightness.
     local lowerName = name:lower()

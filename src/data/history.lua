@@ -57,7 +57,7 @@ local function markChanged(entry)
     changed[entry] = true
 end
 
--- Drops an entry from the saving, deleting it from PersistentDB only if it was ever written there.
+-- Stops saving an entry and deletes its written copy, unless it's a conversation in session-only mode.
 local function forget(entry, keyFor)
     changed[entry] = nil
     if not written[entry] or (History.sessionOnly and entry.pages == nil) then return end
@@ -75,14 +75,14 @@ end
 
 local function loadEntry(entryID, keyFor)
     local entry = PersistentDB:GetStructuredData(keyFor(entryID))
-    -- Only when the index lists an entry that was never written, as after the client crashed.
+    -- If the index lists an entry that was never written, as after a client crash, skip it.
     if entry == nil then return nil end
     entry.id = entryID
     written[entry], loaded[entry] = true, true
     return entry
 end
 
--- Loads the entries an index lists, skipping any that are missing.
+-- Loads the entries an index lists.
 local function loadList(entryIDs, keyFor)
     local list = {}
     for _, entryID in ipairs(entryIDs) do list[#list + 1] = loadEntry(entryID, keyFor) end
@@ -113,6 +113,7 @@ end
 -- a conversation still in progress, which loading skips until it is written.
 function History.save(isGoing)
     local failed = nil
+    -- If a write fails, keep its error to print and go on with the other writes.
     local function store(action)
         local ok, err = pcall(action)
         if not ok then failed = failed or err end
@@ -136,7 +137,7 @@ function History.save(isGoing)
     end
     for entryKey in pairs(removed) do store(function() PersistentDB:Delete(entryKey) end) end
     removed = {}
-    -- Only when the game fails to write a save.
+    -- If any write failed, print the first error; the failed writes aren't tried again.
     if failed ~= nil then print("[read_later] could not save history: " .. tostring(failed)) end
 end
 
@@ -228,7 +229,7 @@ function History.bookKey(book)
     return book.source and book.title .. "\1" .. book.source or book.title
 end
 
--- Splits a title like "Behemoth Notes (Part 3)" into the book's title and the part number.
+-- Splits "Behemoth Notes (Part 3)" into its title, part number and a format for part titles.
 local PART_PATTERNS = {
     "^(.-)%s*%(%s*part%s+()(%d+)()%s*%)$",
     "^(.-)%s*%(%s*page%s+()(%d+)()%s*%)$",
@@ -267,9 +268,7 @@ local function findBook(title, source)
     return nil
 end
 
--- Finds the page of a book by its number, or by its text when it has none. A page without a
--- number whose text isn't saved yet gets the number after the book's last page, so a document without page numbers
--- never replaces a page read before. Returns the page found and its number.
+-- Finds a book's page by number, or by text when it has none; an unsaved unnumbered page gets the next number.
 local function findPage(book, number, part, paragraphs)
     local lastNumber = 0
     for _, page in ipairs(book.pages) do
@@ -284,8 +283,7 @@ local function findPage(book, number, part, paragraphs)
 end
 
 -- Stores one page of a book and moves the book to the top, returning whether anything changed and the book's key.
--- A page without a number is added after the book's pages unless its text is already saved. The change is
--- written by History.saveBooks.
+-- History.saveBooks writes it.
 function History.setBookPage(title, number, paragraphs, more, source)
     -- Every part of a book is saved under the book's own title, with no source, so they all go into one book.
     local bookTitle, part, partFormat = splitPart(title)

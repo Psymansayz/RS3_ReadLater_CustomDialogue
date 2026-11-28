@@ -149,19 +149,17 @@ local function optionLook(flow, line, onButtons, newest)
     return OptionButtons.isOpenAndEnabled(line) and liveHere and "open" or false
 end
 
--- Lays out a conversation's lines after those the writer has drawn, with speaker names, chosen options and any
--- options still waiting to be picked. When the options are open in game, their labels are remembered so the game's
--- buttons can be placed under them. Returns the writer, made new when none is given.
+-- Lays out a conversation's lines after those the writer has drawn, with names and options.
+-- Returns the writer, new if none is given.
 local function addLines(flow, conversation, style, layout, writer)
-    -- The layout carried from one line to the next: the lines drawn, the labels added, the last speaker, the lines'
-    -- end below the panel's top (`top` in the flow), and each choice line's look, so a panel can later add only its
-    -- new lines, or be drawn again when a choice's options look different.
+    -- What carries from line to line, so a panel can later add only its new lines, or be redrawn when a
+    -- choice's look changes.
     writer = writer
         or { linesDrawn = 0, labelsAdded = 0, lastSpeaker = nil, y = 0, choiceLooks = {}, top = layout.top or 0 }
     local firstRight, noNames, standIn = layout.firstRight or PANEL_PAD, layout.noNames, layout.standIn
     local values = Settings.values
     local textColour = standIn and values.activeTextColour or values.textColour
-    local onButtons = standIn and values.optionButtons -- Options standing in for the game's go on buttons.
+    local onButtons = standIn and values.optionButtons -- Options drawn on the game's button pictures.
     local gap = values.paragraphGap
     local centreNames = values.centreNamesReader
     -- Adds one label with search matches highlighted, centring it when asked or when the style is centred.
@@ -233,10 +231,12 @@ local function addLines(flow, conversation, style, layout, writer)
                 for n, option in ipairs(line.options) do
                     if n ~= line.chosen then others[#others + 1] = n .. ". " .. TextClean.escape(option) end
                 end
+                -- If the game has no info sprite, the other options get no icon.
                 if #others > 0 and SPRITES.info ~= nil then
                     local x = PAD + flow:Width() - PANEL_PAD - INFO_SIZE
                     local icon = flow:Sprite(SPRITES.info, x, top + 2, INFO_SIZE)
                     flow:Tooltip(icon, table.concat(others, "<br>"))
+                    -- If the game has no hover sprite, the icon doesn't change on hover.
                     if SPRITES.infoHover then WindowStyle.hoverSprite(icon, SPRITES.info, SPRITES.infoHover) end
                 end
             else
@@ -284,7 +284,6 @@ local function addLines(flow, conversation, style, layout, writer)
                         body = style.body, bold = style.bold, buttons = buttons, areas = areas }
                     flow.liveOptions = writer.liveOptions
                 end
-                -- An option picked while the game's box still shows the options stays pressed, as on the game's box.
                 if held then NativePlus.setButtonState(buttons[line.chosen], "pressed", true) end
                 writer.lastSpeaker = nil
             end
@@ -303,16 +302,16 @@ local function addLines(flow, conversation, style, layout, writer)
     return writer
 end
 
--- Lays out the newest line of the dialogue in progress in the custom dialogue box window.
+-- Lays out the newest line of the dialogue in progress in the current dialogue's window.
 -- The window itself replaces the game's box, so the line gets no frame, name or icons of its own.
 function DialogueTab.addBox(flow, line, style, fill)
     local conversation = { lines = { line } }
     local top = flow.y
     local x, y, width = PAD, flow.top + top, flow:Width()
     local background = flow:Rect(x, y, BARE_PANEL_COLOUR, false)
-    -- The continue arrow sits at the window's right edge unless a scrollbar is showing there.
     local arrow = ContinueArrow.canShow(flow, conversation, true) and ContinueArrow.add(flow, x, y) or nil
     addLines(flow, conversation, style, { noNames = true, standIn = true })
+    -- The continue arrow sits at the window's right edge unless a scrollbar is showing there.
     local arrowEdge = x + width + SCROLLBAR_RESERVE + PAD
     if flow.top + flow.y + flow.bottom > State.viewArea(flow.page).height then arrowEdge = x + width end
     if fill then flow.y = math.max(flow.y, State.viewArea(flow.page).height - flow.top - flow.bottom) end
@@ -361,7 +360,7 @@ local function addPanel(flow, conversation, style, layout)
     end
     local width = flow:Width()
 
-    -- A panel replacing the game's dialogue box uses the dialogue box's background, as the custom box does.
+    -- A panel replacing the game's dialogue box uses its background, as the current dialogue's window does.
     local panelColour, panelSprite = PANEL_COLOUR, nil
     if standsIn then panelColour, panelSprite = State.boxBackground() end
     local background = flow:Rect(x, y, panelColour, false)
@@ -382,6 +381,7 @@ local function addPanel(flow, conversation, style, layout)
     local deleteX = x + width - PANEL_PAD - ICON_SIZE
     local iconY = y + PANEL_PAD
     local expandIconID = isOpen and SPRITES.expanded or SPRITES.collapsed
+    -- If the game has no arrow sprite, the panel gets no expand arrow.
     if expandIconID and not (DialogueTab.singleConversation() or standsIn) then
         flow:Sprite(expandIconID, deleteX - ICON_GAP - ICON_SIZE, iconY, ICON_SIZE)
     end
@@ -406,6 +406,7 @@ local function addPanel(flow, conversation, style, layout)
     end
     sizePanel(flow, panel, layout.fill, style.lineHeight)
 
+    -- If the game has no close sprite, the panel gets no X.
     local hasDelete = SPRITES.delete ~= nil and not inProgress -- A conversation still going can't be deleted.
     -- The background takes the panel's clicks while its labels let them through.
     background.clickthrough = false
@@ -432,6 +433,7 @@ local function addPanel(flow, conversation, style, layout)
     if hasDelete then
         local delete = flow:Sprite(SPRITES.delete, deleteX, iconY, ICON_SIZE)
         delete.clickthrough = false
+        -- If the game has no hover sprite, the X doesn't change on hover.
         if SPRITES.deleteHover then WindowStyle.hoverSprite(delete, SPRITES.delete, SPRITES.deleteHover) end
         delete:Subscribe(ui.Hook.ONCLICK, function()
             if conversation.onDelete then conversation.onDelete() else History.removeConversation(conversation) end
@@ -469,6 +471,7 @@ manuallyOpen[WELCOME] = true
 local function captureView(flow)
     local scroll = flow.page._scroll
     local scrollY = scroll.scrollY
+    -- Within 4 px of the bottom counts as there.
     if scrollY >= math.max(0, scroll.scrollHeight - scroll.height) - 4 then return { stick = true } end
     for _, panel in ipairs(flow.panels) do
         if panel.bottom > scrollY then
@@ -659,7 +662,7 @@ function DialogueTab.forget()
     DialogueFlash.forget()
 end
 
--- Puts the game's buttons back in place when the separate dialogue window is turned off.
+-- Puts the game's buttons back in place when the separate dialogue window closes.
 DialogueTab.panelClosed = PassThrough.release
 
 -- Makes the tab's next render scroll to the bottom, where the newest dialogue is.

@@ -36,7 +36,6 @@ local LABEL_COLOUR = 0xFFFFFFFF
 -- Each kind's panel, with its window, placeholder text, head slots and the state last applied to it.
 local panels = {}
 
-
 -- Shows or hides a panel to match whether it is wanted, hiding panels whose side isn't talking during a cutscene.
 local function refreshVisible(panel)
     local visible = panel.shown and not (Cutscene.playing and not panel.talking)
@@ -188,6 +187,7 @@ local function createPanel(kind)
         label.clickthrough = true
         panel.label = label
     end)
+    -- If PrettyUI fails to make the panel, return nil.
     if not made then return nil end
     WindowStyle.attachPlainPanel(panel.window)
     applyTransparency(panel)
@@ -217,7 +217,7 @@ function ChatHeads.settingsChanged()
     pending = true
 end
 
--- Empties a panel that stays up while nobody is talking.
+-- Empties a panel of its heads.
 local function clearHeads(panel)
     layoutModels(panel, 0)
     shownHeads[panel.kind] = nil
@@ -229,7 +229,6 @@ function ChatHeads.cutsceneChanged()
 end
 
 -- Runs every frame to open, show, hide and update the panels from the latest reading.
--- It also clears the heads soon after the dialogue box goes.
 function ChatHeads.tick()
     local boxGone = not BoxState.recentlyUp()
     -- Once the box has been gone a moment, as the dialogue windows hide, nobody is talking.
@@ -244,7 +243,7 @@ function ChatHeads.tick()
         local heads = enabled and lastHeads[kind]
         local panel = panels[kind]
         if heads or always then
-            -- The panel is made if needed; one that couldn't be made is retried only when the heads next change.
+            -- Makes the panel if needed; if PrettyUI fails, try again at the next update.
             panel = panel or createPanel(kind)
             panels[kind] = panel
             if panel ~= nil then
@@ -253,7 +252,7 @@ function ChatHeads.tick()
                     -- A panel closed with its button comes back when this side next starts talking.
                     if not panel.talking then panel.dismissed = false end
                 elseif shownHeads[kind] ~= nil and (lastShowing or boxGone) then
-                    -- Kept up while nobody talks, its last heads stay until the dialogue moves on.
+                    -- An always-shown panel is emptied once the dialogue moves on.
                     clearHeads(panel)
                 end
                 panel.talking = heads and true or false
@@ -261,10 +260,9 @@ function ChatHeads.tick()
                 if heads and not panel.dismissed then showHeads(panel, heads) end
             end
         elseif panel ~= nil then
-            -- This side stopped talking, so its panel is hidden and emptied.
+            -- This side stopped talking: hide and empty its panel so old heads don't reappear later.
             panel.dismissed, panel.talking = false, false
             setShown(panel, false)
-            -- Empty it so old heads don't reappear if it is later shown with nobody talking.
             clearHeads(panel)
         end
     end
@@ -279,7 +277,7 @@ end
 
 -- Destroys the panels.
 function ChatHeads.destroy()
-    -- Forget the panels first so a failed Destroy can't leave a dead panel in use.
+    -- Forgets the panels first, so if a Destroy fails no dead panel stays in use.
     local old = panels
     pending, shownHeads, panels = false, {}, {}
     for _, panel in pairs(old) do WindowStyle.destroy(panel.window) end

@@ -115,7 +115,8 @@ function WindowStyle.setPanelTransparency(panel, amount, keepFrame)
             panel:SetRespectInterfaceLock(false)
             panel:_SetLocked(true)
         else
-            panel:_SetLocked(false) -- Unlocks first in case PrettyUI never reports the game's lock setting.
+            -- If PrettyUI never reports the game's lock setting, unlocking first keeps the panel from staying locked.
+            panel:_SetLocked(false)
             panel:SetRespectInterfaceLock(true)
         end
     end
@@ -152,6 +153,7 @@ end
 -- Hides or shows a window's close button and its frame.
 function WindowStyle.setCloseHidden(window, on)
     local state = windowStates[window]
+    -- If the window was destroyed or has no close button, leave it alone.
     if state == nil or window.closeButton == nil or state.closeHidden == on then return end
     state.closeHidden = on
     -- A NIS panel's close button has no frame to swap, so its wrapped layout hides it.

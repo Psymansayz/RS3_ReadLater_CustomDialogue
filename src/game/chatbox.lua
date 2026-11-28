@@ -36,6 +36,7 @@ end
 -- Whether a tagged name has a chat icon before the player's name.
 local function hasIcon(tagged, name)
     local spaced = tagged:gsub("\194?\160", " ")
+    -- If the name isn't in the tagged text, nothing comes before it, so no icon is found.
     local before = spaced:sub(1, (spaced:find(name, 1, true) or 1) - 1):lower()
     return before:find("<sprite=", 1, true) ~= nil or before:find("<img=", 1, true) ~= nil
 end
@@ -44,6 +45,7 @@ end
 -- Some icons don't show there, and those are learned from the first typed line instead. Plugins only start in game,
 -- so the input line is read once, at load.
 function Chatbox.detectIconInChatInput()
+    -- If the input's name part is unknown or not loaded, leave the icon to be learnt from a typed line.
     local inputID = GameIDs.component("CHATDEFAULT__PLAYER_NAME")
     if inputID == nil or Settings.values.chatIcon then return end
     local label = ui.Interfaces:GetComponent(inputID)

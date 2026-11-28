@@ -112,9 +112,10 @@ local function placeBlockers(target, flow, area, rects)
     return made
 end
 
+local windowArea = {} -- reused every frame, and copied where it is kept
+
 -- Lets clicks through the window to the given areas, working out the components to change only when the lines'
 -- container changes, so scrolling just moves the blockers.
-local windowArea = {} -- reused every frame, and copied where it is kept
 local function startPassThrough(target, flow, rects, linesContainer, shift)
     local root = target.root
     local position = root.xyGlobal
@@ -149,7 +150,6 @@ local function startPassThrough(target, flow, rects, linesContainer, shift)
             letThrough(component)
             local covered = component == content and unscrolled or linesBounds
             component:IterateDynamicComponents(function(child)
-                -- Let the child through if it overlaps the lines.
                 local childPosition = child.xyGlobal
                 if childPosition.x < covered.x + covered.width and covered.x < childPosition.x + child.width
                     and childPosition.y < covered.y + covered.height and covered.y < childPosition.y + child.height
@@ -191,7 +191,6 @@ local function placeOptionButtons(target, flow, bounds)
         -- Only the part of the line in view can be clicked.
         local top, bottom = math.max(y, viewTop), math.min(y + height, viewBottom)
         if label.visibleGlobal == true and bottom - top >= MIN_OPTION_HEIGHT then
-            -- Fit the area to the option's text.
             local rect = optionRectPool[index] or {}
             optionRectPool[index] = rect
             rect.x, rect.y = math.floor(x), math.floor(top)
@@ -254,9 +253,8 @@ local function placeContinueButton(target, flow, bounds)
     return true
 end
 
--- What was found of Quest Helper's highlights on the live options: the flow and options they belong to, the marks
--- drawn over the options, their colours, Quest Helper's highlights, whether the marks are shown, and how long the
--- game's box has been searched. It is forgotten when the options change or their flow is drawn again.
+-- What was found of Quest Helper's highlights on the live options, forgotten when the options change or their flow
+-- is drawn again.
 local quest = {}
 
 local function showQuestMarks(shown)
@@ -283,6 +281,7 @@ function PassThrough.tickQuestHighlights(dt)
         return
     end
     if quest.marks == nil then
+        -- If Quest Helper shows no highlight in time, stop looking until the options change.
         if quest.searchSeconds > QUEST_LOOK_SECONDS then return end
         quest.searchSeconds = quest.searchSeconds + dt
         -- Look for Quest Helper's highlights on the live options, and mark the options it highlights.
@@ -291,6 +290,7 @@ function PassThrough.tickQuestHighlights(dt)
             local marks = {}
             for index, colour in pairs(colours) do
                 local covered = liveOptions.areas[index]
+                -- If Quest Helper highlights an option the reader doesn't show, skip it.
                 if covered ~= nil then
                     marks[index] = flow:Rect(covered.x, covered.y, colour, false)
                     marks[index]:SetSize(liveOptions.textWidths[index], covered.height)
@@ -304,6 +304,7 @@ function PassThrough.tickQuestHighlights(dt)
     local colours, highlights = quest.colours, quest.highlights
     for index, mark in pairs(quest.marks) do
         local colour = QuestHelper.colourOf(highlights[index])
+        -- If the highlight's colour can't be read, keep the mark's last colour.
         if colour ~= nil and colour ~= colours[index] then
             colours[index] = colour
             mark.rgba = colour
@@ -316,7 +317,7 @@ end
 local BOX_TOP_INSET = 4
 
 local boxRect = {} -- reused every frame, and copied where it is kept
-local NO_ROOM = { left = 0, right = 0, bottom = 0 } -- the room taken outside Native +
+local NO_ROOM = { left = 0, right = 0, bottom = 0 } -- no room, without Native +
 
 -- Runs every frame while a box is up to lay the game's dialogue box and its buttons under the right window.
 function PassThrough.placeBox(target, flow, shown)
@@ -355,6 +356,7 @@ function PassThrough.beforeRender(flow)
     if passThrough ~= nil and passThrough.flow == flow then stopPassThrough() end
     if quest.flow == flow then quest = {} end
 end
+
 -- Puts everything back, so clicks and the game's buttons go back to normal.
 function PassThrough.release()
     stopPassThrough()

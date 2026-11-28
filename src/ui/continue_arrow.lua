@@ -17,6 +17,7 @@ local ARROW_SPRITE = GameIDs.sprite("BUTTON_ARROW_DIALOGUE_NEXT") -- the game's 
 
 -- Whether a conversation's panel can show the arrow at all, which is when that dialogue is continued in this flow.
 function ContinueArrow.canShow(flow, conversation, inBox)
+    -- If the game has no arrow sprite, the arrow is never shown.
     return ARROW_SPRITE ~= nil and Settings.replacing() and not Settings.values.hideContinueArrow
         and not (inBox and Settings.nativePlus())
         and flow == select(2, State.targetWindow()) and (inBox or conversation == History.currentConversation())

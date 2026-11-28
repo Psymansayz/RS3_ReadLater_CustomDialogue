@@ -19,9 +19,9 @@ local lines = {}
 C.onLine = function(line, startNew, separate) lines[#lines + 1] = { line = line, new = startNew, separate = separate } end
 local OptionButtons = require("src/game/option_buttons")
 local changes = {}
-Cutscene.onChanged = function(playing) -- (as main.lua passes it on)
+Cutscene.onChanged = function()
   C.cutsceneChanged()
-  changes[#changes + 1] = playing
+  changes[#changes + 1] = Cutscene.playing
 end
 -- (CUTSCENE_VAR's flags are the game's varbits: STATUS bit 0, HIDETOPLEVELFEATURES bit 2, KEEP_UI bit 6)
 var = { VarPlayer = { CUTSCENE_STATUS = { value = 0 }, CUTSCENE_HIDETOPLEVELFEATURES = { value = 0 },

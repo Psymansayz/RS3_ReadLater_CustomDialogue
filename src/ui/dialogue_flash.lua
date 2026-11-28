@@ -167,6 +167,7 @@ end
 
 -- Forgets the flashes when the windows are destroyed, restoring the separate panel's frame since it outlives its page.
 function DialogueFlash.forget()
+    -- A panel already destroyed has no frame to put back.
     if windowFlash.window ~= nil and windowFlash.window.root ~= nil then stopWindowFlash() end
     flash, windowFlash = {}, {}
 end

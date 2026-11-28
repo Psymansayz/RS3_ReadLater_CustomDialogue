@@ -9,7 +9,7 @@ GameIDs.unknownNames = nil -- the names the game didn't know, collected only in 
 local function lookUpID(ids, name)
     local value = ids[name]
     if value ~= nil and value >= 0 then return value end
-    -- Only when the game no longer has a constant by this name.
+    -- If the game has no constant by this name, return nil and note the name in debug builds.
     if GameIDs.unknownNames ~= nil then GameIDs.unknownNames[#GameIDs.unknownNames + 1] = name end
     return nil
 end
@@ -24,6 +24,7 @@ end
 -- A player variable's current value.
 function GameIDs.playerValue(name)
     local variable = var.VarPlayer[name]
+    -- If the game has no player variable by this name, return nil.
     return variable and variable.value
 end
 
@@ -43,7 +44,7 @@ function GameIDs.numberedStaticIDs(prefix, suffix, count)
     return statics, found
 end
 
--- Keeps only the specs whose interface the game knows, giving each its interface id.
+-- Gives each spec its interface id; if the game doesn't know the interface, the spec is left out.
 function GameIDs.withInterfaces(specs)
     local knownSpecs = {}
     for _, spec in ipairs(specs) do

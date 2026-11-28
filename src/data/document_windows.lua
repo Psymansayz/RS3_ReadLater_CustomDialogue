@@ -74,8 +74,8 @@ return {
         "Q200_SUBQUEST_JOURNAL",
         "BLANK_SCROLLING_MODAL",
     },
-    -- The windows with a layout of their own, read part by part, and the common windows' next page arrows, which
-    -- show that a book still has unread pages. Every other window is read generically.
+    -- Per-window details: layouts read part by part, next page arrows, sheets read right side first. Every other
+    -- window is read generically.
     layouts = {
         -- The big book layout, described by the names of its parts.
         BOOK_BIG = { parts = { title = "MAINMODAL_WINDOW_BORDER", pageNumbers = { "PAGENUM_RIGHT", "PAGENUM_LEFT" },

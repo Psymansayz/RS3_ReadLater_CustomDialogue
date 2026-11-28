@@ -31,11 +31,13 @@ end
 
 -- Returns the text with all tags removed.
 function TextClean.plain(text)
+    -- If the game gives no text, use an empty string.
     if type(text) ~= "string" then return "" end
     return (clean(text, "none"):gsub("\4", "<"):gsub("\5", ">"))
 end
 
 local function keepTags(text, tagsKept)
+    -- If the game gives no text, there is no markup.
     if type(text) ~= "string" then return nil end
     text = clean(text, tagsKept)
     if not text:find("<[^>]+>") then return nil end

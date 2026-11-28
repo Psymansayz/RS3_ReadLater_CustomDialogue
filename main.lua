@@ -2,7 +2,7 @@
 -- font, size, colours and spacing. This file is the entry point: it loads the character's data, connects the
 -- modules to each other and subscribes to the game's events.
 
--- Whether this is a debug build, which installs the extra tools in src/debug; the release has neither.
+-- Whether this is a debug build, which installs the tools in src/debug.
 local DEBUG = true
 -- Debug builds collect the names the game doesn't recognise.
 if DEBUG then require("src/game/game_ids").unknownNames = {} end
@@ -25,7 +25,7 @@ local GamePlayer = require("src/game/player")
 local Dev = require("src/dev")
 local Debug = DEBUG and require("src/debug/debug") or nil
 
--- Wraps an event handler so its errors are printed once per distinct message instead of flooding the console.
+-- Wraps an event handler: if it throws, print the error once per distinct message and carry on.
 local reported = {}
 local function guarded(tag, handler)
     return function(...)
@@ -86,6 +86,7 @@ Chatbox.onChatLine = function(line, group)
     if Dev.log then
         Dev.log("chatbox dialogue: " .. (line.speaker ~= "" and line.speaker .. ": " or "") .. line.text)
     end
+    -- If the scene's conversation has been deleted, the line starts a new one.
     local conversation = group and History.appendTo(group, line) or History.addLine(line, false, true)
     Reader.dialogueChanged()
     return conversation

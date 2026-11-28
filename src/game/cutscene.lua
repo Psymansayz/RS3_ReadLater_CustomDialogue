@@ -19,7 +19,7 @@ local function setPlaying()
     local playing = flaggedByVariable or pictureSceneOpen
     if playing == Cutscene.playing then return end
     Cutscene.playing = playing
-    Cutscene.onChanged(playing)
+    Cutscene.onChanged()
 end
 
 -- Reads the game's cutscene flags to tell whether a cutscene is playing now.
@@ -37,11 +37,13 @@ end
 
 -- Reads the flags again when the game reports that their variable changed.
 function Cutscene.onVarTransmit(variableID)
+    -- If the game has no cutscene variable, the flags are read only at load.
     if variableID == CUTSCENE_VAR then Cutscene.read() end
 end
 
 -- Checks once per server tick whether a cutscene told in pictures is open.
 function Cutscene.poll()
+    -- If the game has no picture cutscene interface, never count one as open.
     local open = IMAGE_SEQUENCE ~= nil and InterfaceText.isLoaded(IMAGE_SEQUENCE)
     if open == pictureSceneOpen then return end
     pictureSceneOpen = open

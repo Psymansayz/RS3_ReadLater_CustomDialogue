@@ -196,14 +196,12 @@ assert(not B.isLive(line2), "no longer live: nothing will move it again")
 assert(optionOf(statics[13]) == nil)
 B.finish()
 
--- Each option takes the button numbered like the text label reading it, with a first label saying nothing left out of
--- the options.
+-- Each option takes the button numbered like the text label reading it.
 for n = 1, 5 do
   statics[40 + n] = comp({ staticID = 40 + n, type = 20, x = 0, y = 0, width = 1, height = 1 }, container)
 end
-statics[5] = comp({ staticID = 5, type = LABEL, content = "1.", x = 0, y = 0, width = 1, height = 1 }, container)
 local named = { options = options }
-B.begin(1188, named, { 5, 6, 33, 35, 40 }, { 41, 42, 43, 44, 45 })
+B.begin(1188, named, { 6, 33, 35, 40, 5 }, { 42, 43, 44, 45, 41 })
 B.setShowing(1188, false, "options")
 assert(place(rects, window))
 for i, r in pairs(rects) do

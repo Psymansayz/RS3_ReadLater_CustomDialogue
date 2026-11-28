@@ -71,13 +71,12 @@ local fontsByName = {}
 local function fontAt(spec, size)
     local name = spec
     if type(spec) == "table" then name = spec[size] elseif spec ~= nil then name = spec:format(size) end
-    if not name then return name end
-    -- Fetches the font from the game the first time it is asked for.
+    if not name then return nil end
     local font = fontsByName[name]
     if font == nil then
         font = false
         local fontID = id.Font[name]
-        -- Only left false when the game no longer has this font.
+        -- If the game no longer has this font, keep false so it isn't looked up again.
         if fontID >= 0 then
             local fontConfig = config.Font.FromID(fontID)
             if fontConfig ~= nil then font = { id = fontID, config = fontConfig, size = size } end
@@ -104,7 +103,7 @@ function Fonts.inFamily(family, bold, wantedSize)
         if distanceA ~= distanceB then return distanceA < distanceB end
         return a < b
     end)
-    -- Takes the nearest size the game has, in the wanted weight if the game has it at that size.
+    -- If the game lacks the wanted weight at the nearest size, use the other weight, then the next nearest size.
     for _, size in ipairs(sizes) do
         local font = fontAt(preferredNames, size) or fontAt(fallbackNames, size)
         if font then

@@ -72,7 +72,8 @@ end
 -- The width text can use on the page, which stays the same whether or not the scrollbar shows.
 function Flow:Width()
     local width = self.page.root.width
-    if width <= 0 then width = 400 end -- The page hasn't been sized yet.
+    -- If the page hasn't been sized yet, assume it is 400 wide.
+    if width <= 0 then width = 400 end
     local right = self.besideScrollbar and SCROLLBAR_WIDTH or SCROLLBAR_RESERVE + PAD
     return math.max(60, width - PAD - right - self.narrow)
 end

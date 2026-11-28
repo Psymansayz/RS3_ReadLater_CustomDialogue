@@ -8,15 +8,15 @@ game's plugin API, measurements, and problems that are still open.
 | Folder | What it holds | Review |
 |---|---|---|
 | `src/game/` | Reads from the game: the dialogue boxes (`capture`, with `interface_text` for reading interfaces, `dialogue_heads` for their chat heads, `option_picks` for which option was picked, `box_state` for whether a box is on screen), books (`documents`), chatbox dialogue (`chatbox`), cutscenes (`cutscene`), the game's dialogue buttons moved under our windows (`option_buttons`, with `rects`), Quest Helper's highlights (`quest_helper`), the player (`player`), and the game's constants by name (`game_ids`). The game's components are read directly where they're known to exist; `pcall` guards only what can fail. | Depends on the game's interface ids and behaviour (by the game's names, seen in game). |
-| `src/data/` | Saved state and fixed data: `history`, `settings` (with `fonts`, the font families, its delayed save, and the game's full-screen dialogue option), text cleaning (`text_clean`), the options boxes' prompts (`option_prompts`), and the document windows with their layouts (`document_windows`). | |
-| `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab` (with `continue_arrow`), `books_tab`, `settings_page` (both with `view_layout`, for changing a PrettyUI page after it is made), `search_bar`, `search_text`, `name_colours`, `dialogue_flash`, `window_sizes` (the windows' smallest sizes), `active_window` (the current dialogue's own window, with `native_plus` and `banded_sprite`) and `pass_through` (the game's box laid under a window, and clicks let through to its buttons). The three tab modules have one shape (`build(page, search)`, `forget()`, `render()` for Dialogue and Books, their flow or scroll state in `State.flows`), so `reader.lua` builds, forgets and draws them by looping over its tab list; a page's place is restored on the next frame with `Flow.scrollNextFrame`, and a page laid out again (a new line followed at the newest end) is scrolled in the same frame too (`Flow:ScrollNow`), so no frame shows the taller content at the old scroll position. There are also `chat_heads` (with `head_view`) and `window_style` (shared window behaviour: the layer, opaque windows, invisible panels, click-through; PrettyUI 1.4.0 does the lock, transparency, showing and hiding). | |
+| `src/data/` | Saved state and fixed data: `history`, `settings` (with `fonts`, the font families, and the game's full-screen dialogue option), text cleaning (`text_clean`), the options boxes' prompts (`option_prompts`), and the document windows with their layouts (`document_windows`). | |
+| `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab` (with `continue_arrow`), `books_tab`, `settings_page` (both with `view_layout`, for changing a PrettyUI page after it is made), `search_bar`, `search_text`, `name_colours`, `dialogue_flash`, `window_sizes` (the windows' smallest sizes), `active_window` (the current dialogue's own window, with `native_plus` and `banded_sprite`) and `pass_through` (the game's box laid under a window, and clicks let through to its buttons). `src/later.lua` runs delayed jobs: saves, rebuilds, search box closing, cache clean-up. The three tab modules have one shape (`build(page, search)`, `forget()`, `render()` for Dialogue and Books, their flow or scroll state in `State.flows`), so `reader.lua` builds, forgets and draws them by looping over its tab list; a page's place is restored on the next frame with `Flow.scrollNextFrame`, and a page laid out again (a new line followed at the newest end) is scrolled in the same frame too (`Flow:ScrollNow`), so no frame shows the taller content at the old scroll position. There are also `chat_heads` (with `head_view`) and `window_style` (shared window behaviour: the layer, opaque windows, invisible panels, click-through; PrettyUI 1.4.0 does the lock, transparency, showing and hiding). | |
 | `src/debug/` | Debug-only tools: logging, the interface probe, and debug settings, hooked in through `src/dev.lua` (empty without them). | Never on `main` (`src/dev.lua` is). |
 
 ### Style
 
 The code follows the `rsplugin` skill (the user's rules for every plugin): nothing runs every frame unless
-it must; the plugin's own components and data are trusted (`pcall` only round the game's components, its
-variable, font, sprite and cursor tables, PersistentDB, and making a PrettyUI window); ids are preferred to
+it must; the plugin's own components and data are trusted (`pcall` only round the game's components,
+PersistentDB writes, making a PrettyUI window, and each event handler); ids are preferred to
 names, and name-derived data is made static when it is stable or costly to derive (the two name scans here,
 document interfaces and continue buttons, run once over a few hundred names and the set changes with game
 updates, so they stay at runtime); dev-only code stays on `dev`. `main.lua` catches an error once per
@@ -29,8 +29,8 @@ window and the tab flash. Then the read of that one box while it's up (the optio
 where the game names them, and only until its options are taken or in the frames just after a tick, as the game
 changes an options box only by rebuilding it; their places are read only on a click), and once more as it goes,
 which tells the option buttons what it found (a box on screen it can't read yet is still laid under the window, for
-its first 300 frames) and the chat heads what changed (`Capture.onHeadsChanged`, told only when a head's values or
-whether a box shows differ from the last frame, kept as flat values so an unchanged frame makes no tables); a line
+its first 300 frames) and the chat heads what changed (`Capture.onHeadsChanged`, told only while a box is up and its
+heads' values differ from the last change, kept as flat values so an unchanged frame makes no tables); a line
 already taken is compared field by field, with no signature string made. The server tick only counts the dialogue's
 quiet time. The reader's
 tick (the replace lock, the current dialogue window, the dialogue flash while there's something
@@ -56,19 +56,12 @@ open.)
 
 ## Workarounds
 
-Code that works around a quirk of the game or of PrettyUI is marked with a `Workaround:` comment. List
-them all with:
-
-```
-grep -rn "Workaround:" src main.lua
-```
-
 The main groups:
 - **Game interfaces** (`src/game/`): boxes the game opens without showing them; options boxes laid out
   again after their text arrives; continue buttons a plugin can't identify; the game moving its boxes back
   into place.
 - **PrettyUI** (`src/ui/`): resize handles and title drag areas that are siblings of the window; the title
-  bar is fixed at 32 high; the categories' headers are 20 high; checkbox rows are one line; slider ranges
+  bar is fixed at 32 high; the categories' headers are 20 high; checkbox labels wrap only with `maxLines`; slider ranges
   are set only when the slider is made; extra hook listeners on PrettyUI controls don't fire.
 - **Engine**: no `os` library; PersistentDB stores numbers as 32-bit floats; model rotation can't be read
   or set; the camera type has a different name from the docs.
@@ -101,7 +94,7 @@ ids resolved once from `id.VarPlayer`):
 
 ## The game's dialogue box style
 
-The reader's defaults copy the game's native dialogue box:
+The game's native dialogue box (the current dialogue's defaults borrow its text colour, title gold and background):
 
 | Part | Font | Colour |
 |---|---|---|
@@ -113,11 +106,11 @@ The background is `CCBA9A` (`activeBackground`).
 
 ## Window sizes
 
-- **PrettyUI 1.2.0 window frame:**
+- **PrettyUI window frame:**
   - 32-high title bar, 8-wide borders, 16-wide corners;
   - the tab row is 42 high and starts 4 below the title bar;
   - the close button is 20 square, 8 from the right edge and 7 down.
-- **Window the dialogue is picked in** (`WindowSizes.minHeightFor`, src/ui/window_sizes.lua), with "replace native dialogue UI" on:
+- **Window the dialogue is picked in** (`WindowSizes.minHeightFor`, src/ui/window_sizes.lua), while the game's box is replaced:
   - minimum height 121: the game's box needs 113, plus the 8-unit border;
   - the reader also adds its tab row;
   - any shorter, and the game's option buttons overlapped and stopped taking clicks.
@@ -141,7 +134,7 @@ full-screen dialogue box's, 64x64 there), so no shape is drawn by the plugin.
 - **Clipping:** a sprite on the page is cut off by the scroll area like the panels' icons, so nothing is done per
   frame (the old canvas arrow had to be cut to the view every frame).
 - **Size and position:**
-  - In "native in reader" mode (replace native UI on, current dialogue window off), it is 3 lines of text tall and
+  - With the Dialogue box set to "In the reader", it is 3 lines of text tall and
     as wide, or the panel's height if that's less. It sits at the bottom of the panel.
   - In the current dialogue window, it is centred vertically.
 - **Showing and hiding:** on the Dialogue tab, a panel that can show the arrow (the dialogue in progress, continued
@@ -212,7 +205,7 @@ Many documents show no page numbers. Such a page used to be saved as page 0, so 
 and only the Fairy dossier numbered its sheets as first seen while open (which started again each time it opened,
 so a sheet seen first on a later opening took a number already used). Now Documents reports such a page with no
 number, and `History.setBookPage` adds it after the book's pages unless the same paragraphs are already saved in
-that book, in which case nothing changes. A numbered page still replaces the page of its number. Two sides of a
+that part, in which case that page is kept. A numbered page still replaces the page of its number. Two sides of a
 sheet without numbers are still joined into one page first. A book of just its first page shows no "Page 1" label.
 `History.retitleBook` still merges by page number, so when both books were read without numbers, a page of the
 renamed book whose number the other already has is dropped even if its text differs.
@@ -254,7 +247,7 @@ Component properties can't be listed: `pairs` on a component errors.
 
 ### Full-screen dialogue boxes
 
-"Replace native dialogue UI" doesn't work with the game's full-screen dialogue boxes:
+Replacing the game's dialogue box doesn't work with the game's full-screen dialogue boxes:
 - the full-screen options box picks by mouse hover over its own rows;
 - hover never reaches the game's rows through a plugin window.
 

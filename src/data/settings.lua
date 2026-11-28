@@ -134,6 +134,7 @@ local FULL_SCREEN_BIT = 1 << 23
 -- Reads the game's full-screen dialogue option and passes on a change.
 function Settings.checkFullScreen()
     local value = GameIDs.playerValue("OPTION_TOGGLE3")
+    -- If the game has no such variable, treat full-screen dialogue as off.
     local on = value ~= nil and value & FULL_SCREEN_BIT ~= 0
     if on == Settings.fullScreenDialogue then return end
     Settings.fullScreenDialogue = on
@@ -155,10 +156,10 @@ function Settings.load(characterName)
             values[k] = COLOUR_KEYS[k] and tonumber(v, 16) or deepCopy(v)
         end
     end
-    -- A font that is no longer offered is replaced by the first one the game has, then its size is moved to one that
-    -- font actually has, once here rather than wherever it is shown.
+    -- Snaps each size to one its font has.
     for familyKey, sizeKey in pairs({ family = "size", nameFamily = "nameSize" }) do
         local family = Fonts.familyByID[values[familyKey]]
+        -- If the game no longer has the saved font, use the first font it has.
         if family == nil or not Fonts.usable(family) then
             for _, offered in ipairs(Fonts.FAMILIES) do
                 if Fonts.usable(offered) then family = offered break end
@@ -180,11 +181,11 @@ function Settings.flush()
     -- Saved numbers lose precision and colours come back transparent, so colours are saved as hex strings.
     for key in pairs(COLOUR_KEYS) do savedValues[key] = string.format("%08X", Settings.values[key]) end
     local ok, err = pcall(function() PersistentDB:SetStructuredData(saveKey, savedValues) end)
-    -- Only when the game fails to write the save.
+    -- If the game fails to write the save, print why; the next change tries again.
     if not ok then print("[read_later] could not save settings: " .. tostring(err)) end
 end
 
--- Puts every setting back to its default and saves at once, optionally keeping the dialogue box mode.
+-- Puts every setting back to its default and saves at once, optionally keeping the two dialogue box settings.
 function Settings.restoreDefaults(keepDialogueMode)
     local kept = {}
     for key in pairs(KEPT_ON_RESTORE) do kept[key] = Settings.values[key] end

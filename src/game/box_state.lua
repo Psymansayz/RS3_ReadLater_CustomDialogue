@@ -1,5 +1,4 @@
--- Tracks whether one of the game's dialogue boxes is on screen, and for how long none has been. It is worked out once
--- per frame and read by everything that follows the box.
+-- Tracks the dialogue box on screen, how long since one was up, and how recent the last server tick is.
 
 local BoxState = {}
 

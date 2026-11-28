@@ -97,7 +97,8 @@ local function boxTitle(conversation, line)
         return name, isPlayer and values.playerColour or NameColours.npcColour(name), DialogueTab.speakersMarkup(line)
     end
     local kind = DialogueTab.lineKind(line)
-    if kind == nil then return DEFAULT_TITLE end -- A spoken line whose speaker couldn't be read.
+    -- If a spoken line's speaker couldn't be read, use the default title.
+    if kind == nil then return DEFAULT_TITLE end
     return DialogueTab.KIND_TITLES[kind], values.messageColour
 end
 
@@ -149,9 +150,8 @@ local function setActiveTitle(title, colour, markup)
         State.active.titleFont = font.id
         window.titleText.font = font.id
     end
-    -- A long title is cut to fewer lines when the window can't grow, so the text keeps some room.
     local lines = Flow.TITLE_LINES
-    -- Measure the title once, then scale its height (as Flow.Measure does) to the bar's height for maxLines lines.
+    -- Measure the title once, then scale its height to maxLines lines, as Flow.Measure does.
     local titleWidth = math.max(20, window.root.width - TITLE_TEXT_NARROWER)
     local config = font.config
     local titleTextHeight, titleLines = config:GetStringHeightAndLineCount(title, titleWidth, config.baseline, false,
@@ -161,6 +161,7 @@ local function setActiveTitle(title, colour, markup)
             or titleTextHeight
         return math.max(TITLE_BAR, shownHeight + 2 + TITLE_PAD * 2)
     end
+    -- With the game's box under it, a long title is cut to fewer lines so the text keeps room.
     if State.replaceTarget() == "active" then
         local textRoom = WindowStyle.MIN_CONTENT + (Settings.nativePlus() and NativePlus.CONTINUE_ROOM or 0)
         local room = math.max(TITLE_BAR, window.root.height - WINDOW_BORDER - textRoom)
@@ -238,7 +239,7 @@ function ActiveWindow.renderActive()
     local newest = conversation and conversation.lines[#conversation.lines] or nil
     -- The title goes first because its height decides the room left for the text.
     if newest ~= nil then setActiveTitle(boxTitle(conversation, newest)) else setActiveTitle(DEFAULT_TITLE) end
-    -- Whether Native + shows the game's continue button.
+    -- Whether Native + shows its continue button.
     State.active.continueShown = newest ~= nil and Settings.replacing() and OptionButtons.continueShowing()
     placeContent()
     -- Lets the click pass-through forget the components about to be destroyed.
@@ -298,7 +299,6 @@ function ActiveWindow.tickActive()
     local wanted = (Settings.values.activeWindowAlways or BoxState.recentlyUp())
         and not Reader.hiddenForCutscene("active")
     if not wanted then
-        -- Hide the window if it is shown.
         if State.active.shown then
             State.active.shown = false
             State.active.window:Hide()
@@ -308,13 +308,12 @@ function ActiveWindow.tickActive()
     if State.active.window == nil then
         if failed then return end
         if not State.makeWindow("current dialogue window", createActive) then
-            -- Only when the window fails to load.
+            -- If the window fails to load, stop trying until the mode is turned back on.
             failed = true
             if State.active.window ~= nil then destroyActive() end -- Cleans up a window made only in part.
             return
         end
     end
-    -- Show the window if it is hidden.
     if not State.active.shown then
         State.active.shown = true
         State.active.shownLine = false -- Makes the next render start at the top.

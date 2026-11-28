@@ -47,21 +47,17 @@ local function sameIds(a, b)
     return a.interfaceID == b.interfaceID and a.staticID == b.staticID and a.dynamicID == b.dynamicID
 end
 
--- Finds each option's named button. An option's number is that of the text
--- label reading it, as labels that say nothing are left out of the options.
+-- Finds each option's named button, as long as each option's label still reads it. The game fills options from the top.
 local function namedButtons(interfaceID, options, textIDs, buttonIDs)
     local handle = ui.Interfaces:GetInterface(interfaceID)
-    local buttons, index = {}, 1
-    for number, textID in ipairs(textIDs) do
-        if options[index] == nil then break end
-        local text = handle:GetComponent(textID)
-        local label = text and InterfaceText.labelEntry(text, textID)
-        if label ~= nil and label.text == options[index] then
-            buttons[index] = handle:GetComponent(buttonIDs[number])
-            index = index + 1
-        end
+    local buttons = {}
+    for index, option in ipairs(options) do
+        local text = handle:GetComponent(textIDs[index])
+        local label = text and InterfaceText.labelEntry(text, textIDs[index])
+        if label == nil or label.text ~= option then return nil end
+        buttons[index] = handle:GetComponent(buttonIDs[index])
     end
-    return options[index] == nil and buttons or nil
+    return buttons
 end
 
 -- The chat area laid under the reader, with how to put it back.
@@ -86,7 +82,7 @@ local function walkChain(button, screen, top)
         control = parent
     end
     for index = #chain, screenLevel + 1, -1 do chain[index] = nil end
-    -- A box that isn't really laid out has no parent above its chat area, so it can't be moved.
+    -- If the chat area has no laid-out parent, the box isn't really laid out, so give up on moving it.
     local parent = chain[screenLevel].parent
     if parent == nil or parent.xyGlobal == nil then return nil end
     return chain
@@ -94,6 +90,7 @@ end
 
 local function findChain(button)
     local screen = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__GAME_AREA)
+    -- If the game's components can't be walked, take the box as having no chat area.
     local ok, chain = pcall(walkChain, button, screen, coveredArea and coveredArea.host)
     return ok and chain or nil
 end
@@ -109,6 +106,7 @@ end
 
 -- Puts a changed component back while its box is still loaded.
 local function putBack(control, snapshot)
+    -- If the game refuses the change, leave the component as it is.
     pcall(function()
         if ui.Interfaces:GetInterface(snapshot.interfaceID) == nil then return end
         control.position = snapshot.position
@@ -128,6 +126,7 @@ local function hook(index, button)
     if session.hooked[button] then return end
     session.hooked[button] = index
     local target = session.continue and "continue" or index
+    -- If the game won't hook the button, the reader just doesn't follow the mouse over it.
     pcall(function()
         button:Subscribe(ui.Hook.ONSCROLLWHEEL, WHEEL_HOOK, onWheel)
         button:Subscribe(ui.Hook.ONMOUSEOVER, MOUSE_HOOK, function()
@@ -151,6 +150,7 @@ local function unhook(button)
     local index = session.hooked[button]
     if index == nil then return end
     session.hooked[button] = nil
+    -- If the game won't unhook the button, carry on without it.
     pcall(function()
         button:Unsubscribe(ui.Hook.ONSCROLLWHEEL, WHEEL_HOOK)
         for _, kind in ipairs({ ui.Hook.ONMOUSEOVER, ui.Hook.ONMOUSELEAVE, ui.Hook.ONCLICK, ui.Hook.ONRELEASE }) do
@@ -166,7 +166,6 @@ end
 local function restoreAll()
     if session == nil then return end
     for button in pairs(session.hooked) do unhook(button) end
-    -- Puts each changed component back.
     for control, snapshot in pairs(session.saved) do
         session.saved[control] = nil
         putBack(control, snapshot)
@@ -224,6 +223,7 @@ local hiddenHeads = {}
 
 local function showHeads()
     for key, control in pairs(hiddenHeads) do
+        -- If the game won't show a head again, forget it anyway.
         pcall(function() control.hidden = false end)
         hiddenHeads[key] = nil
     end
@@ -309,6 +309,7 @@ function OptionButtons.cover(bounds)
             host = hostOf(interfaceID)
             if host == nil then markUnmovable(interfaceID, "no chat area found") end
         end
+        -- If the new box can't be laid out, keep the last chat area covered, or leave the box alone.
         if host == nil then
             if coveredArea == nil then return end
             interfaceID = coveredArea.interfaceID
@@ -334,13 +335,14 @@ function OptionButtons.cover(bounds)
     -- only then.
     if laid ~= nil and Rects.same(laid.bounds, bounds) then
         if coveredArea.settled and not BoxState.nearTick() then return end
+        -- If the chat area can't be read, lay it out again.
         local okNow, inPlace = pcall(hostInPlace, host, laid)
         coveredArea.settled = okNow and inPlace
         if coveredArea.settled then return end
     end
     coveredArea.settled = false
     local ok, err = pcall(layHost, host, bounds)
-    -- Only if the game refuses to move or hide the chat area.
+    -- If the game won't move or hide the chat area, put it back and leave this box in its place.
     if not ok then
         uncover()
         markUnmovable(interfaceID, "could not lay it under the reader: " .. tostring(err))
@@ -360,7 +362,7 @@ function OptionButtons.begin(interfaceID, line, optionIDs, buttonIDs)
         saved = {}, hooked = {}, goals = {} }
 end
 
--- Puts everything back and forgets the options box, and on shutdown the chat area too.
+-- Puts everything back and forgets the session's box, and on shutdown the chat area too.
 function OptionButtons.finish(shuttingDown)
     restoreAll()
     session = nil
@@ -412,23 +414,22 @@ end
 
 -- Whether the game rebuilt the open options box since its buttons were laid out.
 function OptionButtons.rebuilt()
+    -- If the components can't be read, take the box as not rebuilt.
     local ok, replaced = pcall(anyReplaced, session.goals)
     return ok and replaced
 end
 
--- Lays the game's buttons under the reader's option lines inside the chat area, returning true if they are in place.
+-- Lays the session's buttons under the given areas inside the chat area, returning true if they are in place.
 -- It does nothing while everything is still where it was put, and redoes the work if the game rebuilt the box.
 function OptionButtons.placeAll(rects, bounds)
     if session == nil or unmovable[session.interfaceID] or coveredArea == nil then return false end
     if session.buttons == nil and not session.continue then
-        -- Only boxes whose buttons the game names can be laid out, and one whose options never match its buttons is
-        -- given back to the game after a while.
         if session.buttonIDs ~= nil then
-            -- Finds each option's button by the game's name for it.
             local found, buttons = pcall(namedButtons, session.interfaceID, session.line.options, session.optionIDs,
                 session.buttonIDs)
             if found then session.buttons = buttons end
         end
+        -- If the buttons aren't found within FIND_FRAMES, or the game names none, give the box back to the game.
         if session.buttons == nil then
             session.searchFrames = (session.searchFrames or 0) + 1
             if session.buttonIDs == nil or session.searchFrames > FIND_FRAMES then
@@ -442,7 +443,7 @@ function OptionButtons.placeAll(rects, bounds)
     local host = coveredArea.host
     if session.chain == nil then
         session.chain = findChain(session.buttons[1])
-        -- Only if the buttons sit outside the chat area found for the box.
+        -- If the buttons aren't inside the chat area found for the box, give the box back to the game.
         if session.chain == nil or not sameIds(session.chain[#session.chain], host) then
             session.chain, session.buttons = nil, nil
             markUnmovable(session.interfaceID, "its buttons aren't in its chat area")
@@ -459,11 +460,12 @@ function OptionButtons.placeAll(rects, bounds)
     local chain, original = session.chain, session.original
 
     -- Nothing needs doing while everything is where it was put, unless the game rebuilt the box. The game moves and
-    -- rebuilds boxes only after a server tick, so that is only checked for then, and once after each placement.
+    -- rebuilds boxes only after a server tick, so that is checked only near one, and once more just after it.
     local nearTick = BoxState.nearTick()
     local sameRects = Rects.sameSet(rects, session.placedRects)
     if sameRects and session.placedBounds ~= nil and Rects.same(session.placedBounds, bounds) then
         if session.settled and not (nearTick or session.recheck) then return true end
+        -- If the components can't be read, place them again.
         local ok, inPlace = pcall(allInPlace, session.goals)
         session.settled = ok and inPlace
         if session.settled then
@@ -517,7 +519,7 @@ function OptionButtons.placeAll(rects, bounds)
             if rect then hook(index, button) else unhook(button) end
         end
     end)
-    -- Only if the game refuses to move a container or button.
+    -- If the game won't move a container or button, put everything back to try again next frame.
     if not ok then
         if Dev.log then Dev.log("option buttons: could not place the buttons: " .. tostring(err)) end
         restoreAll()
@@ -559,7 +561,7 @@ end
 
 local continueRects = {} -- reused for each placement of the continue button
 
--- Lays the continue box's button under the given panel, or puts it back, returning true if it is in place.
+-- Lays the continue box's button under the given area, or puts it back, returning true if it is in place.
 function OptionButtons.placeContinue(rect, bounds)
     local interfaceID, signature = continueBox()
     if not (Settings.replacing() and interfaceID ~= nil and continueButtonIDs[interfaceID] ~= nil and rect ~= nil

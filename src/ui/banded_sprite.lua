@@ -16,6 +16,7 @@ function BandedSprite.new(prettyui, parent, pieces, artHeight)
         local band = { layer = layer, sprites = {} }
         for index, piece in ipairs(pieces) do
             local sprite = prettyui.NewComponent(ui.Sprite, layer)
+            -- If the game has no sprite for this piece, leave the sprite unset.
             if piece.spriteID ~= nil then sprite.spriteID = piece.spriteID end
             sprite.isFlippedHorizontally = piece.flipped == true
             -- Tiling would repeat the middle band's rows, so its copies are stretched instead.
@@ -58,6 +59,7 @@ function BandedSprite.setSprites(banded, spriteIDs)
     for _, name in ipairs(BANDS) do
         for index, sprite in ipairs(banded[name].sprites) do
             local spriteID = spriteIDs[index]
+            -- If the game has no sprite for this piece, keep the one it has.
             if spriteID ~= nil and sprite.spriteID ~= spriteID then sprite.spriteID = spriteID end
         end
     end

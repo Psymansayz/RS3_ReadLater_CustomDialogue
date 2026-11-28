@@ -98,8 +98,6 @@ local function track(update, locked)
     update()
 end
 
-local relabel = ViewLayout.relabel
-
 -- PrettyUI's slider has no way to change its range, so its limits are set directly and it is redrawn.
 local function setSizeRange(slider, family, value)
     local low, high = Fonts.sizeRange(family)
@@ -174,6 +172,7 @@ local function fontPicker(owner, spec)
     -- The font menu lists each usable font with the range of sizes it comes in.
     local entries = {}
     for _, fontFamily in ipairs(Fonts.FAMILIES) do
+        -- If the game has none of a family's fonts, leave it out of the menu.
         if Fonts.usable(fontFamily) then
             local low, high = Fonts.sizeRange(fontFamily)
             local range = low == high and tostring(low) or (low .. "-" .. high)
@@ -190,7 +189,7 @@ local function fontPicker(owner, spec)
             local current = Settings.values[sizeKey]
             Settings.set(sizeKey, Fonts.snapSize(family(), current, current, true))
             setSizeRange(slider, family(), Settings.values[sizeKey])
-            relabel(owner, note, sizeNote(spec))
+            ViewLayout.relabel(owner, note, sizeNote(spec))
         end,
     })
     note = owner:AddText(sizeNote(spec))
@@ -204,7 +203,8 @@ local function fontPicker(owner, spec)
             Settings.set(sizeKey, size)
             -- Only lay the section out again when the note's bracketed part comes or goes.
             local text = sizeNote(spec)
-            relabel(owner, note, text, (text:find("(", 1, true) == nil) == (note.content:find("(", 1, true) == nil))
+            ViewLayout.relabel(owner, note, text,
+                (text:find("(", 1, true) == nil) == (note.content:find("(", 1, true) == nil))
         end,
     })
     setSizeRange(slider, family(), Settings.values[sizeKey])
@@ -277,7 +277,7 @@ local function buildText(owner)
                 icon:SetTooltip(tooltip(infoNow()))
             end)
         elseif entry.labelNow then
-            track(function() relabel(owner, text, entry.labelNow()) end)
+            track(function() ViewLayout.relabel(owner, text, entry.labelNow()) end)
         end
         if entry.after then entry.after() end
     end
@@ -335,7 +335,7 @@ local function buildHeads(owner)
             local wasFull = Settings.values.chatHeadTransparency >= 100
             Settings.set("chatHeadTransparency", value)
             -- Only lay the section out again when the label's extra note comes or goes.
-            relabel(owner, transparencyLabel, transparencyText(value), (value >= 100) == wasFull)
+            ViewLayout.relabel(owner, transparencyLabel, transparencyText(value), (value >= 100) == wasFull)
         end,
     })
     local grey = greyWith(transparencyLabel)

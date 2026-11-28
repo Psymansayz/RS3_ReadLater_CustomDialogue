@@ -49,6 +49,7 @@ local function showContinue(continueButton)
         or continueButton.over and "over" or "normal"
     local spriteID = continueSprites[look]
     local sprite = continueButton.sprite
+    -- If the game has no sprite for this look, keep the one shown.
     if spriteID ~= nil and sprite.spriteID ~= spriteID then sprite.spriteID = spriteID end
 end
 
@@ -169,9 +170,9 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
                 local layer = newLayer(window)
                 sidePart = { layer = layer }
                 sidePart.ring = newSprite(layer)
-                -- Load the ring's image on first use.
                 if ringImage == nil then
-                    -- The client only finds a resources folder when it starts, so a new one is missing until a restart.
+                    -- If the image is missing (the client finds resources only at start) or won't load, say so once
+                    -- and leave the ring blank.
                     local resource = Plugin.resources.head_ring
                     if resource ~= nil then resource:Load() end
                     ringImage = resource ~= nil and resource.loaded and resource or false
@@ -217,7 +218,8 @@ local optionPieces = { normal = { piece(0), piece(1), piece(2) }, over = { piece
 local function showOption(button)
     BandedSprite.setSprites(button, optionPieces[button.pressed and "pressed" or button.over and "over" or "normal"])
 end
--- Where an option's number sits on its button, matched by eye to the game's, kept clear of the end piece.
+
+-- Where an option's number sits on its button, matched by eye to the game's, kept clear of its left edge.
 local NUMBER_CENTRE = 25
 local NUMBER_LEFT = 16
 local NUMBER_GAP = 4 -- the least gap between the number and the text

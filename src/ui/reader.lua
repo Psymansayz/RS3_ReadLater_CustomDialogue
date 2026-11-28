@@ -24,7 +24,7 @@ local RENDER_INTERVAL = State.RENDER_INTERVAL
 local TABS_TOP = State.TABS_TOP
 
 -- The reader's tabs and the module that draws each one, with the settings that give a tab its own window.
--- Every tab module offers the same functions to build, forget and draw its page.
+-- Each tab module builds and forgets its page, and all but Settings draw it.
 local TABS = {
     { key = "dialogue", label = "Dialogue", module = DialogueTab, search = true, separateSetting = "separateDialogue",
         windowSetting = "dialogueWindow", windowKey = State.separateKey("dialogue") },
@@ -60,7 +60,7 @@ end
 
 -- Forgets a tab's page when it goes away.
 local function forgetTabState(key)
-    -- Only skipped when PrettyUI failed before the tab's page was built.
+    -- If PrettyUI failed before the tab's page was built, skip the tab's own forget.
     if State.flows[key] ~= nil then TAB_BY_KEY[key].module.forget() end
     pages[key], State.drawWhenShown[key] = nil, nil
 end
@@ -325,6 +325,7 @@ function Reader.settingsChanged(key)
     if reaction.rebuild or (reaction.target and State.replaceTarget() ~= madeOnTop) then Reader.rebuildSoon() end
     if reaction.refreshSettings then SettingsPage.refresh() end
 end
+
 -- Takes the reader, and the current dialogue's window if it can't stay, out of the state so they can be destroyed.
 local function takeWindows(includeActive)
     local active = (includeActive or not ActiveWindow.canStay()) and State.active.window or nil
@@ -414,8 +415,7 @@ end
 -- Updates the Settings page when the chat access permission changes.
 Reader.chatAccessChanged = SettingsPage.refresh
 
--- Follows the game's continue button appearing or going: the Dialogue tab shows or hides its continue arrow (drawn
--- again only if its options changed with it), and the current dialogue's window is drawn again.
+-- Follows the game's continue button appearing or going, in the Dialogue tab and the current dialogue's window.
 OptionButtons.onContinueChanged = function()
     DialogueTab.continueChanged()
     State.pending.active = true
@@ -426,7 +426,7 @@ end
 function Reader.conversationChanged()
     Reader.dialogueChanged()
     if not Capture.inConversation() then
-        State.nativeHeads = {} -- Native +'s heads go with its text, in the redraw above.
+        State.nativeHeads = {} -- Native +'s heads go with its text at the next redraw.
         return
     end
     if not Settings.replacing() or Settings.activeWindowOn() then return end
@@ -462,9 +462,9 @@ end
 local function tickReader()
     if State.windows.reader == nil then
         if not State.wantOpen then return end
-        -- Only if PrettyUI fails to make the reader.
+        -- If PrettyUI fails to make the reader, destroy the windows and stop trying until it's opened again.
         if not State.makeWindow("reader", createReader) then
-            Reader.destroy() -- Stops trying until the reader is opened again.
+            Reader.destroy()
             return
         end
     end
@@ -484,7 +484,7 @@ end
 -- The key of the window kept above the game's interfaces.
 Reader.replaceTarget = State.replaceTarget
 
--- A hidden page is drawn later, once it's shown. Returns whether the page was drawn.
+-- Draws a tab's page, or marks a hidden one to draw once shown. Returns whether the page was drawn.
 local function drawTab(key, flow, render)
     State.pending[key] = false
     if flow == nil then return false end
@@ -524,7 +524,7 @@ function Reader.tick(dt)
     DialogueFlash.tick(dt, boxUp)
     if OptionButtons.optionsOpen() then PassThrough.tickQuestHighlights(dt) end
     if swap ~= nil then
-        -- Finishes a rebuild once the new windows are drawn, or after a few frames at most.
+        -- Finishes a rebuild once the new windows are drawn; if they aren't within a few frames, swaps anyway.
         swap.frames = swap.frames + 1
         local drawn = (State.windows.reader ~= nil or not State.wantOpen) and not anythingPending()
             and (State.flows.dialogue == nil or State.flows.dialogue.pendingScroll == nil)
