@@ -55,13 +55,13 @@ local function standsInForBox(conversation)
 end
 
 -- Whether only one conversation is kept, in which case it fills the tab and is always expanded.
-local function singleConversation()
+function DialogueTab.singleConversation()
     return Settings.values.conversationsKept == 0
 end
 
 -- Whether a conversation's panel is expanded.
 local function isExpanded(conversation, latest)
-    if singleConversation() then return true end
+    if DialogueTab.singleConversation() then return true end
     local manual = manuallyOpen[conversation]
     if manual ~= nil then return manual end
     -- A chatbox scene stays open while it is going on, even below a newer dialogue.
@@ -85,7 +85,7 @@ end
 local GENERIC_PROMPTS = OptionPrompts.GENERIC
 
 -- The player's name as recorded in a conversation, or the current character's name.
-local function playerNameIn(conversation)
+function DialogueTab.playerNameIn(conversation)
     for _, line in ipairs(conversation.lines) do
         if (line.role == "player" or line.role == "choice") and line.speaker ~= nil and line.speaker ~= "" then
             return line.speaker
@@ -95,14 +95,14 @@ local function playerNameIn(conversation)
 end
 
 -- What kind of line has no speaker, such as cutscene subtitles, narration or a game message.
-local function lineKind(line)
+function DialogueTab.lineKind(line)
     if line.source == "subtitle" then return "cutscene" end
     if line.role == "narration" then return line.source == "dialogue" and "narration" or "message" end
     return nil
 end
 
 -- The titles shown for conversations without a speaker.
-local KIND_TITLES = { cutscene = "Cutscene", narration = "Narration", message = "Game message" }
+DialogueTab.KIND_TITLES = { cutscene = "Cutscene", narration = "Narration", message = "Game message" }
 
 -- A conversation's title and kind, taken from the first NPC, the player, or the kind of its lines.
 local function conversationTitle(conversation)
@@ -110,15 +110,15 @@ local function conversationTitle(conversation)
     local narration, subtitles = false, false
     for _, line in ipairs(conversation.lines) do
         if line.role == "player" then
-            local name = playerNameIn(conversation)
+            local name = DialogueTab.playerNameIn(conversation)
             if name ~= "" then return name, "player" end
         end
-        local kind = lineKind(line)
+        local kind = DialogueTab.lineKind(line)
         narration = narration or kind == "narration"
         subtitles = subtitles or kind == "cutscene"
     end
     local kind = subtitles and "cutscene" or narration and "narration" or "message"
-    return KIND_TITLES[kind], kind
+    return DialogueTab.KIND_TITLES[kind], kind
 end
 
 -- Colours each name in a line spoken by several speakers at once.
@@ -243,7 +243,8 @@ local function addLines(flow, conversation, style, layout, writer)
             else
                 -- Otherwise every option is listed under a generic prompt not yet answered, or the player's name.
                 local name = line.chosen == nil and GENERIC_PROMPTS[line.text] and line.text
-                    or line.speaker ~= nil and line.speaker ~= "" and line.speaker or playerNameIn(conversation)
+                    or line.speaker ~= nil and line.speaker ~= "" and line.speaker
+                    or DialogueTab.playerNameIn(conversation)
                 local firstGap = gap
                 if name ~= "" and not noNames then
                     addLabel(TextClean.escape(name), style.name, values.playerColour, speakerGap, nil, centreNames)
@@ -326,7 +327,7 @@ end
 -- Records what a panel's lines were drawn from, which tells whether lines were only added since.
 local function remember(writer, conversation)
     writer.revision, writer.firstLine = History.revision(conversation), conversation.lines[1]
-    writer.playerName = playerNameIn(conversation)
+    writer.playerName = DialogueTab.playerNameIn(conversation)
     return writer
 end
 
@@ -352,7 +353,7 @@ end
 local function addPanel(flow, conversation, style, layout)
     local values = Settings.values
     local inProgress, standsIn, isOpen = layout.inProgress, layout.standsIn, layout.isOpen
-    local top = flow.y + (layout.first and 0 or PANEL_GAP)
+    local top = layout.top
     local x, y = PAD, flow.top + top
     -- A panel beside a separate window's search button is narrowed to keep clear of it.
     local searchCorner = flow.searchCorner
@@ -382,7 +383,7 @@ local function addPanel(flow, conversation, style, layout)
     local deleteX = x + width - PANEL_PAD - ICON_SIZE
     local iconY = y + PANEL_PAD
     local expandIconID = isOpen and SPRITES.expanded or SPRITES.collapsed
-    if expandIconID and not (singleConversation() or standsIn) then
+    if expandIconID and not (DialogueTab.singleConversation() or standsIn) then
         flow:Sprite(expandIconID, deleteX - ICON_GAP - ICON_SIZE, iconY, ICON_SIZE)
     end
     if isOpen then
@@ -412,7 +413,9 @@ local function addPanel(flow, conversation, style, layout)
     -- Only panels that can be collapsed light up when hovered. That is checked when the mouse acts, because it can
     -- change before the next render.
     background:Subscribe(ui.Hook.ONMOUSEOVER, function()
-        if not (singleConversation() or standsInForBox(conversation)) then background.rgba = PANEL_HOVER_COLOUR end
+        if not (DialogueTab.singleConversation() or standsInForBox(conversation)) then
+            background.rgba = PANEL_HOVER_COLOUR
+        end
     end)
     background:Subscribe(ui.Hook.ONMOUSELEAVE, function()
         if background.rgba ~= panelColour then background.rgba = panelColour end
@@ -422,7 +425,7 @@ local function addPanel(flow, conversation, style, layout)
         local deleteLeft = deleteX - x
         local onDelete = hasDelete and clickX >= deleteLeft - 2 and clickX <= deleteLeft + ICON_SIZE + 2
             and clickY <= PANEL_PAD + ICON_SIZE + 2
-        if onDelete or singleConversation() or standsInForBox(conversation) then return end
+        if onDelete or DialogueTab.singleConversation() or standsInForBox(conversation) then return end
         manuallyOpen[conversation] = not isOpen
         State.renderSoon("dialogue")
     end)
@@ -492,9 +495,9 @@ end
 -- An expanded panel of a conversation in progress leaves out its lines: lines added since it was drawn are added to
 -- it. Panels placed specially (beside the search button, the welcome panel) get no key and are always
 -- rebuilt, as are panels filling the view that aren't in progress.
-local function keepKey(flow, conversation, first, style, inProgress, fill, standsIn, isOpen)
+local function keepKey(flow, conversation, top, style, inProgress, fill, standsIn, isOpen)
     local searchCorner = flow.searchCorner
-    local besideSearch = searchCorner ~= nil and flow.top + flow.y + (first and 0 or PANEL_GAP) < searchCorner.bottom
+    local besideSearch = searchCorner ~= nil and flow.top + top < searchCorner.bottom
     if besideSearch or conversation.id == nil or (fill and not inProgress) then return nil end
     local parts = { tostring(conversation), tostring(isOpen), style.query, flow:Width(), flow.top,
         style.body.id, style.bold.id, style.name.id, State.renderGeneration }
@@ -511,7 +514,7 @@ local function keepKey(flow, conversation, first, style, inProgress, fill, stand
 end
 
 -- Redraws the Dialogue tab, choosing which conversations to show and keeping the player's place.
-local function renderDialogue()
+function DialogueTab.render()
     local values = Settings.values
     local flow = State.flows.dialogue
     local carried = flow.view ~= nil
@@ -552,7 +555,7 @@ local function renderDialogue()
     end
     -- The dialogue in progress always goes at the bottom, even if other conversations started after it.
     if inProgressShown then shownConversations[#shownConversations + 1] = inProgressConversation end
-    local fill = singleConversation() and #shownConversations == 1
+    local fill = DialogueTab.singleConversation() and #shownConversations == 1
 
     flow.liveOptions, flow.livePanel = nil, nil
     -- Clears the flow but keeps the last render's reusable panels, by key.
@@ -577,7 +580,9 @@ local function renderDialogue()
         local inProgress = conversation == inProgressConversation or conversation == Chatbox.conversation()
         local standsIn = standsInForBox(conversation)
         local isOpen = standsIn or isExpanded(conversation, latest)
-        local key = keepKey(flow, conversation, position == 1, style, inProgress, fill, standsIn, isOpen)
+        -- Where the panel goes, with no gap above the first.
+        local top = flow.y + (position == 1 and 0 or PANEL_GAP)
+        local key = keepKey(flow, conversation, top, style, inProgress, fill, standsIn, isOpen)
         local panel = key and keptPanels[key]
         -- A panel in progress whose lines changed other than by new ones at the end, or whose options look
         -- different, is drawn again.
@@ -585,13 +590,12 @@ local function renderDialogue()
             local writer, lines = panel.writer, conversation.lines
             local onlyAdded = lines[1] == writer.firstLine
                 and History.revision(conversation) - writer.revision == #lines - writer.linesDrawn
-                and playerNameIn(conversation) == writer.playerName
+                and DialogueTab.playerNameIn(conversation) == writer.playerName
             if not (onlyAdded and sameLooks(flow, panel)) then panel = nil end
         end
         if panel ~= nil then
             keptPanels[key] = nil
-            -- Moves the reused panel to where the next panel goes, with no gap above the first.
-            local top = flow.y + (position == 1 and 0 or PANEL_GAP)
+            -- Moves the reused panel to where the next panel goes.
             local height = panel.bottom - panel.top
             flow:Move(panel.components, flow.top + top - panel.top)
             for _, component in ipairs(panel.components) do flow.components[#flow.components + 1] = component end
@@ -613,7 +617,7 @@ local function renderDialogue()
         else
             local first = #flow.components + 1
             addPanel(flow, conversation, style,
-                { first = position == 1, inProgress = inProgress, fill = fill, standsIn = standsIn, isOpen = isOpen })
+                { top = top, inProgress = inProgress, fill = fill, standsIn = standsIn, isOpen = isOpen })
             local made = flow.panels[#flow.panels]
             made.key, made.components = key, table.move(flow.components, first, #flow.components, 1, {})
         end
@@ -683,11 +687,5 @@ function DialogueTab.continueChanged()
         end
     end
 end
-
-DialogueTab.playerNameIn = playerNameIn
-DialogueTab.lineKind = lineKind
-DialogueTab.KIND_TITLES = KIND_TITLES
-DialogueTab.render = renderDialogue
-DialogueTab.singleConversation = singleConversation
 
 return DialogueTab

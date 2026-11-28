@@ -75,7 +75,7 @@ local function npcName(npcID)
     if known ~= nil then return known or nil end
     local npc = config.NPC.FromID(npcID)
     -- Only empty when the game can't give the NPC's config.
-    local name = npc and TextClean.plain(npc.name) or ""
+    local name = TextClean.plain(npc and npc.name)
     if name == "" or name:lower() == "null" then name = false end
     npcNames[npcID] = name
     return name or nil

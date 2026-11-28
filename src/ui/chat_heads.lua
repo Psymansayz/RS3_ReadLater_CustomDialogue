@@ -220,7 +220,7 @@ end
 -- Applies changed settings to the panels and reapplies the heads.
 function ChatHeads.settingsChanged()
     for _, panel in pairs(panels) do applyTransparency(panel) end
-    ChatHeads.headsChanged(lastHeads, lastShowing)
+    pending = true
 end
 
 -- Empties a panel that stays up while nobody is talking.
@@ -245,13 +245,13 @@ function ChatHeads.tick()
     if not pending then return end
     pending = false
     local enabled = Settings.chatHeadsOn()
-    for kind in pairs(KINDS) do
-        local always = enabled and Settings.values[KINDS[kind].alwaysSetting]
+    for kind, kindInfo in pairs(KINDS) do
+        local always = enabled and Settings.values[kindInfo.alwaysSetting]
         local heads = enabled and lastHeads[kind]
         local panel = panels[kind]
         if heads or always then
             -- The panel is made if needed; one that couldn't be made is retried only when the heads next change.
-            panel = panels[kind] or createPanel(kind)
+            panel = panel or createPanel(kind)
             panels[kind] = panel
             if panel ~= nil then
                 if heads then

@@ -27,11 +27,6 @@ function BoxState.nearTick()
     return framesSinceTick <= TICK_FRAMES
 end
 
--- Whether to look for a box this frame.
-function BoxState.lookNow()
-    return BoxState.onScreen ~= nil or BoxState.nearTick()
-end
-
 -- Records the box on screen this frame.
 function BoxState.setOnScreen(onScreen, dt)
     BoxState.onScreen = onScreen

@@ -94,10 +94,6 @@ end
 -- The defaults until the character's settings load.
 Settings.values = deepCopy(DEFAULTS)
 
--- Loading and saving
-
--- Features that depend on reading the game's dialogue boxes, which switch off while the boxes can't be replaced.
-
 -- The dialogue box mode in effect, which falls back to the game's own box when the chosen one can't be used.
 function Settings.dialogueMode()
     local values = Settings.values
@@ -145,6 +141,8 @@ function Settings.checkFullScreen()
     Settings.onChanged("fullScreenDialogue")
 end
 
+-- Loading and saving
+
 -- Loads a character's saved settings on top of the defaults.
 function Settings.load(characterName)
     saveKey = KEY_PREFIX .. characterName
@@ -154,7 +152,7 @@ function Settings.load(characterName)
     -- Colours are read back from the hex strings they are saved as.
     for k, v in pairs(stored or {}) do
         if DEFAULTS[k] ~= nil then
-            values[k] = COLOUR_KEYS[k] and (tonumber(v, 16) or DEFAULTS[k]) or deepCopy(v)
+            values[k] = COLOUR_KEYS[k] and tonumber(v, 16) or deepCopy(v)
         end
     end
     -- A font that is no longer offered is replaced by the first one the game has, then its size is moved to one that

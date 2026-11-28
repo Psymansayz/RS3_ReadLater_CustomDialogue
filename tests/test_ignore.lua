@@ -21,13 +21,17 @@ assert(#got == 3 and got[1] == "NEW You find a coin." and got[2] == "NEW Take th
 interfaces[1184] = { [4] = label("Xenia", 0), [10] = label("Hello again.", 20) }; C.readBox(look()) C.onServerTick()
 assert(#got == 4 and C.inConversation(), "read")
 require("src/data/settings").values.readDialogueBoxes = false
-local reads = 0
+local reads, starts = 0, 0
+local DialogueHeads = require("src/game/dialogue_heads")
+local beginFrame = DialogueHeads.beginFrame
+DialogueHeads.beginFrame = function() starts = starts + 1 beginFrame() end -- (each read of the boxes starts with it)
 local get = ui.Interfaces.GetComponent
 ui.Interfaces.GetComponent = function(self, i, s) reads = reads + 1 return get(self, i, s) end
 for _ = 1, 10 do C.readBox(look()) C.onServerTick() end
 assert(not C.inConversation() and not C.dialogueShowing, "the conversation over")
 assert(#got == 4 and reads == 0, "nothing read: " .. reads)
-assert(C.readBox(look()) == false, "no reads per frame either")
+C.readBox(look())
+assert(starts == 1, "no reads per frame either: " .. starts) -- (only the one that let go of the box)
 interfaces[1184][10] = label("Something new.", 20); C.readBox(look()) C.onServerTick()
 assert(#got == 4 and reads == 0, "still nothing read")
 ui.Interfaces.GetComponent = get

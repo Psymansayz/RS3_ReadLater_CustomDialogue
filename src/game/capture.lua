@@ -114,7 +114,7 @@ end
 -- Options are picked, not continued. Finds each options box's pressed layers, which show the moment an option is
 -- picked, its option text labels, which are read instead of every part of the box, its option buttons, which are laid
 -- under the reader, and its labels that aren't options, starting with its prompt.
-local MAX_OPTIONS = OptionPrompts.MAX_OPTIONS
+local MAX_OPTIONS = 5 -- the most options the game's options box can show at once
 for _, spec in ipairs(CHOICE_BOXES) do
     spec.noContinue = true
     local pressedIDs, pressedFound = GameIDs.numberedStaticIDs(spec.name .. "__OPTION_", "_HIT", MAX_OPTIONS)
@@ -267,9 +267,7 @@ local function emit(interfaceID, signature, line, joinsLast)
     if Dev.log and conversationOpen and startNew then Dev.log("new panel: " .. line.text) end
     if startNew then conversationSpeakers = {} end
     interactedSinceLine = false
-    if line.speaker ~= "" and line.role ~= "choice" then
-        conversationSpeakers[line.speaker] = true
-    end
+    if line.speaker ~= "" and line.role ~= "choice" then conversationSpeakers[line.speaker] = true end
     if lastChoiceLine ~= nil and lastChoiceLine.chosen == nil and line.role == "player" then
         for index, option in ipairs(lastChoiceLine.options) do
             if option == line.text then choose(lastChoiceLine, index) break end
@@ -572,9 +570,9 @@ local function pickPressed()
     end
 end
 
--- Reads the box on screen every frame while one is up, and once more after it goes, returning true if it read.
+-- Reads the box on screen every frame while one is up, and once more after it goes.
 function Capture.readBox(onScreen)
-    if onScreen == nil and not Capture.dialogueShowing then return false end
+    if onScreen == nil and not Capture.dialogueShowing then return end
     -- Reads the box on screen and any subtitles, notes what is shown, and lets every other box go unread.
     local anyOpen, shownInterface, shownContinue = false, nil, false
     DialogueHeads.beginFrame()
@@ -609,7 +607,6 @@ function Capture.readBox(onScreen)
     if anyOpen then changingConversation(resetQuietTicks) end
     -- Heads are only reported while a box is up; they're cleared with the box, once it has been gone a moment.
     if DialogueHeads.changed(anyOpen) and anyOpen then Capture.onHeadsChanged(DialogueHeads.panels(), true) end
-    return true
 end
 
 -- Ends the conversation when a cutscene starts or ends, so the next line starts a new one.
@@ -633,16 +630,16 @@ function Capture.onServerTick()
     if not Capture.dialogueShowing then changingConversation(quietTick) end
 end
 
--- Looks for the box on screen when one could have changed and reads it, returning true if it read the dialogue.
+-- Looks for the box on screen when one could have changed and reads it.
 function Capture.onFrame(dt)
     BoxState.newFrame()
     local onScreen = nil
-    if Settings.values.readDialogueBoxes and BoxState.lookNow() then
+    if Settings.values.readDialogueBoxes and (BoxState.onScreen ~= nil or BoxState.nearTick()) then
         if Dev.capture then Dev.capture.boxLayouts(ALL_BOXES) end
         onScreen = Capture.boxOnScreen()
     end
     BoxState.setOnScreen(onScreen, dt)
-    return Capture.readBox(onScreen)
+    Capture.readBox(onScreen)
 end
 
 return Capture

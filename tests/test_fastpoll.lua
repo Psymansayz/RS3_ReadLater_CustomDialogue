@@ -16,7 +16,16 @@ C.boxOnScreen = function()
     looks = looks + 1
     return look()
 end
-local function frame() return C.onFrame(0.016, true) end
+-- A read of the boxes is counted by its start.
+local started = 0
+local DialogueHeads = require("src/game/dialogue_heads")
+local beginFrame = DialogueHeads.beginFrame
+DialogueHeads.beginFrame = function() started = started + 1 beginFrame() end
+local function frame()
+    local before = started
+    C.onFrame(0.016)
+    return started > before
+end
 local function tick() BoxState.serverTick() C.onServerTick() end
 local function frames(count)
     local reads = 0

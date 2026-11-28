@@ -46,10 +46,6 @@ end
 local function sameIds(a, b)
     return a.interfaceID == b.interfaceID and a.staticID == b.staticID and a.dynamicID == b.dynamicID
 end
-local function sameComponent(a, b)
-    local ok, same = pcall(sameIds, a, b)
-    return ok and same
-end
 
 -- Finds each option's named button. An option's number is that of the text
 -- label reading it, as labels that say nothing are left out of the options.
@@ -132,23 +128,22 @@ local function hook(index, button)
     if session.hooked[button] then return end
     session.hooked[button] = index
     local target = session.continue and "continue" or index
-    local function hover(over)
-        OptionButtons.onHover(target, over)
-        return true
-    end
-    local function press(pressed)
-        OptionButtons.onPress(target, pressed)
-        return true
-    end
     pcall(function()
         button:Subscribe(ui.Hook.ONSCROLLWHEEL, WHEEL_HOOK, onWheel)
-        button:Subscribe(ui.Hook.ONMOUSEOVER, MOUSE_HOOK, function() return hover(true) end)
-        button:Subscribe(ui.Hook.ONMOUSELEAVE, MOUSE_HOOK, function()
-            press(false)
-            return hover(false)
+        button:Subscribe(ui.Hook.ONMOUSEOVER, MOUSE_HOOK, function()
+            OptionButtons.onHover(target, true)
+            return true
         end)
-        button:Subscribe(ui.Hook.ONCLICK, MOUSE_HOOK, function() return press(true) end)
-        button:Subscribe(ui.Hook.ONRELEASE, MOUSE_HOOK, function() return press(false) end)
+        button:Subscribe(ui.Hook.ONMOUSELEAVE, MOUSE_HOOK, function()
+            OptionButtons.onPress(target, false)
+            OptionButtons.onHover(target, false)
+            return true
+        end)
+        button:Subscribe(ui.Hook.ONCLICK, MOUSE_HOOK, function() OptionButtons.onPress(target, true) return true end)
+        button:Subscribe(ui.Hook.ONRELEASE, MOUSE_HOOK, function()
+            OptionButtons.onPress(target, false)
+            return true
+        end)
     end)
 end
 
@@ -317,7 +312,7 @@ function OptionButtons.cover(bounds)
         if host == nil then
             if coveredArea == nil then return end
             interfaceID = coveredArea.interfaceID
-        elseif coveredArea ~= nil and sameComponent(host, coveredArea.host) then
+        elseif coveredArea ~= nil and sameIds(host, coveredArea.host) then
             showHeads()
             coveredArea.interfaceID = interfaceID -- the same chat area stays where it is
             coveredArea.settled = false
@@ -448,7 +443,7 @@ function OptionButtons.placeAll(rects, bounds)
     if session.chain == nil then
         session.chain = findChain(session.buttons[1])
         -- Only if the buttons sit outside the chat area found for the box.
-        if session.chain == nil or not sameComponent(session.chain[#session.chain], host) then
+        if session.chain == nil or not sameIds(session.chain[#session.chain], host) then
             session.chain, session.buttons = nil, nil
             markUnmovable(session.interfaceID, "its buttons aren't in its chat area")
             return false

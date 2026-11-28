@@ -54,14 +54,14 @@ local labels = setmetatable({}, { __mode = "k" })
 local function bookLabel(book, counts)
     local shared, revision = counts[book.title] > 1, History.revision(book)
     local cached = labels[book]
-    if cached ~= nil and cached.revision == revision and cached.shared == shared then
-        return cached.label, cached.order
+    if cached == nil or cached.revision ~= revision or cached.shared ~= shared then
+        local label = book.title
+        if shared then label = label .. " (" .. firstWords(book) .. ")" end
+        label = label .. (next(incompletePages(book)) ~= nil and " (incomplete)" or "")
+        cached = { revision = revision, shared = shared, label = label, order = label:lower() }
+        labels[book] = cached
     end
-    local label = book.title
-    if shared then label = label .. " (" .. firstWords(book) .. ")" end
-    label = label .. (next(incompletePages(book)) ~= nil and " (incomplete)" or "")
-    labels[book] = { revision = revision, shared = shared, label = label, order = label:lower() }
-    return label, labels[book].order
+    return cached.label, cached.order
 end
 
 -- The dropdown's first entry, which shows a blank page instead of a book.
@@ -193,7 +193,7 @@ local function makeCombo(entries, selectedID)
 end
 
 -- Redraws the Books tab, refreshing the dropdown and laying out the chosen book.
-local function renderBooks()
+function BooksTab.render()
     -- How many books share each title.
     local counts = {}
     for _, titledBook in ipairs(History.books) do counts[titledBook.title] = (counts[titledBook.title] or 0) + 1 end
@@ -252,8 +252,6 @@ local function renderBooks()
     flow:Finish()
     flow:ScrollNow()
 end
-
-BooksTab.render = renderBooks
 
 local PRETTYUI_PADDING = 14 -- PrettyUI's default padding at the sides of a page.
 

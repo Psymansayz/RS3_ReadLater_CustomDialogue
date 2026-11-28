@@ -71,7 +71,7 @@ local function createActive()
         save = "activeWindow",
         laidOut = function() keepDragArea(window) end,
         resized = function(widthChanged)
-            local moved = State.active.titleHeight ~= nil and placeContent(window, State.active.titleHeight)
+            local moved = placeContent()
             if not moved then State.refreshScroll(State.active.flow.page) end
             -- A new height only changes the text when Native + centres it vertically, or when the title's line
             -- limit depends on the window's height.
@@ -110,7 +110,9 @@ local BACKDROP_UNDER_TITLE = 8 -- How far the background reaches up behind the t
 
 -- Places the text area under the title bar, leaving room for Native +'s heads and continue button.
 -- Returns whether its place changed, which means the text needs drawing again.
-placeContent = function(window, titleHeight)
+placeContent = function()
+    local window, titleHeight = State.active.window, State.active.titleHeight
+    if titleHeight == nil then return false end -- Set once the window's title is.
     local width = window.root.width - WINDOW_BORDER * 2
     local height = window.root.height - titleHeight - WINDOW_BORDER
     local left, right, bottom = NativePlus.layout(window, WINDOW_BORDER, titleHeight, width, height,
@@ -238,7 +240,7 @@ function ActiveWindow.renderActive()
     if newest ~= nil then setActiveTitle(boxTitle(conversation, newest)) else setActiveTitle(DEFAULT_TITLE) end
     -- Whether Native + shows the game's continue button.
     State.active.continueShown = newest ~= nil and Settings.replacing() and OptionButtons.continueShowing()
-    placeContent(State.active.window, State.active.titleHeight)
+    placeContent()
     -- Lets the click pass-through forget the components about to be destroyed.
     PassThrough.beforeRender(flow)
     flow:Clear()
@@ -325,8 +327,7 @@ end
 
 -- Places Native +'s head rings again when the heads change, redrawing the text only if its room changed.
 function ActiveWindow.headsChanged()
-    local window, titleHeight = State.active.window, State.active.titleHeight
-    if window ~= nil and titleHeight ~= nil and placeContent(window, titleHeight) then State.pending.active = true end
+    if placeContent() then State.pending.active = true end
 end
 
 return ActiveWindow

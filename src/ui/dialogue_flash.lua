@@ -40,9 +40,7 @@ end
 local function tickWindowFlash(dt, window)
     if window == nil then windowFlash.noticed = nil end -- the flash may start again next time
     local wanted = window ~= nil and not windowFlash.noticed
-    if windowFlash.window ~= nil and (not wanted or windowFlash.window ~= window) then
-        stopWindowFlash()
-    end
+    if windowFlash.window ~= nil and (not wanted or windowFlash.window ~= window) then stopWindowFlash() end
     if not wanted then return end
     if windowFlash.window == nil then
         windowFlash.window, windowFlash.saved, windowFlash.time, windowFlash.on = window, {}, 0, false
@@ -107,9 +105,8 @@ function DialogueFlash.tick(dt, boxUp)
             end
         end
     end
-    local separateWindow = kind == "arrow" and targetKey == State.separateKey("dialogue") and State.windows[targetKey]
-        or nil
-    tickWindowFlash(dt, separateWindow and separateWindow.window)
+    tickWindowFlash(dt, kind == "arrow" and targetKey == State.separateKey("dialogue") and State.windowOf(targetKey)
+        or nil)
     -- Put back whatever was flashing if it stopped or something else flashes now.
     if flash.component ~= nil and flash.component ~= flashed then
         if flash.catcher ~= nil then flash.catcher:Destroy() end

@@ -12,7 +12,4 @@ OptionPrompts.UNSAID = { [OptionPrompts.DEFAULT] = true, ["Choose an option . . 
 OptionPrompts.GENERIC = { ["Choose an option:"] = true, ["Select an option"] = true,
     ["What would you like to say?"] = true, ["What would you like to say"] = true }
 
--- The most options the game's options box can show at once.
-OptionPrompts.MAX_OPTIONS = 5
-
 return OptionPrompts

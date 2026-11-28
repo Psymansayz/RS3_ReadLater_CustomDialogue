@@ -6,8 +6,7 @@ local TextClean = require("src/data/text_clean")
 local InterfaceText = {}
 
 -- Text a label shows before its real text arrives, which is ignored.
-local PLACEHOLDERS = { ["Name"] = true, ["(Text)"] = true, ["X"] = true }
-InterfaceText.PLACEHOLDERS = PLACEHOLDERS
+InterfaceText.PLACEHOLDERS = { ["Name"] = true, ["(Text)"] = true, ["X"] = true }
 
 -- Looks up a part's id in a box's interface by its name.
 function InterfaceText.partID(spec, part)
@@ -88,7 +87,7 @@ function InterfaceText.labelText(interfaceID, staticID)
     if label == nil then return nil end
     local raw = label.content
     local text = InterfaceText.plainOf(raw)
-    if text == "" or PLACEHOLDERS[text] then return nil end
+    if text == "" or InterfaceText.PLACEHOLDERS[text] then return nil end
     return text, raw
 end
 

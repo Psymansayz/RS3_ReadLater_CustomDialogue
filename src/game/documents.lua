@@ -407,14 +407,12 @@ function Documents.poll()
                     .. (subject and (subject.name .. " (" .. tostring(subject.source) .. ")") or "nothing"))
                 if Dev.capture then Dev.capture.documentParts(spec) end -- Lists its parts to help find its arrow.
             end
-            openDocument = { spec = spec, subject = subject, fresh = true }
+            openDocument = { spec = spec, subject = subject }
+            -- A document window briefly shows the page it was left on before the game fills it, so its first view is
+            -- skipped.
+            return
         end
         if openDocument == nil then return end
-    end
-    -- A document window briefly shows the page it was left on before the game fills it, so its first view is skipped.
-    if openDocument.fresh then
-        openDocument.fresh = false
-        return
     end
     local spec = openDocument.spec
     local readDocument = spec.firstLineID ~= nil and readKnownDocument or readGenericDocument

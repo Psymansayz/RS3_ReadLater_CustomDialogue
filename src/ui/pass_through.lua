@@ -138,23 +138,17 @@ local function startPassThrough(target, flow, rects, linesContainer, shift)
             end
         end
 
-        -- Let through every container from the line out to the window, and anything inside them covering the lines.
-        local chain = {}
-        local component = linesContainer
-        while component ~= nil do
-            chain[#chain + 1] = component
-            if component == root then break end
-            component = component.parent
-        end
         -- The content's own children report unscrolled positions, so they are compared with the unscrolled lines.
         local content = flow.page.content
         local linesBounds = Rects.bounds(rects)
         local unscrolled = { x = linesBounds.x, y = linesBounds.y + shift, width = linesBounds.width,
             height = linesBounds.height }
-        for _, container in ipairs(chain) do
-            letThrough(container)
-            local covered = container == content and unscrolled or linesBounds
-            container:IterateDynamicComponents(function(child)
+        -- Let through every container from the line out to the window, and anything inside them covering the lines.
+        local component = linesContainer
+        while component ~= nil do
+            letThrough(component)
+            local covered = component == content and unscrolled or linesBounds
+            component:IterateDynamicComponents(function(child)
                 -- Let the child through if it overlaps the lines.
                 local childPosition = child.xyGlobal
                 if childPosition.x < covered.x + covered.width and covered.x < childPosition.x + child.width
@@ -164,6 +158,8 @@ local function startPassThrough(target, flow, rects, linesContainer, shift)
                 end
                 return false
             end)
+            if component == root then break end
+            component = component.parent
         end
     end
     passThrough.area, passThrough.rects = Rects.copyOne(windowArea), Rects.copySet(rects)

@@ -155,7 +155,7 @@ full-screen dialogue box's, 64x64 there), so no shape is drawn by the plugin.
 
 The tab shows the oldest conversation at the top and the newest at the bottom, and follows the bottom while the
 player is there. (A "Newest at the top" setting was removed.) Each render reuses the panels that didn't change,
-found by a key of everything a panel is drawn from (`keepKey`), and moves them into place in `renderDialogue` (the
+found by a key of everything a panel is drawn from (`keepKey`), and moves them into place in `DialogueTab.render` (the
 first panel goes in with no gap above it). Panels beside a separate window's search button and the welcome panel
 are always made again.
 
@@ -184,7 +184,7 @@ reverted:
 6. `root:Select(id, true)` with a guard against stray events.
 
 Covering the closed box with our own title text (`titleCover`) came next. It has been replaced by the idea
-not tried before: the dropdown is made again with the shown book selected as it's made (`renderBooks`,
+not tried before: the dropdown is made again with the shown book selected as it's made (`BooksTab.render`,
 with `ViewLayout.replace`, as the Settings page's Dialogue box menu already does), whenever its entries
 change or its selection isn't the shown book. Checked in game: it works.
 
