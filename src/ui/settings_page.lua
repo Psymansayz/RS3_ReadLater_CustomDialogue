@@ -169,7 +169,7 @@ local function fontPicker(owner, spec)
     local familyKey, sizeKey, family = spec.familyKey, spec.sizeKey, spec.family
     local note, slider
     owner:AddText(spec.label)
-    -- The font menu lists each usable font with the range of sizes it comes in.
+    -- The font menu lists each font with its range of sizes.
     local entries = {}
     for _, fontFamily in ipairs(Fonts.FAMILIES) do
         -- If the game has none of a family's fonts, leave it out of the menu.
@@ -291,8 +291,8 @@ local function buildText(owner)
     })
 end
 
--- Builds the chat head settings, which are greyed out whenever the plugin's chat heads can't be shown.
 local HEADS_OFF = "<br>Only available while chat heads are shown (Show chat heads during dialogue)."
+-- Builds the chat head settings, which are greyed out whenever the plugin's chat heads can't be shown.
 local function buildHeads(owner)
     local values = Settings.values
     -- Why the chat heads can't be shown right now.

@@ -31,7 +31,8 @@ changes an options box only by rebuilding it; their places are read only on a cl
 which tells the option buttons what it found (a box on screen it can't read yet is still laid under the window, for
 its first 300 frames) and the chat heads what changed (`Capture.onHeadsChanged`, told only while a box is up and its
 heads' values differ from the last change, kept as flat values so an unchanged frame makes no tables); a line
-already taken is compared field by field, with no signature string made. The server tick only counts the dialogue's
+already taken is compared field by field, with no signature string made (options boxes, reread only near a tick,
+compare a signature). The server tick only counts the dialogue's
 quiet time. The reader's
 tick (the replace lock, the current dialogue window, the dialogue flash while there's something
 to do, the game's box and buttons under the window while a box is up (placed when our window or lines change,
@@ -46,7 +47,7 @@ of debug hooks, `src/dev.lua`, once the modules are loaded: `Dev.log(message)` (
 first; dev logs put their tag first, `TAG|...`), and a table per module that needs more than a log: `Dev.capture`
 (capture's and documents' interface dumps: layouts and document parts, plus DOCLAYOUT and LABELNAMES, which stay
 off until `logLayouts` or `logLabelNames` at the top of `src/debug/capture_debug.lua` is set), `Dev.optionButtons`
-(`showMoved`, BUTTONIDS, and OPTIONNAMES at install: which option parts each options box names) and `Dev.reader` (the debug controls on the Settings page). Every use looks its hook
+(`showMoved`) and `Dev.reader` (the debug controls on the Settings page). Every use looks its hook
 up where it would run, `if Dev.log then Dev.log(...) end`, so with no hooks set (a release build) no message is
 built and nothing runs. `src/dev.lua` itself ships on `main`: it is an empty table there.
 
@@ -215,21 +216,22 @@ renamed book whose number the other already has is dropped even if its text diff
 Most of the 60-odd listed document windows come up once or twice, in quests. Looking for every one of them on
 every server tick cost about 66 interface lookups per tick for windows that are almost never open. So only the
 common ones are watched every tick (`common` in `src/data/document_windows.lua`, which also holds the layouts of
-the windows read part by part). The rest are looked for only while the Books tab's scan (the magic book beside its search) is on. The game gives plugins no way to list the open
-interfaces, so the scan still goes through the list. It goes on until it reads a document, however many clicks
-that takes (the click opening the book among them), and then until the player clicks something outside the
-document, the same click that ends a conversation (a click inside any listed document window, such as a page
-arrow, doesn't count), or the document closes. Turning the scan off, by hand or by itself, also stops reading a
-window that only the scan looks for. RAND_BOOK stays loaded with nothing in it (seen in game), so it is usually
-the window being watched; an empty window is looked past soon after a click and all through a scan. A click
-inside a document window also keeps what the document was opened from: the Fairy dossier has no title, so a
-page turned before the scan found it used to leave it nameless, and it wasn't saved. Whether a book has been
-read to the end is only told for the common windows: the rare ones come in too many layouts, many without page
-numbers, to tell reliably, so they are never marked incomplete. A common window whose next page arrow the game no
-longer names is still read (by its layout, if it has one) but is never marked incomplete either. Documents are read once per tick only: some windows
-skip pages that are clicked through too fast, which no reading speed can catch, so reading every frame wasn't
-worth it. The scan then turns itself off and the book goes back to its inactive sprite. A scan is usually started
-after the document is open, so the document is named after the last thing acted on, however long ago that was.
+the windows read part by part). The rest are looked for only while the Books tab's scan (the magic book beside
+its search) is on. The game gives plugins no way to list the open interfaces, so the scan still goes through the
+list. It goes on until it reads a document, however many clicks that takes (the click opening the book among them),
+and then until the player clicks something outside the document, the same click that ends a conversation (a click
+inside any listed document window, such as a page arrow, doesn't count), or the document closes. The scan then turns
+itself off and the book goes back to its inactive sprite. Turning the scan off, by hand or by itself, also stops
+reading a window that only the scan looks for. RAND_BOOK stays loaded with nothing in it (seen in game), so it is
+usually the window being watched; an empty window is looked past soon after a click and all through a scan. A click
+inside a document window also keeps what the document was opened from: the Fairy dossier has no title, so a page
+turned before the scan found it used to leave it nameless, and it wasn't saved. Whether a book has been read to the
+end is only told for the common windows: the rare ones come in too many layouts, many without page numbers, to tell
+reliably, so they are never marked incomplete. A common window whose next page arrow the game no longer names is
+still read (by its layout, if it has one) but is never marked incomplete either. Documents are read once per tick
+only: some windows skip pages that are clicked through too fast, which no reading speed can catch, so reading every
+frame wasn't worth it. A scan is usually started after the document is open, so the document is named after the last
+thing acted on, however long ago that was.
 
 ### Dragging over higher layers (GitHub issue #1)
 

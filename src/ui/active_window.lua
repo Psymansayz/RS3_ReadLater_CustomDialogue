@@ -210,7 +210,7 @@ local function setActiveTitle(title, colour, markup)
         keepDragArea(window)
     end
     local shown = markup or title
-    -- A markup title uses PrettyUI's own colour for the words between the names.
+    -- A title with no colour, or a markup one, uses PrettyUI's own colour.
     if markup ~= nil or colour == nil then colour = State.active.ownTitleColour end
     if shown ~= State.active.title then
         State.active.title = shown

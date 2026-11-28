@@ -186,10 +186,10 @@ function Settings.flush()
 end
 
 -- Puts every setting back to its default and saves at once, optionally keeping the two dialogue box settings.
-function Settings.restoreDefaults(keepDialogueMode)
+function Settings.restoreDefaults(keepDialogueBox)
     local kept = {}
     for key in pairs(KEPT_ON_RESTORE) do kept[key] = Settings.values[key] end
-    if keepDialogueMode then
+    if keepDialogueBox then
         kept.dialogueMode = Settings.values.dialogueMode
         kept.readDialogueBoxes = Settings.values.readDialogueBoxes
     end

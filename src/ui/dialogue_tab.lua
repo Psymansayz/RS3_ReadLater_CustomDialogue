@@ -31,8 +31,6 @@ local SPRITES = State.SPRITES
 
 local DialogueTab = {}
 
--- Clicks on a panel only change state, and the panels are rebuilt on the next frame rather than in the click handler.
-
 local PANEL_GAP = 8
 local ICON_GAP = 6
 local ICONS_WIDTH = PANEL_PAD + ICON_SIZE * 2 + ICON_GAP * 2 -- The room kept beside a panel's first line.
@@ -420,6 +418,7 @@ local function addPanel(flow, conversation, style, layout)
     background:Subscribe(ui.Hook.ONMOUSELEAVE, function()
         if background.rgba ~= panelColour then background.rgba = panelColour end
     end)
+    -- Clicks only change state; the panels are rebuilt on the next frame rather than in the click handler.
     background:Subscribe(ui.Hook.ONCLICK, function(_, clickX, clickY)
         -- Clicks on the X also reach the background, so they are ignored here.
         local deleteLeft = deleteX - x

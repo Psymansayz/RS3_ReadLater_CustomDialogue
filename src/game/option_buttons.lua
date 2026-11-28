@@ -582,6 +582,7 @@ function OptionButtons.placeContinue(rect, bounds)
     end
     if session.buttons == nil then
         local button = InterfaceText.shownComponent(interfaceID, continueButtonIDs[interfaceID])
+        -- If the button isn't shown yet, try again next frame.
         if button == nil then return false end
         session.buttons = { [1] = button }
     end

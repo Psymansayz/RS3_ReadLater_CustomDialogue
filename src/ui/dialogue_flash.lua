@@ -45,6 +45,7 @@ local function tickWindowFlash(dt, window)
     if windowFlash.window == nil then
         windowFlash.window, windowFlash.saved, windowFlash.time, windowFlash.on = window, {}, 0, false
         for _, name in ipairs(FLASH_PARTS) do
+            -- The frame's parts are on the panel's surface, the header's on the panel.
             local part = window.surface[name] or window[name]
             windowFlash.saved[part] = part.rgba
         end

@@ -268,7 +268,7 @@ function ChatHeads.tick()
     end
 end
 
--- Remakes the panels in the current parent layer, keeping the heads they had.
+-- Remakes the panels from the current settings, keeping the heads they had.
 function ChatHeads.rebuild()
     local heads = shownHeads
     ChatHeads.destroy()

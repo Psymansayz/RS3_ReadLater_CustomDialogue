@@ -5,11 +5,11 @@ local GameIDs = {}
 
 GameIDs.unknownNames = nil -- the names the game didn't know, collected only in debug builds
 
--- Looks up one name, noting it as unknown if the game doesn't know it.
+-- Looks up one name.
 local function lookUpID(ids, name)
     local value = ids[name]
     if value ~= nil and value >= 0 then return value end
-    -- If the game has no constant by this name, return nil and note the name in debug builds.
+    -- If the game has no id by this name (missing or negative), return nil and note it in debug builds.
     if GameIDs.unknownNames ~= nil then GameIDs.unknownNames[#GameIDs.unknownNames + 1] = name end
     return nil
 end

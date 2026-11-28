@@ -33,6 +33,7 @@ function OptionPicks.fromClick(entry, openChoice)
     -- If the click names no option, fall back to the one option whose label lies within the clicked row, using
     -- positions read now because the list is laid out again after its text arrives.
     if clickedComponent.interfaceID ~= openChoice.interfaceID then return nil end
+    -- If more than one option lies in the row, none is picked.
     local rowIndex = nil
     for _, label in ipairs(openChoice.readLabels()) do
         local middle = label.y + label.height / 2

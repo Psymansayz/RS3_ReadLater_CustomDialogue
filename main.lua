@@ -29,9 +29,9 @@ local Debug = DEBUG and require("src/debug/debug") or nil
 local reported = {}
 local function guarded(tag, handler)
     return function(...)
-        local ok, err = pcall(handler, ...)
-        if ok then return err end
-        local message = tag .. ": " .. tostring(err)
+        local ok, result = pcall(handler, ...)
+        if ok then return result end
+        local message = tag .. ": " .. tostring(result)
         if reported[message] then return end
         reported[message] = true
         print("[read_later] " .. message)

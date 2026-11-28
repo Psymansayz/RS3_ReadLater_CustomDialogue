@@ -317,7 +317,7 @@ end
 local BOX_TOP_INSET = 4
 
 local boxRect = {} -- reused every frame, and copied where it is kept
-local NO_ROOM = { left = 0, right = 0, bottom = 0 } -- no room, without Native +
+local NO_ROOM = { left = 0, right = 0, bottom = 0 } -- other windows have no Native + room
 
 -- Runs every frame while a box is up to lay the game's dialogue box and its buttons under the right window.
 function PassThrough.placeBox(target, flow, shown)

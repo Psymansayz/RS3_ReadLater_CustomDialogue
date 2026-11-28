@@ -128,6 +128,7 @@ for _, spec in ipairs(CHOICE_BOXES) do
     local buttonIDs, buttonsFound = GameIDs.numberedStaticIDs(spec.name .. "__OPTION_", "", MAX_OPTIONS)
     spec.buttonIDs = buttonsFound == MAX_OPTIONS and buttonIDs or nil
     spec.titleID = partID(spec, spec.title)
+    -- If the prompt part is unknown, no part is skipped and the prompt is left empty.
     if spec.titleID ~= nil then
         spec.skipIDs = { [spec.titleID] = true }
         for _, part in ipairs(spec.skip or {}) do
@@ -205,7 +206,7 @@ local function subtitlesUp()
     local handle = ui.Interfaces:GetInterface(SUBTITLE_PANEL.interfaceID)
     local control = handle and outerPart(handle)
     if control == nil or not attached(control) then return false end
-    -- Whether it shows a line, which once one has shown lasts until the cutscene ends so its window doesn't blink.
+    -- Once a subtitle is taken, the panel stays up until the cutscene ends so its window doesn't blink.
     if inSubtitledScene then return true end
     if InterfaceText.shownComponent(SUBTITLE_PANEL.interfaceID, SUBTITLE_PANEL.textID) then
         subtitleShownTick = serverTicks
@@ -274,6 +275,7 @@ local function emit(interfaceID, signature, line, joinsLast)
     if startNew then conversationSpeakers = {} end
     interactedSinceLine = false
     if line.speaker ~= "" and line.role ~= "choice" then conversationSpeakers[line.speaker] = true end
+    -- A player line repeating an option of the last options box shows which was picked.
     if lastChoiceLine ~= nil and lastChoiceLine.chosen == nil and line.role == "player" then
         for index, option in ipairs(lastChoiceLine.options) do
             if option == line.text then choose(lastChoiceLine, index) break end
@@ -284,11 +286,8 @@ local function emit(interfaceID, signature, line, joinsLast)
     Capture.onLine(line, startNew)
 end
 
--- The interfaces that hold plugin windows, whose clicks aren't the player doing something in the game.
-local pluginInterfaces = {
-    [id.Component.TOPLEVEL_V2__GAME_AREA >> 16] = true,
-    [id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP >> 16] = true,
-}
+-- The interface that holds plugin windows, whose clicks aren't the player doing something in the game.
+local PLUGIN_INTERFACE = GameIDs.interface("TOPLEVEL_V2")
 -- Notes whether a click continued dialogue or was some other action, and returns true for such an action.
 function Capture.onMiniMenuEntrySelected(entry)
     local entryType, action = entry.actionEntryType, entry.actionType
@@ -300,7 +299,7 @@ function Capture.onMiniMenuEntrySelected(entry)
         -- If the game reports an interface click without the component clicked, ignore the click.
         if componentData == nil or componentData.component == nil then return end
         local clickedInterface = componentData.component.interfaceID
-        if pluginInterfaces[clickedInterface] then return end
+        if clickedInterface == PLUGIN_INTERFACE then return end
         onDialogue = DIALOGUE_INTERFACES[clickedInterface] == true
     end
     changingConversation(function() interactedSinceLine = not onDialogue end)

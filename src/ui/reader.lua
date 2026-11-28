@@ -474,7 +474,7 @@ local function tickReader()
     end
 end
 
--- Whether a window should be hidden for a cutscene, which is true for all but the one the dialogue is picked in.
+-- Whether a window should be hidden for a cutscene: all but the one the dialogue is picked in, while a box is up.
 function Reader.hiddenForCutscene(key)
     if not Cutscene.playing then return false end
     if key == "reader" and State.dialogueTabIndex() == nil then return true end

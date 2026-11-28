@@ -420,7 +420,8 @@ function Documents.poll()
     openDocument.empty = lines == nil
     if lines ~= nil then
         scanFound = scanFound or scanning
-        -- Only some common windows have their next page arrow listed.
+        -- Only some common windows list their next page arrow; if the game no longer names it, the book is never
+        -- marked incomplete.
         local hasNextPage = spec.nextPageID and InterfaceText.shownComponent(spec.interfaceID, spec.nextPageID) ~= nil
         emitDocument(title, lines, pageNumbers, hasNextPage)
     end
