@@ -4,10 +4,7 @@ local TextClean = require("src/data/text_clean")
 
 local GamePlayer = {}
 
--- The player's display name as plain text, or "" while there's no player (the lobby, the login screen).
-function GamePlayer.name()
-    local ok, name = pcall(function() return Player.GetEntity().displayName end)
-    return ok and TextClean.plain(name) or ""
-end
+-- The player's display name as plain text, read once at load because it can't change while the plugin runs.
+GamePlayer.name = TextClean.plain(Player.GetEntity().displayName)
 
 return GamePlayer
