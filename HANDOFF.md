@@ -5,11 +5,14 @@ history of each review round below it, oldest first. Last updated 2026-12-10.
 
 ## Now (2026-12-10)
 
-- `dev`: HEAD is the commit that added this file, on top of 880a197; everything is committed and pushed to
-  origin/dev. `main` not updated since 2026-10-26 (see "Open" for stripping debug before a release).
+- `dev`: everything committed and pushed to origin/dev.
+- `main`: 3719e76 (pushed 2026-12-10) has dev's main.lua, src (src/debug and DEBUG still in: see "Open" for
+  stripping them before a release), resources/ (Native +'s head ring), .gitignore and .gitattributes. Its
+  plugin.json is its own: it pins PrettyUI to mod.io 6398181, where dev's uses the local PrettyUI folder.
+  Update main in a git worktree (`git worktree add <dir> main`) so the plugin folder stays on dev.
 - Offline: 69 of 69 tests pass, luacheck clean, no line over 120.
-- Not yet tried in game: the history save rework (8b2d67c) and the targeted simplifications (880a197). The list to
-  try is in the last section, "2026-12-10".
+- The user checked the history save rework (8b2d67c) and the targeted simplifications (880a197) in game during
+  development (2026-12-10). The list in the last section, "2026-12-10", is what those changes touch.
 - No temporary dev logs are in the code.
 
 ## Branches and uncommitted work (2026-11-02 to 11-17, historical)
