@@ -5,11 +5,14 @@ history of each review round below it, oldest first. Last updated 2026-12-10.
 
 ## Now (2026-12-10)
 
-- `dev`: everything committed and pushed to origin/dev.
-- `main`: 3719e76 (pushed 2026-12-10) has dev's main.lua, src (src/debug and DEBUG still in: see "Open" for
-  stripping them before a release), resources/ (Native +'s head ring), .gitignore and .gitattributes. Its
-  plugin.json is its own: it pins PrettyUI to mod.io 6398181, where dev's uses the local PrettyUI folder.
-  Update main in a git worktree (`git worktree add <dir> main`) so the plugin folder stays on dev.
+- `main` and `dev` are the same branch from 2026-12-10 (user's choice): main was merged into dev keeping dev's
+  files (`git merge -s ours main`), then main fast-forwarded to dev. Work on dev, then fast-forward main
+  (`git push origin dev:main`, or `git branch -f main dev` and push both). Both carry tests/, docs/, tools/ and
+  this file.
+- Official releases get their own branch (`release/<version>`), cut from main. A release branch needs, unlike
+  dev: plugin.json's PrettyUI dependency pinned to its mod.io id (6398181 or newer; dev's points at the local
+  prettyui folder), src/debug and the DEBUG lines removed, and probably tests/, docs/, tools/ and this file
+  removed. See "Open" (release blockers).
 - Offline: 69 of 69 tests pass, luacheck clean, no line over 120.
 - The user checked the history save rework (8b2d67c) and the targeted simplifications (880a197) in game during
   development (2026-12-10). The list in the last section, "2026-12-10", is what those changes touch.
