@@ -213,10 +213,9 @@ function History.addLine(line, startNew, separate)
     return conversation
 end
 
--- Adds a line to a given conversation and returns it. It returns nil, adding nothing, when the conversation has
--- been deleted, which main.lua takes as the cue to start a new one.
+-- Adds a line to a given conversation, such as a chatbox scene's, and returns it. A conversation still going on can't
+-- be deleted, so it is always in the history.
 function History.appendTo(conversation, line)
-    if indexOf(History.conversations, conversation) == nil then return nil end
     appendLine(conversation, line)
     return conversation
 end
@@ -318,35 +317,23 @@ local function pageOrder(a, b)
     return a.number < b.number
 end
 
--- Where the saved book a page belongs to is in the list, and whether it is one whose openedFrom wasn't known yet.
-local function findBook(title, openedFrom)
-    local withoutOpenedFrom = nil
-    for i, book in ipairs(History.books) do
-        if book.title == title then
-            if book.openedFrom == openedFrom then return i, false end
-            -- A book in parts never gains an openedFrom, since its parts are saved without one.
-            if book.openedFrom == nil and book.partFormat == nil and withoutOpenedFrom == nil then
-                withoutOpenedFrom = i
-            end
-        end
-    end
-    if withoutOpenedFrom ~= nil and openedFrom ~= nil then return withoutOpenedFrom, true end
-    return nil
-end
-
 -- Stores one page of a book and moves the book to the top, returning whether anything changed and the book's key.
 -- more is whether the book goes on after this page. History.saveBooksAndIndex writes the change.
 function History.setBookPage(title, number, paragraphs, more, openedFrom)
     -- Every part of a book is saved under the book's own title, with no openedFrom, so they all go into one book.
     local bookTitle, part, partFormat = splitPart(title)
     if bookTitle ~= nil then title, openedFrom = bookTitle, nil end
-    -- Finds the book, or starts a new one.
-    local index, gainsOpenedFrom = findBook(title, openedFrom)
-    if gainsOpenedFrom then History.books[index].openedFrom = openedFrom end
+    -- Finds the book by its title and what it was opened from, or starts a new one.
+    local index = nil
+    for i, saved in ipairs(History.books) do
+        if saved.title == title and saved.openedFrom == openedFrom then
+            index = i
+            break
+        end
+    end
     local book = index and History.books[index] or { title = title, openedFrom = openedFrom, pages = {} }
     local bookKey = History.bookKey(book)
-    local formatChanged = partFormat ~= nil and book.partFormat ~= partFormat
-    if partFormat ~= nil then book.partFormat = partFormat end
+    book.partFormat = book.partFormat or partFormat
 
     -- Finds the page by number, or by its text when it has none; a new unnumbered page takes the next number.
     local page, lastNumber = nil, 0
@@ -362,8 +349,7 @@ function History.setBookPage(title, number, paragraphs, more, openedFrom)
     number = page and page.number or number or lastNumber + 1
 
     -- A page that is already saved the same, in the book already at the top, changes nothing.
-    local unchanged = not gainsOpenedFrom and not formatChanged and page ~= nil
-        and sameParagraphs(page.paragraphs, paragraphs) and page.more == more
+    local unchanged = page ~= nil and sameParagraphs(page.paragraphs, paragraphs) and page.more == more
     if unchanged and index == 1 then return false, bookKey end
 
     -- Adds the page in its place, or replaces what the saved page holds.
@@ -382,31 +368,6 @@ function History.setBookPage(title, number, paragraphs, more, openedFrom)
     if #History.books > MAX_BOOKS then forget(table.remove(History.books)) end
     if not unchanged then markChanged(book) end
     return true, bookKey
-end
-
--- Takes a page saved under a stand-in title back out, deleting its book if no pages are left, and returns whether it
--- was there. The page is the one holding exactly these paragraphs, so a page saved before is never touched.
--- History.saveBooksAndIndex writes the change.
-function History.removePage(title, openedFrom, paragraphs)
-    -- The book is found as History.setBookPage saved it.
-    local bookTitle = splitPart(title)
-    if bookTitle ~= nil then title, openedFrom = bookTitle, nil end
-    local index = findBook(title, openedFrom)
-    if index == nil then return false end
-    local book = History.books[index]
-    for pageIndex, page in ipairs(book.pages) do
-        if page.paragraphs == paragraphs then
-            table.remove(book.pages, pageIndex)
-            if #book.pages == 0 then
-                table.remove(History.books, index)
-                forget(book)
-            else
-                markChanged(book)
-            end
-            return true
-        end
-    end
-    return false
 end
 
 -- Deletes one book.

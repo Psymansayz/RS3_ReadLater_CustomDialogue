@@ -170,8 +170,8 @@ end
 -- button.
 function WindowStyle.setCloseHidden(window, on)
     local state = windowStates[window]
-    -- Skips destroyed windows and ones without a close button.
-    if state == nil or window.closeButton == nil or state.closeHidden == on then return end
+    -- Skips destroyed windows.
+    if state == nil or state.closeHidden == on then return end
     state.closeHidden = on
     -- A separate window's close button has no frame to swap, so its wrapped layout hides it.
     if state.nis then

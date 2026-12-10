@@ -5,6 +5,7 @@
 local BoxState = require("src/game/box_state")
 local Capture = require("src/game/capture")
 local Cutscene = require("src/game/cutscene")
+local GamePlayer = require("src/game/player")
 local History = require("src/data/history")
 local OptionPrompts = require("src/data/option_prompts")
 local Settings = require("src/data/settings")
@@ -120,7 +121,7 @@ end
 -- line returns its prompt and the message colour. A line with a speaker returns the name, its colour and that
 -- coloured version (nil for one speaker). Any other line returns its kind's title and the message colour, or only
 -- the default title when a spoken line's speaker couldn't be read, which setTitle shows in PrettyUI's own colour.
-local function boxTitle(conversation, line)
+local function boxTitle(line)
     local values = Settings.values
     if line.role == "options" then
         -- If the options box has no prompt, use the default one.
@@ -129,7 +130,7 @@ local function boxTitle(conversation, line)
     end
     local isPlayer = line.role == "player"
     local name = line.speaker
-    if (name == nil or name == "") and isPlayer then name = DialogueTab.playerNameIn(conversation) end
+    if (name == nil or name == "") and isPlayer then name = GamePlayer.name end
     if name ~= nil and name ~= "" then
         return name, isPlayer and values.playerColour or NameColours.npcColour(name), DialogueTab.speakersMarkup(line)
     end
@@ -237,7 +238,7 @@ function CustomBox.render()
     local conversation = Capture.inConversation() and History.currentConversation() or nil
     local newest = conversation and conversation.lines[#conversation.lines] or nil
     -- The title goes first because its height decides the room left for the text.
-    if newest ~= nil then setTitle(boxTitle(conversation, newest)) else setTitle(DEFAULT_TITLE) end
+    if newest ~= nil then setTitle(boxTitle(newest)) else setTitle(DEFAULT_TITLE) end
     -- Whether Native + shows its continue button.
     State.customBox.continueShown = newest ~= nil and Settings.replacing() and BoxState.continueShowing()
     placeContent()
@@ -279,7 +280,6 @@ end
 
 -- Destroys the window when its mode is turned off, so nothing of it keeps running.
 local function destroyCustomBox()
-    if State.closeHiddenWindow == State.customBox.window then State.closeHiddenWindow = nil end
     WindowStyle.destroy(State.customBox.window)
     State.windows.customBox, State.customBox = nil, {}
 end

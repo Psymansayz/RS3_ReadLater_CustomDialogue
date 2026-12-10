@@ -1,7 +1,7 @@
 -- Chat head panels: two small floating panels, one for the NPC and one for the player, each shown while that side is
--- talking. Each copies the chat heads from the dialogue box, including their animations and camera distance, and a
--- box can show several heads side by side. The panels are thin PrettyUI frames that move with Alt held down, resize
--- by their edges and have a small close button of ours.
+-- talking. Each copies its side's chat head from the dialogue box, including its animation and camera distance. A
+-- box shows at most two heads, which src/game/dialogue_heads.lua splits one per side. The panels are thin PrettyUI
+-- frames that move with Alt held down, resize by their edges and have a small close button of ours.
 --
 -- Capture reads the heads into plain values as it reads the box and reports them when they change. The panels are
 -- built and updated from those on the next frame, and a frame with nothing waiting does nothing. The heads themselves
@@ -35,11 +35,11 @@ local CLOSE_SIZE, CLOSE_INSET = 14, 4
 local LABEL_HINT = "<br>Alt + drag to move"
 local LABEL_COLOUR = 0xFFFFFFFF
 
--- Each side's panel, with its window, placeholder text, head slots and the state last applied to it.
+-- Each side's panel, with its window, placeholder text, head slot and the state last applied to it.
 -- A panel's fields: side, parent (the layer it is in), window, label (the text component showing the placeholder)
--- and slots; wanted (should be up, cutscenes aside), visible (what
--- PrettyUI was last told), dismissed (closed with its X until its side next talks) and talking (its side has heads
--- in the box now); transparency, keepFrame and fullyTransparent; layoutCount, layoutWidth and layoutHeight.
+-- and slot (nil while it shows no head); wanted (should be up, cutscenes aside), visible (what PrettyUI was last
+-- told), dismissed (closed with its X until its side next talks) and talking (its side has a head in the box now);
+-- transparency, keepFrame and fullyTransparent; layoutWidth and layoutHeight (the size the slot was placed at).
 local panels = {}
 
 -- Shows or hides a panel to match whether it is wanted, hiding panels whose side isn't talking during a cutscene.
@@ -58,7 +58,7 @@ end
 
 -- Shows the placeholder text only while the panel is empty and not fully transparent.
 local function refreshLabel(panel)
-    local hidden = #panel.slots > 0 or panel.fullyTransparent
+    local hidden = panel.slot ~= nil or panel.fullyTransparent
     if panel.label.hidden ~= hidden then panel.label.hidden = hidden end
 end
 
@@ -74,26 +74,24 @@ local function applyTransparency(panel)
     refreshLabel(panel)
 end
 
--- Gives the panel the right number of head slots, side by side across its content.
--- Returns whether a slot's head needs refitting, so the caller places the cameras again.
-local function layoutSlots(panel, count)
-    local slots, window = panel.slots, panel.window
-    while #slots < count do slots[#slots + 1] = HeadView.newSlot(State.PrettyUI, window.content) end
-    while #slots > count do
-        slots[#slots].group:Destroy() -- This also destroys the group's model.
-        slots[#slots] = nil
+-- Gives the panel a head slot filling its content, or takes the slot and its model away when it shows no head.
+-- Returns whether the head needs refitting, so the caller places the camera again.
+local function layoutSlot(panel, hasHead)
+    local window = panel.window
+    if hasHead and panel.slot == nil then
+        panel.slot = HeadView.newSlot(State.PrettyUI, window.content)
+        panel.layoutWidth, panel.layoutHeight = nil, nil -- A new slot is always placed.
+    elseif not hasHead and panel.slot ~= nil then
+        panel.slot.group:Destroy() -- This also destroys the group's model.
+        panel.slot = nil
     end
     refreshLabel(panel)
+    if not hasHead then return false end
     -- The content size comes from PrettyUI's own numbers because the content lags behind a resize.
     local width, height = window.contentWidth, window.height - PANEL_BORDER * 2
-    if count == panel.layoutCount and width == panel.layoutWidth and height == panel.layoutHeight then return false end
-    panel.layoutCount, panel.layoutWidth, panel.layoutHeight = count, width, height
-    local slotWidth = width / count
-    local refit = false
-    for index, slot in ipairs(slots) do
-        refit = HeadView.place(slot, math.floor((index - 1) * slotWidth), 0, math.floor(slotWidth), height) or refit
-    end
-    return refit
+    if width == panel.layoutWidth and height == panel.layoutHeight then return false end
+    panel.layoutWidth, panel.layoutHeight = width, height
+    return HeadView.place(panel.slot, 0, 0, math.floor(width), height)
 end
 
 -- How strongly a panel's heads turn towards the middle of the screen, with looking down toned down.
@@ -121,21 +119,21 @@ local function screenTurn(panel)
     return roundedTurn, roundedTilt
 end
 
--- Shows the given heads in the panel, turned to suit its place on screen, placing each camera once if needed.
-local function showHeads(panel, heads)
-    local refit = layoutSlots(panel, #heads)
+-- Shows a side's head in the panel, turned to suit its place on screen, placing the camera again if needed. heads is
+-- the side's list as capture reports it, which holds one head.
+local function showHead(panel, heads)
+    local head = heads[1]
+    local refit = layoutSlot(panel, true)
     local turn, tilt = screenTurn(panel)
-    for index, head in ipairs(heads) do
-        local slot = panel.slots[index]
-        local newHead = HeadView.show(slot, head, panel.side)
-        local turned = slot.turn ~= turn or slot.tilt ~= tilt
-        slot.turn, slot.tilt = turn, tilt
-        if turned or refit or newHead then HeadView.placeCamera(slot) end
-        if newHead and Dev.log then
-            Dev.log(("chat heads: camera for %s %s: the game's view distance %s, ours %d"):format(
-                head.modelType == PLAYER_HEAD and "player" or "NPC",
-                tostring(head.modelID), tostring(head.viewDistance), math.floor(slot.distance)))
-        end
+    local slot = panel.slot
+    local newHead = HeadView.show(slot, head, panel.side)
+    local turned = slot.turn ~= turn or slot.tilt ~= tilt
+    slot.turn, slot.tilt = turn, tilt
+    if turned or refit or newHead then HeadView.placeCamera(slot) end
+    if newHead and Dev.log then
+        Dev.log(("chat heads: camera for %s %s: the game's view distance %s, ours %d"):format(
+            head.modelType == PLAYER_HEAD and "player" or "NPC",
+            tostring(head.modelID), tostring(head.viewDistance), math.floor(slot.distance)))
     end
 end
 
@@ -152,7 +150,7 @@ local function placeChanged(panel)
     local side = panel.side
     if panels[side] ~= panel then return end -- The panel is going away.
     Settings.trackWindow(SIDES[side].placeSetting, panel.window.root)
-    if shownHeads[side] ~= nil then showHeads(panel, shownHeads[side]) end
+    if shownHeads[side] ~= nil then showHead(panel, shownHeads[side]) end
 end
 
 local function createPanel(side)
@@ -162,7 +160,7 @@ local function createPanel(side)
     local sideInfo, PrettyUI = SIDES[side], State.PrettyUI
     -- Use where it was left last time, or a spot beside the reader.
     local x, y, width, height = Settings.headRect(sideInfo.placeSetting, parent.width, parent.height)
-    local panel = { side = side, wanted = true, visible = true, parent = parent, slots = {} }
+    local panel = { side = side, wanted = true, visible = true, parent = parent }
     local made = State.makeWindow(sideInfo.title .. " panel", function()
         panel.window = PrettyUI.Panel.new(parent, {
             categoryID = "auto",
@@ -237,9 +235,9 @@ function ChatHeads.settingsChanged()
     pending = true
 end
 
--- Empties a panel of its heads.
+-- Empties a panel of its head.
 local function clearHeads(panel)
-    layoutSlots(panel, 0)
+    layoutSlot(panel, false)
     shownHeads[panel.side] = nil
 end
 
@@ -281,7 +279,7 @@ function ChatHeads.onFrame()
                 end
                 panel.talking = heads and true or false
                 setWanted(panel, not panel.dismissed)
-                if heads and not panel.dismissed then showHeads(panel, heads) end
+                if heads and not panel.dismissed then showHead(panel, heads) end
             end
         elseif panel ~= nil then
             -- This side stopped talking: hide and empty its panel so old heads don't reappear later.

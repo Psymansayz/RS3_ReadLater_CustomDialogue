@@ -36,7 +36,7 @@ local CONTINUE = { width = 80, height = 19, bottom = 2, gap = 2 }
 NativePlus.CONTINUE_ROOM = CONTINUE.height + CONTINUE.bottom + CONTINUE.gap
 
 -- The two sides: the left ring and the right ring. They are named after whose head goes there. The game's box for
--- two speakers can show the player's head on either side, but DialogueHeads.addToSides always puts it on the
+-- two speakers can show the player's head on either side, but DialogueHeads.read always puts it on the
 -- player's side, and puts the second of two NPCs there too. The player's head is placed by hand to look right, so
 -- it is kept on the one side.
 local SIDES = { "npc", "player" }

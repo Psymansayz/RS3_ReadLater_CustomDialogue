@@ -5,12 +5,8 @@ F.init()
 
 -- Two documents of the same title from different items: kept apart (by what they came from), and told
 -- apart in the dropdown by their first few words.
--- An old book of that title, saved before its source was known.
-History.setBookPage("Notes", 1, { { text = "Remember to feed the cat." } })
--- The same item read again: that book, now knowing its source (not split in two).
 local changed, key = History.setBookPage("Notes", 1, { { text = "Remember to feed the cat today please." } }, nil, "obj:101")
-assert(changed and #History.books == 1, "the old one took the source, not a new book")
-assert(History.books[1].openedFrom == "obj:101" and key == History.bookKey(History.books[1]), "its key")
+assert(changed and #History.books == 1 and key == History.bookKey(History.books[1]), "its key")
 -- Another item named Notes: a book of its own.
 local _, other = History.setBookPage("Notes", 1, { { text = "The treasure lies under the old oak tree." } }, nil, "obj:202")
 assert(#History.books == 2 and other ~= key, "a second Notes, kept apart")

@@ -189,10 +189,6 @@ function Settings.load(characterName)
         end
     end
     snapFonts(values)
-    -- If the saved dialogue box mode is no longer offered, use the default.
-    local offered = false
-    for _, entry in ipairs(Settings.DIALOGUE_MODES) do offered = offered or entry.mode == values.dialogueMode end
-    if not offered then values.dialogueMode = DEFAULTS.dialogueMode end
 end
 
 -- Saves now, in place of a save waiting to happen.

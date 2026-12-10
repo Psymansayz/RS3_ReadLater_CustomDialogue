@@ -222,14 +222,13 @@ where it was scrolled to (tests/test_book_scroll.lua).
 ### Books saved twice, and the Fairy dossier never complete
 
 Two causes, both seen in the saved books:
-- A generic document window's own title (dynamic child 0.14) can show a tick after its text. Its first pages were
+- A generic document window's own title (dynamic child 0.14) could show a tick after its text. Its first pages were
   saved under the item's name meanwhile ("Captain Dulcin's journal" beside "Captain Dulcin's Journal", "Construction
-  guide" beside "Guide to Player-Owned Housing", each from one item). Pages saved under a stand-in title (the item's
-  name or the first line) are remembered while the window is open; if its own title then shows, they are taken back
-  out (`History.removePage`, by their exact paragraphs, deleting the stand-in book once empty) and saved again under
-  that title. After a later interface update the title came with the text every time it was logged (frame by frame,
-  2026-12-10: BOOK_INDEXED, BOOK_BIG, RAND_BOOK), so this is now only a safety net; it replaced a general rename that
-  merged books and moved parts. Books already saved twice stay so: delete the stray one.
+  guide" beside "Guide to Player-Owned Housing", each from one item). After a later interface update the title came
+  with the text every time it was logged (frame by frame, 2026-12-10: BOOK_INDEXED, BOOK_BIG, RAND_BOOK), so the code
+  that moved or took back out pages saved under the item's name was removed. If a title ever lags again, a stray
+  book under the item's name comes back (issue #15 looks at when an item's name should be used at all). Books
+  already saved twice stay so: delete the stray one.
 - A document window still shows the page it was left on when it opens, until the game fills it a tick later (seen
   with FT3_DOSSIER: its last sheet, then its first with no click between). Read, that view numbered the dossier's
   last sheet as its first pages, so it never counted as complete; a window's first view is now skipped.

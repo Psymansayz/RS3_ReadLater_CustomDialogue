@@ -18,10 +18,7 @@ local Documents = {}
 -- Callbacks, all set by main.lua.
 -- Called with each newly read page of a book and its number.
 Documents.onBookPage = nil
--- Called with a page saved under a stand-in title (its title, openedFrom and paragraphs) once the window's own title
--- shows, to take it back out.
-Documents.onPageWithdrawn = nil
--- Called once after each new read, so its pages and any page taken back out are saved together.
+-- Called once after each new read, so its pages are saved together.
 Documents.onRead = nil
 -- Called when the scan ends by itself, because the player clicked away or the document closed.
 Documents.onScanEnded = nil
@@ -43,8 +40,7 @@ local scanning = false -- Whether every listed window is being looked for, not j
 local scanFound = false -- Whether the scan has read a document, after which a click away or its closing ends it.
 -- The document window that is open now, with what it was opened from and what has been read from it.
 -- Its fields: spec (the window), subject (what it was opened from), partIDs (the parts of a window read generically),
--- signature (the text last reported), standInPages (each page reported under a title that isn't the window's own,
--- with that title) and empty (the last read found no text).
+-- signature (the text last reported) and empty (the last read found no text).
 local openDocument = nil
 
 local documentInterfaceIDs = {} -- The interface ids of the document windows, as a set, filled in at load below.
@@ -366,16 +362,16 @@ local SHORT_TITLE_LENGTH = 40
 
 -- Chooses a document's title, using the item it came from or its first line when the window's title is generic.
 -- title is the window's own title, labels its text labels, hasNumbers whether its pages are numbered and subjectName
--- the name of what it was opened from. Returns the title and whether it is the window's own (nil counts as not).
+-- the name of what it was opened from.
 local function documentTitle(title, labels, hasNumbers, subjectName)
     -- If neither the window nor what opened it gives a name, there is no title.
     if title == nil and subjectName == nil then return nil end
     local generic = title == nil or GENERIC_TITLES[title]
     -- A missing or generic window title gives way to the name of what opened it, unless that is generic too.
-    if generic and subjectName ~= nil and not GENERIC_TITLES[subjectName] then return subjectName, false end
+    if generic and subjectName ~= nil and not GENERIC_TITLES[subjectName] then return subjectName end
     -- The window's own title is used as it is. So is a generic one when the pages are numbered, because a title made
     -- from the first line would change from page to page.
-    if title ~= nil and (not generic or hasNumbers) then return title, not generic end
+    if title ~= nil and (not generic or hasNumbers) then return title end
     -- Otherwise the title is made from the top label with text.
     local first, firstY = nil, math.huge
     for _, label in ipairs(labels) do
@@ -449,20 +445,10 @@ local function emitDocument(title, labels, pageNumbers, hasNextPage)
         pageLines[oneSheet and 1 or index] = lines
     end
 
-    local ownTitle
-    local hasNumbers = #pageNumbers > 0
-    title, ownTitle = documentTitle(title, labels, hasNumbers, subjectName)
+    title = documentTitle(title, labels, #pageNumbers > 0, subjectName)
     -- If neither the window nor what opened it gives a title, the pages aren't saved.
     if title == nil then return end
-    -- A window's own title may show after its text, so pages saved under a stand-in title meanwhile are taken back
-    -- out. They are reported again under the window's title below.
-    if ownTitle and openDocument.standInPages ~= nil then
-        for _, page in ipairs(openDocument.standInPages) do
-            Documents.onPageWithdrawn(page.title, openedFrom, page.paragraphs)
-        end
-        openDocument.standInPages = nil
-    end
-    -- Reports each page that has text, and remembers the title it went under.
+    -- Reports each page that has text.
     for index, lines in ipairs(pageLines) do
         local pageParagraphs = joinParagraphs(lines)
         if #pageParagraphs > 0 then
@@ -470,11 +456,6 @@ local function emitDocument(title, labels, pageNumbers, hasNextPage)
             local number = pageNumbers[index] and pageNumbers[index].number
             if Dev.log then
                 Dev.log("captured '" .. title .. "' page " .. (number or "without a number") .. " from " .. spec.name)
-            end
-            if not ownTitle then
-                openDocument.standInPages = openDocument.standInPages or {}
-                local standIns = openDocument.standInPages
-                standIns[#standIns + 1] = { title = title, paragraphs = pageParagraphs }
             end
             Documents.onBookPage(title, number, pageParagraphs, hasNextPage, openedFrom)
         end

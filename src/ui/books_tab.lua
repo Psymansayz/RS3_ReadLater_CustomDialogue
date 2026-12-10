@@ -271,7 +271,7 @@ end
 -- The scan button beside the search, which looks for the rarer document windows until the player clicks away from
 -- the document or it closes.
 -- If the game lacks either scan sprite, the button is left out.
-BooksTab.searchToggle = SPRITES.scanOn and SPRITES.scanOff and {
+BooksTab.scanToggle = SPRITES.scanOn and SPRITES.scanOff and {
     onSprite = SPRITES.scanOn, offSprite = SPRITES.scanOff,
     tooltip = "Scan for an open book. Use this for books, scrolls and notes that aren't saved by themselves.",
     isOn = Documents.scanning,

@@ -326,7 +326,6 @@ local function readSpeechBox(spec)
         if text == nil then
             -- The box is blank between lines, so a repeat of the last line counts as new speech.
             takenLines[spec.interfaceID] = nil
-            DialogueHeads.addToSides()
             return true
         end
         -- A box without a speaker part, or with nothing in it, shows no speaker.
@@ -338,7 +337,6 @@ local function readSpeechBox(spec)
         if #labels == 0 then
             -- As above, the box is blank between lines.
             takenLines[spec.interfaceID] = nil
-            DialogueHeads.addToSides()
             return true
         end
         speaker = ""
@@ -357,7 +355,6 @@ local function readSpeechBox(spec)
         local fromHeads, headRole, names = DialogueHeads.speaker()
         if fromHeads then speaker, role, headNames = fromHeads, headRole, names else role = "npc" end
     end
-    DialogueHeads.addToSides()
     -- The line already taken from this box is not taken again while the box still says it.
     local earlier = takenLines[spec.interfaceID]
     if earlier ~= nil and earlier.line.speaker == speaker and earlier.line.text == text then return true end

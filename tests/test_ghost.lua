@@ -76,12 +76,6 @@ assert(win.closeButton.hidden and win.titleRight.spriteID == 1 and win.titleRigh
 W.setCloseHidden(win, false)
 assert(not win.closeButton.hidden and win.titleRight.spriteID == 2 and not win.titleRight.isFlippedHorizontally
   and win.titleRight.width == 64 and win.titleCentreRight.width == 64, "X and frame back")
--- A window made without an X (the current dialogue's) is left alone.
-local closeButton = win.closeButton
-win.closeButton = nil
-W.setCloseHidden(win, true)
-win.closeButton = closeButton
-assert(win.titleRight.spriteID == 2, "no X to hide: left alone")
 print("ok")
 -- A NIS panel (PrettyUI 1.4.0): what's asked is applied again each time PrettyUI lays it out.
 local function stubWindow(_, o)

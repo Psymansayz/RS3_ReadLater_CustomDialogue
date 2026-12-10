@@ -93,9 +93,9 @@ Chatbox.onChatLine = function(line, sceneConversation)
     if Dev.log then
         Dev.log("chatbox dialogue: " .. (line.speaker ~= "" and line.speaker .. ": " or "") .. line.text)
     end
-    -- If the scene's conversation has been deleted, the line starts a new one.
+    -- A line with no scene going on starts a conversation of its own, not a new current one.
     local conversation = sceneConversation and History.appendTo(sceneConversation, line)
-        or History.addLine(line, false, true) -- (not a new current conversation, but one of its own)
+        or History.addLine(line, false, true)
     Reader.dialogueChanged()
     return conversation
 end
@@ -111,16 +111,12 @@ Cutscene.onChanged = function()
     Reader.dialogueChanged()
 end
 
--- Books are saved page by page as their document window is read. A page saved under the name of what opened it is
--- taken back out when the window turns out to have a title of its own, and saved again under that.
+-- Books are saved page by page as their document window is read.
 Documents.onBookPage = function(title, number, paragraphs, more, openedFrom)
     local changed, key = History.setBookPage(title, number, paragraphs, more, openedFrom)
     if changed then Reader.bookChanged(key) end
 end
-Documents.onPageWithdrawn = function(title, openedFrom, paragraphs)
-    if History.removePage(title, openedFrom, paragraphs) then Reader.bookChanged(nil) end
-end
--- Both pages of a spread, and any page taken back out, are written in one save.
+-- Both pages of a spread are written in one save.
 Documents.onRead = History.saveBooksAndIndex
 Documents.onScanEnded = Reader.scanEnded
 

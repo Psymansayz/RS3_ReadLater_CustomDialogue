@@ -2,10 +2,10 @@
 -- names for boxes that only identify who is talking by their heads.
 --
 -- The heads pass through three layers of state, each as flat values. DialogueHeads.read fills the box layer (box*)
--- with the heads of one speech box. DialogueHeads.addToSides copies the box layer into the frame layer (frame*),
--- which gathers the heads of every box read this frame onto the NPC's and the player's side. DialogueHeads.takeChange
--- compares the frame layer with the last layer (last*), the heads as last reported, and makes the frame the last
--- when they differ. DialogueHeads.sides turns the last layer into tables for the chat head panels.
+-- with the heads of the speech box, in their order for naming the speakers, and the frame layer (frame*) with the
+-- same heads split onto the NPC's and the player's side. Only one speech box is read per frame.
+-- DialogueHeads.takeChange compares the frame layer with the last layer (last*), the heads as last reported, and makes
+-- the frame the last when they differ. DialogueHeads.sides turns the last layer into tables for the chat head panels.
 
 local GamePlayer = require("src/game/player")
 local TextClean = require("src/data/text_clean")
@@ -56,15 +56,7 @@ function DialogueHeads.read(spec)
             end
         end
     end
-end
-
--- Clears the heads read for each side this frame, before the boxes add theirs.
-function DialogueHeads.beginFrame()
-    frameCounts.npc, frameCounts.player = 0, 0
-end
-
--- Adds the heads last read to this frame's sides, split so two NPCs talking together face each other.
-function DialogueHeads.addToSides()
+    -- Adds the heads to this frame's sides, split so two NPCs talking together face each other.
     local npcs = 0
     for index = 1, boxHeadCount do
         local fromOffset = (index - 1) * FIELDS_PER_HEAD
@@ -79,6 +71,11 @@ function DialogueHeads.addToSides()
         for field = 1, FIELDS_PER_HEAD do sideValues[toOffset + field] = boxHeadValues[fromOffset + field] end
         frameCounts[side] = frameCounts[side] + 1
     end
+end
+
+-- Clears the heads for each side this frame, so they stay empty when no speech box is read.
+function DialogueHeads.beginFrame()
+    frameCounts.npc, frameCounts.player = 0, 0
 end
 
 -- Each NPC's display name by its id, looked up once per NPC. An NPC found to have no name is kept as false, so it

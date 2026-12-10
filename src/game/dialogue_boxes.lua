@@ -49,6 +49,7 @@ local OPTIONS_BOXES = {
     { name = "MULTICHOICE" },
 }
 local MAX_OPTIONS = 5 -- the most options the game's options box can show at once
+DialogueBoxes.MAX_OPTIONS = MAX_OPTIONS
 
 DialogueBoxes.all = {} -- Every box the game knows: speech, then message boxes, then options.
 DialogueBoxes.byInterface = {} -- Each box by its interface id.

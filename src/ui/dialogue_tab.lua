@@ -82,16 +82,6 @@ local function previewLine(conversation)
     return ""
 end
 
--- The player's name as recorded in a conversation, or the current character's name.
-function DialogueTab.playerNameIn(conversation)
-    for _, line in ipairs(conversation.lines) do
-        if (line.role == "player" or line.role == "options") and line.speaker ~= nil and line.speaker ~= "" then
-            return line.speaker
-        end
-    end
-    return GamePlayer.name
-end
-
 -- The kind of a line that has no speaker, which is "cutscene" for a subtitle, "narration" or "message". Any other
 -- line has no kind.
 function DialogueTab.lineKind(line)
@@ -108,10 +98,8 @@ local function conversationTitle(conversation)
     if conversation.title ~= nil then return conversation.title, "npc" end
     local narration, subtitles = false, false
     for _, line in ipairs(conversation.lines) do
-        if line.role == "player" then
-            local name = DialogueTab.playerNameIn(conversation)
-            if name ~= "" then return name, "player" end
-        end
+        -- History is kept per character, so the player in every saved line is the one playing now.
+        if line.role == "player" and GamePlayer.name ~= "" then return GamePlayer.name, "player" end
         local kind = DialogueTab.lineKind(line)
         narration = narration or kind == "narration"
         subtitles = subtitles or kind == "cutscene"
@@ -161,7 +149,7 @@ local function addLines(flow, conversation, style, layout, writer)
     -- again when an options line's look changes. Its fields are linesDrawn, labelsAdded, lastSpeaker (whose name
     -- was last shown), top (the panel's top below flow.top), y (where the lines drawn end, below writer.top),
     -- optionLooks (each options line's index and the look it was drawn with) and pickableOptions (set below when
-    -- options can be picked). remember() adds revision, firstLine and playerName for render's reuse check, which
+    -- options can be picked). remember() adds revision and firstLine for render's reuse check, which
     -- relies on each added line raising the conversation's revision by exactly one.
     writer = writer
         or { linesDrawn = 0, labelsAdded = 0, lastSpeaker = nil, y = 0, optionLooks = {}, top = layout.top or 0 }
@@ -259,7 +247,7 @@ local function addLines(flow, conversation, style, layout, writer)
                 -- failing that the player's name.
                 local name = line.chosen == nil and line.text == "" and OptionPrompts.DEFAULT
                     or line.speaker ~= nil and line.speaker ~= "" and line.speaker
-                    or DialogueTab.playerNameIn(conversation)
+                    or GamePlayer.name
                 local firstGap = gap
                 if name ~= "" and not noNames then
                     local noRight = nil -- A name needs no right margin of its own.
@@ -354,7 +342,6 @@ end
 -- Records what a panel's lines were drawn from, which tells whether lines were only added since.
 local function remember(writer, conversation)
     writer.revision, writer.firstLine = History.revision(conversation), conversation.lines[1]
-    writer.playerName = DialogueTab.playerNameIn(conversation)
     return writer
 end
 
@@ -646,7 +633,6 @@ function DialogueTab.render()
             local writer, lines = panel.writer, conversation.lines
             local onlyAdded = lines[1] == writer.firstLine
                 and History.revision(conversation) - writer.revision == #lines - writer.linesDrawn
-                and DialogueTab.playerNameIn(conversation) == writer.playerName
             if not (onlyAdded and sameLooks(flow, panel)) then panel = nil end
         end
         if panel ~= nil then
@@ -719,9 +705,6 @@ function DialogueTab.forget()
     ReaderFlash.forget()
 end
 
--- Puts the game's buttons back in place when the separate Dialogue window closes.
-DialogueTab.separateClosed = PassThrough.release
-
 -- Makes the tab's next render scroll to the bottom, where the newest dialogue is.
 function DialogueTab.showNewest()
     State.flows.dialogue.readingPlace = { stick = true }
@@ -729,7 +712,7 @@ end
 
 -- Draws the tab when it is chosen, jumping to the newest dialogue if the tab was flashing for it.
 function DialogueTab.onOpened()
-    if ReaderFlash.tabFlashing("dialogue") then DialogueTab.showNewest() end
+    if ReaderFlash.dialogueTabFlashing() then DialogueTab.showNewest() end
     State.pending.dialogue = true
 end
 

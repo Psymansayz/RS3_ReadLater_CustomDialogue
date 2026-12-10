@@ -50,6 +50,13 @@ function SearchBar.showTab()
     end
 end
 
+-- Shows a search's toggle as on or off.
+local function showToggle(toggle, on)
+    if toggle.on == on then return end
+    toggle.on = on
+    toggle.sprite.spriteID = on and toggle.spec.onSprite or toggle.spec.offSprite
+end
+
 -- Creates a page's search in either the reader's tab row or a separate window's page, and returns it. The toggle, if
 -- given, has its sprites while on and off, a tooltip, a function saying whether it is on and one called when it's
 -- clicked.
@@ -118,7 +125,7 @@ function SearchBar.add(key, host, inTabs, toggle)
         search.toggle = { sprite = sprite, spec = toggle, on = toggle.isOn() }
         sprite.spriteID = search.toggle.on and toggle.onSprite or toggle.offSprite
         sprite:Subscribe(ui.Hook.ONCLICK, function()
-            SearchBar.setToggle(key, not search.toggle.on)
+            showToggle(search.toggle, not search.toggle.on)
             toggle.onClick(search.toggle.on)
             return false
         end)
@@ -155,13 +162,10 @@ function SearchBar.raiseSeparate()
     end
 end
 
--- Shows a page's toggle as on or off.
-function SearchBar.setToggle(key, on)
-    local search = searches[key]
-    local toggle = search and search.toggle
-    if toggle == nil or toggle.on == on then return end
-    toggle.on = on
-    toggle.sprite.spriteID = on and toggle.spec.onSprite or toggle.spec.offSprite
+-- Shows the Books tab's scan button as on or off.
+function SearchBar.setScan(on)
+    local search = searches.books
+    if search ~= nil and search.toggle ~= nil then showToggle(search.toggle, on) end
 end
 
 -- Destroys a search taken from its tab. Only PrettyUI's own controls are destroyed here, which are the field, the

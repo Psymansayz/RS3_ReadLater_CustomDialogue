@@ -58,7 +58,7 @@ local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
 local function none() end
-Documents.onRead, Documents.onPageWithdrawn, Documents.onScanEnded = none, none, none
+Documents.onRead, Documents.onScanEnded = none, none
 -- (as main.lua's server tick; documents twice, as a window's first view after it opens is skipped)
 local function pollOnce() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.onServerTick() Documents.onServerTick() end
 local function poll() pollOnce() Documents.onServerTick() end
@@ -339,33 +339,6 @@ assert(#got == 1 and got[1].number == nil and got[1].paragraphs[1].text == "Snot
   "one page, the right side first: " .. tostring(got[1] and got[1].paragraphs[1].text))
 assert(got[1].paragraphs[2].text:find("^Body text"), "then the left")
 Documents.onBookPage = reportPage
--- A window's own title showing after its text (seen in game before an update): the pages saved under the item's name
--- meanwhile taken back out (Documents.onPageWithdrawn) and reported again under its title, once.
-interfaces[972] = nil
-poll()
-readItem("Captain Dulcin's journal", 28918)
-local withdrawn = {}
-Documents.onPageWithdrawn = function(title, source, paragraphs)
-  withdrawn[#withdrawn + 1] = { title = title, source = source, paragraphs = paragraphs }
-end
-local titleChild = scroll[20].children
-scroll[20].children = {}
-interfaces[220] = scroll
-got = {}
-poll()
-assert(got[1] and got[1].title == "Captain Dulcin's journal" and #withdrawn == 0, "the item's name meanwhile")
-local standIn = got[1].paragraphs
-scroll[20].children = { label("Captain Dulcin's Journal", 120, 10, 0, 14) }
-got = {}
-poll()
-assert(got[1] and got[1].title == "Captain Dulcin's Journal", "then its own title: " .. tostring(got[1] and got[1].title))
-assert(#withdrawn == 1 and withdrawn[1].title == "Captain Dulcin's journal" and withdrawn[1].source == "obj:28918"
-  and withdrawn[1].paragraphs == standIn, "the page saved meanwhile taken back out")
-scroll[3].content = "Another page of the journal."
-poll()
-assert(#withdrawn == 1, "only once")
-scroll[20].children, scroll[3].content = titleChild, scrollLines[3]
-Documents.onPageWithdrawn = none
 interfaces[220] = nil
 poll()
 -- A sheet written on both halves, with no page numbers and no pages to turn (the clockwork book, its layout as seen

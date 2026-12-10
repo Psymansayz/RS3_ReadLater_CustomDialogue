@@ -24,8 +24,7 @@ local RENDER_INTERVAL = State.RENDER_INTERVAL
 local TABS_TOP = State.TABS_TOP
 
 -- The reader's tabs and the module that draws each one, with the settings that give a tab a separate window.
--- Each tab module builds and forgets its page, and all but Settings draw it. A module may also have onOpened (its
--- tab was chosen), separateClosed (its separate window closed) and searchToggle (a button beside its search).
+-- Each tab module builds and forgets its page, and all but Settings draw it.
 local TABS = {
     { key = "dialogue", label = "Dialogue", module = DialogueTab, search = true, separateSetting = "separateDialogue",
         windowSetting = "separateDialogueWindow", windowKey = State.separateKey("dialogue") },
@@ -68,7 +67,8 @@ local function buildTab(key, page, separate)
     if tab.search then
         local host = separate and page.content or State.tabs.root
         local inTabs = not separate
-        search = SearchBar.add(key, host, inTabs, tab.module.searchToggle)
+        -- The Books tab's search has the scan button beside it.
+        search = SearchBar.add(key, host, inTabs, key == "books" and BooksTab.scanToggle or nil)
     end
     -- Only a separate window's page places its search itself, so only it is given the search.
     tab.module.build(page, separate and search or nil)
@@ -192,7 +192,8 @@ local function createSeparate(tab)
             State.renderSoon(tab.key)
             return function()
                 SearchBar.destroyFor(tab.key)
-                if tab.module.separateClosed then tab.module.separateClosed() end
+                -- The game's buttons go back in place when the separate Dialogue window closes.
+                if tab.key == "dialogue" then PassThrough.release() end
                 forgetTabState(tab.key)
                 -- Closing the last open separate window while the reader is hidden closes the reader too.
                 if State.windows[key] == separateRecord and State.readerDismissed and not anySeparateOpen() then
@@ -280,8 +281,7 @@ local function createReader()
         onChange = function(_, index)
             local key = State.tabKeys[index]
             State.openTabKey = key
-            local onOpened = TAB_BY_KEY[key].module.onOpened
-            if onOpened then onOpened() end
+            if key == "dialogue" then DialogueTab.onOpened() end
             renderIfChanged(key)
             SearchBar.showTab()
         end,
@@ -386,7 +386,7 @@ local function takeWindows(includeCustomBox)
     end
     -- The hidden close button is forgotten only if its window is one being taken.
     local hidden = State.closeHiddenWindow
-    if hidden == taken.reader or hidden == taken.customBox then State.closeHiddenWindow = nil end
+    if hidden == taken.reader then State.closeHiddenWindow = nil end
     State.windows.reader, State.tabs, State.settingsUpdates = nil, nil, nil
     State.tabKeys = {}
     if customBox ~= nil then State.windows.customBox, State.customBox = nil, {} end
@@ -503,10 +503,9 @@ function Reader.headsChanged(heads)
 end
 
 -- Shows the Books tab's scan button as off once the scan has ended by itself.
-Reader.scanEnded = function() SearchBar.setToggle("books", false) end
+Reader.scanEnded = function() SearchBar.setScan(false) end
 
--- Shows the book whose page was just saved, or with no key the most recently read one, flashing the Books tab if it
--- isn't on screen.
+-- Shows the book whose page was just saved, flashing the Books tab if it isn't on screen.
 function Reader.bookChanged(key)
     State.selectedBookKey = key
     State.pending.books = true

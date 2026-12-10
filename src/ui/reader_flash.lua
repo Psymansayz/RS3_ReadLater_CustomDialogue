@@ -74,8 +74,8 @@ local function flashWindowFrame(dt, window)
 end
 
 -- The tab or scrollbar arrow currently flashing.
--- Its fields: component, kind ("tab" or "arrow"), tabKey (the flashing tab's key), colour (its own, to put back),
--- time, on and catcher.
+-- Its fields: component, kind ("tab" or "arrow"), dialogueTab (whether it is the Dialogue tab), colour (its own, to
+-- put back), time, on and catcher.
 local flash = {}
 
 -- Gives the flashing tab or arrow back its own look.
@@ -102,13 +102,13 @@ function ReaderFlash.onFrame(dt, boxUp)
         State.bookWaiting = false
     end
     -- Choose what to flash: the Dialogue tab when another tab is open, or the scrollbar arrow towards the panel.
-    local flashed, kind, tabKey = nil, nil, nil
+    local flashed, kind = nil, nil
     local targetKey = State.targetKey()
     local _, _, shown = State.targetWindow()
     if Settings.dialogueMode() == "reader" and shown and State.flows.dialogue ~= nil and boxUp then
         if targetKey == "reader" and State.openTabKey ~= "dialogue" then
             local index = State.tabIndex("dialogue")
-            if index ~= nil then flashed, kind, tabKey = State.tabs:GetTab(index), "tab", "dialogue" end
+            if index ~= nil then flashed, kind = State.tabs:GetTab(index), "tab" end
         else
             local currentPanel = State.flows.dialogue.currentPanel
             if currentPanel ~= nil then
@@ -127,7 +127,8 @@ function ReaderFlash.onFrame(dt, boxUp)
     local reader = State.windowOf("reader")
     local booksIndex = State.bookWaiting and flashed == nil and reader ~= nil and reader.root.hidden ~= true
         and State.tabIndex("books")
-    if booksIndex then flashed, kind, tabKey = State.tabs:GetTab(booksIndex), "tab", "books" end
+    local dialogueTab = kind == "tab"
+    if booksIndex then flashed, kind = State.tabs:GetTab(booksIndex), "tab" end
     -- The separate Dialogue window's frame flashes along with its scrollbar arrow, and at no other time.
     local windowToFlash = kind == "arrow" and targetKey == State.separateKey("dialogue")
         and State.windowOf(targetKey) or nil
@@ -141,7 +142,7 @@ function ReaderFlash.onFrame(dt, boxUp)
     if flashed == nil then return end
     -- Start a new flash, remembering the colour to put back afterwards.
     if flash.component == nil then
-        flash.component, flash.kind, flash.tabKey, flash.time, flash.on = flashed, kind, tabKey, 0, false
+        flash.component, flash.kind, flash.dialogueTab, flash.time, flash.on = flashed, kind, dialogueTab, 0, false
         flash.colour = kind == "tab" and flashed.label.rgba or flashed.rgba
         -- Clicking a flashing arrow scrolls straight to the waiting dialogue.
         -- Extra listeners on PrettyUI's arrow don't fire, so a layer of ours over the arrow takes the click. The
@@ -190,9 +191,9 @@ function ReaderFlash.onFrame(dt, boxUp)
     end
 end
 
--- Whether a tab is flashing, given its key.
-function ReaderFlash.tabFlashing(key)
-    return flash.tabKey == key
+-- Whether the Dialogue tab is flashing.
+function ReaderFlash.dialogueTabFlashing()
+    return flash.dialogueTab == true
 end
 
 -- Forgets the flashes when the windows are destroyed, restoring the separate window's frame since it outlives its page.

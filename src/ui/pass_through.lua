@@ -2,6 +2,7 @@
 -- game's own option and continue buttons are laid under the lines that show them, and clicks on those lines are let
 -- through to the game.
 
+local DialogueBoxes = require("src/game/dialogue_boxes")
 local OptionButtons = require("src/game/option_buttons")
 local QuestHelper = require("src/game/quest_helper")
 local NativePlus = require("src/ui/native_plus")
@@ -97,11 +98,9 @@ local function stopPassThrough()
 end
 
 -- Places blockers behind the window everywhere except the given rectangles, reusing the ones already made.
--- Returns whether any new ones were made, so the window can be raised above them.
+-- Returns whether any new ones were made, so the window can be raised above them. The rectangles are keyed by option
+-- number (the continue button's is 1), some missing while out of view, and options run down the window in that order.
 local function placeBlockers(target, flow, windowRect, clickRects)
-    local rows = {}
-    for _, clickRect in pairs(clickRects) do rows[#rows + 1] = clickRect end
-    table.sort(rows, function(a, b) return a.y < b.y end)
     local parent = target.root.parent
     local origin = parent.xyGlobal
     local used, made = 0, false
@@ -120,11 +119,14 @@ local function placeBlockers(target, flow, windowRect, clickRects)
     end
     local right, bottom = windowRect.x + windowRect.width, windowRect.y + windowRect.height
     local above = windowRect.y
-    for _, row in ipairs(rows) do
-        blocker(windowRect.x, above, windowRect.width, row.y - above)              -- above this row (or between rows)
-        blocker(windowRect.x, row.y, row.x - windowRect.x, row.height)             -- left of it
-        blocker(row.x + row.width, row.y, right - (row.x + row.width), row.height) -- right of it
-        above = math.max(above, row.y + row.height)
+    for index = 1, DialogueBoxes.MAX_OPTIONS do
+        local row = clickRects[index]
+        if row ~= nil then
+            blocker(windowRect.x, above, windowRect.width, row.y - above)              -- above this row (or between)
+            blocker(windowRect.x, row.y, row.x - windowRect.x, row.height)             -- left of it
+            blocker(row.x + row.width, row.y, right - (row.x + row.width), row.height) -- right of it
+            above = math.max(above, row.y + row.height)
+        end
     end
     blocker(windowRect.x, above, windowRect.width, bottom - above)                 -- below the last
     trimBlockers(used)
@@ -367,10 +369,11 @@ function PassThrough.placeBox(target, flow, shown)
     end
     OptionButtons.cover(boxBounds)
     -- The game doesn't lay a box out again once it is moved away mid-dialogue, so while a box is under the window the
-    -- window's close button is hidden; the reader's only while its Dialogue tab is the one open. When the window to
-    -- hide it on changes, the window that had it hidden gets its button back and State.closeHiddenWindow is updated.
+    -- window's close button is hidden; the reader's only while its Dialogue tab is the one open, and never the custom
+    -- box's, which has none. When the window to hide it on changes, the window that had it hidden gets its button
+    -- back and State.closeHiddenWindow is updated.
     local onDialogue = target ~= State.windowOf("reader") or State.openTabKey == "dialogue"
-    local hideCloseOn = OptionButtons.covering() and onDialogue and target or nil
+    local hideCloseOn = OptionButtons.covering() and onDialogue and target ~= State.customBox.window and target or nil
     if hideCloseOn ~= State.closeHiddenWindow then
         if State.closeHiddenWindow ~= nil then WindowStyle.setCloseHidden(State.closeHiddenWindow, false) end
         if hideCloseOn ~= nil then WindowStyle.setCloseHidden(hideCloseOn, true) end

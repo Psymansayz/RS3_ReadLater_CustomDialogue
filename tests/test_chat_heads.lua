@@ -114,9 +114,9 @@ H.headsChanged({}) tick(0, true)
 assert(windows[2].root.hidden == true, "nobody talking: both hidden")
 H.headsChanged({ npc = { head(elen, "Elen") } }) tick(0, true)
 assert(windows[1].root.hidden == false and #windows == 2, "reused when the NPC talks again")
--- Two NPC heads at once (CHAT_V2_PAIR): side by side.
+-- Two NPC heads at once (CHAT_V2_PAIR), which capture splits one per side: one in each panel.
 local other = { modelType = 2, modelID1 = 200, animID = 5, viewDistance = 2150 }
-H.headsChanged({ npc = { head(elen, "Snotgut"), head(other, "Scrambles") } }) tick(0, true)
+H.headsChanged({ npc = { head(elen, "Snotgut") }, player = { head(other, "Scrambles") } }) tick(0, true)
 local npcModels = 0
 for _, mm in ipairs(models) do if live(mm) and mm.set and mm.set[1] == 2 then npcModels = npcModels + 1 end end
 assert(npcModels == 2, "both heads")

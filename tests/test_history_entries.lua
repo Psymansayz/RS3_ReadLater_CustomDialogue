@@ -140,15 +140,10 @@ local stored = 0
 for k in pairs(store) do if k:find("^history:Keep:c:") then stored = stored + 1 end end
 assert(stored == 1 and old.lines[1].text == "Old.", "only the going one still stored: " .. stored)
 
--- The newest book, read again unchanged once its source is known: the source it takes is saved.
+-- A book's source is saved with it, and the same page read again from it after loading changes nothing.
 restart("Src")
-H.setBookPage("Map", 1, { { text = "North." } })
+H.setBookPage("Map", 1, { { text = "North." } }, nil, "obj:42")
 flush()
-reset()
-local changed, key = H.setBookPage("Map", 1, { { text = "North." } }, nil, "obj:42")
-assert(changed and key == "Mapobj:42", "the source taken counts as a change")
-flush()
-assert(#writes > 0, "written")
 restart("Src")
 assert(#H.books == 1 and H.books[1].openedFrom == "obj:42", "the source kept after loading")
 assert(not H.setBookPage("Map", 1, { { text = "North." } }, nil, "obj:42"), "then unchanged")

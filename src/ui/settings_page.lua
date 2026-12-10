@@ -127,14 +127,13 @@ local function leaveInfoRoom(owner, options)
     return options
 end
 
--- Adds checkboxes for on-off settings, each given as { label, setting key }, greyed out whenever they can't apply
--- or can't be changed right now.
+-- Adds checkboxes for on-off settings, each given as { label, setting key }, greyed out whenever they can't apply,
+-- and returns the control.
 -- The conditions, all optional: info (a fixed explanation, shown on an information icon); infoNow() (an explanation
 -- that changes, used when there is no info); unavailable() (whether the settings can't apply now, which greys them
--- out and shows them unticked); locked() (whether they can't be changed now, which greys them out as they are, and
--- is checked again when the dialogue box lock changes); confirmOn (the title, body and confirmLabel of a
--- confirmation asked before a setting is turned on). The explanation from infoNow is only brought up to date
--- along with unavailable or locked, and it must return text when the checkboxes are made, as that makes the icon.
+-- out and shows them unticked); confirmOn (the title, body and confirmLabel of a confirmation asked before a setting
+-- is turned on). The explanation from infoNow is only brought up to date along with unavailable, and it must return
+-- text when the checkboxes are made, as that makes the icon.
 local function settingCheckboxes(owner, settings, conditions)
     local items = {}
     for index, setting in ipairs(settings) do
@@ -142,7 +141,7 @@ local function settingCheckboxes(owner, settings, conditions)
         items[index] = { text = label, value = key, selected = Settings.values[key] }
     end
     -- Adds the checkboxes with an optional information icon. A setting that asks first stays unticked until the
-    -- player confirms.
+    -- player confirms. The handler goes in with the options because PrettyUI wraps it for its paired panels.
     local ask = conditions.confirmOn
     local options = { maxLines = Flow.TITLE_LINES, onChange = function(control, _, key, on)
         if not (on and ask) then return Settings.set(key, on) end
@@ -156,22 +155,23 @@ local function settingCheckboxes(owner, settings, conditions)
     if explanation ~= nil then leaveInfoRoom(owner, options) end
     local control = owner:AddCheckboxButton(items, options)
     local icon = explanation ~= nil and addInfoIcon(owner, explanation) or nil
-    if conditions.unavailable or conditions.locked then
+    if conditions.unavailable then
         track(function()
-            local unavailable = conditions.unavailable ~= nil and conditions.unavailable()
-            control:SetDisabled(unavailable or (conditions.locked ~= nil and conditions.locked()))
+            local unavailable = conditions.unavailable()
+            control:SetDisabled(unavailable)
             for _, setting in ipairs(settings) do
                 local key = setting[2]
                 control:SetSelected(key, Settings.values[key] and not unavailable, false)
             end
             if conditions.infoNow then icon:SetTooltip(tooltip(conditions.infoNow())) end
-        end, conditions.locked ~= nil) -- A control with a lock condition also follows the dialogue box lock.
+        end)
     end
+    return control
 end
 
--- Adds one such checkbox.
+-- Adds one such checkbox and returns it.
 local function settingCheckbox(owner, text, key, conditions)
-    settingCheckboxes(owner, { { text, key } }, conditions)
+    return settingCheckboxes(owner, { { text, key } }, conditions)
 end
 
 -- The grey used for a setting that can't apply right now.
@@ -267,64 +267,55 @@ local function buildText(owner)
             .. "phrases), and its underlines, strikethroughs and other formatting are kept.",
     })
     owner:AddTitle("Colours")
-    -- Each colour's row. An entry's fields: key (the setting); label, or labelNow() for a label that changes with
-    -- other settings; unavailable() (optional, whether the colour can't apply now); info (the explanation on the
-    -- row's information icon, which an entry with unavailable must have and no other entry shows); after()
-    -- (optional, adds controls straight after the row). labelNow is only followed on an entry with no unavailable.
-    local colours = {
-        { key = "textColour", label = "Text" },
-        -- The accent colour's label leaves out NPC names when they each have their own colour.
-        { key = "accentColour", labelNow = function()
-            return Settings.values.npcNameColours and "Headings and book titles"
-                or "NPC names, headings, and book titles"
-        end },
-        { key = "playerColour", label = "Your name" },
-        { key = "messageColour", label = "Game message and narration titles" },
-        -- The rest, except search matches, only apply while the game's dialogue box is replaced.
-        { key = "optionColour", label = "Options you can pick now", unavailable = notReplacing,
-            info = "The options in the dialogue you can click to pick, in the window where you pick them.",
-            after = function()
-                settingCheckbox(owner, "Show options on the game's buttons", "optionButtons", {
-                    infoNow = withReplaceNote("The options you can pick drawn on the game's own option buttons."),
-                    unavailable = notReplacing,
-                })
-            end },
-        { key = "searchColour", label = "Search matches" },
-        { key = "boxTextColour", label = "Dialogue box text", unavailable = notReplacing,
-            info = "The dialogue in progress, where it stands in for the game's dialogue box." },
-        { key = "boxBackgroundColour", label = "Dialogue box background",
-            unavailable = function() return notReplacing() or Settings.values.gameBackground end,
-            info = "Behind the dialogue in progress, where it stands in for the game's dialogue box." },
-    }
+    -- Adds a colour's picker with its label, and returns the label. unavailable() (optional) says whether the colour
+    -- can't apply now, and info is then the explanation on the row's information icon.
     local layout = owner._flowLayout
-    for _, entry in ipairs(colours) do
-        local label = entry.labelNow and entry.labelNow() or entry.label
+    local function colourRow(key, label, unavailable, info)
         local picker = owner:AddColourPicker({
-            value = values[entry.key],
+            value = values[key],
             windowTitle = label,
-            onChange = function(_, colour) Settings.set(entry.key, colour) end,
+            onChange = function(_, colour) Settings.set(key, colour) end,
         })
         -- The picker's label fills the rest of the row, leaving room for an information icon.
         local x = picker.root.x + picker.root.width + layout.columnGap
         local text = owner:AddText({ text = label, inline = true, x = x,
             width = -(x + layout.paddingRight + INFO_ROOM), widthAnchor = 1.0, maxLines = Flow.TITLE_LINES })
-        if entry.unavailable then
+        if unavailable then
             -- A colour that can't always apply gets an information icon, and while it can't apply its picker is
             -- disabled, its label greyed out and its explanation given the note on replacing the game's box.
-            local icon, grey, infoNow = addInfoIcon(owner, entry.info), greyWith(text), withReplaceNote(entry.info)
+            local icon, grey, infoNow = addInfoIcon(owner, info), greyWith(text), withReplaceNote(info)
             track(function()
-                local unavailable = entry.unavailable()
-                picker:SetDisabled(unavailable)
-                grey(unavailable)
+                local notNow = unavailable()
+                picker:SetDisabled(notNow)
+                grey(notNow)
                 icon:SetTooltip(tooltip(infoNow()))
             end)
-        elseif entry.labelNow then
-            -- A label that depends on other settings is written again when they change.
-            track(function() PageControls.relabel(owner, text, entry.labelNow()) end)
         end
-        -- Controls that belong with a colour are added straight after its row.
-        if entry.after then entry.after() end
+        return text
     end
+    colourRow("textColour", "Text")
+    -- The accent colour's label leaves out NPC names when they each have their own colour, so it is written again
+    -- when that setting changes.
+    local function accentLabel()
+        return Settings.values.npcNameColours and "Headings and book titles" or "NPC names, headings, and book titles"
+    end
+    local accentText = colourRow("accentColour", accentLabel())
+    track(function() PageControls.relabel(owner, accentText, accentLabel()) end)
+    colourRow("playerColour", "Your name")
+    colourRow("messageColour", "Game message and narration titles")
+    -- The rest, except search matches, only apply while the game's dialogue box is replaced.
+    colourRow("optionColour", "Options you can pick now", notReplacing,
+        "The options in the dialogue you can click to pick, in the window where you pick them.")
+    settingCheckbox(owner, "Show options on the game's buttons", "optionButtons", {
+        infoNow = withReplaceNote("The options you can pick drawn on the game's own option buttons."),
+        unavailable = notReplacing,
+    })
+    colourRow("searchColour", "Search matches")
+    colourRow("boxTextColour", "Dialogue box text", notReplacing,
+        "The dialogue in progress, where it stands in for the game's dialogue box.")
+    colourRow("boxBackgroundColour", "Dialogue box background",
+        function() return notReplacing() or Settings.values.gameBackground end,
+        "Behind the dialogue in progress, where it stands in for the game's dialogue box.")
     settingCheckbox(owner, "Use the game's dialogue background", "gameBackground", {
         infoNow = withReplaceNote("The game's own dialogue box background picture behind the dialogue, in "
             .. "place of the colour above, wherever the game's dialogue box is replaced."),
@@ -424,14 +415,14 @@ end
 -- shows, and how much history is kept or cleared.
 local function buildCaptured(owner)
     -- Reading dialogue boxes can't be switched while one is open, because other features depend on it.
-    settingCheckbox(owner, "Dialogue boxes", "captureDialogueBoxes", {
+    local captureControl = settingCheckbox(owner, "Dialogue boxes", "captureDialogueBoxes", {
         info = "What NPCs and your character say in the game's dialogue boxes, the options you're offered (and "
             .. "which one you picked), game messages and narration, saved as conversations on the Dialogue tab "
             .. "(\"Shown on the Dialogue tab\" picks which kinds it shows).<br>Replacing the game's dialogue box "
             .. "(Dialogue box, in Plugin behaviour) and chat heads rely on it, so they're off while it is.<br>Cannot "
             .. "be changed while a dialogue box is open.",
-        locked = function() return State.replaceLocked end,
     })
+    track(function() captureControl:SetDisabled(State.replaceLocked) end, true) -- (also run as the lock changes)
     settingCheckbox(owner, "Books", "captureBooks", {
         info = "Books, scrolls, letters and notes you open in game: every page you turn to is saved on the Books tab.",
     })
