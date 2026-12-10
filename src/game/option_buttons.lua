@@ -65,8 +65,9 @@ local unmovable = {}
 local loggedUnmovable = nil -- the last box logged as unmovable, so a box read every frame is logged once
 
 -- Head models drawn in two places make each other flicker, so the box under our window has its heads hidden. Each
--- hidden head's component is kept under a key that packs its interface id and part id into one number.
-local hiddenHeads = {}
+-- hidden head's component is kept by its part id. They all belong to one box, hiddenInterface, since a box covered
+-- in place of another gets the other's heads shown again first.
+local hiddenHeads, hiddenInterface = {}, nil
 
 -- Moving components and putting them back
 
@@ -254,17 +255,17 @@ end
 
 -- Shows the head models hidden in the box under our window again.
 local function showHeads()
-    for key, component in pairs(hiddenHeads) do
+    for staticID, component in pairs(hiddenHeads) do
         -- If the game won't show a head again, forget it anyway.
         pcall(function() component.hidden = false end)
-        hiddenHeads[key] = nil
+        hiddenHeads[staticID] = nil
     end
+    hiddenInterface = nil
 end
 
 -- Whether a head model is hidden here, so capture still reads it as shown.
 function OptionButtons.hidesHead(interfaceID, staticID)
-    -- The key packs the interface id and the part id into one number, as cover does when it hides the head.
-    return hiddenHeads[interfaceID << 16 | staticID] ~= nil
+    return interfaceID == hiddenInterface and hiddenHeads[staticID] ~= nil
 end
 
 -- Puts the chat area back where the game had it, along with everything moved inside it, and shows its heads again.
@@ -331,8 +332,7 @@ function OptionButtons.cover(bounds)
         local component = ui.Interfaces:GetComponent(interfaceID, staticID)
         if component ~= nil and component.hidden == false then
             component.hidden = true
-            -- The key packs the interface id and the part id into one number.
-            hiddenHeads[interfaceID << 16 | staticID] = component
+            hiddenHeads[staticID], hiddenInterface = component, interfaceID
         end
     end
     local chatArea, laid = coveredArea.chatArea, coveredArea.laid

@@ -175,7 +175,7 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
     local top = size <= height and y + math.floor((height - size) / 2) or bottom - size
     local room = { npc = 0, player = 0 }
     for _, side in ipairs(SIDES) do
-        local head = heads[side] and heads[side][1] -- the game's box shows one head per side
+        local head = heads[side]
         local sidePart = native.sides[side]
         if head ~= nil and size > 0 then
             if sidePart == nil then

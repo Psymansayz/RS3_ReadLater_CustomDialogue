@@ -20,15 +20,15 @@ C.onHeadsChanged = function(newHeads)
 end
 
 interfaces[1184] = { [4] = label("Elen", 0), [8] = model(2, 19785, 9848), [10] = label("Bring me <col=ff0000>three</col> bones.", 20) }; C.readBox(C.boxOnScreen()) C.onServerTick()
-assert(#heads.npc == 1 and heads.npc[1].modelID == 19785 and heads.player == nil, "one NPC head")
-assert(heads.npc[1].speaker == nil, "no name from the model")
+assert(heads.npc.modelID == 19785 and heads.player == nil, "one NPC head")
+assert(heads.npc.speaker == nil, "no name from the model")
 assert(got[1].speaker == "Elen" and got[1].text == "Bring me three bones."
     and got[1].markup == "Bring me <col=ff0000>three</col> bones.", "colour kept as markup")
 
 -- CHAT_V2_PAIR: its title always empty in game, so its two speakers are named from its heads.
 interfaces = { [1187] = { [4] = label("", 0), [8] = model(2, 100, 1), [13] = model(2, 200, 2), [15] = label("Yes!", 20) } }; C.readBox(C.boxOnScreen()) C.onServerTick()
-assert(#heads.npc == 1 and heads.npc[1].modelID == 100, "first NPC: the NPC panel")
-assert(#heads.player == 1 and heads.player[1].modelID == 200, "second NPC: the player's panel")
+assert(heads.npc.modelID == 100, "first NPC: the NPC panel")
+assert(heads.player.modelID == 200, "second NPC: the player's panel")
 local yes = got[#got]
 assert(yes.text == "Yes!" and yes.role == "npc" and yes.speaker == "Snotgut and Scrambles", "named from the heads: " .. tostring(yes.speaker))
 assert(yes.markup == nil, "no colour: no markup")
@@ -57,7 +57,7 @@ local no = got[#got]
 assert(no.speaker == "Scrambles" and no.role == "npc" and no.speakers == nil, "only the named one: " .. tostring(no.speaker))
 -- An NPC and the player: each head by its type; the player's name told by the name.
 interfaces = { [1187] = { [4] = label("", 0), [8] = model(2, 100, 1), [13] = model(3, 8, 2), [15] = label("Go!", 20) } }; C.readBox(C.boxOnScreen()) C.onServerTick()
-assert(#heads.npc == 1 and heads.npc[1].modelID == 100 and #heads.player == 1 and heads.player[1].modelID == -1, "by type")
+assert(heads.npc.modelID == 100 and heads.player.modelID == -1, "by type")
 local go = got[#got]
 assert(go.speaker == "Snotgut and Mage Lady" and go.speakers and go.speakers[2].player, "the player among them: " .. tostring(go.speaker))
 -- Every head "null": no name at all.
@@ -70,7 +70,7 @@ assert(got[#got].speaker == "" and got[#got].text == "Hmm.", "not from the head:
 -- The heads told (Capture.onHeadsChanged) after a read only when they changed.
 told = {}
 interfaces = { [1191] = { [4] = label("Mage Lady", 0), [8] = model(3, 8, 37930), [10] = label("Hi.", 20) } }; C.readBox(C.boxOnScreen()) C.onServerTick()
-assert(#heads.player == 1 and heads.npc == nil, "your head")
+assert(heads.player ~= nil and heads.npc == nil, "your head")
 assert(#told == 1 and told[1].heads == heads, "the new heads told")
 C.readBox(C.boxOnScreen())
 assert(#told == 1, "the same heads: not told again")
@@ -78,5 +78,5 @@ assert(#told == 1, "the same heads: not told again")
 interfaces = {}; C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(#told == 1, "the box gone: not told")
 interfaces = { [1191] = { [4] = label("Mage Lady", 0), [8] = model(3, 8, 37930), [10] = label("Hi.", 20) } }; C.readBox(C.boxOnScreen()) C.onServerTick()
-assert(#told == 2 and #told[2].heads.player == 1, "the next box's heads told")
+assert(#told == 2 and told[2].heads.player ~= nil, "the next box's heads told")
 print("ok")

@@ -1,5 +1,6 @@
 -- The Dialogue tab as drawn: a collapsed panel's title in its speaker's colour (the player's, an NPC's) or the
--- game message colour, and a generic options prompt heading unpicked options in place of the player's name.
+-- game message colour, a generic options prompt heading unpicked options in place of the player's name, and an
+-- expanded panel of lines without speakers keeping its title.
 local F = require("tests/reader_fixture")()
 local pages, Settings, History, Reader = F.pages, F.Settings, F.History, F.Reader
 Settings.values.dialogueMode = "reader"
@@ -75,4 +76,16 @@ History.lineChanged(ask)
 Reader.dialogueChanged()
 settle()
 assert(label("Select an Option") == nil and label("1. Hi.") ~= nil, "an option picked: " .. shown())
+-- An expanded game message conversation keeps its title above its lines, which have no speaker's name of their own;
+-- an expanded NPC conversation starts with its speaker's name instead.
+History.addLine({ role = "message", speaker = "", text = "You feel tired." }, true)
+Reader.dialogueChanged()
+settle()
+local title = above("You feel tired.")
+assert(title ~= nil and title.content == "Game message" and title.rgba == v.messageColour,
+    "an expanded game message keeps its title: " .. shown())
+History.addLine({ role = "npc", speaker = "Bob", text = "Axes!" }, true)
+Reader.dialogueChanged()
+settle()
+assert(above("Axes!").content == "Bob" and above("Bob").content ~= "Bob", "an NPC's name only once: " .. shown())
 print("ok")

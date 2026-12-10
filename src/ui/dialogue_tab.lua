@@ -46,6 +46,14 @@ local PANEL_BORDER_COLOUR = 0x9A7E4EB0
 -- Conversations the player has expanded (true) or collapsed (false) by hand, which overrides the automatic choice.
 local manuallyExpanded = setmetatable({}, { __mode = "k" })
 
+-- A welcome panel for an empty Dialogue tab, which the player can close for good.
+local WELCOME = {
+    title = "Read Later",
+    lines = { { role = "narration",
+        text = "Nothing here yet. Talk to someone in game and the conversation will be saved here." } },
+}
+manuallyExpanded[WELCOME] = true
+
 -- Whether a conversation stands in for the game's dialogue box on the Dialogue tab, in the reader or the separate
 -- Dialogue window, which keeps its panel expanded. It stands in only while the box is up or just went
 -- (BoxState.recentlyUp), which is also what the windows shown with a box go by.
@@ -68,16 +76,21 @@ local function isExpanded(conversation, latest)
     return conversation == latest or conversation == Chatbox.sceneConversation()
 end
 
--- The line shown under a collapsed panel's title, preferring the main NPC's first line.
+-- The line shown under a collapsed panel's title, preferring the main NPC's first line, ready to show: with the
+-- game's formatting when the setting keeps it, as the expanded panel shows the line.
 local function previewLine(conversation)
-    for _, line in ipairs(conversation.lines) do
-        if line.role == "npc" and line.speaker == conversation.title and line.text ~= "" then return line.text end
+    local function shown(line)
+        if Settings.values.gameColours and line.markup ~= nil then return line.markup end
+        return TextClean.escape(line.text)
     end
     for _, line in ipairs(conversation.lines) do
-        if line.text ~= "" then return line.text end
+        if line.role == "npc" and line.speaker == conversation.title and line.text ~= "" then return shown(line) end
+    end
+    for _, line in ipairs(conversation.lines) do
+        if line.text ~= "" then return shown(line) end
         local chosenText = line.chosen and line.options[line.chosen]
-        if chosenText then return chosenText end
-        if line.options and #line.options > 0 then return table.concat(line.options, "  /  ") end
+        if chosenText then return TextClean.escape(chosenText) end
+        if line.options and #line.options > 0 then return TextClean.escape(table.concat(line.options, "  /  ")) end
     end
     return ""
 end
@@ -175,9 +188,9 @@ local function addLines(flow, conversation, style, layout, writer)
             maxLines = font == style.name and Flow.TITLE_LINES or nil,
         })
     end
-    -- A small gap replaces a repeated speaker's name, and a blank line comes before each new speaker.
+    -- A small gap replaces a repeated speaker's name. A new speaker's name needs no blank line above it, as the name
+    -- itself sets the lines apart.
     local repeatGap = math.floor(style.lineHeight * REPEAT_SPEAKER_GAP)
-    local speakerGap = gap + style.lineHeight
     -- A line's text as shown, keeping the game's formatting when the setting asks for it.
     local function displayText(line)
         if values.gameColours and line.markup ~= nil then return line.markup end
@@ -191,7 +204,7 @@ local function addLines(flow, conversation, style, layout, writer)
                 textGap = gap + repeatGap
             else
                 local noRight = nil -- A name needs no right margin of its own.
-                addLabel(nameText or TextClean.escape(speaker), style.name, nameColour, speakerGap, noRight,
+                addLabel(nameText or TextClean.escape(speaker), style.name, nameColour, gap, noRight,
                     centreNames)
                 textGap = 0
             end
@@ -251,7 +264,7 @@ local function addLines(flow, conversation, style, layout, writer)
                 local firstGap = gap
                 if name ~= "" and not noNames then
                     local noRight = nil -- A name needs no right margin of its own.
-                    addLabel(TextClean.escape(name), style.name, values.playerColour, speakerGap, noRight,
+                    addLabel(TextClean.escape(name), style.name, values.playerColour, gap, noRight,
                         centreNames)
                     firstGap = 0
                 end
@@ -327,8 +340,8 @@ function DialogueTab.addBox(flow, line, style, fill)
     addLines(flow, conversation, style, { noNames = true, standsIn = true })
     -- The continue arrow sits at the window's right edge unless a scrollbar is showing there.
     local arrowEdge = x + width + SCROLLBAR_RESERVE + PAD
-    if flow.top + flow.y + flow.bottom > State.scrollArea(flow.page).height then arrowEdge = x + width end
-    if fill then flow.y = math.max(flow.y, State.scrollArea(flow.page).height - flow.top - flow.bottom) end
+    if flow.top + flow.y + flow.bottom > flow.page._scroll.root.height then arrowEdge = x + width end
+    if fill then flow.y = math.max(flow.y, flow.page._scroll.root.height - flow.top - flow.bottom) end
     local height = flow.y - top
     background:SetSize(width, height)
     background.clickthrough = false
@@ -351,7 +364,7 @@ local function sizePanel(flow, panel, fill, lineHeight)
     local top = panel.top - flow.top -- The panel's top below flow.top, as flow.y is.
     -- The panel ends one padding below its lines, or below its icons when the lines end above them.
     flow.y = math.max(flow.y, top + PANEL_PAD + ICON_SIZE) + PANEL_PAD
-    if fill then flow.y = math.max(flow.y, State.scrollArea(flow.page).height - flow.top - flow.bottom) end
+    if fill then flow.y = math.max(flow.y, flow.page._scroll.root.height - flow.top - flow.bottom) end
     local width, height = panel.width, flow.y - top
     if height ~= panel.height then
         panel.height = height
@@ -412,13 +425,11 @@ local function addPanel(flow, conversation, style, layout)
     if expandIconID and not (DialogueTab.singleConversation() or standsIn) then
         flow:sprite(expandIconID, deleteX - ICON_GAP - ICON_SIZE, iconY, ICON_SIZE)
     end
-    if expanded then
-        -- An expanded panel starts straight with its lines, leaving room for the icons.
-        local writer = addLines(flow, conversation, style, { firstRight = ICONS_WIDTH, standsIn = standsIn, top = top })
-        -- An ongoing conversation keeps its writer so the lines that come next can be added on their own.
-        if ongoing then panel.writer = remember(writer, conversation) end
-    else
-        local title, kind = conversationTitle(conversation)
+    -- A collapsed panel shows its title. An expanded one shows it only when its lines have no speaker's name above
+    -- them (game messages, narration, a cutscene's subtitles); otherwise it starts straight with its lines.
+    local title, kind = conversationTitle(conversation)
+    local showTitle = not expanded or DialogueTab.KIND_TITLES[kind] ~= nil
+    if showTitle then
         -- The title is coloured as the player's or the NPC's name, or as a game message.
         local titleColour = kind == "player" and values.playerColour
             or kind == "npc" and NameColours.npcColour(title) or values.messageColour
@@ -426,7 +437,15 @@ local function addPanel(flow, conversation, style, layout)
             font = style.name, colour = titleColour, indent = PANEL_PAD, right = ICONS_WIDTH,
             maxLines = Flow.TITLE_LINES,
         })
-        flow:add(SearchText.highlight(TextClean.escape(previewLine(conversation)), style.query), {
+    end
+    if expanded then
+        -- The first line leaves room for the icons unless the title above it already does.
+        local firstRight = showTitle and PANEL_PAD or ICONS_WIDTH
+        local writer = addLines(flow, conversation, style, { firstRight = firstRight, standsIn = standsIn, top = top })
+        -- An ongoing conversation keeps its writer so the lines that come next can be added on their own.
+        if ongoing then panel.writer = remember(writer, conversation) end
+    else
+        flow:add(SearchText.highlight(previewLine(conversation), style.query), {
             font = style.body, colour = values.textColour, gap = 2, indent = PANEL_PAD, right = PANEL_PAD,
             maxLines = PREVIEW_LINES,
         })
@@ -464,7 +483,12 @@ local function addPanel(flow, conversation, style, layout)
         -- If the game has no hover sprite, the X doesn't change on hover.
         if SPRITES.deleteHover then WindowStyle.hoverSprite(delete, SPRITES.delete, SPRITES.deleteHover) end
         delete:Subscribe(ui.Hook.ONCLICK, function()
-            if conversation.onDelete then conversation.onDelete() else History.removeConversation(conversation) end
+            -- The welcome panel is closed for good, and a conversation deleted.
+            if conversation == WELCOME then
+                Settings.set("welcomeDismissed", true)
+            else
+                History.removeConversation(conversation)
+            end
             manuallyExpanded[conversation] = nil
             State.renderSoon("dialogue")
             return false
@@ -485,15 +509,6 @@ local function sameLooks(flow, panel)
 end
 
 -- Rendering the tab
-
--- A welcome panel for an empty Dialogue tab, which the player can close for good.
-local WELCOME = {
-    title = "Read Later",
-    lines = { { role = "narration",
-        text = "Nothing here yet. Talk to someone in game and the conversation will be saved here." } },
-    onDelete = function() Settings.set("welcomeDismissed", true) end,
-}
-manuallyExpanded[WELCOME] = true
 
 -- Records where the player is reading so a rebuild keeps it. While the player is at the bottom, where new dialogue
 -- appears, the reading place is { stick = true } and the page stays at the bottom. Otherwise it keeps the first

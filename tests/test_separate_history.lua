@@ -3,7 +3,7 @@ PersistentDB = { GetStructuredData = function() return nil end, SetStructuredDat
 local H = require("src/data/history")
 H.load("x")
 H.addLine({ role = "npc", speaker = "Xenia", text = "One" }, true)
-H.addLine({ role = "narration", speaker = "", text = "PvP" }, false, true)
+H.addChatLine({ role = "narration", speaker = "", text = "PvP" })
 H.addLine({ role = "npc", speaker = "Xenia", text = "Two" }, false)
 assert(#H.conversations == 2, "two panels")
 assert(#H.conversations[1].lines == 2 and H.conversations[1].lines[2].text == "Two", "Xenia keeps her lines")

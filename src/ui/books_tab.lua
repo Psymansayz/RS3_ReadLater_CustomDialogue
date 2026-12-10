@@ -258,7 +258,7 @@ function BooksTab.render()
     if shownKey ~= flow.shownBookKey then
         if flow.shownBookKey ~= nil then scrollPositions[flow.shownBookKey] = flow.page._scroll.scrollY end
         flow.shownBookKey = shownKey
-        Flow.scrollNextFrame(flow, scrollPositions[shownKey] or 0)
+        flow.pendingScroll = { position = scrollPositions[shownKey] or 0 }
     end
     -- The book is laid out again, and a remade dropdown's page goes back to where it was scrolled.
     flow:clear()

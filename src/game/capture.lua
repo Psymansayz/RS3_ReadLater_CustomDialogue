@@ -302,17 +302,13 @@ local function joinedMarkup(labels)
     return coloured and table.concat(parts, " ") or nil
 end
 
--- Names a line's speakers from its box's chat heads, keeping each of a pair separately so the reader can colour them.
-local function nameSpeakers(line, speaker, role, headNames)
-    line.speaker, line.role = speaker, role
-    line.speakers = nil
-    if speaker ~= "" then conversationSpeakers[speaker] = true end
-    -- A single speaker needs no list of its own.
-    if headNames == nil or #headNames < 2 then return end
-    line.speakers = {}
-    for index, name in ipairs(headNames) do
-        line.speakers[index] = { name = name, player = name == playerName }
-    end
+-- A line's speakers named from its box's chat heads, each of a pair kept separately so the reader can colour them,
+-- or nil for a single speaker, who needs no list of their own.
+local function speakersOf(headNames)
+    if headNames == nil or #headNames < 2 then return nil end
+    local speakers = {}
+    for index, name in ipairs(headNames) do speakers[index] = { name = name, player = name == playerName } end
+    return speakers
 end
 
 -- Reads a speech box, returning true while it shows or is about to show dialogue.
@@ -362,7 +358,9 @@ local function readSpeechBox(spec)
     -- Heads can show after the text, so the line already taken is named now rather than taken again.
     if spec.namedByHeads and earlier ~= nil and earlier.line.text == text then
         if speaker ~= "" then
-            nameSpeakers(earlier.line, speaker, role, headNames)
+            local line = earlier.line
+            line.speaker, line.role, line.speakers = speaker, role, speakersOf(headNames)
+            conversationSpeakers[speaker] = true
             earlier.signature = signature
             Capture.onLineChanged(earlier.line)
         end
@@ -379,8 +377,7 @@ local function readSpeechBox(spec)
     -- labels there leave raw nil, which gives no markup either.
     local markup = labels and joinedMarkup(labels) or TextClean.markup(raw)
     local line = { role = role, speaker = speaker, text = text, markup = markup,
-        source = spec.subtitles and "subtitle" or nil }
-    if spec.namedByHeads then nameSpeakers(line, speaker, role, headNames) end
+        source = spec.subtitles and "subtitle" or nil, speakers = speakersOf(headNames) }
     -- A cutscene's first subtitle starts a conversation of its own and the rest join it. Any other box passes nil,
     -- which leaves it to whether the conversation is joinable.
     local joinsLast = spec.subtitles and inSubtitledCutscene

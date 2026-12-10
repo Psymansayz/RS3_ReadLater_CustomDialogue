@@ -60,7 +60,6 @@ end
 -- Records the box capture read this frame, or nil when it could read none. continue says whether it waits to be
 -- continued, and signature what it says.
 function BoxState.setRead(interfaceID, continue, signature)
-    continue = continue == true
     if interfaceID ~= BoxState.readInterface or signature ~= BoxState.readSignature then
         BoxState.readVersion = BoxState.readVersion + 1
     end

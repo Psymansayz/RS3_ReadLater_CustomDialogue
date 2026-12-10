@@ -21,7 +21,7 @@ Flow.TITLE_LINES = 2
 -- A flow's fields: page, top and bottom (the margins), y (how far down the next component goes, below top),
 -- components (all it made), narrow (width taken off, while a panel sits beside the search), background (what the
 -- labels are drawn on, for their shadow), tooltips and keptRight. The tabs add their own: pendingScroll (see
--- scrollNextFrame), panels, currentPanel, pickableOptions, readingPlace, placeSearch and searchCorner (Dialogue tab)
+-- applyPendingScroll), panels, currentPanel, pickableOptions, readingPlace, placeSearch and searchCorner (Dialogue tab)
 -- and shownBookKey (Books tab). The page can be a tab's page, a separate window or the custom dialogue box.
 -- With besideScrollbar the text runs right up to the scrollbar with no margin before it, as the Dialogue tab's
 -- panels and the Books tab do; without it a margin is kept as well.
@@ -181,22 +181,13 @@ function Flow:finish()
     end
 end
 
--- Asks for a page to be scrolled to a position on the next frame, once its size and content are settled.
--- flow.pendingScroll is { position, frame }: no position means the bottom, and a frame means wait for the frame
--- after it. A render sets it and calls scrollNow at once, and applyPendingScroll carries it out again on a later
--- frame, once PrettyUI knows the new height, and clears it.
--- This is a dot function because it is also given the Settings page's scroll record ({ page, pendingScroll }),
--- which isn't a flow and has no methods.
-function Flow.scrollNextFrame(flow, y)
-    flow.pendingScroll = { position = y, frame = State.frame }
-end
-
--- Carries out a requested scroll on the frame after it was asked for, once the scroll area knows the new height.
--- Callers use the dot form, Flow.applyPendingScroll(flow), because it too is given the Settings page's scroll record.
+-- Carries out a requested scroll, flow.pendingScroll ({ position }, no position meaning the bottom), and clears it.
+-- A render sets it and calls scrollNow at once, and this does it again on a later frame, once PrettyUI knows the
+-- new height. Callers use the dot form, Flow.applyPendingScroll(flow), because it is also given the Settings page's
+-- scroll record ({ page, pendingScroll }), which isn't a flow and has no methods.
 function Flow:applyPendingScroll()
-    local pending = self.pendingScroll
-    if pending == nil or pending.frame == State.frame then return end
-    State.refreshScroll(self.page)
+    if self.pendingScroll == nil then return end
+    self.page._scroll:Refresh()
     Flow.scrollNow(self) -- The dot form again, as the Settings page's scroll record has no methods.
     self.pendingScroll = nil
 end

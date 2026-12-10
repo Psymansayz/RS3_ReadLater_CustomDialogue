@@ -119,10 +119,8 @@ local function screenTurn(panel)
     return roundedTurn, roundedTilt
 end
 
--- Shows a side's head in the panel, turned to suit its place on screen, placing the camera again if needed. heads is
--- the side's list as capture reports it, which holds one head.
-local function showHead(panel, heads)
-    local head = heads[1]
+-- Shows a side's head in the panel, turned to suit its place on screen, placing the camera again if needed.
+local function showHead(panel, head)
     local refit = layoutSlot(panel, true)
     local turn, tilt = screenTurn(panel)
     local slot = panel.slot
@@ -137,11 +135,11 @@ local function showHead(panel, heads)
     end
 end
 
--- The heads capture last reported, by side, or an empty table once the box has gone.
+-- The head capture last reported on each side, or an empty table once the box has gone.
 local lastHeads = {}
 -- Whether lastHeads is a report from a box (ChatHeads.headsChanged) and not the emptying after the box went.
 local headsFromBox = false
--- The heads each panel displays, by side, kept so placeChanged can refit them and rebuild can show them again.
+-- The head each panel displays, by side, kept so placeChanged can refit it and rebuild can show it again.
 local shownHeads = {}
 local pending = false -- Whether the last heads await the next frame.
 
@@ -259,15 +257,15 @@ function ChatHeads.onFrame()
     local enabled = Settings.chatHeadsOn()
     for side, sideInfo in pairs(SIDES) do
         local always = enabled and Settings.values[sideInfo.alwaysSetting]
-        local heads = enabled and lastHeads[side]
+        local head = enabled and lastHeads[side]
         local panel = panels[side]
-        if heads or always then
+        if head or always then
             -- Makes the panel if needed; if PrettyUI fails, try again at the next update.
             panel = panel or createPanel(side)
             panels[side] = panel
             if panel ~= nil then
-                if heads then
-                    shownHeads[side] = heads
+                if head then
+                    shownHeads[side] = head
                     -- A panel closed with its button comes back when this side next starts talking.
                     if not panel.talking then panel.dismissed = false end
                 elseif shownHeads[side] ~= nil and (headsFromBox or boxGone) then
@@ -277,9 +275,9 @@ function ChatHeads.onFrame()
                     -- capture hasn't reported heads for yet.
                     clearHeads(panel)
                 end
-                panel.talking = heads and true or false
+                panel.talking = head and true or false
                 setWanted(panel, not panel.dismissed)
-                if heads and not panel.dismissed then showHead(panel, heads) end
+                if head and not panel.dismissed then showHead(panel, head) end
             end
         elseif panel ~= nil then
             -- This side stopped talking: hide and empty its panel so old heads don't reappear later.

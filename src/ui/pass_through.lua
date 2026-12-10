@@ -199,7 +199,7 @@ local function placeOptionButtons(target, flow, boxBounds)
     if pickableOptions == nil or not OptionButtons.isPickable(pickableOptions.line) then return false end
     local page = flow.page
     -- The page's scroll area is what's on screen, while its content scrolls inside it.
-    local scrollArea = State.scrollArea(page)
+    local scrollArea = page._scroll.root
     local viewTop, viewBottom = scrollArea.xyGlobal.y, scrollArea.xyGlobal.y + scrollArea.height
     -- The positions the game reports leave out the scroll offset, so the content is drawn this far above them.
     local scrollY = page._scroll.scrollY
@@ -243,7 +243,7 @@ local function placeContinueButton(target, flow, boxBounds)
         clickRect = NativePlus.continueRect()
     elseif currentPanel ~= nil then
         -- In the other two cases the panel of the conversation in progress continues it, once enough of it is in view.
-        local scrollArea, background = State.scrollArea(flow.page), currentPanel.background
+        local scrollArea, background = flow.page._scroll.root, currentPanel.background
         local position = background.xyGlobal
         local top = math.max(position.y - scrollY, scrollArea.xyGlobal.y)
         local bottom = math.min(position.y - scrollY + background.height, scrollArea.xyGlobal.y + scrollArea.height)

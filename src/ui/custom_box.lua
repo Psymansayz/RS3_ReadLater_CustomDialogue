@@ -52,7 +52,7 @@ local function placeContent()
     State.customBox.contentInsets = { titleHeight = titleHeight, left = left, right = right, bottom = bottom }
     window._scroll.root:SetPos(WINDOW_BORDER + left, titleHeight)
     window._scroll:SetSize(-WINDOW_BORDER * 2 - left - right, -titleHeight - WINDOW_BORDER - bottom, 1.0, 1.0)
-    State.refreshScroll(State.customBox.flow.page)
+    State.customBox.flow.page._scroll:Refresh()
     return true
 end
 
@@ -108,7 +108,7 @@ local function createCustomBox()
         save = "customBoxWindow",
         laidOut = function() keepDragArea(window) end,
         resized = function()
-            if not placeContent() then State.refreshScroll(State.customBox.flow.page) end
+            if not placeContent() then State.customBox.flow.page._scroll:Refresh() end
             -- The title's line limit depends on the window's height, so any resize draws the text again.
             State.pending.customBox = true
         end,
@@ -219,9 +219,6 @@ local function setTitle(title, colour, markup)
     WindowSizes.setMinimumSize(window, WindowSizes.dialogueMinWidth(), nil)
 end
 
--- The body font last measured and the height of one line of its text.
-local measuredFont, lineHeight = nil, nil
-
 -- Draws the newest dialogue line in the window, along with its title and background.
 function CustomBox.render()
     local flow = State.customBox.flow
@@ -247,18 +244,14 @@ function CustomBox.render()
     flow:clear()
     local style = State.textStyle()
     if newest ~= nil then
-        -- Measure a line's height again only when the font changes.
-        if style.body.id ~= measuredFont then
-            measuredFont, lineHeight = style.body.id, Flow.measure("A", style.body, flow:width())
-        end
-        style.lineHeight = lineHeight
+        style.lineHeight = Flow.measure("A", style.body, flow:width())
         local nativePlus = Settings.nativePlus()
         style.centred = nativePlus -- Native + centres the text as the game does.
         -- Native + doesn't fill the box, so the text can be centred vertically.
         local fill = not nativePlus
         DialogueTab.addBox(flow, newest, style, fill)
         if nativePlus then
-            local spare = State.scrollArea(flow.page).height - (flow.top + flow.y + flow.bottom)
+            local spare = flow.page._scroll.root.height - (flow.top + flow.y + flow.bottom)
             local down = math.max(0, math.floor(spare / 2))
             flow:move(flow.components, down)
             flow.y = flow.y + down

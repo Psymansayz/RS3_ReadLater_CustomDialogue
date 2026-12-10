@@ -62,8 +62,7 @@ assert(pages[1].scrolledTo == math.maxinteger, "at the bottom: follows the new o
 local State = require("src/ui/reader_state")
 require("src/game/capture").inConversation = function() return true end
 local going = History.currentConversation()
-local message = History.addLine({ role = "message", speaker = "", text = "You feel tired." },
-  false, true)
+local message = History.addChatLine({ role = "message", speaker = "", text = "You feel tired." })
 Reader.dialogueChanged()
 settle()
 local panels = State.flows.dialogue.panels

@@ -5,9 +5,9 @@ Settings.values.dialogueMode = "reader" -- (written when this defaulted to off)
 F.init()
 local OptionButtons = package.loaded["src/game/option_buttons"]
 Settings.values.dialogueMode = "native" -- (the box not replaced)
-History.appendTo(History.conversations[2], { role = "npc", speaker = "Hans", text = "Bye now." })
-History.appendTo(History.conversations[3], { role = "npc", speaker = "Bob", text = "Red axes here",
-    markup = "<col=ff0000>Red axes</col> here" })
+History.addChatLine({ role = "npc", speaker = "Hans", text = "Bye now." }, History.conversations[2])
+History.addChatLine({ role = "npc", speaker = "Bob", text = "Red axes here",
+    markup = "<col=ff0000>Red axes</col> here" }, History.conversations[3])
 History.setBookPage("Fishing", 1, { { text = "Trout swim upstream." } })
 History.setBookPage("Mining", 1, { { text = "Copper and tin make bronze." } })
 local inProgress = false

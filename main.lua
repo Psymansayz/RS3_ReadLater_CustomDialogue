@@ -93,9 +93,7 @@ Chatbox.onChatLine = function(line, sceneConversation)
     if Dev.log then
         Dev.log("chatbox dialogue: " .. (line.speaker ~= "" and line.speaker .. ": " or "") .. line.text)
     end
-    -- A line with no scene going on starts a conversation of its own, not a new current one.
-    local conversation = sceneConversation and History.appendTo(sceneConversation, line)
-        or History.addLine(line, false, true)
+    local conversation = History.addChatLine(line, sceneConversation)
     Reader.dialogueChanged()
     return conversation
 end

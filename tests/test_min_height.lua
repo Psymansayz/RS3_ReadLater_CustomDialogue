@@ -24,14 +24,19 @@ assert(own ~= nil, "a separate window: the shared minimum, 70")
 -- recursed until the game stopped it, leaving PrettyUI's resize stuck over the screen).
 local State = require("src/ui/reader_state")
 reader = live(function(w) return w.title == "Read Later" end)
-local refresh, calls = State.refreshScroll, 0
-State.refreshScroll = function(page)
-  calls = calls + 1
-  assert(calls < 50, "refreshing the scroll laid the reader out again and again")
-  refresh(page)
-  reader:_SyncOverlays(false)
+local calls, originals = 0, {}
+for _, flow in pairs(State.flows) do
+  local scroll = flow.page._scroll
+  local refresh = scroll.Refresh
+  originals[scroll] = refresh
+  scroll.Refresh = function(self)
+    calls = calls + 1
+    assert(calls < 50, "refreshing the scroll laid the reader out again and again")
+    refresh(self)
+    reader:_SyncOverlays(false)
+  end
 end
 reader:SetSize(reader.root.width + 60, reader.root.height + 40)
 assert(calls > 0 and calls <= #State.tabKeys, "each page refreshed once: " .. calls)
-State.refreshScroll = refresh
+for scroll, refresh in pairs(originals) do scroll.Refresh = refresh end
 print("ok")

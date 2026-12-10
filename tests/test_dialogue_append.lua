@@ -53,7 +53,7 @@ end
 -- The page drawn whole again (a style change: nothing reused) gives what was drawn line by line.
 local function matchesFullDraw(what)
   local before = shown()
-  State.restyle("dialogue")
+  State.renderGeneration, State.pending.dialogue = State.renderGeneration + 1, true -- (a restyle)
   settle()
   local after = shown()
   assert(#before == #after, ("%s: %d things shown, %d when drawn whole"):format(what, #before, #after))

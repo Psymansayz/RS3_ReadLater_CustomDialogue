@@ -3,9 +3,10 @@
 --
 -- The heads pass through three layers of state, each as flat values. DialogueHeads.read fills the box layer (box*)
 -- with the heads of the speech box, in their order for naming the speakers, and the frame layer (frame*) with the
--- same heads split onto the NPC's and the player's side. Only one speech box is read per frame.
--- DialogueHeads.takeChange compares the frame layer with the last layer (last*), the heads as last reported, and makes
--- the frame the last when they differ. DialogueHeads.sides turns the last layer into tables for the chat head panels.
+-- same heads split onto the NPC's and the player's side, one head a side. Only one speech box is read per frame, and
+-- it shows at most two heads. DialogueHeads.takeChange compares the frame layer with the last layer (last*), the heads
+-- as last reported, and makes the frame the last when they differ. DialogueHeads.sides turns the last layer into a
+-- table per side for the chat head panels.
 
 local GamePlayer = require("src/game/player")
 local TextClean = require("src/data/text_clean")
@@ -28,9 +29,10 @@ local ORTHOGRAPHIC = 5
 local boxHeadCount, boxNpcCount = 0, 0
 local boxHeadValues = {} -- FIELDS_PER_HEAD values per head
 
--- The heads for each side read this frame and those at the last change, as flat values (FIELDS_PER_HEAD per head).
-local frameHeads, frameCounts = { npc = {}, player = {} }, { npc = 0, player = 0 }
-local lastHeads, lastCounts = { npc = {}, player = {} }, { npc = 0, player = 0 }
+-- Each side's head read this frame and at the last change, as FIELDS_PER_HEAD flat values, and whether the side
+-- has one.
+local frameHeads, frameHas = { npc = {}, player = {} }, { npc = false, player = false }
+local lastHeads, lastHas = { npc = {}, player = {} }, { npc = false, player = false }
 local lastBoxRead = nil -- whether a box was read at the last change
 
 -- Reads the heads shown in a speech box, as plain values for the chat head panels and for naming the speakers.
@@ -66,16 +68,18 @@ function DialogueHeads.read(spec)
             npcs = npcs + 1
             if npcs == 2 and boxNpcCount == boxHeadCount then side = "player" end
         end
-        -- Copies the head's values to the end of its side.
-        local sideValues, toOffset = frameHeads[side], frameCounts[side] * FIELDS_PER_HEAD
-        for field = 1, FIELDS_PER_HEAD do sideValues[toOffset + field] = boxHeadValues[fromOffset + field] end
-        frameCounts[side] = frameCounts[side] + 1
+        -- Copies the head's values to its side. Two heads can't share a side, but if they ever did the first stays.
+        if not frameHas[side] then
+            local sideValues = frameHeads[side]
+            for field = 1, FIELDS_PER_HEAD do sideValues[field] = boxHeadValues[fromOffset + field] end
+            frameHas[side] = true
+        end
     end
 end
 
 -- Clears the heads for each side this frame, so they stay empty when no speech box is read.
 function DialogueHeads.beginFrame()
-    frameCounts.npc, frameCounts.player = 0, 0
+    frameHas.npc, frameHas.player = false, false
 end
 
 -- Each NPC's display name by its id, looked up once per NPC. An NPC found to have no name is kept as false, so it
@@ -112,13 +116,12 @@ function DialogueHeads.speaker()
     return speaker, role, names
 end
 
--- Whether a side has the same heads this frame as at the last change.
+-- Whether a side has the same head this frame as at the last change.
 local function sameSide(side)
-    local count = frameCounts[side]
-    if count ~= lastCounts[side] then return false end
+    if frameHas[side] ~= lastHas[side] then return false end
     local now, before = frameHeads[side], lastHeads[side]
-    for index = 1, count * FIELDS_PER_HEAD do
-        if now[index] ~= before[index] then return false end
+    for field = 1, frameHas[side] and FIELDS_PER_HEAD or 0 do
+        if now[field] ~= before[field] then return false end
     end
     return true
 end
@@ -132,24 +135,18 @@ function DialogueHeads.takeChange(boxRead)
     end
     lastBoxRead = boxRead
     frameHeads, lastHeads = lastHeads, frameHeads
-    frameCounts, lastCounts = lastCounts, frameCounts
+    frameHas, lastHas = lastHas, frameHas
     return true
 end
 
--- The heads at the last change as a list of plain values per side, leaving out a side with none.
+-- The head at the last change on each side as a table of plain values, leaving out a side with none.
 function DialogueHeads.sides()
     local sides = {}
-    for side, list in pairs(lastHeads) do
-        local count = lastCounts[side]
-        if count > 0 then
-            local heads = {}
-            for index = 1, count do
-                local at = (index - 1) * FIELDS_PER_HEAD
-                heads[index] = { modelType = list[at + MODEL_TYPE], modelID = list[at + MODEL_ID],
-                    animationID = list[at + ANIMATION], viewDistance = list[at + VIEW_DISTANCE],
-                    orthographic = list[at + ORTHOGRAPHIC] }
-            end
-            sides[side] = heads
+    for side, values in pairs(lastHeads) do
+        if lastHas[side] then
+            sides[side] = { modelType = values[MODEL_TYPE], modelID = values[MODEL_ID],
+                animationID = values[ANIMATION], viewDistance = values[VIEW_DISTANCE],
+                orthographic = values[ORTHOGRAPHIC] }
         end
     end
     return sides

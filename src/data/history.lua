@@ -199,23 +199,25 @@ local function appendLine(conversation, line)
     markChanged(conversation)
 end
 
--- Adds a line to the current conversation and returns the conversation it went to. With startNew the line starts a
--- new conversation, which becomes the current one. With separate it goes in a new conversation of its own and the
--- current one stays current, so it isn't interrupted.
-function History.addLine(line, startNew, separate)
-    local conversation = current
-    if startNew or separate or conversation == nil then
-        conversation = { lines = {} }
-        History.conversations[#History.conversations + 1] = conversation
-        if not separate then current = conversation end
-    end
-    appendLine(conversation, line)
+-- Starts a new conversation at the newest end of the history.
+local function newConversation()
+    local conversation = { lines = {} }
+    History.conversations[#History.conversations + 1] = conversation
     return conversation
 end
 
--- Adds a line to a given conversation, such as a chatbox scene's, and returns it. A conversation still going on can't
--- be deleted, so it is always in the history.
-function History.appendTo(conversation, line)
+-- Adds a line from a dialogue box to the current conversation. With startNew the line starts a new conversation,
+-- which becomes the current one.
+function History.addLine(line, startNew)
+    if startNew or current == nil then current = newConversation() end
+    appendLine(current, line)
+end
+
+-- Adds a chatbox line to its scene's conversation, or with no scene going on to a new conversation of its own, and
+-- returns the conversation it went to. Neither is the current one, so a dialogue box's conversation isn't interrupted.
+-- A scene's conversation can't be deleted while it goes on, so it is always in the history.
+function History.addChatLine(line, scene)
+    local conversation = scene or newConversation()
     appendLine(conversation, line)
     return conversation
 end

@@ -625,7 +625,7 @@ function SettingsPage.build(page)
                 end)
             end, "Restore")
     end)
-    if keptScroll ~= nil and keptScroll > 0 then Flow.scrollNextFrame(pageState, keptScroll) end
+    if keptScroll ~= nil and keptScroll > 0 then pageState.pendingScroll = { position = keptScroll } end
     keptScroll = nil
 end
 

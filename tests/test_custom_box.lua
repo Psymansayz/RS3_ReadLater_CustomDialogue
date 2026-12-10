@@ -292,15 +292,20 @@ w.background.alpha = 1
 tick(0.05)
 -- A different colour picked, even a see-through one: opaque (on the render the colour picker asks for).
 local State = require("src/ui/reader_state")
+-- Every view drawn again from scratch, as Reader.settingsChanged does for a setting that changes how they look.
+local function restyleAll()
+    State.renderGeneration = State.renderGeneration + 1
+    State.pending.dialogue, State.pending.books, State.pending.customBox = true, true, true
+end
 Settings.set("boxBackgroundColour", 0x20304080)
-State.restyle("dialogue", "books", "customBox")
+restyleAll()
 tick(0.3)
 assert(backdrop.rgba == 0x203040FF, ("colour changed, opaque: %08X"):format(backdrop.rgba))
 -- The game's background picture instead: its sprite stretched over the backdrop (in front of it, behind the
 -- text), the backdrop in the picture's tone (for the text's shadow), whatever colour was picked.
 assert(picture.hidden == true, "a picture, hidden while the colour is used")
 Settings.set("gameBackground", true)
-State.restyle("dialogue", "books", "customBox")
+restyleAll()
 tick(0.3)
 assert(picture.hidden == false and picture.spriteID == 6963 and picture.isTiling == false, "the game's picture shown")
 -- Nothing over it: the dialogue's panel in this window has no fill of its own (see-through, still taking clicks).
@@ -311,11 +316,11 @@ assert(panelFill ~= nil and panelFill.rgba & 0xFF == 0 and panelFill.clickthroug
 assert(backdrop.hidden ~= true and backdrop.rgba == Settings.GAME_BACKGROUND_TONE,
     ("the backdrop kept behind it (the picture is see-through in places), in its tone: %08X"):format(backdrop.rgba))
 Settings.set("gameBackground", false)
-State.restyle("dialogue", "books", "customBox")
+restyleAll()
 tick(0.3)
 assert(picture.hidden == true and backdrop.rgba == 0x203040FF, "the colour again")
 Settings.set("boxBackgroundColour", 0xCCBA9AFF)
-State.restyle("dialogue", "books", "customBox")
+restyleAll()
 tick(0.3)
 assert(w.titleText.rgba == Settings.values.accentColour, "an NPC's name colour in the title")
 Settings.set("npcNameColours", true)
@@ -438,7 +443,7 @@ assert(#windows == 1, "the same window again")
 -- A chatbox scene isn't shown in it.
 require("src/game/capture").inConversation = function() return true end
 -- (added as main.lua adds it: a panel of its own, never the current conversation)
-local chat = History.addLine({ role = "npc", speaker = "Guard", text = "Move along." }, false, true)
+local chat = History.addChatLine({ role = "npc", speaker = "Guard", text = "Move along." })
 require("src/game/chatbox").sceneConversation = function() return chat end
 Reader.dialogueChanged()
 tick(0.3)
@@ -565,7 +570,7 @@ local page = w._scroll.root
 assert(#rings() == 0 and page.x == 8, "no heads yet: no rings, the text the whole width")
 local npcHead = { modelType = 1, modelID = 77, animationID = 9742, orthographic = false, viewDistance = 2150 }
 local playerHead = { modelType = 2, modelID = -1, animationID = 37902, orthographic = true, viewDistance = 2150 }
-Reader.headsChanged({ npc = { npcHead } })
+Reader.headsChanged({ npc = npcHead })
 tick(0.3)
 local shown = rings()
 assert(#shown == 1, "the NPC's ring: " .. #shown)
@@ -620,15 +625,15 @@ end
 local shortHeight = w.root.height
 w:SetSize(w.root.width, 700)
 w._scroll.root.height = 700 - State.customBox.titleHeight - 8 -- (the test components don't size it from the window)
-State.restyle("dialogue", "books", "customBox")
+restyleAll()
 tick(0.3)
 local textTop, textBottom = textSpan()
-local view = State.scrollArea(State.customBox.flow.page).height
+local view = State.customBox.flow.page._scroll.root.height
 assert(textTop > 40 and math.abs(textTop - (view - textBottom)) <= 13,
     ("centred down the box: %d above, %d below"):format(textTop, view - textBottom))
 w:SetSize(w.root.width, shortHeight)
 w._scroll.root.height = shortHeight - State.customBox.titleHeight - 8
-State.restyle("dialogue", "books", "customBox")
+restyleAll()
 tick(0.3)
 local ringRight = back.x + back.width
 -- (the page's width is set from its parent's, which the test components don't work out: the room the rings take)
@@ -642,15 +647,15 @@ assert(back.width <= inside * 0.25 + 1, "at most a quarter of the width")
 local cameraPlacements = 0
 local updateCamera = methods.UpdateCamera
 methods.UpdateCamera = function() cameraPlacements = cameraPlacements + 1 end
-Reader.headsChanged({ npc = { { modelType = 1, modelID = 78, animationID = 9742,
-    orthographic = false, viewDistance = 1800 } } })
+Reader.headsChanged({ npc = { modelType = 1, modelID = 78, animationID = 9742,
+    orthographic = false, viewDistance = 1800 } })
 assert(cameraPlacements == 1, "the new head's camera placed once: " .. cameraPlacements)
 assert(not State.pending.customBox, "the same room: no render")
 w:SetSize(w.root.width + 40, w.root.height)
 tick(0.3)
 assert(cameraPlacements == 2, "placed once for the new size: " .. cameraPlacements)
 methods.UpdateCamera = updateCamera
-Reader.headsChanged({ npc = { npcHead } })
+Reader.headsChanged({ npc = npcHead })
 w:SetSize(w.root.width - 40, w.root.height)
 tick(0.3)
 -- A wide box: the ring as tall as the box allows, reaching up over the title bar from the foot (as the game's
@@ -667,7 +672,7 @@ w:SetSize(narrowWidth, w.root.height)
 tick(0.3)
 assert(w.titleText.x == 12, "narrow again: the title where it is")
 -- The player too (a box of two): their ring on the right; the text between.
-Reader.headsChanged({ npc = { npcHead }, player = { playerHead } })
+Reader.headsChanged({ npc = npcHead, player = playerHead })
 tick(0.3)
 shown = rings()
 assert(#shown == 2, "both rings")
@@ -871,7 +876,7 @@ assert(live ~= nil and live.buttons ~= nil and live.buttons[2].top.sprites[1].sp
 optionButtons.isOpenAndReplacing = isOpen
 -- Back to the custom dialogue box: no rings, whatever the heads.
 Settings.values.optionButtons = false -- (option text on buttons is centred)
-Reader.headsChanged({ npc = { npcHead } })
+Reader.headsChanged({ npc = npcHead })
 Settings.set("dialogueMode", "custom")
 for _ = 1, 10 do tick(0.05) end
 w = windows[#windows] -- (made again for the new mode, as above)

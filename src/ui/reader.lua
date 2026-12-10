@@ -86,7 +86,7 @@ Reader.replaceTargetKey = State.replaceTargetKey
 
 -- Whether a window should be hidden for a cutscene. During one, every window is hidden except the one the game's
 -- box is laid under, which shows while a box is up or just went. A reader without its Dialogue tab is always hidden.
-function Reader.hiddenForCutscene(key)
+local function hiddenForCutscene(key)
     if not Cutscene.playing then return false end
     if key == "reader" and State.tabIndex("dialogue") == nil then return true end
     return not (key == State.replaceTargetKey() and BoxState.recentlyUp())
@@ -95,7 +95,7 @@ end
 -- Hides or shows a window again to suit the cutscene state.
 local function followCutscene(key, record)
     local window = record.window
-    local hide = Reader.hiddenForCutscene(key)
+    local hide = hiddenForCutscene(key)
     local showing
     if record.kind == "separate" then showing = window:IsActive() else showing = window.root.hidden ~= true end
     if hide and not record.cutsceneHidden and showing then
@@ -121,7 +121,7 @@ Reader.cutsceneChanged = followCutsceneAll
 local function showUnlessCutscene(key)
     local record = State.windows[key]
     if record == nil then return end
-    if Reader.hiddenForCutscene(key) then
+    if hiddenForCutscene(key) then
         record.cutsceneHidden = true
     else
         record.window:Show()
@@ -161,7 +161,7 @@ end
 
 -- Redraws the reader's tabs to fit when the reader is resized.
 local function readerResized(widthChanged, heightChanged)
-    State.refreshScroll(pages[State.openTabKey])
+    pages[State.openTabKey]._scroll:Refresh()
     for _, key in ipairs(State.tabKeys) do tabResized(key, widthChanged, heightChanged) end
 end
 
@@ -209,7 +209,7 @@ local function createSeparate(tab)
         resized = function(widthChanged, heightChanged)
             local page = pages[tab.key]
             if page == nil then return end
-            State.refreshScroll(page)
+            page._scroll:Refresh()
             tabResized(tab.key, widthChanged, heightChanged)
         end,
     })
@@ -365,7 +365,11 @@ function Reader.settingsChanged(key)
     -- views is all that is needed here.
     local reaction = key == nil and RESTYLE_ALL or REACTIONS[key]
     if reaction == nil then return end
-    if reaction.restyle then State.restyle(table.unpack(reaction.restyle)) end
+    -- A restyle draws the views again from scratch: raising the generation makes the Dialogue tab's kept panels stale.
+    if reaction.restyle then
+        State.renderGeneration = State.renderGeneration + 1
+        for _, view in ipairs(reaction.restyle) do State.pending[view] = true end
+    end
     for _, view in ipairs(reaction.render or {}) do State.renderSoon(view) end
     if reaction.separate then showWhenMade[reaction.separate] = Settings.values[key] or nil end
     -- Makes the windows again when asked, or when a different window should now sit on top.
@@ -401,11 +405,6 @@ local function destroyWindows(taken)
     if taken.customBox ~= nil then WindowStyle.destroy(taken.customBox) end
 end
 
--- Whether any view is waiting to be drawn again.
-local function anythingPending()
-    local pending = State.pending
-    return pending.dialogue or pending.books or pending.customBox
-end
 
 -- Makes the windows again on the next frame, since a click can't destroy the window it's in.
 function Reader.rebuildSoon()
@@ -514,39 +513,23 @@ end
 
 -- Each frame
 
--- Runs every frame to make the reader when it's wanted and to finish the tabs' scrolling.
+-- Runs every frame to finish the tabs' scrolling and to make the reader when it's wanted. The scrolling comes
+-- first, so a scroll asked for while pages are built or drawn this frame waits for the next, once PrettyUI knows
+-- their height.
 local function readerFrame()
-    if State.windows.reader == nil then
-        if not State.wantOpen then return end
-        -- If PrettyUI fails to make the reader, destroy the windows and stop trying until it's opened again.
-        if not State.makeWindow("reader", createReader) then
-            Reader.destroy()
-            return
-        end
-    end
     for _, tab in ipairs(TABS) do
         -- The Settings tab's entry is its scroll record, { page, pendingScroll }, rather than a flow.
         local flow = State.flows[tab.key]
         if flow ~= nil then Flow.applyPendingScroll(flow) end
     end
-end
-
--- Draws a tab's page, or marks a hidden one to draw once shown. Returns whether the page was drawn.
-local function renderTab(key, flow, render)
-    State.pending[key] = false
-    if flow == nil then return false end
-    if not State.tabOnScreen(key) then
-        State.renderWhenShown[key] = true
-        return false
+    if State.windows.reader == nil and State.wantOpen then
+        -- If PrettyUI fails to make the reader, destroy the windows and stop trying until it's opened again.
+        if not State.makeWindow("reader", createReader) then Reader.destroy() end
     end
-    render()
-    State.renderWhenShown[key] = nil
-    return true
 end
 
 -- Runs every frame to keep the windows, the game's dialogue box under them and the pending redraws up to date.
 function Reader.onFrame(dt)
-    State.frame = State.frame + 1
     local boxUp = BoxState.onScreen ~= nil
     -- The dialogue box mode is locked while a box is up, because changing it would move the box mid-line.
     local recentlyUp = BoxState.recentlyUp()
@@ -564,10 +547,12 @@ function Reader.onFrame(dt)
     CustomBox.onFrame()
     ReaderFlash.onFrame(dt, boxUp)
     if OptionButtons.optionsOpen() then PassThrough.followQuestHighlights(dt) end
+    local pending = State.pending
     if swap ~= nil then
         -- Finishes a rebuild once the new windows are drawn; if they aren't within a few frames, swaps anyway.
         swap.frames = swap.frames + 1
-        local drawn = (State.windows.reader ~= nil or not State.wantOpen) and not anythingPending()
+        local drawn = (State.windows.reader ~= nil or not State.wantOpen)
+            and not (pending.dialogue or pending.books or pending.customBox)
             and (State.flows.dialogue == nil or State.flows.dialogue.pendingScroll == nil)
             and (State.customBox.flow == nil or State.customBox.flow.pendingScroll == nil)
         if (drawn and swap.frames >= SWAP_MIN_FRAMES) or swap.frames >= SWAP_MAX_FRAMES then
@@ -588,14 +573,21 @@ function Reader.onFrame(dt)
 
     -- Draws the views waiting to be drawn again, at most once per render interval.
     State.sinceRender = State.sinceRender + dt
-    local pending = State.pending
-    if anythingPending() and State.sinceRender >= RENDER_INTERVAL then
+    if (pending.dialogue or pending.books or pending.customBox) and State.sinceRender >= RENDER_INTERVAL then
         State.sinceRender = 0
         local renderedSeparate = false -- Whether a separate window's page was drawn, covering its search.
         for _, tab in ipairs(TABS) do
-            if pending[tab.key] and renderTab(tab.key, State.flows[tab.key], tab.module.render)
-                and State.windows[tab.windowKey] ~= nil then
-                renderedSeparate = true
+            local key = tab.key
+            -- A tab's page waiting to be drawn is drawn if it's on screen, or else marked to draw once it shows.
+            if pending[key] then
+                pending[key] = false
+                if State.flows[key] ~= nil and not State.tabOnScreen(key) then
+                    State.renderWhenShown[key] = true
+                elseif State.flows[key] ~= nil then
+                    tab.module.render()
+                    State.renderWhenShown[key] = nil
+                    if State.windows[tab.windowKey] ~= nil then renderedSeparate = true end
+                end
             end
         end
         if pending.customBox then

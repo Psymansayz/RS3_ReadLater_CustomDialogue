@@ -40,7 +40,6 @@ State.searchText = { dialogue = "", books = "" }
 -- The flow or scroll state of each tab while its page exists.
 -- Dialogue and Books have a Flow; Settings has only { page, pendingScroll }.
 State.flows = {}
-State.frame = 0              -- A frame counter, used to put a scroll off until the next frame.
 State.selectedBookKey = nil  -- The key of the book shown on the Books tab.
 -- The Settings page's update functions, rerun when what its controls depend on changes.
 State.settingsUpdates = nil
@@ -54,8 +53,9 @@ State.pending = { dialogue = false, books = false, customBox = false }
 State.renderWhenShown = {}
 -- The time since the last render, in seconds. Setting it to the interval lets the next frame render at once.
 State.sinceRender = State.RENDER_INTERVAL
--- A count raised by State.restyle. It is part of the key the Dialogue tab keeps a panel by (keepKey in
--- dialogue_tab.lua), so raising it makes every kept panel stale and the next render draws them all from scratch.
+-- A count raised when a setting changes how the views look (Reader.settingsChanged). It is part of the key the
+-- Dialogue tab keeps a panel by (keepKey in dialogue_tab.lua), so raising it makes every kept panel stale and the
+-- next render draws them all from scratch.
 State.renderGeneration = 0
 
 -- Where the Dialogue tab was being read, kept while the windows are made again.
@@ -186,15 +186,6 @@ function State.bindWheel(component, page)
     component:Subscribe(ui.Hook.ONSCROLLWHEEL, "prettyui_scroll_forward", page._onScrollWheel)
 end
 
-function State.refreshScroll(page)
-    page._scroll:Refresh()
-end
-
--- The visible part of a page, which is its scroll area.
-function State.scrollArea(page)
-    return page._scroll.root
-end
-
 function State.addNoMatches(flow, query, what)
     flow:add("No " .. what .. " with \"" .. TextClean.escape(query) .. "\".",
         { font = Settings.textFont(false), colour = State.dimmed(Settings.values.textColour), indent = State.PAD })
@@ -221,13 +212,6 @@ State.SPRITES = {
 function State.renderSoon(what)
     State.pending[what] = true
     State.sinceRender = State.RENDER_INTERVAL -- Lets the next frame render at once.
-end
-
--- Redraws the given views from scratch after a setting that changes how they look. Raising the generation makes
--- the Dialogue tab's kept panels stale.
-function State.restyle(...)
-    State.renderGeneration = State.renderGeneration + 1
-    for _, what in ipairs({ ... }) do State.pending[what] = true end
 end
 
 -- Returns the background colour for dialogue standing in for the game's box, and the game's background sprite.
