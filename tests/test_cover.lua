@@ -66,7 +66,7 @@ require("src/game/dialogue_boxes").byInterface[1188].headIDs = { 40, 41 } -- (it
 require("src/data/settings").values.dialogueMode = "reader"
 local line = { options = options }
 require("src/game/dialogue_boxes").byInterface[1188].optionIDs, require("src/game/dialogue_boxes").byInterface[1188].buttonIDs = TEXT_IDS, BUTTON_IDS B.begin(1188, line)
-assert(B.isOpenAndEnabled(line) and B.isPickable(line), "live at once: no fixed wait")
+assert(B.isOpenAndReplacing(line) and B.isPickable(line), "live at once: no fixed wait")
 
 -- The reader window, and option text rects inside it (2nd option wraps: two lines tall).
 local function rectOf(c) local g = c.xyGlobal return g.x, g.y, c.width, c.height end
@@ -125,7 +125,7 @@ require("src/game/dialogue_boxes").byInterface[1188].optionIDs, require("src/gam
 assert(B.placeAll(rects, window))
 require("src/data/settings").values.dialogueMode = "native"
 B.cover(window)
-B.clear()
+B.releaseButtons()
 assert(chatArea.position.x == 100 and chatArea.alpha == 1 and chatArea.width == 500, "off: chat area back")
 assert(statics[8].position.y == 0 and container.width == 480, "off: inside back")
 -- Reader hidden: back too.

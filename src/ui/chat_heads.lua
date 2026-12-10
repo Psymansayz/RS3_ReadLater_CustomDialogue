@@ -3,8 +3,9 @@
 -- box can show several heads side by side. The panels are thin PrettyUI frames that move with Alt held down, resize
 -- by their edges and have a small close button of ours.
 --
--- Capture reads the heads into plain values as it reads the box, and each frame the panels are built and updated from
--- those. The heads themselves are drawn by src/ui/head_view.lua.
+-- Capture reads the heads into plain values as it reads the box and reports them when they change. The panels are
+-- built and updated from those on the next frame, and a frame with nothing waiting does nothing. The heads themselves
+-- are drawn by src/ui/head_view.lua.
 
 local BoxState = require("src/game/box_state")
 local Cutscene = require("src/game/cutscene")
@@ -16,11 +17,12 @@ local WindowStyle = require("src/ui/window_style")
 
 local ChatHeads = {}
 
--- Each panel's name, its placeholder text, the setting that remembers its place and the setting that keeps it shown.
+-- Each panel's name (used only in the error printed when it can't be made), the text an empty panel shows, the
+-- setting that remembers its place and the setting that keeps it shown.
 local SIDES = {
-    npc = { title = "NPC chat head", label = "NPC Chathead", placeSetting = "npcHeadPanel",
+    npc = { title = "NPC chat head", placeholder = "NPC Chathead", placeSetting = "npcHeadPanel",
         alwaysSetting = "chatHeadsAlwaysNpc" },
-    player = { title = "Your chat head", label = "Your Chathead", placeSetting = "playerHeadPanel",
+    player = { title = "Your chat head", placeholder = "Your Chathead", placeSetting = "playerHeadPanel",
         alwaysSetting = "chatHeadsAlwaysPlayer" },
 }
 local PLAYER_HEAD = ui.ModelType.PLAYER_HEAD
@@ -34,6 +36,10 @@ local LABEL_HINT = "<br>Alt + drag to move"
 local LABEL_COLOUR = 0xFFFFFFFF
 
 -- Each side's panel, with its window, placeholder text, head slots and the state last applied to it.
+-- A panel's fields: side, parent (the layer it is in), window, label (the text component showing the placeholder)
+-- and slots; wanted (should be up, cutscenes aside), visible (what
+-- PrettyUI was last told), dismissed (closed with its X until its side next talks) and talking (its side has heads
+-- in the box now); transparency, keepFrame and fullyTransparent; layoutCount, layoutWidth and layoutHeight.
 local panels = {}
 
 -- Shows or hides a panel to match whether it is wanted, hiding panels whose side isn't talking during a cutscene.
@@ -70,7 +76,7 @@ end
 
 -- Gives the panel the right number of head slots, side by side across its content.
 -- Returns whether a slot's head needs refitting, so the caller places the cameras again.
-local function layoutModels(panel, count)
+local function layoutSlots(panel, count)
     local slots, window = panel.slots, panel.window
     while #slots < count do slots[#slots + 1] = HeadView.newSlot(State.PrettyUI, window.content) end
     while #slots > count do
@@ -94,8 +100,9 @@ end
 local FOLLOW_RATE = 1.25
 local DOWN_SHARE = 0.7
 
--- How far from the middle of the screen a panel is, as a turn amount.
-local function towards(start, size, whole)
+-- How far from the middle of the screen a panel is along one axis, as a signed turn amount. It is negative for a
+-- panel left of or above the middle and positive for one right of or below it, up to FOLLOW_RATE either way.
+local function offCentre(start, size, whole)
     local half = whole / 2
     return math.max(-1, math.min(1, (start + size / 2 - half) / math.max(1, half))) * FOLLOW_RATE
 end
@@ -103,16 +110,20 @@ end
 -- How far a panel's heads should turn and tilt for where it is on screen.
 local function screenTurn(panel)
     if not Settings.values.chatHeadsFollow then return nil, nil end
-    local root, screen = panel.window.root, panel.parent
-    local tilt = -towards(root.y, root.height, screen.height)
+    local root, layer = panel.window.root, panel.parent
+    local turn = offCentre(root.x, root.width, layer.width)
+    -- The sign is flipped so that a positive tilt looks down, which is what a panel above the middle needs.
+    local tilt = -offCentre(root.y, root.height, layer.height)
     if tilt > 0 then tilt = tilt * DOWN_SHARE end
     -- Rounded to a hundredth so the cameras move only when the turn really changes.
-    return math.floor(towards(root.x, root.width, screen.width) * 100 + 0.5) / 100, math.floor(tilt * 100 + 0.5) / 100
+    local roundedTurn = math.floor(turn * 100 + 0.5) / 100
+    local roundedTilt = math.floor(tilt * 100 + 0.5) / 100
+    return roundedTurn, roundedTilt
 end
 
 -- Shows the given heads in the panel, turned to suit its place on screen, placing each camera once if needed.
 local function showHeads(panel, heads)
-    local refit = layoutModels(panel, #heads)
+    local refit = layoutSlots(panel, #heads)
     local turn, tilt = screenTurn(panel)
     for index, head in ipairs(heads) do
         local slot = panel.slots[index]
@@ -128,7 +139,13 @@ local function showHeads(panel, heads)
     end
 end
 
-local shownHeads = {} -- The heads last shown in each panel.
+-- The heads capture last reported, by side, or an empty table once the box has gone.
+local lastHeads = {}
+-- Whether lastHeads is a report from a box (ChatHeads.headsChanged) and not the emptying after the box went.
+local headsFromBox = false
+-- The heads each panel displays, by side, kept so placeChanged can refit them and rebuild can show them again.
+local shownHeads = {}
+local pending = false -- Whether the last heads await the next frame.
 
 -- Saves a panel's new place and refits and turns its heads after it is moved or resized.
 local function placeChanged(panel)
@@ -139,7 +156,8 @@ local function placeChanged(panel)
 end
 
 local function createPanel(side)
-    -- The panels always go in the game area, never above the game's own interfaces.
+    -- The panels always go in the game area, never above the game's own interfaces. That relies on parentLayer
+    -- being called with no key here, for which main.lua's onTopLayer always says no.
     local parent = WindowStyle.parentLayer()
     local sideInfo, PrettyUI = SIDES[side], State.PrettyUI
     -- Use where it was left last time, or a spot beside the reader.
@@ -154,6 +172,8 @@ local function createPanel(side)
             scrollable = false,
             -- A closed panel stays hidden until this side starts talking again, and stops being always shown.
             onClose = function()
+                -- PrettyUI hides the panel itself straight after this, so the state is only recorded here and
+                -- setWanted, which would hide it as well, isn't used.
                 panel.dismissed, panel.wanted, panel.visible = true, false, false
                 local always = sideInfo.alwaysSetting
                 if Settings.values[always] then Settings.set(always, false) end
@@ -183,7 +203,7 @@ local function createPanel(side)
         label.maxLines = 0
         label.alignHorizontal = ui.AlignMode.CENTRE
         label.alignVertical = ui.AlignMode.CENTRE
-        label.content = sideInfo.label .. LABEL_HINT
+        label.content = sideInfo.placeholder .. LABEL_HINT
         label.clickthrough = true
         panel.label = label
     end)
@@ -206,12 +226,9 @@ local function createPanel(side)
     return panel
 end
 
-local lastHeads, lastShowing = {}, false
-local pending = false -- Whether the last heads await the next frame.
-
 -- Stores the heads of the dialogue box on screen for the next frame to apply.
 function ChatHeads.headsChanged(heads)
-    lastHeads, lastShowing, pending = heads, true, true
+    lastHeads, headsFromBox, pending = heads, true, true
 end
 
 -- Applies changed settings to the panels and reapplies the heads.
@@ -222,7 +239,7 @@ end
 
 -- Empties a panel of its heads.
 local function clearHeads(panel)
-    layoutModels(panel, 0)
+    layoutSlots(panel, 0)
     shownHeads[panel.side] = nil
 end
 
@@ -234,9 +251,10 @@ end
 -- Runs every frame to open, show, hide and update the panels from the latest reading.
 function ChatHeads.onFrame()
     local boxGone = not BoxState.recentlyUp()
-    -- Once the box has been gone a moment, as the windows shown with a box hide, nobody is talking.
-    if boxGone and not pending and (lastShowing or next(shownHeads) ~= nil) then
-        lastHeads, lastShowing, pending = {}, false, true
+    -- Nobody is talking once the box has been gone a moment, which is when the windows shown with a box hide too, so
+    -- the heads are emptied then.
+    if boxGone and not pending and (headsFromBox or next(shownHeads) ~= nil) then
+        lastHeads, headsFromBox, pending = {}, false, true
     end
     if not pending then return end
     pending = false
@@ -254,8 +272,11 @@ function ChatHeads.onFrame()
                     shownHeads[side] = heads
                     -- A panel closed with its button comes back when this side next starts talking.
                     if not panel.talking then panel.dismissed = false end
-                elseif shownHeads[side] ~= nil and (lastShowing or boxGone) then
-                    -- An always-shown panel is emptied once the dialogue moves on.
+                elseif shownHeads[side] ~= nil and (headsFromBox or boxGone) then
+                    -- An always-shown panel is emptied once the dialogue moves on: either the box reported heads
+                    -- with none on this side, or the box has gone. The bracket leaves the heads alone in the one
+                    -- other case, an update for another reason (such as a changed setting) while a box is up that
+                    -- capture hasn't reported heads for yet.
                     clearHeads(panel)
                 end
                 panel.talking = heads and true or false

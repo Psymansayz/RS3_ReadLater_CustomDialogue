@@ -15,7 +15,7 @@ The code and its comments use one name for each thing:
 | on screen / read | A box is on screen as soon as the game shows it (`BoxState.onScreen`), and read once capture could read its text (`BoxState.readInterface`); it can be on screen a while before it is read. "Up" means on screen. |
 | line, role | A line of dialogue. Its role is `npc`, `player`, `narration` (the story told with no speaker), `message` (the game telling the player something) or `options` (an options box, with its prompt as the text). `source` is only set for `subtitle` and `chat` lines. |
 | prompt | What an options box asks above its options. |
-| conversation | The lines grouped together. It is in progress while its box is up, joinable while new dialogue would still be added to it, and not ended while either holds or its chatbox scene goes on. Only an ended conversation is saved or pruned. The current conversation is the one new lines go to. |
+| conversation | The lines grouped together. It is in progress while its box is up, joinable while new dialogue would still be added to it, and not ended while either holds or its chatbox scene goes on. Only an ended conversation is saved or pruned. The current conversation is the one new lines go to. On the Dialogue tab a conversation is ongoing while lines can still be added to it: it is in progress, or its chatbox scene goes on. |
 | scene | A run of chatbox dialogue (`chatbox.lua`). A cutscene is always called a cutscene. |
 | book, document | A document is one of the game's windows (`documents.lua`); a book is what is saved from it, with pages. `openedFrom` is the item or object it was opened from. |
 | reader | The main window, with its Dialogue, Books and Settings tabs. |
@@ -30,6 +30,7 @@ The code and its comments use one name for each thing:
 | view, render | A view is something rendered again when it changes: the Dialogue tab, the Books tab, the custom dialogue box. |
 | reading place | Where the player has scrolled to on the Dialogue tab, kept while it is rendered again. |
 | page | A PrettyUI page a tab is built on (`tabPage`), or a book's page. |
+| rectangles in `pass_through.lua` | `windowRect` is our window's rectangle, `scrollArea` the page's scroll area, `boxBounds` where the game's box goes, `optionArea` the component an option is clicked on, and `clickRects` the rectangles clicks are let through. |
 | onFrame, onServerTick | Work done every frame, and every server tick (about 0.6 s). |
 | camelCase / PascalCase | Our own functions are camelCase; a PascalCase call is PrettyUI's or the game's. |
 
@@ -39,7 +40,7 @@ The code and its comments use one name for each thing:
 |---|---|---|
 | `src/game/` | Reads from the game: the dialogue boxes (`capture`, with `dialogue_boxes` listing each box and its parts by the game's names, `interface_text` for reading interfaces, `dialogue_heads` for their chat heads, `option_picks` for which option was picked, `box_state` for the box on screen and what capture read in it), books (`documents`), chatbox dialogue (`chatbox`), cutscenes (`cutscene`), the game's dialogue buttons moved under our windows (`option_buttons`, with `rects`), Quest Helper's highlights (`quest_helper`), the player (`player`), and the game's constants by name (`game_ids`). The game's components are read directly where they're known to exist; `pcall` guards only what can fail. | Depends on the game's interface ids and behaviour (by the game's names, seen in game). |
 | `src/data/` | Saved state and fixed data: `history`, `settings` (with `fonts`, the font families, and the game's full-screen dialogue option), text cleaning (`text_clean`), the options boxes' prompts (`option_prompts`), and the document windows with their layouts (`document_windows`). | |
-| `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab` (with `continue_arrow`), `books_tab`, `settings_page` (both with `view_layout`, for changing a PrettyUI page after it is made), `search_bar`, `search_text`, `name_colours`, `dialogue_flash`, `window_sizes` (the windows' smallest sizes), `custom_box` (the custom dialogue box, with `native_plus` and `banded_sprite`) and `pass_through` (the game's box laid under a window, and clicks let through to its buttons). `src/later.lua` runs delayed jobs: saves, rebuilds, search box closing, cache clean-up. The three tab modules have one shape (`build(page, search)`, `forget()`, `render()` for Dialogue and Books, their flow or scroll state in `State.flows`), so `reader.lua` builds, forgets and draws them by looping over its tab list; a page's place is restored on the next frame with `Flow.scrollNextFrame`, and a page laid out again (a new line followed at the newest end) is scrolled in the same frame too (`Flow:scrollNow`), so no frame shows the taller content at the old scroll position. There are also `chat_heads` (with `head_view`) and `window_style` (shared window behaviour: the layer, opaque windows, invisible panels, click-through; PrettyUI 1.4.0 does the lock, transparency, showing and hiding). | |
+| `src/ui/` | The plugin's own windows. `reader.lua` holds the window, tabs and public API; it is split by feature into `reader_state` (the shared `State` table and helpers), `flow` (text layout), `dialogue_tab` (with `continue_arrow`), `books_tab`, `settings_page` (both with `page_controls`, for changing a PrettyUI page after it is made), `search_bar`, `search_text`, `name_colours`, `reader_flash` (flashing the tab or arrow that leads to new dialogue or book pages), `window_sizes` (the windows' smallest sizes), `custom_box` (the custom dialogue box, with `native_plus`, `stand_in_options` (the option buttons every stand-in draws) and `banded_sprite`) and `pass_through` (the game's box laid under a window, and clicks let through to its buttons). `src/later.lua` runs delayed jobs: saves, rebuilds, search box closing, cache clean-up. The three tab modules have one shape (`build(page, search)`, `forget()`, `render()` for Dialogue and Books, their flow or scroll state in `State.flows`), so `reader.lua` builds, forgets and draws them by looping over its tab list; a page's place is restored on the next frame with `Flow.scrollNextFrame`, and a page laid out again (a new line followed at the newest end) is scrolled in the same frame too (`Flow:scrollNow`), so no frame shows the taller content at the old scroll position. There are also `chat_heads` (with `head_view`) and `window_style` (shared window behaviour: the layer, opaque windows, invisible panels, click-through; PrettyUI 1.4.0 does the lock, transparency, showing and hiding). | |
 | `src/debug/` | Debug-only tools: logging, the interface probe, and debug settings, hooked in through `src/dev.lua` (empty without them). | Never on `main` (`src/dev.lua` is). |
 
 ### Style
@@ -63,12 +64,12 @@ what it found in `BoxState` (a box on screen it can't read yet is still laid und
 seconds) and tells the chat heads what changed (`Capture.onHeadsChanged`, told only while a box is up and its heads' values
 differ from the last change, kept as flat values so an unchanged frame makes no tables); a line already taken is
 compared field by field, with no signature string made (options boxes, reread only near a tick, compare a
-signature). Then the reader's tick (the replace lock, the custom dialogue box, the dialogue flash while there's
+signature). Then the reader's frame step (the replace lock, the custom dialogue box, the dialogue flash while there's
 something to do, the game's box and buttons under the window while a box is up (placed when our window or lines
 change, and otherwise checked only in the frames after a server tick, as the game never moved its box between ticks
 in play), pending renders of what's on screen; a cutscene hides and shows the windows when it starts and ends,
 `Reader.cutsceneChanged`, and when a box comes or goes during one), and last
-the chat heads' tick. On the server tick, capture only counts ticks (for quiet time, key picks and subtitle gaps).
+the chat heads' frame step. On the server tick, capture only counts ticks (for quiet time, key picks and subtitle gaps).
 
 ### Debug builds
 
@@ -209,7 +210,7 @@ reverted:
 
 Covering the closed box with our own title text (`titleCover`) came next. It has been replaced by the idea
 not tried before: the dropdown is made again with the shown book selected as it's made (`BooksTab.render`,
-with `ViewLayout.replace`, as the Settings page's Dialogue box menu already does), whenever its entries
+with `PageControls.replace`, as the Settings page's Dialogue box menu already does), whenever its entries
 change or its selection isn't the shown book. Checked in game: it works.
 
 Making a control on a PrettyUI page lays the page's own controls out again, which sets the page's content
@@ -223,9 +224,12 @@ where it was scrolled to (tests/test_book_scroll.lua).
 Two causes, both seen in the saved books:
 - A generic document window's own title (dynamic child 0.14) can show a tick after its text. Its first pages were
   saved under the item's name meanwhile ("Captain Dulcin's journal" beside "Captain Dulcin's Journal", "Construction
-  guide" beside "Guide to Player-Owned Housing", each from one item). Now the book saved under the item's name is
-  moved under the window's title once it shows (`History.retitleBook`).
-  Books already saved twice stay so: delete the stray one.
+  guide" beside "Guide to Player-Owned Housing", each from one item). Pages saved under a stand-in title (the item's
+  name or the first line) are remembered while the window is open; if its own title then shows, they are taken back
+  out (`History.removePage`, by their exact paragraphs, deleting the stand-in book once empty) and saved again under
+  that title. After a later interface update the title came with the text every time it was logged (frame by frame,
+  2026-12-10: BOOK_INDEXED, BOOK_BIG, RAND_BOOK), so this is now only a safety net; it replaced a general rename that
+  merged books and moved parts. Books already saved twice stay so: delete the stray one.
 - A document window still shows the page it was left on when it opens, until the game fills it a tick later (seen
   with FT3_DOSSIER: its last sheet, then its first with no click between). Read, that view numbered the dossier's
   last sheet as its first pages, so it never counted as complete; a window's first view is now skipped.
@@ -238,8 +242,6 @@ so a sheet seen first on a later opening took a number already used). Now Docume
 number, and `History.setBookPage` adds it after the book's pages unless the same paragraphs are already saved in
 that part, in which case that page is kept. A numbered page still replaces the page of its number. Two sides of a
 sheet without numbers are still joined into one page first. A book of just its first page shows no "Page 1" label.
-`History.retitleBook` still merges by page number, so when both books were read without numbers, a page of the
-renamed book whose number the other already has is dropped even if its text differs.
 
 ### Which document windows are watched
 

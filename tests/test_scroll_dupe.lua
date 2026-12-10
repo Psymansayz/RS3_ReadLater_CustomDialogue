@@ -28,7 +28,7 @@ t[8].visibleGlobal = false; C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(#lines == 1, "one hidden: not again")
 -- All hidden for a moment: still open.
 for _, k in ipairs({ 6, 8, 10 }) do t[k].visibleGlobal = false end C.readBox(C.boxOnScreen()) C.onServerTick()
-assert(#lines == 1 and B.isOpenAndEnabled(lines[1]), "all hidden: still the same box")
+assert(#lines == 1 and B.isOpenAndReplacing(lines[1]), "all hidden: still the same box")
 for _, k in ipairs({ 6, 8, 10 }) do t[k].visibleGlobal = true end C.readBox(C.boxOnScreen()) C.onServerTick()
 assert(#lines == 1, "back: not again")
 -- A different options box on the same interface still counts, read once the server tick that rebuilds it comes

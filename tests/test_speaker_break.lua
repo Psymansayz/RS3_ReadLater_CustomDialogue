@@ -27,7 +27,7 @@ local function label(text, after)
 end
 local gap = Settings.values.paragraphGap
 assert(gap == 3, "paragraph spacing 3")
-local line = Settings.font(false).size + 4 + 2 -- (a line of text in these mocks, as Flow.measure gives it)
+local line = Settings.textFont(false).size + 4 + 2 -- (a line of text in these mocks, as Flow.measure gives it)
 local one, two, three, four = label("One."), label("Two."), label("Three."), label("Four.")
 local zezima, ted2 = label("Zezima"), label("Ted", three)
 -- The same speaker: as before (spacing and the small space in place of the name).

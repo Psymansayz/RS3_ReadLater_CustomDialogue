@@ -49,19 +49,30 @@ local function tipOn(target)
 end
 -- Full is shown (the last read): no arrow.
 assert(#arrows() == 0, "no arrow for a complete book")
--- Gappy: an arrow after its text, with the tip.
+-- Gappy: pages skipped in the middle get a note, not an arrow, which belongs only after the last page.
 Reader.bookChanged("Gappy")
 frames(2)
-local found = arrows()
-assert(#found == 1, "an arrow: " .. #found)
-local tip = tipOn(found[1])
-assert(tip and tip:find("flip through all", 1, true), "its tip: " .. tostring(tip))
+assert(#arrows() == 0, "no arrow in the middle: " .. #arrows())
 local function textY(s)
     for _, c in ipairs(page.content.children) do
         if not c.destroyed and c.content == s then return c.y end
     end
 end
-assert(found[1].y > textY("Two.") and found[1].y < textY("Five."), "just after the page it's for (page 2)")
+local gapY = textY("Pages 3-4 not read yet")
+assert(gapY and gapY > textY("Two.") and gapY < textY("Page 5") and textY("Page 5") < textY("Five."),
+    "the skipped pages noted between page 2 and page 5")
+-- Short: its last page read with the arrow showing, so an arrow at the end, with the tip.
+Reader.bookChanged("Short")
+frames(2)
+local found = arrows()
+assert(#found == 1 and found[1].y > textY("Middle."), "an arrow after the last page: " .. #found)
+local tip = tipOn(found[1])
+assert(tip and tip:find("flip through all", 1, true), "its tip: " .. tostring(tip))
+-- A single page skipped is named on its own.
+History.setBookPage("Gappy", 4, { { text = "Four." } })
+Reader.bookChanged("Gappy")
+frames(2)
+assert(textY("Page 3 not read yet") ~= nil, "one page skipped")
 -- The dropdown (made again showing it) says so too.
 local shownTitle
 for _, e in ipairs(combo.options.entries) do if e.id == combo.options.selectedID then shownTitle = e.label end end
@@ -131,20 +142,21 @@ frames(2)
 labels = {}
 for _, e in ipairs(combo.entries) do labels[e.label] = true end
 assert(labels["Custodian's log (incomplete)"], "a part's arrow showing: incomplete")
--- Its arrow just after that part's page, not at the end of the book; another part's too: an arrow each.
+-- Another part follows, so a note just after that part's page says the rest of it isn't read, rather than an arrow.
 local function yOf(s)
     for _, c in ipairs(page.content.children) do
         if not c.destroyed and c.content == s then return c.y end
     end
 end
-local partArrows = arrows()
-assert(#partArrows == 1 and partArrows[1].y > yOf("More of two.") and partArrows[1].y < yOf("Custodian's log page 4"),
-    "after the page it's for: " .. #partArrows)
+local restY = yOf("The rest of Custodian's log page 2 not read yet")
+assert(#arrows() == 0 and restY and restY > yOf("More of two.") and restY < yOf("Custodian's log page 4"),
+    "a note after the page it's for: " .. shownInOrder())
+-- The book's last page read with its arrow showing: the arrow at the end.
 History.setBookPage("Custodian's log page 4", 2, { { text = "Page four, two." } }, true, "obj:2")
 Reader.bookChanged(key)
 frames(2)
-partArrows = arrows()
-assert(#partArrows == 2 and partArrows[2].y > yOf("Page four, two."), "two parts not finished: two arrows: " .. #partArrows)
+local partArrows = arrows()
+assert(#partArrows == 1 and partArrows[1].y > yOf("Page four, two."), "the arrow at the end: " .. #partArrows)
 History.setBookPage("Custodian's log page 4", 3, { { text = "Page four, three." } }, false, "obj:2")
 History.setBookPage("Custodian's log page 2", 3, { { text = "The rest of two." } }, false, "obj:1")
 History.setBookPage("Custodian's log page 1", 1, { { text = "The first." } }, false, "obj:3")

@@ -8,6 +8,9 @@ local MIDDLE_ROWS = 2 -- The number of middle rows that get stretched.
 local BANDS = { "top", "middle", "bottom" }
 
 -- Makes the three bands, each holding a full-size copy of the artwork's pieces laid side by side across the parent.
+-- A piece's fields: spriteID, flipped (mirrored left to right) and tiling (repeated across its width, not
+-- stretched); x and width, in pixels, with xAnchor and widthAnchor (optional shares of the parent's width added to
+-- them, 0 when left out).
 function BandedSprite.new(prettyui, parent, pieces, artHeight)
     local banded = { pieces = pieces, artHeight = artHeight }
     for _, name in ipairs(BANDS) do
@@ -35,6 +38,8 @@ function BandedSprite.place(banded, height)
     local edge = artHeight / 2
     local middle = math.max(0, height - edge * 2)
     local middleSpriteHeight = math.max(artHeight, math.floor(middle * artHeight / MIDDLE_ROWS))
+    -- Each band is a layer that clips a full copy of the artwork, and spriteY slides the copy up so the wanted rows
+    -- show. The middle band's copy is scaled up until MIDDLE_ROWS of its rows fill the band, then centred on it.
     local layout = {
         top = { y = 0, height = edge, spriteY = 0, spriteHeight = artHeight },
         middle = { y = edge, height = middle, spriteY = -math.floor((middleSpriteHeight - middle) / 2),

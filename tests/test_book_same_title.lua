@@ -90,14 +90,30 @@ local ReaderState = require("src/ui/reader_state")
 local BooksTab = require("src/ui/books_tab")
 local renders, renderBooks = 0, BooksTab.render
 BooksTab.render = function(...) renders = renders + 1 return renderBooks(...) end
+-- The Books tab flashes meanwhile, as the Dialogue tab does for waiting dialogue.
+local booksTab = lastTabs.tabs[ReaderState.tabIndex("books")]
+local ownColour = booksTab.label.rgba
 ReaderState.openTabKey = "dialogue"
 History.setBookPage("Atlas", 2, { { text = "More maps." } })
 Reader.bookChanged("Atlas")
+Reader.onFrame(0.05)
+assert(booksTab.label.rgba == 0xFAD794FF, "the Books tab flashes")
 for _ = 1, 3 do Reader.onFrame(0.5) end
 assert(renders == 0 and ReaderState.renderWhenShown.books == true, "not on screen: not drawn")
+-- The book closed in game: the flash stops, the tab back to its own look.
+F.documentOpen = false
+Reader.onFrame(0.05)
+assert(booksTab.label.rgba == ownColour and not ReaderState.bookWaiting, "closed in game: no flash")
+-- Another page, then the Books tab chosen: the flash stops there too.
+F.documentOpen = true
+History.setBookPage("Atlas", 3, { { text = "Even more maps." } })
+Reader.bookChanged("Atlas")
+Reader.onFrame(0.05)
+assert(booksTab.label.rgba == 0xFAD794FF, "flashes again")
 ReaderState.openTabKey = "books"
 ReaderState.renderWhenShown.books, ReaderState.pending.books = nil, true -- (as choosing the tab does)
 for _ = 1, 2 do Reader.onFrame(0.5) end
 assert(renders == 1, "drawn once shown")
+assert(booksTab.label.rgba == ownColour and not ReaderState.bookWaiting, "shown: no flash")
 BooksTab.render = renderBooks
 print("ok")

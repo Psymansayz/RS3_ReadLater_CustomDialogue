@@ -2,16 +2,20 @@
 
 local Rects = {}
 
+-- Whether two rectangles, or components, have the same place and size.
 function Rects.same(a, b)
     return a.x == b.x and a.y == b.y and a.width == b.width and a.height == b.height
 end
 
--- Whether a component covers nearly the whole screen.
+-- The fraction of the screen's width and height a component must reach to count as screen-sized.
 local SCREEN_FRACTION = 0.9
+
+-- Whether a component covers nearly the whole screen. screen is the game area's component.
 function Rects.isScreenSized(component, screen)
     return component.width >= screen.width * SCREEN_FRACTION and component.height >= screen.height * SCREEN_FRACTION
 end
 
+-- A plain copy of a rectangle's, or a component's, place and size.
 function Rects.copyOne(rect)
     return { x = rect.x, y = rect.y, width = rect.width, height = rect.height }
 end

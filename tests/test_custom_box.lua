@@ -71,14 +71,14 @@ package.loaded["src/game/option_buttons"] = {
     -- (as if capture read the box every frame: the game's box laid under the window every frame)
     continuePressed = function() return CONTINUE_PRESSED == true end, -- (the game's own continue button pressed)
     enabled = true,
-    isOpenAndEnabled = function() return true end, isPickable = function() return true end,
+    isOpenAndReplacing = function() return true end, isPickable = function() return true end,
     pickableInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
     optionsOpen = function() return false end,
     placeAll = function() placed = placed + 1 return true end,
     placeContinue = function(rect) continueRect = rect return false end,
     cover = function(bounds) covered = bounds end,
     covering = function() return covered ~= nil end,
-    clear = function() end,
+    releaseButtons = function() end,
 }
 local screen = comp(nil)
 screen.width, screen.height = 1920, 1080
@@ -338,13 +338,13 @@ assert(w.title == "Snotgut and Hans" and w.titleText.rgba == Settings.values.acc
 -- The title is in the names' font: by default Cinzel (the game's dialogue box's), at the nearest size it has.
 assert(Settings.values.nameFamily == 7 and w.titleText.font == Settings.nameFont().id and Settings.nameFont().size == 15,
     "the names' font in the title (Cinzel, 15 for 16): " .. tostring(w.titleText.font))
-assert(Settings.font(false).id == id.Font.NOTOSANS_16, "the text's own font")
+assert(Settings.textFont(false).id == id.Font.NOTOSANS_16, "the text's own font")
 -- A font of its own for names.
 Settings.set("nameFamily", 6)
 Reader.dialogueChanged()
 tick(0.3)
 assert(Settings.nameFont().id == id.Font.PALATINO_LINOTYPE_14PT_REGULAR, "names in Palatino (nearest size)")
-assert(Settings.font(false).id == id.Font.NOTOSANS_16, "text unchanged")
+assert(Settings.textFont(false).id == id.Font.NOTOSANS_16, "text unchanged")
 assert(w.titleText.font == id.Font.PALATINO_LINOTYPE_14PT_REGULAR, "title follows the names' font")
 -- At 16 the name fits PrettyUI's 32-high bar: left as it is.
 Settings.set("nameFamily", Settings.values.textFamily) -- (the text's font)
@@ -623,7 +623,7 @@ w._scroll.root.height = 700 - State.customBox.titleHeight - 8 -- (the test compo
 State.restyle("dialogue", "books", "customBox")
 tick(0.3)
 local textTop, textBottom = textSpan()
-local view = State.viewArea(State.customBox.flow.page).height
+local view = State.scrollArea(State.customBox.flow.page).height
 assert(textTop > 40 and math.abs(textTop - (view - textBottom)) <= 13,
     ("centred down the box: %d above, %d below"):format(textTop, view - textBottom))
 w:SetSize(w.root.width, shortHeight)
@@ -737,7 +737,7 @@ assert(#rings() == 0 and page.x == 8 and State.customBox.contentInsets.right == 
 -- lit with the mouse over it. A button taller than the game's 20 (text on more lines) is drawn banded: its top and
 -- bottom edges at the artwork's size, only its middle rows stretched.
 Settings.values.optionButtons = true
-History.addLine({ role = "options", speaker = "", text = "Select an Option", options = { "Yes.",
+History.addLine({ role = "options", speaker = "", text = "", options = { "Yes.",
     string.rep("No, thank you, I would rather not do that today. ", 6) } }, false)
 Reader.dialogueChanged()
 tick(0.3)
@@ -861,14 +861,14 @@ assert(live.buttons[2].top.sprites[1].spriteID == 9065 and live.buttons[1].top.s
     "the picked one pressed")
 -- ... and still once the game's box has closed with nothing after it (the conversation over): never the picked line.
 local optionButtons = package.loaded["src/game/option_buttons"]
-local isOpen = optionButtons.isOpenAndEnabled
-optionButtons.isOpenAndEnabled = function() return false end
+local isOpen = optionButtons.isOpenAndReplacing
+optionButtons.isOpenAndReplacing = function() return false end
 Reader.dialogueChanged()
 tick(0.3)
 live = State.customBox.flow.pickableOptions
 assert(live ~= nil and live.buttons ~= nil and live.buttons[2].top.sprites[1].spriteID == 9065,
     "the box closed: the options still shown, the picked one pressed")
-optionButtons.isOpenAndEnabled = isOpen
+optionButtons.isOpenAndReplacing = isOpen
 -- Back to the custom dialogue box: no rings, whatever the heads.
 Settings.values.optionButtons = false -- (option text on buttons is centred)
 Reader.headsChanged({ npc = { npcHead } })

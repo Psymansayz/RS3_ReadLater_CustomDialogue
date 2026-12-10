@@ -12,6 +12,9 @@ local NAME_STEPS = 2048 -- The number of saturation and brightness levels.
 -- Dark blues are too dark to read on the panels when strongly saturated, so they are held to this saturation.
 local DARK_BLUE_FIRST, DARK_BLUE_LAST = 220, 260
 local DARK_BLUE_SATURATION = 0.75
+-- The starting value and the multiplier of the 32-bit FNV-1a hash.
+local FNV_OFFSET_BASIS = 2166136261
+local FNV_PRIME = 16777619
 
 -- The hue at full saturation and brightness, each channel from 0 to 1.
 local function hueChannels(hue)
@@ -29,25 +32,26 @@ function NameColours.npcColour(name)
     local values = Settings.values
     -- If the name is missing, use the accent colour too.
     if not values.npcNameColours or name == nil or name == "" then return values.accentColour end
-    -- A hash of the lower-case name, which picks the hue, saturation and brightness.
+    -- A 32-bit FNV-1a hash of the lower-case name, which picks the hue, saturation and brightness.
     local lowerName = name:lower()
-    local hash = 2166136261
+    local hash = FNV_OFFSET_BASIS
     for index = 1, #lowerName do
-        hash = ((hash ~ lowerName:byte(index)) * 16777619) & 0xFFFFFFFF
+        hash = ((hash ~ lowerName:byte(index)) * FNV_PRIME) & 0xFFFFFFFF
     end
-    local hashRest = hash // NAME_HUES
-    local saturationPart = (hashRest % NAME_STEPS) / (NAME_STEPS - 1)
-    local valuePart = (hashRest // NAME_STEPS % NAME_STEPS) / (NAME_STEPS - 1)
-    local saturation = NAME_SATURATION_MIN + (NAME_SATURATION_MAX - NAME_SATURATION_MIN) * saturationPart
-    local value = NAME_BRIGHTNESS_MIN + (NAME_BRIGHTNESS_MAX - NAME_BRIGHTNESS_MIN) * valuePart
-    -- Turns the hue, saturation and brightness into a colour, toning down saturated dark blues.
+    -- The hash's remainder picks the hue, and the rest of it picks a saturation level and then a brightness level.
     local hue = hash % NAME_HUES
-    local r, g, b = hueChannels(hue)
+    local hashRest = hash // NAME_HUES
+    local saturationPart = (hashRest % NAME_STEPS) / (NAME_STEPS - 1) -- From 0 to 1 within the saturation range.
+    local brightnessPart = (hashRest // NAME_STEPS % NAME_STEPS) / (NAME_STEPS - 1) -- The same for brightness.
+    local saturation = NAME_SATURATION_MIN + (NAME_SATURATION_MAX - NAME_SATURATION_MIN) * saturationPart
+    local brightness = NAME_BRIGHTNESS_MIN + (NAME_BRIGHTNESS_MAX - NAME_BRIGHTNESS_MIN) * brightnessPart
+    -- Turns the hue, saturation and brightness into a colour, toning down saturated dark blues.
     if hue >= DARK_BLUE_FIRST and hue <= DARK_BLUE_LAST then
         saturation = math.min(saturation, DARK_BLUE_SATURATION)
     end
+    local r, g, b = hueChannels(hue)
     local function channelByte(channel)
-        return math.floor(value * (1 - saturation + saturation * channel) * 255 + 0.5)
+        return math.floor(brightness * (1 - saturation + saturation * channel) * 255 + 0.5)
     end
     return (channelByte(r) << 24) | (channelByte(g) << 16) | (channelByte(b) << 8) | 0xFF
 end

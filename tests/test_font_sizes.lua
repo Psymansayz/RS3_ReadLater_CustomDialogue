@@ -38,7 +38,7 @@ textSlider.options.onChange(textSlider, 20)
 assert(Settings.values.textSize == 20 and Settings.values.nameSize == 16, "text size alone")
 nameSlider.options.onChange(nameSlider, 30)
 assert(Settings.values.nameSize == 30 and Settings.values.textSize == 20, "names size alone")
-assert(Settings.nameFont().size == 30 and Settings.font(false).size == 20, "fonts follow")
+assert(Settings.nameFont().size == 30 and Settings.textFont(false).size == 20, "fonts follow")
 
 -- A text font with a smaller range: the slider and the size come within it.
 changeFont(textCombo, 5) -- Verdana: 11-15

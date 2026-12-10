@@ -1,7 +1,7 @@
--- The search box on the reader's Dialogue and Books pages. Each search is a magnifying glass button that opens a
--- text box beside it and filters the page by what is typed; the reader creates them along with its pages. The box
--- can't be given the keyboard from code, so the player clicks into it to type. A page can add a toggle button of its
--- own to the right of the glass.
+-- The search box on the reader's Dialogue and Books pages. Each search is a magnifying glass button (the glass) that
+-- opens a text box beside it and filters the page by what is typed; the reader creates them along with its pages.
+-- The box can't be given the keyboard from code, so the player clicks into it to type. A page can add a toggle
+-- button of its own to the right of the glass.
 
 local TextClean = require("src/data/text_clean")
 local State = require("src/ui/reader_state")
@@ -18,7 +18,9 @@ local SEARCH_HIDE_DELAY = 1.5
 
 local searches = {} -- Each page's search, by tab key.
 
+-- Opens or closes a search's text box, leaving its glass in place.
 local function setOpen(search, open)
+    -- The first call, from SearchBar.add, sets the box up and doesn't count as a change.
     local changed = search.open ~= nil and search.open ~= open
     search.open = open
     Later.cancel("search " .. search.key)
@@ -51,6 +53,8 @@ end
 -- Creates a page's search in either the reader's tab row or a separate window's page, and returns it. The toggle, if
 -- given, has its sprites while on and off, a tooltip, a function saying whether it is on and one called when it's
 -- clicked.
+-- A search's fields: key, bar (its layer), inTabs, width, field, button, toggle ({ sprite, spec, on, tooltip }),
+-- open, focused, and right (only on the separate Dialogue window's search, set by placeDialogue).
 function SearchBar.add(key, host, inTabs, toggle)
     local rowHeight = inTabs and State.TAB_ROW or SearchBar.BUTTON_SIZE
     local toggleRoom = toggle and SearchBar.BUTTON_SIZE + SearchBar.GAP or 0
@@ -133,8 +137,11 @@ function SearchBar.placeDialogue(search, right)
     if search.open then
         bar:SetPos(PAD, PAD)
         bar:SetSize(right - PAD, SearchBar.BUTTON_SIZE)
-        return PAD + SearchBar.BUTTON_SIZE + PAD, nil
+        -- The conversations start below the search's row, with nothing to keep clear of.
+        local topBelowRow = PAD + SearchBar.BUTTON_SIZE + PAD
+        return topBelowRow, nil
     end
+    -- The glass is centred on the first panel's icons.
     local glassY = PAD + State.PANEL_PAD + math.floor((State.ICON_SIZE - SearchBar.BUTTON_SIZE) / 2)
     bar:SetPos(right - search.width, glassY)
     bar:SetSize(search.width, SearchBar.BUTTON_SIZE)
@@ -157,7 +164,8 @@ function SearchBar.setToggle(key, on)
     toggle.sprite.spriteID = on and toggle.spec.onSprite or toggle.spec.offSprite
 end
 
--- Destroys a search taken from its tab.
+-- Destroys a search taken from its tab. Only PrettyUI's own controls are destroyed here, which are the field, the
+-- button and the toggle's tooltip. The bar and the toggle's sprite are plain components, which go with their host.
 function SearchBar.destroy(search)
     search.field:Destroy()
     search.button:Destroy()

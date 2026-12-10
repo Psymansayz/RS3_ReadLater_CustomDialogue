@@ -9,12 +9,27 @@ local Flow = require("src/ui/flow")
 local State = require("src/ui/reader_state")
 local SearchText = require("src/ui/search_text")
 local SearchBar = require("src/ui/search_bar")
-local ViewLayout = require("src/ui/view_layout")
+local PageControls = require("src/ui/page_controls")
 local ICON_SIZE = State.ICON_SIZE
 local PAD = State.PAD
 local SPRITES = State.SPRITES
 
 local BooksTab = {}
+
+local PRETTYUI_PADDING = 14 -- PrettyUI's default padding at the sides of a page.
+local COMBO_GAP = 12 -- The space between the dropdown and the book below it.
+local HEADING_GAP = 6 -- The extra space above a heading inside a book's page.
+
+-- The tab's state. BooksTab.build sets tabPage, combo and comboWidth before anything is rendered, and
+-- BooksTab.forget clears tabPage and combo when the page goes. makeCombo and BooksTab.render rely on them being set.
+local tabPage = nil -- The tab's page while the tab is open.
+local combo = nil -- The page's dropdown, which render makes again whenever its entries or selection change.
+local comboWidth = nil -- The dropdown's width, narrowed to leave room for a separate window's search.
+-- Each book's dropdown label and sort order, cached until the book changes or starts or stops sharing its title.
+local labels = setmetatable({}, { __mode = "k" })
+-- How far each book was scrolled this session, so a book picked again opens where the player left it.
+-- BooksTab.forgetScrollPositions clears it.
+local scrollPositions = {}
 
 -- Finds the pages whose next page the player could read but hasn't saved yet, which makes the book incomplete.
 local function incompletePages(book)
@@ -45,9 +60,6 @@ local function firstWords(book)
     return table.concat(words, " ")
 end
 
--- Each book's dropdown label and sort order, cached until the book changes or starts or stops sharing its title.
-local labels = setmetatable({}, { __mode = "k" })
-
 -- How a book is named in the dropdown, telling apart shared titles and marking incomplete books.
 -- Returns the label and its lower-case version for sorting.
 local function bookLabel(book, counts)
@@ -63,8 +75,9 @@ local function bookLabel(book, counts)
     return cached.label, cached.order
 end
 
--- The dropdown's first entry, which shows a blank page instead of a book.
-local BLANK_BOOK, BLANK_LABEL = "blank:", "(Blank page)"
+-- The dropdown's first entry, which shows a blank page instead of a book. BLANK_KEY takes a book's key's place as
+-- the selection.
+local BLANK_KEY, BLANK_LABEL = "blank:", "(Blank page)"
 
 -- The texts a book is searched by, which are its title and every paragraph.
 local function bookTexts(book)
@@ -74,9 +87,6 @@ local function bookTexts(book)
     end
     return texts
 end
-
--- How far each book was scrolled this session, so a book picked again opens where the player left it.
-local scrollPositions = {}
 
 -- Forgets every book's scroll position, for when the saved books are cleared.
 function BooksTab.forgetScrollPositions()
@@ -90,7 +100,7 @@ local INCOMPLETE_TIP = "Not every page of this book has been read yet. Open it i
 -- Lays out the shown book's pages, or a message when there is no book to show.
 local function layOut(flow, book, shownKey, query)
     local values = Settings.values
-    local bodyFont = Settings.font(false)
+    local bodyFont = Settings.textFont(false)
     local headingFont = Settings.nameFont()
     local gap = values.paragraphGap
     local sectionGap = gap * 2 + 10 -- The larger space that separates a book's sections.
@@ -110,12 +120,11 @@ local function layOut(flow, book, shownKey, query)
             { font = bodyFont, colour = State.dimmed(values.textColour) })
     else
         heading(book.title, 0)
-        -- If the game lacks the arrow sprite, pages followed by unread ones get no arrow.
-        local incomplete = SPRITES.expanded ~= nil and incompletePages(book) or {}
+        local incomplete = incompletePages(book)
         local previousNumber, currentPart = nil, nil
         -- A book of just its first page needs no page number.
         local showPageNumbers = #book.pages > 1 or book.pages[1].number > 1
-        for _, page in ipairs(book.pages) do
+        for index, page in ipairs(book.pages) do
             -- A book in parts gets a title for each part, after a note on any parts skipped.
             if page.part ~= nil and page.part ~= currentPart then
                 if page.part > (currentPart or 0) + 1 then
@@ -130,14 +139,13 @@ local function layOut(flow, book, shownKey, query)
                 heading(book.partFormat:format(page.part), sectionGap)
                 currentPart, previousNumber = page.part, nil
             end
-            if showPageNumbers then
-                local label = "Page " .. page.number
-                if previousNumber ~= nil and page.number > previousNumber + 1 then
-                    label = "Pages " .. (previousNumber + 1) .. "-" .. (page.number - 1) .. " not read yet  |  "
-                        .. label
-                end
-                note(label)
+            -- A note on the pages skipped since the last one read, as indexed books let the player jump ahead.
+            if previousNumber ~= nil and page.number > previousNumber + 1 then
+                local firstMissing, lastMissing = previousNumber + 1, page.number - 1
+                note((lastMissing > firstMissing and ("Pages " .. firstMissing .. "-" .. lastMissing)
+                    or ("Page " .. firstMissing)) .. " not read yet")
             end
+            if showPageNumbers then note("Page " .. page.number) end
             previousNumber = page.number
             for _, paragraph in ipairs(page.paragraphs) do
                 local isHeading = paragraph.heading == true
@@ -148,12 +156,20 @@ local function layOut(flow, book, shownKey, query)
                     flow:add(SearchText.highlight(line, query), {
                         font = isHeading and headingFont or bodyFont,
                         colour = isHeading and values.accentColour or values.textColour,
-                        gap = first and (isHeading and gap + 6 or gap) or 0,
+                        gap = first and (isHeading and gap + HEADING_GAP or gap) or 0,
                     })
                     first = false
                 end
             end
-            if incomplete[page] then
+            -- The Dialogue tab's "expanded" arrow, which points down, marks unread pages after the book's last saved
+            -- page. Earlier in the book a note says so instead: the next page's note on the pages skipped, or this one
+            -- when the next saved page starts another part.
+            -- If the game lacks the arrow sprite, the last page gets no arrow.
+            local nextPage = book.pages[index + 1]
+            if incomplete[page] and nextPage ~= nil and nextPage.part ~= page.part then
+                note((page.part ~= nil and ("The rest of " .. book.partFormat:format(page.part)) or "Later pages")
+                    .. " not read yet")
+            elseif incomplete[page] and nextPage == nil and SPRITES.expanded ~= nil then
                 flow.y = flow.y + sectionGap
                 local x = PAD + math.floor((flow:width() - ICON_SIZE) / 2)
                 local arrow = flow:sprite(SPRITES.expanded, x, flow.top + flow.y, ICON_SIZE)
@@ -172,10 +188,7 @@ local function layOut(flow, book, shownKey, query)
     end
 end
 
-local comboWidth = nil -- The dropdown's width, narrowed to leave room for a separate window's search.
-local tabPage, combo = nil, nil -- The tab's page and its dropdown while the tab is open.
-
--- Creates the dropdown with the given entries and selection.
+-- Creates the dropdown with the given entries and selection, on the page and at the width BooksTab.build set.
 local function makeCombo(entries, selectedID)
     return tabPage:AddComboBox({
         width = comboWidth, widthAnchor = comboWidth and 1.0 or nil,
@@ -199,42 +212,45 @@ function BooksTab.render()
     -- Only books matching the search are listed. Show the chosen book if it is listed, or otherwise the first listed
     -- one (the most recently read), without forgetting the choice.
     local query = SearchText.query(State.searchText.books)
-    local showBlank = State.selectedBookKey == BLANK_BOOK
-    local sorted, book, shownKey = {}, nil, nil
+    local showBlank = State.selectedBookKey == BLANK_KEY
+    local listed, book, shownKey = {}, nil, nil
     for _, listedBook in ipairs(History.books) do
         if query == "" or SearchText.entryMatches(listedBook, query, bookTexts) then
-            local key, label, order = History.bookKey(listedBook), bookLabel(listedBook, counts)
-            sorted[#sorted + 1] = { label = label, order = order, key = key, book = listedBook }
+            local key = History.bookKey(listedBook)
+            local label, order = bookLabel(listedBook, counts)
+            listed[#listed + 1] = { label = label, order = order, key = key, book = listedBook }
             if key == State.selectedBookKey then book, shownKey = listedBook, key end
         end
     end
-    if book == nil and not showBlank and sorted[1] ~= nil then
-        book, shownKey = sorted[1].book, sorted[1].key
+    -- The list is still in History's order here, newest first, so its first entry is the most recently read.
+    if book == nil and not showBlank and listed[1] ~= nil then
+        book, shownKey = listed[1].book, listed[1].key
         if State.selectedBookKey == nil then State.selectedBookKey = shownKey end
     end
     -- The dropdown lists the blank page first and then the books in alphabetical order.
-    table.sort(sorted, function(a, b)
+    table.sort(listed, function(a, b)
         if a.order ~= b.order then return a.order < b.order end
         return a.key < b.key
     end)
     -- Each entry's id is its place in the list, since the dropdown is made again whenever the list changes.
-    local entries = { { label = BLANK_LABEL, id = 1, key = BLANK_BOOK } }
-    local entrySignatures = { BLANK_BOOK .. "=" .. BLANK_LABEL }
+    local entries = { { label = BLANK_LABEL, id = 1, key = BLANK_KEY } }
+    local entrySignatures = { BLANK_KEY .. "=" .. BLANK_LABEL }
     local selectedID = showBlank and 1 or nil
-    for _, sortedEntry in ipairs(sorted) do
+    for _, listedEntry in ipairs(listed) do
         local entryID = #entries + 1
-        entries[entryID] = { label = sortedEntry.label, id = entryID, key = sortedEntry.key }
-        entrySignatures[entryID] = sortedEntry.key .. "=" .. sortedEntry.label
-        if sortedEntry.key == shownKey then selectedID = entryID end
+        entries[entryID] = { label = listedEntry.label, id = entryID, key = listedEntry.key }
+        entrySignatures[entryID] = listedEntry.key .. "=" .. listedEntry.label
+        if listedEntry.key == shownKey then selectedID = entryID end
     end
 
     -- The dropdown can't show a selection made by code, so it is made again whenever its entries or selection change.
     -- Remaking it resets the page's height and scroll, so it is done before the book is laid out and scrolled back.
+    -- The entries the dropdown was made with are kept on it, in a field of our own, to tell when they change.
     local keptY = nil
     local signature = table.concat(entrySignatures, "\n")
     if signature ~= combo.readLaterSignature or combo:GetSelectedID() ~= selectedID then
         keptY = tabPage._scroll.scrollY
-        combo = ViewLayout.replace(tabPage, combo, function() return makeCombo(entries, selectedID) end)
+        combo = PageControls.replace(tabPage, combo, function() return makeCombo(entries, selectedID) end)
         combo.readLaterSignature = signature
     end
     local flow = State.flows.books
@@ -252,8 +268,6 @@ function BooksTab.render()
     flow:scrollNow()
 end
 
-local PRETTYUI_PADDING = 14 -- PrettyUI's default padding at the sides of a page.
-
 -- The scan button beside the search, which looks for the rarer document windows until the player clicks away from
 -- the document or it closes.
 -- If the game lacks either scan sprite, the button is left out.
@@ -266,10 +280,12 @@ BooksTab.searchToggle = SPRITES.scanOn and SPRITES.scanOff and {
 
 -- Builds the Books tab on a page with the dropdown on top, leaving room beside it for a separate window's search.
 function BooksTab.build(page, search)
+    -- The room left assumes the search has its scan toggle beside the glass, so it fits two buttons and their gaps.
     comboWidth = search and -(PRETTYUI_PADDING + SearchBar.BUTTON_SIZE * 2 + SearchBar.GAP * 3) or nil
     tabPage = page
     combo = makeCombo({}, nil)
-    State.flows.books = Flow.new(page, combo.root.y + combo.root.height + 12, true)
+    local top = combo.root.y + combo.root.height + COMBO_GAP
+    State.flows.books = Flow.new(page, { top = top, besideScrollbar = true })
     if search ~= nil then
         search.bar:SetPos(-(search.width + SearchBar.GAP),
             combo.root.y + math.floor((combo.root.height - SearchBar.BUTTON_SIZE) / 2), 1.0)

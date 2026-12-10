@@ -1,19 +1,24 @@
 -- Flashes whatever leads to the dialogue waiting in the reader while the player can't see it. That can be the
--- Dialogue tab, the scrollbar arrow pointing towards it, or the frame of the separate Dialogue window.
+-- Dialogue tab, the scrollbar arrow pointing towards it, or the frame of the separate Dialogue window. With no
+-- dialogue waiting, it flashes the Books tab while a page just saved waits there and its book is open in game.
 
 local Settings = require("src/data/settings")
+local Documents = require("src/game/documents")
 local GameIDs = require("src/game/game_ids")
 local State = require("src/ui/reader_state")
 
-local DialogueFlash = {}
+local ReaderFlash = {}
 
 -- The flash on the separate Dialogue window's frame, which stops once the player hovers over or clicks the window.
+-- Its fields: window, saved (each frame part's own colour), overlay, time, on, and noticed (nil while no flash was
+-- wanted lately, true once the player has hovered over or clicked the window).
 local windowFlash = {}
 
 -- The sprites that make a tab look like the one currently shown.
 local CURRENT_TAB_SPRITES = { left = GameIDs.sprite("RS3_PARENT_TAB_CURRENT_LEFT"),
     middle = GameIDs.sprite("RS3_PARENT_TAB_CURRENT_TILE"), right = GameIDs.sprite("RS3_PARENT_TAB_CURRENT_RIGHT") }
-local FLASH_EVERY, FLASH_COLOUR = 0.5, 0xFAD794FF
+local FLASH_EVERY = 0.5 -- How many seconds a flash stays on, and then off.
+local FLASH_COLOUR = 0xFAD794FF
 -- The pixels of the waiting panel that must be in view for it to count as seen (all of it when it is shorter).
 local MIN_SEEN_HEIGHT = 20
 -- The frame and header parts of the separate window that get tinted.
@@ -37,7 +42,7 @@ local function blink(state, dt)
 end
 
 -- Flashes the separate window's frame while its dialogue is out of view and the player hasn't noticed it yet.
-local function windowFlashFrame(dt, window)
+local function flashWindowFrame(dt, window)
     if window == nil then windowFlash.noticed = nil end -- the flash may start again next time
     local wanted = window ~= nil and not windowFlash.noticed
     if windowFlash.window ~= nil and (not wanted or windowFlash.window ~= window) then stopWindowFlash() end
@@ -69,6 +74,8 @@ local function windowFlashFrame(dt, window)
 end
 
 -- The tab or scrollbar arrow currently flashing.
+-- Its fields: component, kind ("tab" or "arrow"), tabKey (the flashing tab's key), colour (its own, to put back),
+-- time, on and catcher.
 local flash = {}
 
 -- Gives the flashing tab or arrow back its own look.
@@ -76,38 +83,55 @@ local function showOwnLook()
     local component = flash.component
     if flash.kind == "tab" then
         component.label.rgba = flash.colour
+        -- PrettyUI's own update gives the tab back the sprites for whether it is the open tab.
         State.tabs:_UpdateTab(component)
     else
         component.rgba = flash.colour
     end
 end
 
--- Runs every frame to flash whatever leads to the waiting dialogue while it is out of sight.
-function DialogueFlash.onFrame(dt, boxUp)
-    -- Nothing to do with no box up and nothing flashing or remembered.
-    if not boxUp and flash.component == nil and windowFlash.window == nil and windowFlash.noticed == nil then return end
+-- Runs every frame to flash whatever leads to the waiting dialogue or book page while it is out of sight.
+function ReaderFlash.onFrame(dt, boxUp)
+    -- Nothing to do with no box up, no book page waiting and nothing flashing or remembered.
+    if not boxUp and not State.bookWaiting and flash.component == nil and windowFlash.window == nil
+        and windowFlash.noticed == nil then
+        return
+    end
+    -- A waiting book page stops waiting once the Books tab is on screen or the book is closed in game.
+    if State.bookWaiting and (State.tabOnScreen("books") or not Documents.documentOpen()) then
+        State.bookWaiting = false
+    end
     -- Choose what to flash: the Dialogue tab when another tab is open, or the scrollbar arrow towards the panel.
-    local flashed, kind = nil, nil
+    local flashed, kind, tabKey = nil, nil, nil
     local targetKey = State.targetKey()
     local _, _, shown = State.targetWindow()
     if Settings.dialogueMode() == "reader" and shown and State.flows.dialogue ~= nil and boxUp then
         if targetKey == "reader" and State.openTabKey ~= "dialogue" then
-            local index = State.dialogueTabIndex()
-            if index ~= nil then flashed, kind = State.tabs:GetTab(index), "tab" end
+            local index = State.tabIndex("dialogue")
+            if index ~= nil then flashed, kind, tabKey = State.tabs:GetTab(index), "tab", "dialogue" end
         else
             local currentPanel = State.flows.dialogue.currentPanel
             if currentPanel ~= nil then
-                local scroll, panel = State.flows.dialogue.page._scroll, currentPanel.background
+                local scroll, background = State.flows.dialogue.page._scroll, currentPanel.background
                 local top, bottom = scroll.scrollY, scroll.scrollY + scroll.height
-                local visible = math.min(bottom, panel.y + panel.height) - math.max(top, panel.y)
-                if visible < math.min(panel.height, MIN_SEEN_HEIGHT) then
-                    flashed, kind = panel.y < top and scroll.upArrow or scroll.downArrow, "arrow"
+                -- How many pixels of the panel's height are in view.
+                local seenHeight = math.min(bottom, background.y + background.height) - math.max(top, background.y)
+                if seenHeight < math.min(background.height, MIN_SEEN_HEIGHT) then
+                    flashed, kind = background.y < top and scroll.upArrow or scroll.downArrow, "arrow"
                 end
             end
         end
     end
-    windowFlashFrame(dt, kind == "arrow" and targetKey == State.separateKey("dialogue") and State.windowOf(targetKey)
-        or nil)
+    -- With no dialogue to flash, the Books tab flashes while a book page waits, if the reader is on screen with
+    -- Books as one of its tabs. A page waits only while the Books tab isn't on screen, so it isn't the open tab.
+    local reader = State.windowOf("reader")
+    local booksIndex = State.bookWaiting and flashed == nil and reader ~= nil and reader.root.hidden ~= true
+        and State.tabIndex("books")
+    if booksIndex then flashed, kind, tabKey = State.tabs:GetTab(booksIndex), "tab", "books" end
+    -- The separate Dialogue window's frame flashes along with its scrollbar arrow, and at no other time.
+    local windowToFlash = kind == "arrow" and targetKey == State.separateKey("dialogue")
+        and State.windowOf(targetKey) or nil
+    flashWindowFrame(dt, windowToFlash)
     -- Put back whatever was flashing if it stopped or something else flashes now.
     if flash.component ~= nil and flash.component ~= flashed then
         if flash.catcher ~= nil then flash.catcher:Destroy() end
@@ -117,11 +141,12 @@ function DialogueFlash.onFrame(dt, boxUp)
     if flashed == nil then return end
     -- Start a new flash, remembering the colour to put back afterwards.
     if flash.component == nil then
-        flash.component, flash.kind, flash.time, flash.on = flashed, kind, 0, false
+        flash.component, flash.kind, flash.tabKey, flash.time, flash.on = flashed, kind, tabKey, 0, false
         flash.colour = kind == "tab" and flashed.label.rgba or flashed.rgba
         -- Clicking a flashing arrow scrolls straight to the waiting dialogue.
-        -- Extra listeners on PrettyUI's arrow don't fire, so a layer of ours over the arrow takes the click. It is
-        -- raised once in the arrow's own parent, since PrettyUI never raises the arrow and the window carries both.
+        -- Extra listeners on PrettyUI's arrow don't fire, so a layer of ours over the arrow takes the click. The
+        -- layer is made in the arrow's own parent, so it moves with the window as the arrow does. Raising it there
+        -- once is enough to keep it above the arrow, because PrettyUI never raises the arrow.
         if kind == "arrow" then
             local up = flashed == State.flows.dialogue.page._scroll.upArrow
             local catcher = State.PrettyUI.NewComponent(ui.Layer, flashed.parent)
@@ -133,9 +158,12 @@ function DialogueFlash.onFrame(dt, boxUp)
                 local current = State.flows.dialogue.currentPanel
                 if current == nil then return false end
                 -- The waiting dialogue is the newest, so below the view it is reached at the very bottom, past the
-                -- page's bottom margin.
-                State.flows.dialogue.pendingScroll = up and { position = math.max(0, math.floor(current.background.y)) }
-                    or {}
+                -- page's bottom margin. A pending scroll with no position goes to the very bottom.
+                if up then
+                    State.flows.dialogue.pendingScroll = { position = math.max(0, math.floor(current.background.y)) }
+                else
+                    State.flows.dialogue.pendingScroll = {}
+                end
                 return false
             end)
             flash.catcher = catcher
@@ -162,16 +190,16 @@ function DialogueFlash.onFrame(dt, boxUp)
     end
 end
 
--- Whether the Dialogue tab is flashing.
-function DialogueFlash.tabFlashing()
-    return flash.kind == "tab"
+-- Whether a tab is flashing, given its key.
+function ReaderFlash.tabFlashing(key)
+    return flash.tabKey == key
 end
 
 -- Forgets the flashes when the windows are destroyed, restoring the separate window's frame since it outlives its page.
-function DialogueFlash.forget()
+function ReaderFlash.forget()
     -- A window already destroyed has no frame to put back.
     if windowFlash.window ~= nil and windowFlash.window.root ~= nil then stopWindowFlash() end
     flash, windowFlash = {}, {}
 end
 
-return DialogueFlash
+return ReaderFlash

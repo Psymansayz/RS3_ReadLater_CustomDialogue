@@ -10,7 +10,7 @@ require("src/data/settings").values.dialogueMode = "reader"
 Settings.values.dialogueMode = "reader"
 Settings.values.optionColour = 0xFFFFFFFF -- (written with white options)
 require("src/game/capture").inConversation = function() return true end
-History.addLine({ role = "options", speaker = "", text = "Select an Option", options = { "Who are you?", "Bye." } })
+History.addLine({ role = "options", speaker = "", text = "", options = { "Who are you?", "Bye." } })
 Reader.show()
 for _ = 1, 3 do Reader.onFrame(0.5) end
 local page = pages[1]
@@ -20,7 +20,7 @@ local function optionLabel(prefix)
         if not c.destroyed and type(c.content) == "string" and c.content:sub(1, #prefix) == prefix then return c end
     end
 end
-local body, bold = Settings.font(false), Settings.font(true)
+local body, bold = Settings.textFont(false), Settings.textFont(true)
 assert(bold.id ~= body.id, "this font has a bold")
 local first = optionLabel("1. ")
 local colour = first.rgba
@@ -30,8 +30,8 @@ OptionButtons.onHover(1, false)
 assert(first.font == body.id, "back")
 
 -- A font with no bold (its bold is itself): a colour instead.
-local realFont = Settings.font
-Settings.font = function() return body end
+local realFont = Settings.textFont
+Settings.textFont = function() return body end
 Reader.dialogueChanged()
 for _ = 1, 3 do Reader.onFrame(0.5) end
 first = optionLabel("1. ")
@@ -46,5 +46,5 @@ Settings.values.optionColour = 0xFFFFFFFF
 assert(second.rgba == Settings.values.optionColour, "the other unchanged")
 OptionButtons.onHover(1, false)
 assert(first.rgba == Settings.values.optionColour, "back to the options' colour")
-Settings.font = realFont
+Settings.textFont = realFont
 print("ok")

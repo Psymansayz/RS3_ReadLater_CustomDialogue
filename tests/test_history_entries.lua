@@ -79,14 +79,14 @@ reset()
 flush()
 assert(#writes == 0, "nothing to save")
 
--- An older book's page read again unchanged: moved to the top, only the index written.
+-- An older book's page read again unchanged: moved to the top, nothing written.
 H.setBookPage("Letter", 1, { { text = "Dear all." } })
 flush()
 reset()
 H.setBookPage("Diary", 2, { { text = "Day two." } })
 flush()
 assert(H.books[1].title == "Diary", "moved to the top")
-assert(#writes == 1 and writes[1] == "history:Zez", "only the index: " .. table.concat(writes, ","))
+assert(#writes == 0, "a move alone isn't written: " .. table.concat(writes, ","))
 
 -- A changed line no longer in the history: nothing written.
 reset()
@@ -97,7 +97,9 @@ assert(#writes == 0, "a line not stored: nothing to save")
 -- Reload: the same history, in order.
 restart("Zez")
 assert(#H.conversations == 2 and H.conversations[1].title == "Hans" and H.conversations[2].title == "Cook", "reloaded in order")
-assert(H.conversations[2].lines[2].chosen == 1 and #H.books[1].pages == 2, "with its changes")
+assert(H.conversations[2].lines[2].chosen == 1 and #H.books[2].pages == 2, "with its changes")
+-- The move to the top wasn't written, so the books come back in the order last saved.
+assert(H.books[1].title == "Letter" and H.books[2].title == "Diary", "the saved order")
 
 -- Past 200 conversations, the oldest go when pruned (as main.lua does), and their entries with them.
 for i = 1, 205 do H.addLine({ role = "npc", speaker = "N" .. i, text = "x" }, true) end
@@ -164,7 +166,7 @@ H.addLine({ role = "npc", speaker = "Hans", text = "More." }, false)
 H.setBookPage("Ledger", 1, { { text = "Sums." } })
 H.setBookPage("Ledger", 2, { { text = "More sums." } })
 assert(#writes == 0, "the pages only marked: " .. table.concat(writes, ","))
-H.saveBooks()
+H.saveBooksAndIndex()
 assert(#writes == 2 and store["history:Ends:c:1"] == nil, "the book written once, with its index: "
     .. table.concat(writes, ","))
 assert(#store["history:Ends:b:2"].pages == 2, "both pages in it")
@@ -181,16 +183,42 @@ assert(#writes == 0 and #deletes == 0, "nothing written or deleted: " .. table.c
     .. table.concat(deletes, ","))
 assert(#H.conversations == 0 and brief.lines[1].text == "Bye.", "pruned")
 
--- This session's dialogue only: saved conversations neither loaded nor written, books as usual; turned off, the saved
--- ones come back with this session's after them; turned on again, only this session's shown.
+-- Pruning deletes ended conversations from the oldest, stepping over one still going on wherever it is. The ones going
+-- on count towards the number kept, and an ended one is deleted whether or not it was saved.
+restart("Prune")
+local a = H.addLine({ role = "npc", speaker = "A", text = "a" }, true)
+local scene = H.addLine({ role = "npc", speaker = "S", text = "s" }, false, true)
+local b = H.addLine({ role = "npc", speaker = "B", text = "b" }, true)
+local c = H.addLine({ role = "npc", speaker = "C", text = "c" }, true)
+local function goingOn(conversation) return conversation == scene or conversation == c end
+H.save(goingOn)
+assert(H.prune(3, goingOn), "one deleted")
+assert(#H.conversations == 3 and H.conversations[1] == scene and H.conversations[2] == b, "the oldest ended one went")
+assert(H.prune(1, goingOn) and #H.conversations == 2, "every ended one deleted, the two going on kept")
+assert(H.conversations[1] == scene and H.conversations[2] == c, "only the ones going on left")
+-- Saving off: an ended conversation that was never written is deleted too.
+H.setSessionOnly(true)
+local unsaved = H.addLine({ role = "npc", speaker = "D", text = "d" }, true)
+flush()
+assert(H.prune(2, function(conversation) return conversation == unsaved end), "deleted unsaved")
+assert(#H.conversations == 2 and H.conversations[1] == c and H.conversations[2] == unsaved, "the oldest ended went")
+H.setSessionOnly(false)
+
+-- This session's dialogue only: turning it on deletes every saved conversation and drops the ones from before this
+-- session; this session's stay, none are written while it is on, and turned off they are saved again. Books as usual.
 restart("Sess")
 H.addLine({ role = "npc", speaker = "Old", text = "Saved." }, true)
-H.addLine({ role = "npc", speaker = "Older", text = "Saved too." }, true)
 flush()
-local values = require("src/data/settings").values
-values.sessionOnlyDialogue = true
 restart("Sess")
-assert(H.sessionOnly and #H.conversations == 0, "saved dialogue not loaded")
+local earlier = H.addLine({ role = "npc", speaker = "Earlier", text = "Saved this session." }, true)
+flush()
+local oldID = H.conversations[1].id
+reset()
+H.setSessionOnly(true)
+flush() -- (as main.lua saves straight after)
+assert(#H.conversations == 1 and H.conversations[1] == earlier, "only this session's kept")
+assert(store["history:Sess:c:" .. oldID] == nil and store["history:Sess:c:" .. earlier.id] == nil, "both deleted")
+assert(#store["history:Sess"].conversations == 0, "the index lists none")
 reset()
 local mine = H.addLine({ role = "npc", speaker = "New", text = "This session." }, true)
 H.setBookPage("Almanac", 1, { { text = "Tides." } })
@@ -198,19 +226,17 @@ flush()
 table.sort(writes)
 assert(#writes == 2 and writes[1] == "history:Sess" and writes[2]:find(":b:"), "only the book and the index: "
     .. table.concat(writes, ","))
-assert(#store["history:Sess"].conversations == 2, "the index still lists the saved conversations")
+-- Started again with it on: nothing to load, and no read beyond the index and the book.
+local values = require("src/data/settings").values
+values.sessionOnlyDialogue = true
+restart("Sess")
+assert(H.sessionOnly and #H.conversations == 0 and #H.books == 1, "no saved dialogue")
+-- Turned off: nothing loaded, and this session's conversations are saved as they end.
+mine = H.addLine({ role = "npc", speaker = "New", text = "This session." }, true)
 H.setSessionOnly(false)
-assert(#H.conversations == 3 and H.conversations[1].title == "Old" and H.conversations[3] == mine, "merged")
-assert(mine.id > H.conversations[2].id, "a new id after the saved ones")
+assert(#H.conversations == 1 and H.conversations[1] == mine, "nothing loaded")
 flush()
-assert(#store["history:Sess"].conversations == 3 and store["history:Sess:c:" .. mine.id] ~= nil, "now saved")
-H.setSessionOnly(true)
-assert(#H.conversations == 1 and H.conversations[1] == mine, "only this session's shown")
--- A conversation saved earlier this session and deleted now is deleted for good: it doesn't come back with the others.
-H.removeConversation(mine)
-assert(store["history:Sess:c:" .. mine.id] == nil and #store["history:Sess"].conversations == 2, "its entry deleted")
-H.setSessionOnly(false)
-assert(#H.conversations == 2 and H.conversations[2].title == "Older", "only the older ones back: " .. #H.conversations)
+assert(#store["history:Sess"].conversations == 1 and store["history:Sess:c:" .. mine.id] ~= nil, "now saved")
 values.sessionOnlyDialogue = nil
 
 package.loaded["src/data/settings"] = nil

@@ -17,19 +17,22 @@ BoxState.seconds = 0 -- Seconds since the plugin started, for timeouts that must
 -- screen for a while before its text can be read.
 BoxState.readInterface, BoxState.readContinue, BoxState.readSignature = nil, false, nil
 BoxState.readVersion = 0 -- Counts each change of the box read or of what it says.
-BoxState.onContinueChanged = nil -- Set by the reader to learn when the box read starts or stops being one to continue.
+-- Set by src/ui/reader.lua, and called when the box read starts or stops being one to continue.
+BoxState.onContinueChanged = nil
 local lastContinue = false -- whether the last box read waited to be continued
 
 -- Some boxes show before their text can be read, so for a while a box on screen is handled before it is read.
 local EARLY_SECONDS = 5
 local unreadSince = 0 -- when the box on screen appeared or was last read
 
-local framesSinceTick = math.huge
+local framesSinceTick = math.huge -- frames since the last server tick, starting as if it was long ago
 
+-- Notes a server tick.
 function BoxState.onServerTick()
     framesSinceTick = 0
 end
 
+-- Counts a frame since the last server tick.
 function BoxState.newFrame()
     framesSinceTick = framesSinceTick + 1
 end
@@ -39,9 +42,11 @@ function BoxState.nearTick()
     return framesSinceTick <= TICK_FRAMES
 end
 
--- Records the box on screen this frame.
+-- Records the box on screen this frame, by its interface id or nil with none. dt is the seconds since the last
+-- frame, which this also adds to the plugin's clock.
 function BoxState.setOnScreen(onScreen, dt)
     BoxState.seconds = BoxState.seconds + dt
+    -- A different box starts its early time afresh.
     if onScreen ~= BoxState.onScreen then unreadSince = BoxState.seconds end
     BoxState.onScreen = onScreen
     goneFor = onScreen ~= nil and 0 or goneFor + dt
@@ -52,7 +57,8 @@ function BoxState.recentlyUp()
     return goneFor < HIDE_DELAY
 end
 
--- Records the box capture read this frame, or nil when it could read none.
+-- Records the box capture read this frame, or nil when it could read none. continue says whether it waits to be
+-- continued, and signature what it says.
 function BoxState.setRead(interfaceID, continue, signature)
     continue = continue == true
     if interfaceID ~= BoxState.readInterface or signature ~= BoxState.readSignature then
@@ -60,7 +66,11 @@ function BoxState.setRead(interfaceID, continue, signature)
     end
     local wasContinue = BoxState.readContinue
     BoxState.readInterface, BoxState.readContinue, BoxState.readSignature = interfaceID, continue, signature
-    if interfaceID ~= nil then lastContinue, unreadSince = continue, BoxState.seconds end
+    -- A box that was read is remembered for when it goes, and its early time starts again from now.
+    if interfaceID ~= nil then
+        lastContinue = continue
+        unreadSince = BoxState.seconds
+    end
     if continue ~= wasContinue then BoxState.onContinueChanged() end
 end
 
@@ -71,7 +81,7 @@ function BoxState.continueShowing()
 end
 
 -- Whether the box on screen appeared, or was last read, recently enough to be handled before its text is read.
-function BoxState.newlyUp()
+function BoxState.withinEarlyTime()
     return BoxState.seconds - unreadSince <= EARLY_SECONDS
 end
 

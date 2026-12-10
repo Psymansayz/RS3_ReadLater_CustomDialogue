@@ -5,23 +5,28 @@ local Dev = require("src/dev")
 
 local Cutscene = {}
 
-Cutscene.playing = false
-Cutscene.onChanged = nil -- called when a cutscene starts or ends
+Cutscene.playing = false -- Whether a cutscene is playing now.
+Cutscene.onChanged = nil -- Set by main.lua, and called when a cutscene starts or ends.
 
--- Most cutscenes set flags in one player variable, which is read again whenever it changes. Cutscenes told in still
--- pictures don't, so they count while their interface is open.
-local CUTSCENE_VAR, IMAGE_SEQUENCE = GameIDs.variable("CUTSCENE_VAR"), GameIDs.interface("IMAGE_SEQUENCE")
+-- A cutscene is known in two ways. Cutscene.read looks at three of the game's player values, and it is run again
+-- whenever the game reports that the player variable named CUTSCENE_VAR changed. Cutscenes told in still pictures
+-- aren't found that way, so one also counts while the IMAGE_SEQUENCE interface is open.
+local CUTSCENE_VAR = GameIDs.variable("CUTSCENE_VAR")
+local IMAGE_SEQUENCE = GameIDs.interface("IMAGE_SEQUENCE")
 
-local flaggedByVariable, pictureSceneOpen = false, false
+local flaggedByVariable = false -- whether the player values read last said a cutscene is playing
+local pictureSceneOpen = false -- whether the picture cutscene interface was open at the last server tick
 
-local function setPlaying()
+-- Works out whether a cutscene is playing from both signs and reports a change.
+local function updatePlaying()
     local playing = flaggedByVariable or pictureSceneOpen
     if playing == Cutscene.playing then return end
     Cutscene.playing = playing
     Cutscene.onChanged()
 end
 
--- Reads the game's cutscene flags to tell whether a cutscene is playing now.
+-- Reads the game's cutscene flags to tell whether a cutscene is playing now. One is playing when its status is set
+-- or it hides the interface, unless it is one that keeps the interface.
 function Cutscene.read()
     local status = GameIDs.playerValue("CUTSCENE_STATUS")
     local hidesInterface = GameIDs.playerValue("CUTSCENE_HIDETOPLEVELFEATURES")
@@ -32,10 +37,10 @@ function Cutscene.read()
         Dev.log(("cutscene flags: status %s, hides the interface %s, keeps it %s"):format(tostring(status),
             tostring(hidesInterface), tostring(keepsInterface)))
     end
-    setPlaying()
+    updatePlaying()
 end
 
--- Reads the flags again when the game reports that their variable changed.
+-- Reads the flags again when the game reports that the cutscene variable changed.
 function Cutscene.onVarTransmit(variableID)
     -- If the game has no cutscene variable, the flags are read only at load.
     if variableID == CUTSCENE_VAR then Cutscene.read() end
@@ -48,7 +53,7 @@ function Cutscene.onServerTick()
     if open == pictureSceneOpen then return end
     pictureSceneOpen = open
     if Dev.log then Dev.log("cutscene interface " .. (open and "open" or "closed")) end
-    setPlaying()
+    updatePlaying()
 end
 
 return Cutscene

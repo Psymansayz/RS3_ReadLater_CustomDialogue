@@ -1,5 +1,5 @@
--- The behaviour shared by all of the plugin's PrettyUI windows: the reader, the custom dialogue box, the
--- separate Dialogue and Books panels, and the chat head panels. It decides which layer each window sits in, how its
+-- The behaviour shared by all of the plugin's PrettyUI windows: the reader, the custom dialogue box, the Dialogue
+-- and Books tabs' separate windows, and the chat head panels. It decides which layer each window sits in, how its
 -- background follows or overrides the game's transparency setting, and how a chat head panel can become see-through
 -- or let clicks through. It also makes the reader-style windows and tells callers when a window moves or resizes.
 -- PrettyUI 1.4.0 handles the rest, such as the interface lock and showing and hiding windows. The plugin is written
@@ -9,10 +9,17 @@ local Settings = require("src/data/settings")
 
 local WindowStyle = {}
 
+-- A titled window (the reader, the custom dialogue box) has opaque, closeHidden and titleRightSprite. A separate
+-- window (a PrettyUI NIS panel) has nis, opaque, closeHidden and transparency (the game's setting). A chat head panel
+-- (a PrettyUI plain panel) has frameHidden, transparency (its own setting) and clickThrough.
 local windowStates = setmetatable({}, { __mode = "k" }) -- The extra state kept for each attached window.
 
 -- The sizes of PrettyUI's window frame and title bar pieces, kept here for every module that lays things out by them.
+-- TITLE_BAR is the title bar's height, BORDER the frame's thickness and CORNER the size of a corner piece.
 WindowStyle.TITLE_BAR, WindowStyle.BORDER, WindowStyle.CORNER = 32, 8, 16
+-- The widths of the title bar's pieces. TITLE_LEFT is the left end, TITLE_INNER each of the two pieces either side
+-- of the stretching centre, and TITLE_RIGHT the right end that frames the close button. With the close button hidden
+-- the right end is a mirrored left end (TITLE_LEFT wide) and the piece beside it is TITLE_CLOSED_INNER wide.
 WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER, WindowStyle.TITLE_RIGHT = 28, 64, 64
 WindowStyle.TITLE_CLOSED_INNER = 100
 
@@ -25,7 +32,8 @@ WindowStyle.MIN_HEIGHT = WindowStyle.TITLE_BAR + WindowStyle.BORDER + WindowStyl
 -- How far a titled window may go past the screen's edges, since its border sprites have a transparent strip outside.
 WindowStyle.TITLED_EDGES = { left = 2, top = 0, right = 2, bottom = 2 }
 
--- Set by main.lua to say whether the window with a given key goes in the top plugin layer.
+-- Set by main.lua. It takes a window's key and says whether that window is the one the game's dialogue box is laid
+-- under, which goes in the top plugin layer. It says no for a nil key.
 WindowStyle.onTopLayer = nil
 
 -- The layer a window is made in, which is above the game's interfaces for the window kept on top and below otherwise.
@@ -35,16 +43,16 @@ function WindowStyle.parentLayer(key)
     return ui.Interfaces:GetComponent(layer)
 end
 
--- The frame parts of a plain panel, which are hidden when the panel is fully transparent.
-local PLAIN_FRAME = { "background", "top", "bottom", "left", "right", "topLeft", "topRight", "bottomLeft",
-    "bottomRight" }
-
--- Saves a window's place and calls back when it is laid out or resized, returning the function that does so. This
--- runs whenever PrettyUI lays a visible window out, so its place and size needn't be read every frame. PrettyUI also
--- lays a window out while destroying it, so options.isCurrent must say no for a window no longer in use.
+-- Saves a window's place and calls back when it is laid out or resized, returning the function that does so. It
+-- wraps PrettyUI's _SyncOverlays, which PrettyUI calls whenever it lays a window out, so the window's place and size
+-- needn't be read every frame; only a visible window's layout is followed. PrettyUI also lays a window out while
+-- destroying it, so options.isCurrent must say no for a window no longer in use.
+-- The options: isCurrent() (required, whether the window is still in use), resized(widthChanged, heightChanged)
+-- (required, called when the size differs from the last layout's, and at the first), save (optional, the setting
+-- the window's place is saved to) and laidOut() (optional, called at every layout).
 function WindowStyle.follow(window, options)
     local lastWidth, lastHeight = nil, nil
-    local function laidOut()
+    local function onLayout()
         if not options.isCurrent() then return end
         local root = window.root
         if options.save ~= nil then Settings.trackWindow(options.save, root) end
@@ -59,9 +67,9 @@ function WindowStyle.follow(window, options)
     local sync = window._SyncOverlays
     window._SyncOverlays = function(self, hidden, ...)
         sync(self, hidden, ...)
-        if not hidden then laidOut() end
+        if not hidden then onLayout() end
     end
-    return laidOut
+    return onLayout
 end
 
 -- Makes a titled, resizable window on screen in the right layer.
@@ -90,11 +98,17 @@ function WindowStyle.setOpaque(window, on)
     if state.opaque == on then return end
     state.opaque = on
     if state.nis then
+        -- attachNisPanel's wrapper applies no transparency while opaque, so setting the remembered value again
+        -- applies the change.
         window:_SetBackgroundTransparency(state.transparency)
     else
         window:SetUseNativeTransparency(not on)
     end
 end
+
+-- The frame parts of a plain panel, which are hidden when the panel is fully transparent.
+local PLAIN_FRAME = { "background", "top", "bottom", "left", "right", "topLeft", "topRight", "bottomLeft",
+    "bottomRight" }
 
 -- Sets a plain panel's own transparency, hiding everything but its contents when fully transparent, and returns
 -- whether it is now invisible.
@@ -123,23 +137,25 @@ function WindowStyle.setPanelTransparency(panel, amount, keepFrame)
     return invisible
 end
 
--- Starts keeping the shared state for a newly made NIS panel. PrettyUI resets a panel's frame whenever it lays it
--- out, so the panel's methods are wrapped to apply the hidden close button and opacity again afterwards.
-function WindowStyle.attachNisPanel(panel)
-    local state = { nis = true, opaque = false, closeHidden = false, transparency = 1 - panel.transparencyScale }
-    windowStates[panel] = state
-    local syncChrome = panel._SyncChrome
-    panel._SyncChrome = function(self, ...)
+-- Starts keeping the shared state for a newly made separate window (a PrettyUI NIS panel). PrettyUI resets the
+-- separate window's frame whenever it lays it out, so its methods are wrapped to apply the hidden close button and
+-- opacity again afterwards.
+function WindowStyle.attachNisPanel(separateWindow)
+    local state = { nis = true, opaque = false, closeHidden = false,
+        transparency = 1 - separateWindow.transparencyScale }
+    windowStates[separateWindow] = state
+    local syncChrome = separateWindow._SyncChrome
+    separateWindow._SyncChrome = function(self, ...)
         syncChrome(self, ...)
-        if self.root ~= nil and state.closeHidden then -- A destroyed panel has no root.
+        if self.root ~= nil and state.closeHidden then -- A destroyed separate window has no root.
             local button = self.closeButton
             if not button.hidden then button.hidden = true end
             if button.enabled then button.enabled = false end
         end
     end
-    -- The game's transparency is remembered while the panel is kept opaque.
-    local setTransparency = panel._SetBackgroundTransparency
-    panel._SetBackgroundTransparency = function(self, transparency)
+    -- The game's transparency is remembered while the separate window is kept opaque.
+    local setTransparency = separateWindow._SetBackgroundTransparency
+    separateWindow._SetBackgroundTransparency = function(self, transparency)
         state.transparency = transparency
         setTransparency(self, state.opaque and 0 or transparency)
     end
@@ -150,14 +166,18 @@ function WindowStyle.attachPlainPanel(panel)
     windowStates[panel] = { frameHidden = false }
 end
 
--- Hides or shows a window's close button and its frame.
+-- Hides a window's close button (on = true) or shows it again, along with the piece of the title bar that frames the
+-- button.
 function WindowStyle.setCloseHidden(window, on)
     local state = windowStates[window]
     -- Skips destroyed windows and ones without a close button.
     if state == nil or window.closeButton == nil or state.closeHidden == on then return end
     state.closeHidden = on
-    -- A NIS panel's close button has no frame to swap, so its wrapped layout hides it.
-    if state.nis then return window:_SyncChrome() end
+    -- A separate window's close button has no frame to swap, so its wrapped layout hides it.
+    if state.nis then
+        window:_SyncChrome()
+        return
+    end
     window.closeButton.hidden = on
     -- Swap the title bar's right end between the close button's frame and the plain end PrettyUI uses without one.
     local right, beside = window.titleRight, window.titleCentreRight

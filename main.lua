@@ -1,6 +1,7 @@
 -- Read Later saves the text of dialogue and books as you play, and shows it in a reader window with adjustable
--- font, size, colours and spacing. This file is the entry point: it loads the character's data, connects the
--- modules to each other and subscribes to the game's events.
+-- font, size, colours and spacing. This file is the entry point. From top to bottom it loads the character's
+-- settings and history, connects the modules to each other, subscribes to the game's events, reads the game's state
+-- once, and last defines what happens at shutdown.
 
 -- Whether this is a debug build, which installs the tools in src/debug.
 local DEBUG = true
@@ -39,22 +40,26 @@ local function guarded(tag, handler)
 end
 
 local PrettyUI = prettyui
-local launcher = nil
+
+-- Loading the character's data
 
 -- The character whose settings and history are loaded, which can't change while the plugin runs.
 local character = GamePlayer.name
 Settings.load(character)
 History.load(character)
 
--- Deletes the oldest finished conversations beyond the number the player keeps, then saves the ones that have ended.
--- Pruning first means a conversation that won't be kept is never written.
+-- Deletes the oldest ended conversations beyond the number the player keeps, then saves the ones that have ended.
+-- Pruning first means a conversation that won't be kept is never written. notEnded is given a conversation and
+-- returns whether it hasn't ended yet.
 local function pruneAndSave(notEnded)
     if History.prune(Settings.values.conversationsKept, notEnded) then Reader.dialogueChanged() end
     History.save(notEnded)
 end
 local function saveEnded() pruneAndSave(ReaderState.notEnded) end
 
--- Connects the modules: lines read from the game are saved and shown, and books are saved page by page.
+-- Connecting the modules
+
+-- A line read from a dialogue box is added to the history and shown.
 Capture.onLine = function(line, startNew)
     if Dev.log then
         Dev.log("captured " .. line.role .. (startNew and " (new conversation)" or "") .. ": "
@@ -65,6 +70,7 @@ Capture.onLine = function(line, startNew)
     Reader.dialogueChanged()
 end
 
+-- A line changed in place, such as an options line getting its picked option, is saved and shown again.
 Capture.onLineChanged = function(line)
     History.lineChanged(line)
     Reader.dialogueChanged()
@@ -78,21 +84,24 @@ Capture.onHeadsChanged = function(heads)
     Reader.headsChanged(heads)
 end
 
+-- A chatbox scene starting or ending saves what has ended. Each of its lines joins the scene's conversation.
 Chatbox.onSceneChanged = function()
     saveEnded()
     Reader.conversationChanged()
 end
-Chatbox.onChatLine = function(line, group)
+Chatbox.onChatLine = function(line, sceneConversation)
     if Dev.log then
         Dev.log("chatbox dialogue: " .. (line.speaker ~= "" and line.speaker .. ": " or "") .. line.text)
     end
     -- If the scene's conversation has been deleted, the line starts a new one.
-    local conversation = group and History.appendTo(group, line) or History.addLine(line, false, true)
+    local conversation = sceneConversation and History.appendTo(sceneConversation, line)
+        or History.addLine(line, false, true) -- (not a new current conversation, but one of its own)
     Reader.dialogueChanged()
     return conversation
 end
 
--- A cutscene starting or ending ends the conversation in progress and shows or hides the chat head panels.
+-- A cutscene starting or ending ends the conversation in progress and the chatbox scene, hides or shows the chat
+-- head panels and our windows, and saves and shows what has ended.
 Cutscene.onChanged = function()
     Capture.cutsceneChanged()
     ChatHeads.cutsceneChanged()
@@ -102,20 +111,23 @@ Cutscene.onChanged = function()
     Reader.dialogueChanged()
 end
 
+-- Books are saved page by page as their document window is read. A page saved under the name of what opened it is
+-- taken back out when the window turns out to have a title of its own, and saved again under that.
 Documents.onBookPage = function(title, number, paragraphs, more, openedFrom)
     local changed, key = History.setBookPage(title, number, paragraphs, more, openedFrom)
     if changed then Reader.bookChanged(key) end
 end
-Documents.onRetitle = function(oldTitle, newTitle, openedFrom)
-    local key = History.retitleBook(oldTitle, newTitle, openedFrom)
-    if key ~= nil then Reader.bookChanged(key) end
+Documents.onPageWithdrawn = function(title, openedFrom, paragraphs)
+    if History.removePage(title, openedFrom, paragraphs) then Reader.bookChanged(nil) end
 end
--- Both pages of a spread, and any new title, are written in one save.
-Documents.onRead = History.saveBooks
+-- Both pages of a spread, and any page taken back out, are written in one save.
+Documents.onRead = History.saveBooksAndIndex
 Documents.onScanEnded = Reader.scanEnded
 
 -- Whether a window should sit above the game's interfaces, which is true for the one the player picks dialogue in.
-WindowStyle.onTopLayer = function(key) return key ~= nil and key == Reader.replaceTarget() end
+WindowStyle.onTopLayer = function(key) return key ~= nil and key == Reader.replaceTargetKey() end
+
+-- Starting up
 
 Reader.init(PrettyUI)
 
@@ -125,7 +137,8 @@ if Dev.log then Dev.log("history for '" .. character .. "': " .. #History.conver
 -- Whether the player has granted the optional chat access permission.
 Chatbox.hasAccess = Plugin.HasPermission(PluginPermissions.chatAccess) == true
 
--- Lets the modules that react to settings changes update.
+-- Lets the modules that react to settings changes update. key is the setting that changed, "fullScreenDialogue" for
+-- the game's option, or nothing when any of them may have changed.
 local function syncModules(key)
     ChatHeads.settingsChanged()
     Reader.settingsChanged(key)
@@ -138,7 +151,11 @@ local function syncModules(key)
 end
 Settings.onChanged = syncModules
 syncModules()
+-- The chat input line shows the player's name as their chat will carry it, so it is read once, now, to learn
+-- whether their typed chat has an icon before they type anything.
 guarded("chat input", Chatbox.detectIconInChatInput)()
+
+-- Subscribing to the game's events
 
 -- The work done once per server tick, each step guarded separately so one module's error doesn't stop the others.
 local serverTickSteps = {
@@ -148,8 +165,8 @@ local serverTickSteps = {
     guarded("documents", Documents.onServerTick),
 }
 
-Event.ServerLogic.Subscribe("read_later_capture", function()
-    BoxState.onServerTick()
+Event.ServerLogic.Subscribe("read_later_server_tick", function()
+    BoxState.onServerTick() -- This only records that a tick happened, so it needs no guard.
     for _, step in ipairs(serverTickSteps) do step() end
 end)
 
@@ -168,10 +185,13 @@ Event.Draw.Subscribe("read_later_draw", function(event)
 end)
 
 -- Notes which dialogue option was picked, or what was acted on in case it opens a book.
-Event.MiniMenuEntrySelected.Subscribe("read_later_choice", guarded("options", function(event)
-    if Capture.onMiniMenuEntrySelected(event.entry) then Documents.acted(event.entry) end
+Event.MiniMenuEntrySelected.Subscribe("read_later_mini_menu", guarded("options", function(event)
+    -- Capture returns true when the click did something in the game rather than on a dialogue box.
+    local actedInGame = Capture.onMiniMenuEntrySelected(event.entry)
+    if actedInGame then Documents.acted(event.entry) end
 end))
 
+-- Notes the keys that continue dialogue or pick options, once per press.
 Event.KeyDown.Subscribe("read_later_keys", guarded("key", function(event)
     if not event.isRepeat then Capture.onKeyDown(event.gameKey) end
 end))
@@ -195,7 +215,9 @@ Event.VarTransmit.Subscribe("read_later_vars", guarded("vars", function(event)
     if variable == Settings.FULL_SCREEN_VARIABLE then Settings.checkFullScreen() end
 end))
 
--- The plugin's page in the client's Plugins window, which offers a way back to the reader after closing it.
+-- The plugin's page in the client's Plugins window, which offers a way back to the reader after closing it. The
+-- view made for it is kept in launcher, so it can be destroyed when the page is made again and at shutdown.
+local launcher = nil
 Event.ContentLayerReady.Subscribe("read_later_content", guarded("ribbon page", function(event)
     if launcher ~= nil then launcher:Destroy() end
     local parent = event.component
@@ -208,15 +230,19 @@ Event.ContentLayerReady.Subscribe("read_later_content", guarded("ribbon page", f
     launcher:AddSimpleButton("Open reader", function() Reader.show() end)
 end))
 
+-- Reading the game's state
+
 -- Plugins only start in game, so the game's state is read and the reader reopened once, at load.
 Settings.checkFullScreen()
 Cutscene.read()
 Reader.restore()
 
+-- Shutting down
+
 function PluginShutdown()
-    Event.ServerLogic.Unsubscribe("read_later_capture")
+    Event.ServerLogic.Unsubscribe("read_later_server_tick")
     Event.Draw.Unsubscribe("read_later_draw")
-    Event.MiniMenuEntrySelected.Unsubscribe("read_later_choice")
+    Event.MiniMenuEntrySelected.Unsubscribe("read_later_mini_menu")
     Event.ChatMessage.Unsubscribe("read_later_chat")
     Event.OptionalPermissionChanged.Unsubscribe("read_later_permissions")
     Event.KeyDown.Unsubscribe("read_later_keys")

@@ -1,6 +1,11 @@
 -- The game's dialogue boxes: the boxes someone speaks in, message and item boxes, options boxes and a cutscene's
 -- subtitles. Boxes and their parts are known by the game's names for them and turned into ids once, here. Capture
 -- reads each box by these parts, and OptionButtons lays the box and its buttons under our window by them.
+--
+-- A box's spec ends up with: name, interfaceID and kind (speech, message or options); headIDs; for a speech box,
+-- speakerID and textID (nil when it is read generically), role, namedByHeads, fullScreen, subtitles; for a speech or
+-- message box, continueButtonID, continueClickID and continuePressedID; for an options box, noContinue, promptID,
+-- skipIDs, optionIDs (its option labels), buttonIDs (its option buttons) and pressedIDs (their pressed layers).
 
 local GameIDs = require("src/game/game_ids")
 local InterfaceText = require("src/game/interface_text")
@@ -47,12 +52,16 @@ local MAX_OPTIONS = 5 -- the most options the game's options box can show at onc
 
 DialogueBoxes.all = {} -- Every box the game knows: speech, then message boxes, then options.
 DialogueBoxes.byInterface = {} -- Each box by its interface id.
-DialogueBoxes.subtitles = nil -- The subtitle panel, which is looked at only during a cutscene.
+DialogueBoxes.subtitleBox = nil -- The subtitle panel, which is looked at only during a cutscene.
 
-for _, group in ipairs({ { "speech", SPEECH_BOXES }, { "message", MESSAGE_BOXES }, { "options", OPTIONS_BOXES } }) do
-    local kind = group[1]
+-- Turns each listed box into its spec, by looking up its interface and its parts' ids.
+for _, group in ipairs({
+    { kind = "speech", boxes = SPEECH_BOXES }, { kind = "message", boxes = MESSAGE_BOXES },
+    { kind = "options", boxes = OPTIONS_BOXES },
+}) do
+    local kind = group.kind
     -- If the game doesn't know a box's interface, the box is left out.
-    for _, spec in ipairs(GameIDs.withInterfaces(group[2])) do
+    for _, spec in ipairs(GameIDs.withInterfaces(group.boxes)) do
         spec.kind = kind
         -- The chat head parts, which are hidden when the box is laid under our window.
         spec.headIDs = {}
@@ -102,7 +111,7 @@ for _, group in ipairs({ { "speech", SPEECH_BOXES }, { "message", MESSAGE_BOXES 
         end
         DialogueBoxes.all[#DialogueBoxes.all + 1] = spec
         DialogueBoxes.byInterface[spec.interfaceID] = spec
-        if spec.subtitles then DialogueBoxes.subtitles = spec end
+        if spec.subtitles then DialogueBoxes.subtitleBox = spec end
     end
 end
 

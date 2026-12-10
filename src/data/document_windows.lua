@@ -83,7 +83,10 @@ return {
         -- The same layout with its title in a label of its own.
         RAND_BOOK = { parts = { title = "BOOK_TITLE", pageNumbers = { "PAGENUM_RIGHT", "PAGENUM_LEFT" },
             firstLine = "LINE1A", lastLine = "LINE1V" }, nextPage = "RIGHT_ARROW" },
-        BOOK_INDEXED = { nextPage = "RIGHT_ARROW" },
+        -- Indexed books: the chapter buttons show only on the index pages, and the button back to the index, which
+        -- says "Index", on every page.
+        BOOK_INDEXED = { nextPage = "RIGHT_ARROW", indexButton = "JUMPINDEX",
+            chapterButtons = { prefix = "BUTTON", count = 30 } },
         -- A dossier whose sheets are read from the right side first.
         FT3_DOSSIER = { rightFirst = true },
     },

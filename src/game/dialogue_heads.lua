@@ -1,5 +1,11 @@
 -- Reads the chat heads a dialogue box shows, so the chat head panels can draw them. It also works out the speakers'
 -- names for boxes that only identify who is talking by their heads.
+--
+-- The heads pass through three layers of state, each as flat values. DialogueHeads.read fills the box layer (box*)
+-- with the heads of one speech box. DialogueHeads.addToSides copies the box layer into the frame layer (frame*),
+-- which gathers the heads of every box read this frame onto the NPC's and the player's side. DialogueHeads.takeChange
+-- compares the frame layer with the last layer (last*), the heads as last reported, and makes the frame the last
+-- when they differ. DialogueHeads.sides turns the last layer into tables for the chat head panels.
 
 local GamePlayer = require("src/game/player")
 local TextClean = require("src/data/text_clean")
@@ -10,11 +16,17 @@ local DialogueHeads = {}
 local NPC_HEAD, PLAYER_HEAD = ui.ModelType.NPC_HEAD, ui.ModelType.PLAYER_HEAD
 
 -- The values kept for each head: its model type, model id, animation, view distance and whether it is orthographic.
+-- Head number n keeps them at (n - 1) * FIELDS_PER_HEAD plus the field's place below.
 local FIELDS_PER_HEAD = 5
+local MODEL_TYPE = 1 -- which also tells the player's head from an NPC's
+local MODEL_ID = 2 -- for an NPC's head the NPC's id, which names it, and -1 for the player's
+local ANIMATION = 3
+local VIEW_DISTANCE = 4
+local ORTHOGRAPHIC = 5
 
 -- The heads of the box last read, kept as flat values because the box is read every frame and they rarely change.
 local boxHeadCount, boxNpcCount = 0, 0
-local boxHeadValues = {} -- FIELDS_PER_HEAD values per head, the first telling the player's head from an NPC's
+local boxHeadValues = {} -- FIELDS_PER_HEAD values per head
 
 -- The heads for each side read this frame and those at the last change, as flat values (FIELDS_PER_HEAD per head).
 local frameHeads, frameCounts = { npc = {}, player = {} }, { npc = 0, player = 0 }
@@ -35,11 +47,12 @@ function DialogueHeads.read(spec)
                 boxHeadCount = boxHeadCount + 1
                 if modelType == NPC_HEAD then boxNpcCount = boxNpcCount + 1 end
                 local at = (boxHeadCount - 1) * FIELDS_PER_HEAD
-                boxHeadValues[at + 1] = modelType
+                boxHeadValues[at + MODEL_TYPE] = modelType
                 -- A player head's model id means nothing.
-                boxHeadValues[at + 2] = modelType == PLAYER_HEAD and -1 or component.modelID1
-                boxHeadValues[at + 3], boxHeadValues[at + 4] = component.animID, component.viewDistance
-                boxHeadValues[at + 5] = component.orthographic == true
+                boxHeadValues[at + MODEL_ID] = modelType == PLAYER_HEAD and -1 or component.modelID1
+                boxHeadValues[at + ANIMATION] = component.animID
+                boxHeadValues[at + VIEW_DISTANCE] = component.viewDistance
+                boxHeadValues[at + ORTHOGRAPHIC] = component.orthographic == true
             end
         end
     end
@@ -54,20 +67,25 @@ end
 function DialogueHeads.addToSides()
     local npcs = 0
     for index = 1, boxHeadCount do
-        local side = boxHeadValues[(index - 1) * FIELDS_PER_HEAD + 1] == PLAYER_HEAD and "player" or "npc"
+        local fromOffset = (index - 1) * FIELDS_PER_HEAD
+        local side = boxHeadValues[fromOffset + MODEL_TYPE] == PLAYER_HEAD and "player" or "npc"
+        -- In a box of NPCs only, the second one takes the player's side.
         if side == "npc" then
             npcs = npcs + 1
             if npcs == 2 and boxNpcCount == boxHeadCount then side = "player" end
         end
+        -- Copies the head's values to the end of its side.
         local sideValues, toOffset = frameHeads[side], frameCounts[side] * FIELDS_PER_HEAD
-        local fromOffset = (index - 1) * FIELDS_PER_HEAD
         for field = 1, FIELDS_PER_HEAD do sideValues[toOffset + field] = boxHeadValues[fromOffset + field] end
         frameCounts[side] = frameCounts[side] + 1
     end
 end
 
--- An NPC's display name, looked up once per NPC.
+-- Each NPC's display name by its id, looked up once per NPC. An NPC found to have no name is kept as false, so it
+-- isn't looked up again.
 local npcNames = {}
+
+-- An NPC's display name, or nil if it has none.
 local function npcName(npcID)
     local known = npcNames[npcID]
     if known ~= nil then return known or nil end
@@ -79,21 +97,25 @@ local function npcName(npcID)
     return name or nil
 end
 
--- Works out who is speaking in the box last read, which shows no name, from the names of its heads.
+-- Works out who is speaking in the box last read, which shows no name, from the names of its heads. It returns
+-- three values: the speaker's name (several joined as "A, B and C"), the line's role ("player" when no head is an
+-- NPC's, otherwise "npc") and the list of the separate names. With no named head it returns nil.
 function DialogueHeads.speaker()
     local names = {}
     for index = 1, boxHeadCount do
         local at = (index - 1) * FIELDS_PER_HEAD
-        local player = boxHeadValues[at + 1] == PLAYER_HEAD
-        local name = player and GamePlayer.name or npcName(boxHeadValues[at + 2])
+        local player = boxHeadValues[at + MODEL_TYPE] == PLAYER_HEAD
+        local name = player and GamePlayer.name or npcName(boxHeadValues[at + MODEL_ID])
         if name ~= nil then names[#names + 1] = name end
     end
     if #names == 0 then return nil end
     local speaker = #names == 1 and names[1]
         or table.concat(names, ", ", 1, #names - 1) .. " and " .. names[#names]
-    return speaker, boxNpcCount == 0 and "player" or "npc", names
+    local role = boxNpcCount == 0 and "player" or "npc"
+    return speaker, role, names
 end
 
+-- Whether a side has the same heads this frame as at the last change.
 local function sameSide(side)
     local count = frameCounts[side]
     if count ~= lastCounts[side] then return false end
@@ -105,7 +127,9 @@ local function sameSide(side)
 end
 
 -- Whether the heads, or whether a box was read, changed since the last change, which this frame then becomes.
-function DialogueHeads.changed(boxRead)
+-- It is called every frame a box is read or has just gone, because it also records the frame: this frame's tables
+-- become the last change's and the old ones are reused.
+function DialogueHeads.takeChange(boxRead)
     if boxRead == lastBoxRead and sameSide("npc") and sameSide("player") then
         return false
     end
@@ -124,8 +148,9 @@ function DialogueHeads.sides()
             local heads = {}
             for index = 1, count do
                 local at = (index - 1) * FIELDS_PER_HEAD
-                heads[index] = { modelType = list[at + 1], modelID = list[at + 2], animationID = list[at + 3],
-                    viewDistance = list[at + 4], orthographic = list[at + 5] }
+                heads[index] = { modelType = list[at + MODEL_TYPE], modelID = list[at + MODEL_ID],
+                    animationID = list[at + ANIMATION], viewDistance = list[at + VIEW_DISTANCE],
+                    orthographic = list[at + ORTHOGRAPHIC] }
             end
             sides[side] = heads
         end

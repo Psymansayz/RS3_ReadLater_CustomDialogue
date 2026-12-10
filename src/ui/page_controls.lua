@@ -1,9 +1,9 @@
 -- Changes a PrettyUI page or settings category after it is built. Each helper takes the control's page or category.
 
-local ViewLayout = {}
+local PageControls = {}
 
 -- Replaces a control with a new one made in the same place.
-function ViewLayout.replace(owner, old, make)
+function PageControls.replace(owner, old, make)
     local new = make()
     -- PrettyUI only adds controls at the end of a page, so move the one just added to follow the old one.
     local entries = owner._managedFlowEntries
@@ -20,10 +20,10 @@ function ViewLayout.replace(owner, old, make)
 end
 
 -- Changes a text's words and, unless keepLayout is set, lays the page out again to fit them.
-function ViewLayout.relabel(owner, label, words, keepLayout)
+function PageControls.relabel(owner, label, words, keepLayout)
     if label.content == words then return end
     label.content = words
     if not keepLayout then owner:RefreshLayout() end
 end
 
-return ViewLayout
+return PageControls

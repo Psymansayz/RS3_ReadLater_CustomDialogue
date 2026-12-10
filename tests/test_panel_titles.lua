@@ -11,7 +11,7 @@ History.addLine({ role = "player", speaker = "Zezima", text = "Hmm." }, true)
 History.addLine({ role = "message", speaker = "", text = "You find a coin." }, true)
 -- The newest conversation (expanded): options under a generic prompt.
 History.addLine({ role = "npc", speaker = "Ted", text = "Hello." }, true)
-local ask = { role = "options", speaker = "Zezima", text = "What would you like to say?", options = { "Hi.", "Bye." } }
+local ask = { role = "options", speaker = "Zezima", text = "", options = { "Hi.", "Bye." } }
 History.addLine(ask, false)
 Reader.show()
 local function settle() for _ = 1, 3 do Reader.onFrame(0.5) end end
@@ -60,8 +60,8 @@ assert(label("Zezima").rgba == v.playerColour, "player's title, NPC colours off"
 
 -- A generic prompt heads the options instead of the player's name, and isn't a line of the text.
 local heading = above("1. Hi.")
-assert(heading ~= nil and heading.content == "What would you like to say?", "the prompt heads the options: " .. shown())
-assert(above("What would you like to say?").content == "Hello.", "not shown as a line too: " .. shown())
+assert(heading ~= nil and heading.content == "Select an Option", "the default prompt heads the options: " .. shown())
+assert(above("Select an Option").content == "Hello.", "not shown as a line too: " .. shown())
 -- A real question stays in the text, and the player's name heads the options.
 ask.text = "Are you sure?"
 History.lineChanged(ask)
@@ -70,9 +70,9 @@ settle()
 assert(above("1. Hi.").content == "Zezima" and above("Zezima").content == "Are you sure?",
     "a real question: " .. shown())
 -- An option picked: the prompt not shown.
-ask.text, ask.chosen = "What would you like to say?", 1
+ask.text, ask.chosen = "", 1
 History.lineChanged(ask)
 Reader.dialogueChanged()
 settle()
-assert(label("What would you like to say?") == nil and label("1. Hi.") ~= nil, "an option picked: " .. shown())
+assert(label("Select an Option") == nil and label("1. Hi.") ~= nil, "an option picked: " .. shown())
 print("ok")

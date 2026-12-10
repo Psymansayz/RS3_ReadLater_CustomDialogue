@@ -28,9 +28,9 @@ local function poll() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.onServ
 local S = require("src/data/settings")
 S.onChanged = function() end
 S.load("x"); eq(S.values.textSize, 20, "default size")
-local f = S.font(false); eq(f.id, 211, "font id"); eq(f.size, 16, "font size")
-eq(S.font(true).id, 171, "bold font")
-S.set("textSize", 40); eq(S.font(false).size, 16, "falls back to nearest existing")
+local f = S.textFont(false); eq(f.id, 211, "font id"); eq(f.size, 16, "font size")
+eq(S.textFont(true).id, 171, "bold font")
+S.set("textSize", 40); eq(S.textFont(false).size, 16, "falls back to nearest existing")
 
 local H = require("src/data/history")
 H.load("Mage Lady")

@@ -78,14 +78,14 @@ return function(opts)
         -- (as if capture read the box every frame: the game's box laid under the window every frame)
         continuePressed = function() return CONTINUE_PRESSED == true end, -- (the game's own continue button pressed)
         enabled = true,
-        isOpenAndEnabled = function() return true end, isPickable = function() return true end,
+        isOpenAndReplacing = function() return true end, isPickable = function() return true end,
         pickableInterface = function() return nil end, -- (no game options box: Quest Helper highlights faked where tested)
         optionsOpen = function() return false end,
         placeAll = function() F.placed = F.placed + 1 return true end,
         placeContinue = function() return CONTINUE_PLACED end,
         cover = function(bounds) F.covered = bounds COVER_CALLS = (COVER_CALLS or 0) + 1 end,
         covering = function() return F.covered ~= nil end,
-        clear = function() end,
+        releaseButtons = function() end,
     }
     F.OptionButtons = package.loaded["src/game/option_buttons"]
     local screen = comp(nil)
@@ -144,7 +144,7 @@ return function(opts)
         w.Hide = function(self) self.root.hidden = true end
         w.SetContentHeight = function() end
         w.SetScrollPosition = scrollTo
-        w._managedFlowEntries, w.RefreshLayout = {}, function() end -- (its layout: ViewLayout)
+        w._managedFlowEntries, w.RefreshLayout = {}, function() end -- (its layout: PageControls)
         w._SyncOverlays = function() end
         w.SetSize = function(self, width, height)
             self.root.width, self.root.height = math.max(width, self.minWidth), math.max(height, self.minHeight)
@@ -217,7 +217,7 @@ return function(opts)
         p.SetContentHeight = function() end
         -- (as PrettyUI configures a page when it's made: its layout, and its content width, here its root's)
         p._flowLayout = { paddingLeft = 14, paddingRight = 14, columnGap = 8, startY = 0 }
-        p._managedFlowEntries = {} -- (its layout: ViewLayout)
+        p._managedFlowEntries = {} -- (its layout: PageControls)
         p.RefreshLayout = function(self) self.refreshed = (self.refreshed or 0) + 1 end
         setmetatable(p, { __index = function(self, key) if key == "contentWidth" then return self.root.width end end })
         p.SetScrollPosition = scrollTo
@@ -403,9 +403,11 @@ return function(opts)
     package.loaded["src/game/chatbox"] = { hasAccess = false, sceneConversation = function() end,
         lastSceneConversation = function() end }
     package.loaded["src/ui/chat_heads"] = { rebuild = function() end } -- (made again with the settings restored)
-    -- (the Books tab's scan, off)
+    -- (the Books tab's scan, off; a document open in game unless a test says otherwise)
+    F.documentOpen = true
     package.loaded["src/game/documents"] = package.loaded["src/game/documents"]
-        or { scanning = function() return false end, setScanning = function() end }
+        or { scanning = function() return false end, setScanning = function() end,
+            documentOpen = function() return F.documentOpen end }
     local Settings = require("src/data/settings")
     local getStored = PersistentDB.GetStructuredData
     if opts.saved then PersistentDB.GetStructuredData = function() return opts.saved end end

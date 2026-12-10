@@ -14,8 +14,6 @@ local OptionButtons = require("src/game/option_buttons")
 local Settings = require("src/data/settings")
 local HeadView = require("src/ui/head_view")
 local State = require("src/ui/reader_state")
-local Flow = require("src/ui/flow")
-local BandedSprite = require("src/ui/banded_sprite")
 
 local NativePlus = {}
 
@@ -27,15 +25,21 @@ local TEXT_GAP = 2
 local RING_TOP_MARGIN = 12
 local HEAD_SCALE = 1.25 -- how much bigger a head's box is than its ring
 -- The player's head is framed more closely than an NPC's, so it is shrunk and nudged right to sit as the game's does.
+-- The scale multiplies the head's size, and the shift is a share of the ring's size.
 local PLAYER_HEAD_SCALE = 1 / 1.35
 local PLAYER_SHIFT = 0.12
-local MAX_RING_SHARE = 0.25
--- The size and position of the game's continue button, which never scales.
+local MAX_RING_SHARE = 0.25 -- the most of the box's width one ring may take
+-- The size of the game's continue button in pixels, which never scales, with the space under it (bottom) and the
+-- space kept between it and the text (gap).
 local CONTINUE = { width = 80, height = 19, bottom = 2, gap = 2 }
 -- The room the text leaves free for the continue button at the foot of the box.
 NativePlus.CONTINUE_ROOM = CONTINUE.height + CONTINUE.bottom + CONTINUE.gap
 
-local SIDES = { "npc", "player" } -- the order of the sides, from left to right
+-- The two sides: the left ring and the right ring. They are named after whose head goes there. The game's box for
+-- two speakers can show the player's head on either side, but DialogueHeads.addToSides always puts it on the
+-- player's side, and puts the second of two NPCs there too. The player's head is placed by hand to look right, so
+-- it is kept on the one side.
+local SIDES = { "npc", "player" }
 
 -- The continue button's sprites for each look.
 local continueSprites = { normal = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINUE_0"),
@@ -44,7 +48,7 @@ local continueSprites = { normal = GameIDs.sprite("RS3_BTN_GAME_DIALOGUE_CONTINU
 
 -- Shows the continue button in the right look, matching the game's button under it, including when the player
 -- continues with the keyboard.
-local function showContinue(continueButton)
+local function applyContinueLook(continueButton)
     local look = (OptionButtons.continuePressed() or continueButton.pressed) and "pressed"
         or continueButton.over and "over" or "normal"
     local spriteID = continueSprites[look]
@@ -53,7 +57,8 @@ local function showContinue(continueButton)
     if spriteID ~= nil and sprite.spriteID ~= spriteID then sprite.spriteID = spriteID end
 end
 
--- The ring's image, loaded on first use.
+-- The ring's image, loaded on first use. It is nil until that is tried, false if loading failed, and otherwise the
+-- loaded resource.
 local ringImage = nil
 
 local function newSprite(parent)
@@ -74,6 +79,8 @@ end
 
 -- Places a side's ring and its head, and returns whether the head's camera needs placing again.
 -- The head's box is stretched up to the window's top and down to the box's foot, so the head is only cut off there.
+-- The arguments are the ring's place and size in the window, the head's shift right as a share of that size, and the
+-- foot of the box.
 local function placeSide(sidePart, x, y, size, shift, bottom)
     if sidePart.x == x and sidePart.y == y and sidePart.size == size and sidePart.shift == shift
         and sidePart.bottom == bottom then
@@ -85,14 +92,19 @@ local function placeSide(sidePart, x, y, size, shift, bottom)
     local headSize = math.min(math.floor(size * HEAD_SCALE), y + size)
     local headX = x - math.floor((headSize - size) / 2) + math.floor(size * shift)
     local headTop = y + size - headSize
+    -- The head's box starts at the window's top, so it has this much room above the head's own square and below it.
     local above, below = headTop, math.max(0, bottom - (y + size))
-    return HeadView.place(sidePart.head, headX, 0, headSize, above + headSize + below, (below - above) / 2)
+    -- A head is drawn in the middle of its box, so it is lifted by half the difference to sit in its own square.
+    local lift = (below - above) / 2
+    return HeadView.place(sidePart.head, headX, 0, headSize, above + headSize + below, lift)
 end
 
-local function setShown(group, shown)
-    if group.layer.hidden ~= not shown then group.layer.hidden = not shown end
+-- Shows or hides a side's ring and head, or the continue button, each of which is a record with a layer of its own.
+local function setShown(layered, shown)
+    if layered.layer.hidden ~= not shown then layered.layer.hidden = not shown end
 end
 
+-- Returns the continue button's record ({ layer, sprite, applyLook, over, pressed }), or nil before it is made.
 function NativePlus.continueButton()
     local native = State.customBox.native
     return native and native.continue
@@ -101,13 +113,13 @@ end
 -- Updates one of our buttons when the mouse moves over, presses or releases the game's button laid under it.
 function NativePlus.setButtonState(button, state, on)
     button[state] = on
-    button.show(button)
+    button.applyLook(button)
 end
 
 -- Keeps the continue button looking pressed while the game shows its own pressed, since no event reports that.
 function NativePlus.followContinuePress()
     local continueButton = NativePlus.continueButton()
-    if continueButton ~= nil and not continueButton.layer.hidden then showContinue(continueButton) end
+    if continueButton ~= nil and not continueButton.layer.hidden then applyContinueLook(continueButton) end
 end
 
 -- Where the continue button is on screen, so the game's own button can be laid under it.
@@ -130,6 +142,7 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
         end
         return 0, 0, 0
     end
+    -- Native +'s own parts are kept as { sides = { npc, player }, continue }, each made when first needed.
     if native == nil then
         native = { sides = {} }
         State.customBox.native = native
@@ -139,11 +152,11 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
     if continueShown then
         if continueButton == nil then
             local layer = newLayer(window)
-            continueButton = { layer = layer, sprite = newSprite(layer), show = showContinue }
+            continueButton = { layer = layer, sprite = newSprite(layer), applyLook = applyContinueLook }
             continueButton.sprite:SetSize(CONTINUE.width, CONTINUE.height)
             native.continue = continueButton
         end
-        showContinue(continueButton)
+        applyContinueLook(continueButton)
         local left = x + math.floor((width - CONTINUE.width) / 2)
         local top = y + height - CONTINUE.bottom - CONTINUE.height
         local sprite = continueButton.sprite
@@ -162,11 +175,12 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
     local top = size <= height and y + math.floor((height - size) / 2) or bottom - size
     local room = { npc = 0, player = 0 }
     for _, side in ipairs(SIDES) do
-        local headModel = heads[side] and heads[side][1] -- the game's box shows one head per side
+        local head = heads[side] and heads[side][1] -- the game's box shows one head per side
         local sidePart = native.sides[side]
-        if headModel ~= nil and size > 0 then
+        if head ~= nil and size > 0 then
             if sidePart == nil then
-                -- Make the side's ring with a head drawn over it.
+                -- Make the side's ring with a head drawn over it. A side's record is { layer, ring, head }, where
+                -- head is a HeadView slot, and placeSide adds what it last placed (x, y, size, shift, bottom).
                 local layer = newLayer(window)
                 sidePart = { layer = layer }
                 sidePart.ring = newSprite(layer)
@@ -184,14 +198,15 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
                 sidePart.head = HeadView.newSlot(State.PrettyUI, layer)
                 native.sides[side] = sidePart
             end
-            -- The player's head is drawn smaller and further right, whichever side it is on.
-            local isPlayer = headModel.modelType == ui.ModelType.PLAYER_HEAD
+            -- The player's head is drawn smaller and further right than an NPC's.
+            local isPlayer = head.modelType == ui.ModelType.PLAYER_HEAD
             local scale = isPlayer and PLAYER_HEAD_SCALE or 1
+            -- A player's head is turned by the NPC camera's yaw in place of the player camera's own.
             local yaw = isPlayer and HeadView.CAMERAS.npc.yaw or nil
             -- Update the head and its box first, then move the camera once if anything changed.
             local turned = sidePart.head.scale ~= scale or sidePart.head.yaw ~= yaw
             sidePart.head.scale, sidePart.head.yaw = scale, yaw
-            local changed = HeadView.show(sidePart.head, headModel, side)
+            local changed = HeadView.show(sidePart.head, head, side)
             local moved = placeSide(sidePart, side == "npc" and x + inset or x + width - inset - size, top, size,
                 isPlayer and PLAYER_SHIFT or 0, bottom)
             if turned or changed or moved then HeadView.placeCamera(sidePart.head) end
@@ -202,72 +217,6 @@ function NativePlus.layout(window, x, y, width, height, continueShown)
         end
     end
     return room.npc, room.player, continueShown and NativePlus.CONTINUE_ROOM or 0
-end
-
--- Option buttons, used by every box standing in for the game's.
-
--- The size of the game's option buttons; taller buttons are drawn banded so only their middle stretches.
-local OPTION = { width = 253, height = 20, cap = 35, gap = 7, pad = 3 }
-
--- The option button pieces for each look.
-local function piece(index) return GameIDs.sprite("AIF_NPC_CHAT_SELECTBTN_1_" .. index) end
-local optionPieces = { normal = { piece(0), piece(1), piece(2) }, over = { piece(3), piece(4), piece(5) },
-    pressed = { piece(6), piece(7), piece(8) } }
-
--- Shows an option button in the look of the game's button under it.
-local function showOption(button)
-    BandedSprite.setSprites(button, optionPieces[button.pressed and "pressed" or button.over and "over" or "normal"])
-end
-
--- Where an option's number sits on its button, matched by eye to the game's, kept clear of its left edge.
-local NUMBER_CENTRE = 25
-local NUMBER_LEFT = 16
-local NUMBER_GAP = 4 -- the least gap between the number and the text
-
--- Where an option's number starts across its button, and its width.
-local function numberPlace(number, font)
-    local width = Flow.textWidth(number, font) + 2
-    return math.max(NUMBER_LEFT, NUMBER_CENTRE - math.floor(width / 2)), width
-end
-
--- How wide the option buttons need to be to fit the widest text, and the room kept free at each end.
-function NativePlus.optionWidth(flow, texts, font)
-    local widest = 0
-    for _, text in ipairs(texts) do widest = math.max(widest, Flow.textWidth(text, font)) end
-    -- The ends keep the text centred and clear of the number.
-    local numberLeft, numberWidth = numberPlace(#texts .. ".", font)
-    local ends = math.max(OPTION.cap, numberLeft + numberWidth + NUMBER_GAP)
-    return math.min(flow:width(), math.max(OPTION.width, widest + ends * 2)), ends
-end
-
--- Adds an option to the page as a game-style button with its number and centred text.
--- Returns the text's label, the button and the area the game's own button is laid under.
-function NativePlus.addOption(flow, number, text, font, colour, width, ends, gap)
-    gap = gap or OPTION.gap
-    local indent = math.floor((flow:width() - width) / 2)
-    local x, y = State.PAD + indent, flow.top + flow.y + gap
-    local row = flow:layer(x, y, width, OPTION.height) -- the button is made first so it's drawn under the text
-    local pieces = optionPieces.normal
-    local button = BandedSprite.new(State.PrettyUI, row, {
-        { spriteID = pieces[1], x = 0, width = OPTION.cap },
-        { spriteID = pieces[2], x = OPTION.cap, width = -OPTION.cap * 2, widthAnchor = 1.0 },
-        { spriteID = pieces[3], x = -OPTION.cap, xAnchor = 1.0, width = OPTION.cap },
-    }, OPTION.height)
-    local label = flow:add(text, { font = font, colour = colour, gap = gap, indent = indent + ends,
-        right = flow:width() - indent - width + ends, align = ui.AlignMode.CENTRE })
-    local height = math.max(OPTION.height, label.height + OPTION.pad * 2)
-    local textTop = y + math.floor((height - label.height) / 2)
-    label:SetPos(label.x, textTop)
-    -- Centre the number down the button, since the text may take several lines.
-    local numberLeft, numberWidth = numberPlace(number, font)
-    local numberLabel = flow:add(number, { font = font, colour = colour, indent = indent + numberLeft,
-        right = flow:width() - indent - numberLeft - numberWidth, maxLines = 1, align = ui.AlignMode.CENTRE })
-    numberLabel:SetPos(numberLabel.x, y + math.floor((height - numberLabel.height) / 2))
-    flow.y = y - flow.top + height
-    row:SetSize(width, height)
-    BandedSprite.place(button, height)
-    button.show = showOption
-    return label, button, row
 end
 
 return NativePlus

@@ -2,7 +2,6 @@
 -- interfaces to the console (ALT + `).
 
 local Dev = require("src/dev")
-local InterfaceText = require("src/game/interface_text")
 
 local CaptureDebug = {}
 

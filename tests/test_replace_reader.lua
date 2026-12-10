@@ -215,7 +215,7 @@ end
 assert(arrow.anchorX ~= nil and arrow.anchorX[2] == 1.0
     and arrow.anchorX[1] + pages[1]._scroll.contentWidth == arrow.x, "anchored to the content's right edge")
 -- An option picked last: its "i" at the panel's right (the arrow behind it too), its text clear of the "i".
-History.addLine({ role = "options", speaker = "Zezima", text = "Select an Option", options = { "Yes.", "No." } }, false)
+History.addLine({ role = "options", speaker = "Zezima", text = "", options = { "Yes.", "No." } }, false)
 local choice = History.currentConversation().lines[#History.currentConversation().lines]
 choice.chosen = 1
 History.lineChanged(choice)
@@ -289,9 +289,9 @@ CONTINUE_SHOWING = false
 Settings.values.dialogueMode = "reader"
 local noBox = Reader.boxOnScreen
 Reader.boxOnScreen = function() return 1184 end
-local DialogueFlash = require("src/ui/dialogue_flash")
-local flashWas = DialogueFlash.onFrame
-DialogueFlash.onFrame = function() end -- (the Dialogue tab's flash, not tested here)
+local ReaderFlash = require("src/ui/reader_flash")
+local flashWas = ReaderFlash.onFrame
+ReaderFlash.onFrame = function() end -- (the Dialogue tab's flash, not tested here)
 local calls = COVER_CALLS
 for _ = 1, 10 do Reader.onFrame(0.02) end
 assert(COVER_CALLS == calls + 10, "a box up: laid every frame: " .. (COVER_CALLS - calls))
@@ -304,7 +304,7 @@ for _ = 1, 10 do Reader.onFrame(0.02) end
 assert(COVER_CALLS == calls, "no box: nothing laid")
 OptionButtons.covering = coveringWas
 Reader.boxOnScreen = noBox
-DialogueFlash.onFrame = flashWas
+ReaderFlash.onFrame = flashWas
 -- A cutscene: the reader hidden, unless it's where the dialogue is picked and a dialogue box is up; shown again
 -- once it ends.
 local boxWas = Reader.boxOnScreen
@@ -326,8 +326,8 @@ require("src/game/cutscene").playing = false require("src/ui/reader_state").Read
 Reader.onFrame(0.02)
 assert(reader.root.hidden == false, "the cutscene over: shown again")
 -- On another tab, the Dialogue tab still in the reader: kept up for the box, as on the Dialogue tab.
-local flashing = DialogueFlash.onFrame
-DialogueFlash.onFrame = function() end -- (the Dialogue tab's flash: not what's tested here)
+local flashing = ReaderFlash.onFrame
+ReaderFlash.onFrame = function() end -- (the Dialogue tab's flash: not what's tested here)
 tabsMade[#tabsMade].onChange(nil, 2)
 require("src/game/cutscene").playing = true require("src/ui/reader_state").Reader.cutsceneChanged()
 Reader.boxOnScreen = function() return 1188 end
@@ -359,6 +359,6 @@ assert(reader.root.hidden == true, "opened during it: still hidden")
 require("src/game/cutscene").playing = false require("src/ui/reader_state").Reader.cutsceneChanged()
 Reader.onFrame(0.02)
 assert(reader.root.hidden == false, "shown when it ends")
-DialogueFlash.onFrame = flashing
+ReaderFlash.onFrame = flashing
 Reader.boxOnScreen = boxWas
 print("ok")

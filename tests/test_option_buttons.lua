@@ -60,7 +60,7 @@ require("src/data/settings").values.dialogueMode = "reader"
 local line = { options = options }
 require("src/game/dialogue_boxes").byInterface[1188].optionIDs, require("src/game/dialogue_boxes").byInterface[1188].buttonIDs = TEXT_IDS, BUTTON_IDS B.begin(1188, line)
 require("src/game/box_state").setRead(1188, false, "options")
-assert(B.isOpenAndEnabled(line) and B.isPickable(line), "live at once: no fixed wait")
+assert(B.isOpenAndReplacing(line) and B.isPickable(line), "live at once: no fixed wait")
 -- (as the reader does: the chat area laid under the window first, then the buttons in it)
 local function place(r, w) B.cover(w) return B.placeAll(r, w) end
 
@@ -146,7 +146,7 @@ assert(not B.rebuilt(), "laid out: no longer")
 assert(statics[13].xyGlobal.y == 424 and statics[13].width == 230 and optionOf(statics[13]) == 2,
   "the new button on its line")
 
-B.clear() B.cover(nil)
+B.releaseButtons() B.cover(nil)
 assert(chatArea.position.x == 100 and chatArea.position.y == 700 and chatArea.alpha == 1 and chatArea.width == 500, "chat area restored")
 assert(container.position.x == 10 and container.position.y == 20 and container.width == 480 and box.height == 200, "containers restored")
 assert(statics[8].position.x == 0 and statics[8].position.y == 0 and statics[8].width == 300, "button restored")
@@ -171,7 +171,7 @@ assert(statics[8].width == 150, "option 1 on its line")
 -- Scrolled: option 2 in view now, option 1 off.
 assert(place({ [2] = rects[2] }, window))
 assert(statics[8].width == 0 and statics[13].width == 230 and statics[18].width == 0, "only option 2 clickable")
-B.clear()
+B.releaseButtons()
 assert(statics[13].width == 300 and statics[18].width == 300 and statics[18].position.y == 40, "all put back")
 B.finish()
 

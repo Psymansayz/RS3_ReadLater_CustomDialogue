@@ -27,7 +27,7 @@ for _, family in ipairs(require("src/data/fonts").FAMILIES) do
     -- Every size in both weights; the names it reaches must exist.
     for size = 1, 100 do
         S.values.textSize = size
-        local font, bold = S.font(false), S.font(true)
+        local font, bold = S.textFont(false), S.textFont(true)
         assert(font ~= nil and bold ~= nil, family.label .. ": no font at " .. size)
         used[font.id], used[bold.id] = true, true
     end
@@ -70,15 +70,15 @@ local plain
 for _, family in ipairs(require("src/data/fonts").FAMILIES) do if family.label == "RuneScape Plain" then plain = family end end
 S.values.textFamily = plain.id
 S.values.textSize = 30
-assert(S.font(true).id == id.Font.B12_FULL, "classic bold")
+assert(S.textFont(true).id == id.Font.B12_FULL, "classic bold")
 assert(#plain.sizes >= 2, "two sizes")
 -- Old settings ids still mean the same fonts.
 S.values.textFamily, S.values.textSize = 4, 15
-assert(S.font(false).id == id.Font.MUSEO_SANS_15PT_REGULAR and S.font(true).id == id.Font.MUSEO_SANS_15PT_BOLD, "Museo Sans")
+assert(S.textFont(false).id == id.Font.MUSEO_SANS_15PT_REGULAR and S.textFont(true).id == id.Font.MUSEO_SANS_15PT_BOLD, "Museo Sans")
 S.values.textFamily = 5
-assert(S.font(true).id == id.Font.VERDANA_15PT_REGULAR, "Verdana 15 has no bold: the regular at 15, not bold at 13")
+assert(S.textFont(true).id == id.Font.VERDANA_15PT_REGULAR, "Verdana 15 has no bold: the regular at 15, not bold at 13")
 S.values.textSize = 13
-assert(S.font(true).id == id.Font.VERDANA_13PT_BOLD, "Verdana bold at 13")
+assert(S.textFont(true).id == id.Font.VERDANA_13PT_BOLD, "Verdana bold at 13")
 -- A font the game no longer has (a game update renamed it): a family with none left isn't usable; a family with one
 -- left still is.
 local Fonts = require("src/data/fonts")

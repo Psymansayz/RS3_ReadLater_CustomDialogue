@@ -1,6 +1,6 @@
--- The custom dialogue box, used by the "Custom dialogue box" and "Native +" modes. It shows only the
--- dialogue box on screen, titled with the speaker's name, and can stand in for the game's dialogue box. It appears
--- while one of the game's dialogue boxes is up, or all the time if the player chooses.
+-- The custom dialogue box, used by the "Custom dialogue box" and "Native +" modes. It shows only the newest line of
+-- the dialogue box on screen, titled with the speaker's name, and can stand in for the game's dialogue box. It
+-- appears while one of the game's dialogue boxes is up, or all the time if the player chooses.
 
 local BoxState = require("src/game/box_state")
 local Capture = require("src/game/capture")
@@ -17,24 +17,25 @@ local DialogueTab = require("src/ui/dialogue_tab")
 local PassThrough = require("src/ui/pass_through")
 local NativePlus = require("src/ui/native_plus")
 local BandedSprite = require("src/ui/banded_sprite")
-local TEXT_MARGIN = 6 -- The space above and below the text, matching the game's box.
-local TITLE_BAR = WindowStyle.TITLE_BAR
 
 local CustomBox = {}
 
+local TEXT_MARGIN = 6 -- The space above and below the text, matching the game's box.
 local DEFAULT_TITLE = "Dialogue" -- The title used when nobody named is speaking.
-
-local failed = false -- Whether making the window failed, which stops it being tried until the mode is turned back on.
-
+-- The sizes of PrettyUI's window frame and title bar pieces (see window_style.lua).
+local TITLE_BAR = WindowStyle.TITLE_BAR
 local WINDOW_BORDER, WINDOW_CORNER = WindowStyle.BORDER, WindowStyle.CORNER
 local TITLE_LEFT, TITLE_INNER = WindowStyle.TITLE_LEFT, WindowStyle.TITLE_INNER
 local TITLE_RIGHT, TITLE_CLOSED_INNER = WindowStyle.TITLE_RIGHT, WindowStyle.TITLE_CLOSED_INNER
+-- Where the title's text starts in the title bar, and how much narrower than the window the text is.
 local TITLE_TEXT_X, TITLE_TEXT_Y, TITLE_TEXT_NARROWER = 12, 2, 48
+local MIN_TITLE_WIDTH = 20 -- The narrowest width a title is measured at, however narrow the window.
 local TITLE_PAD = 4 -- The space above and below a title taller than the bar.
 local BACKDROP_UNDER_TITLE = 8 -- How far the background reaches up behind the title bar.
 
 -- Places the text area under the title bar, leaving room for Native +'s heads and continue button.
 -- Returns whether its place changed, which means the text needs drawing again.
+-- It also places or hides Native +'s head rings and continue button (NativePlus.layout).
 local function placeContent()
     local window, titleHeight = State.customBox.window, State.customBox.titleHeight
     if titleHeight == nil then return false end -- Set once the window's title is.
@@ -53,9 +54,6 @@ local function placeContent()
     State.refreshScroll(State.customBox.flow.page)
     return true
 end
-
--- The body font last measured and the height of one line of its text.
-local measuredFont, lineHeight = nil, nil
 
 -- Makes the whole of a taller title bar drag the window, since PrettyUI keeps resetting it to its normal height.
 local function keepDragArea(window)
@@ -82,7 +80,7 @@ local function createCustomBox()
     State.customBox.onTopLayer = WindowStyle.onTopLayer("customBox")
     State.windows.customBox = State.customBox
     State.customBox.ownTitleColour = window.titleText.rgba -- Remembers PrettyUI's own title colour.
-    if State.swapping then window:Hide() end -- A replacement window stays hidden until drawn.
+    if State.swapping then window:Hide() end -- A window made during a rebuild stays hidden until drawn.
     -- PrettyUI's background can't be lightened by a tint, so it's replaced by a solid rectangle and an optional
     -- picture. They share a layer of their own because moving them behind separately got their order wrong.
     local backgroundLayer = State.PrettyUI.NewComponent(ui.Layer, window.root)
@@ -102,7 +100,7 @@ local function createCustomBox()
     State.customBox.backgroundLayer, State.customBox.backgroundFill = backgroundLayer, backgroundFill
     State.customBox.backgroundPicture = backgroundPicture
     window.background.hidden = true
-    State.customBox.flow = Flow.new(window, TEXT_MARGIN, nil, TEXT_MARGIN)
+    State.customBox.flow = Flow.new(window, { top = TEXT_MARGIN, bottom = TEXT_MARGIN })
     -- Saves the window's place and redraws its text when it is resized.
     WindowStyle.follow(window, {
         isCurrent = function() return window == State.customBox.window end,
@@ -114,15 +112,20 @@ local function createCustomBox()
             State.pending.customBox = true
         end,
     })
-    State.customBox.shown, State.customBox.title = false, DEFAULT_TITLE
+    State.customBox.wanted, State.customBox.title = false, DEFAULT_TITLE
 end
 
 -- Works out the window's title for a line, usually the speaker's name in their colour, as the game would title it.
--- Returns the title, its colour, and a version with each speaker's name coloured when there are several.
+-- Returns the title, its colour, and a version with each speaker's name coloured when there are several. An options
+-- line returns its prompt and the message colour. A line with a speaker returns the name, its colour and that
+-- coloured version (nil for one speaker). Any other line returns its kind's title and the message colour, or only
+-- the default title when a spoken line's speaker couldn't be read, which setTitle shows in PrettyUI's own colour.
 local function boxTitle(conversation, line)
     local values = Settings.values
     if line.role == "options" then
-        return line.text ~= "" and line.text or OptionPrompts.DEFAULT, values.messageColour
+        -- If the options box has no prompt, use the default one.
+        local prompt = line.text ~= "" and line.text or OptionPrompts.DEFAULT
+        return prompt, values.messageColour
     end
     local isPlayer = line.role == "player"
     local name = line.speaker
@@ -145,7 +148,7 @@ local function setTitle(title, colour, markup)
         window.titleText.font = font.id
     end
     local lines = Flow.TITLE_LINES
-    local titleWidth = math.max(20, window.root.width - TITLE_TEXT_NARROWER)
+    local titleWidth = math.max(MIN_TITLE_WIDTH, window.root.width - TITLE_TEXT_NARROWER)
     local function headerHeight(maxLines)
         return math.max(TITLE_BAR, Flow.measure(title, font, titleWidth, maxLines) + TITLE_PAD * 2)
     end
@@ -160,6 +163,10 @@ local function setTitle(title, colour, markup)
         -- Resize the title bar and move the frame and contents to match, as PrettyUI lays it out only once.
         if State.customBox.titleBands == nil then
             -- PrettyUI's title bar would distort if stretched taller, so it is replaced by a banded copy of its pieces.
+            -- The right end uses the layout PrettyUI has with the close button hidden, as WindowStyle.setCloseHidden
+            -- lays it out, with a wide inner piece and a mirrored copy of the left end. The centre's width is the
+            -- window's width less the four end pieces. Those add up to the same in both layouts, which is why the
+            -- sum below can use the other layout's sizes.
             local function piece(name, x, width, xAnchor, widthAnchor)
                 local sprite = window[name]
                 sprite.hidden = true
@@ -190,24 +197,29 @@ local function setTitle(title, colour, markup)
         State.customBox.backgroundLayer:SetPos(WINDOW_BORDER, height - BACKDROP_UNDER_TITLE)
         State.customBox.backgroundLayer:SetSize(-WINDOW_BORDER * 2, -height + BACKDROP_UNDER_TITLE - WINDOW_BORDER,
             1.0, 1.0)
-        -- The smallest height fits the title bar, and the game's dialogue box when it sits under the window.
+        -- The smallest height fits the title bar, and the game's dialogue box when it sits under the window. It is
+        -- set here because it follows the title's height, and every render sets the title.
         WindowSizes.setMinimumSize(window, nil, WindowSizes.minHeightFor("customBox",
             math.max(WindowStyle.MIN_HEIGHT, height + WINDOW_BORDER + WindowStyle.MIN_CONTENT)))
         keepDragArea(window)
     end
-    local shown = markup or title
+    local titleText = markup or title
     -- A title with no colour, or a markup one, uses PrettyUI's own colour.
     if markup ~= nil or colour == nil then colour = State.customBox.ownTitleColour end
-    if shown ~= State.customBox.title then
-        State.customBox.title = shown
-        window:SetTitle(shown)
+    if titleText ~= State.customBox.title then
+        State.customBox.title = titleText
+        window:SetTitle(titleText)
     end
     if colour ~= State.customBox.titleColour then
         State.customBox.titleColour = colour
         window.titleText.rgba = colour
     end
+    -- The smallest width follows the text size, and is kept up to date here because every render sets the title.
     WindowSizes.setMinimumSize(window, WindowSizes.dialogueMinWidth(), nil)
 end
+
+-- The body font last measured and the height of one line of its text.
+local measuredFont, lineHeight = nil, nil
 
 -- Draws the newest dialogue line in the window, along with its title and background.
 function CustomBox.render()
@@ -219,6 +231,7 @@ function CustomBox.render()
     if sprite ~= nil and backgroundPicture.spriteID ~= sprite then backgroundPicture.spriteID = sprite end
     if backgroundPicture.hidden ~= (sprite == nil) then backgroundPicture.hidden = sprite == nil end
     flow.background = colour
+    -- The last render's options and panel are forgotten; DialogueTab.addBox sets them again for the line drawn below.
     flow.pickableOptions, flow.currentPanel = nil, nil
     -- Only a conversation from the game's dialogue boxes is shown, not a chatbox scene.
     local conversation = Capture.inConversation() and History.currentConversation() or nil
@@ -241,9 +254,10 @@ function CustomBox.render()
         local nativePlus = Settings.nativePlus()
         style.centred = nativePlus -- Native + centres the text as the game does.
         -- Native + doesn't fill the box, so the text can be centred vertically.
-        DialogueTab.addBox(flow, newest, style, not nativePlus)
+        local fill = not nativePlus
+        DialogueTab.addBox(flow, newest, style, fill)
         if nativePlus then
-            local spare = State.viewArea(flow.page).height - (flow.top + flow.y + flow.bottom)
+            local spare = State.scrollArea(flow.page).height - (flow.top + flow.y + flow.bottom)
             local down = math.max(0, math.floor(spare / 2))
             flow:move(flow.components, down)
             flow.y = flow.y + down
@@ -254,7 +268,11 @@ function CustomBox.render()
     end
     flow:finish()
     -- A new box starts at its top, while the same box drawn again keeps its place.
-    flow.pendingScroll = newest ~= State.customBox.shownLine and { position = 0 } or nil
+    if newest ~= State.customBox.shownLine then
+        flow.pendingScroll = { position = 0 }
+    else
+        flow.pendingScroll = nil
+    end
     flow:scrollNow()
     State.customBox.shownLine = newest
 end
@@ -266,13 +284,16 @@ local function destroyCustomBox()
     State.windows.customBox, State.customBox = nil, {}
 end
 
--- Whether the window can be kept when the reader's windows are made again.
+-- Whether the window can be kept when the reader's windows are made again. It can't when it now belongs in the other
+-- layer, or when it isn't at its saved place and size, since a window made again opens at those.
 function CustomBox.canStay()
     local window = State.customBox.window
     if window == nil or State.customBox.onTopLayer ~= WindowStyle.onTopLayer("customBox") then return false end
     local saved, root = Settings.values.customBoxWindow, window.root
     return saved.x == root.x and saved.y == root.y and saved.width == root.width and saved.height == root.height
 end
+
+local failed = false -- Whether making the window failed, which stops it being tried until the mode is turned back on.
 
 -- Runs every frame in game to make, show or hide the window as dialogue boxes come and go.
 function CustomBox.onFrame()
@@ -284,8 +305,8 @@ function CustomBox.onFrame()
     -- A cutscene hides the window kept up all the time, so it only shows there while a box is up.
     local wanted = BoxState.recentlyUp() or (Settings.values.customBoxAlways and not Cutscene.playing)
     if not wanted then
-        if State.customBox.shown then
-            State.customBox.shown = false
+        if State.customBox.wanted then
+            State.customBox.wanted = false
             State.customBox.window:Hide()
         end
         return
@@ -299,11 +320,12 @@ function CustomBox.onFrame()
             return
         end
     end
-    if not State.customBox.shown then
-        State.customBox.shown = true
+    if not State.customBox.wanted then
+        State.customBox.wanted = true
         State.customBox.shownLine = false -- Makes the next render start at the top.
         State.pending.customBox = true
-        if not State.swapping then State.customBox.window:Show() end -- A replacement window is shown once drawn.
+        -- A window made during a rebuild is shown once drawn.
+        if not State.swapping then State.customBox.window:Show() end
     end
     State.customBox.flow:applyPendingScroll()
     NativePlus.followContinuePress()

@@ -7,7 +7,12 @@
 
 local HeadView = {}
 
--- The camera settings for each kind of head, matched to the game's by eye, and the way each kind's heads turn.
+-- The camera settings, matched to the game's by eye. The table is keyed two ways. A head's own settings are picked
+-- by its model type (a player's head or an NPC's): yaw and pitch are the camera's usual angles round and above the
+-- head in degrees, size is how big the head is drawn (a bigger size brings the camera closer), shift moves the camera
+-- and its aim sideways to centre the head, and height is how high the camera aims, both in the model's units. sign is
+-- the way a head turns (1 or -1, multiplying the yaw). It is picked by the slot's side for the turn itself, and by
+-- the head's type as the turn its shift was matched for.
 HeadView.CAMERAS = {
     npc = { yaw = 30, pitch = 10, size = 0.5, shift = -200, height = 100, sign = -1 },
     player = { yaw = 23, pitch = 5, size = 0.65, shift = 250, height = 200, sign = 1 },
@@ -23,12 +28,19 @@ local PLAYER_TILT = 1.3 -- The player's head tilts this much more to follow the 
 function HeadView.placeCamera(slot)
     local isPlayer = slot.modelType == ui.ModelType.PLAYER_HEAD
     local tuning = isPlayer and CAMERAS.player or CAMERAS.npc
+    -- The turn multiplies the usual yaw. It is the side's own way of turning unless the slot gives one.
     local turn = slot.turn or CAMERAS[slot.side].sign
     local tilt = (slot.tilt or 0) * (isPlayer and PLAYER_TILT or 1)
-    local yaw, pitch = math.rad((slot.yaw or tuning.yaw) * turn), math.rad(tuning.pitch + tuning.yaw * tilt)
+    local yaw = math.rad((slot.yaw or tuning.yaw) * turn)
+    -- The tilt is counted in multiples of the usual yaw, not of the pitch, and that many degrees are added to the
+    -- pitch.
+    local pitch = math.rad(tuning.pitch + tuning.yaw * tilt)
+    -- The camera stands further back for a smaller size or scale, and for a box taller than it is wide (fit).
     local distance = slot.viewDistance / tuning.size * slot.fit / (slot.scale or 1)
     slot.distance = distance
     -- The sideways shift that centres the head follows the turn, so it mirrors for a head turned the other way.
+    -- The shift was matched for a head turned its own type's way, so the turn is divided by that sign. That gives the
+    -- whole shift for that turn, the opposite shift for the mirrored turn, and a share of it for a part turn.
     local shift = tuning.shift * turn / tuning.sign
     local x, z = shift * math.cos(yaw), shift * math.sin(yaw)
     -- Lower the camera and its aim to lift the head higher in its box.
@@ -47,6 +59,10 @@ end
 
 -- Makes a model in its own model group with a camera around it.
 -- The camera type is documented as ui.ModelCamera, but this client calls it ui.ModelCameraInfo.
+-- A slot's fields: group, model, camera and cameraID; fit, boxHeight and lift (set by place; lift in pixels);
+-- modelType, modelID, animationID, orthographic, viewDistance and side (set by show); distance (set by
+-- placeCamera). Callers may set scale and yaw (Native +, yaw in degrees) and turn and tilt (the chat head panels, as
+-- multiples of the usual yaw).
 function HeadView.newSlot(prettyui, parent)
     local group = prettyui.NewComponent(ui.ModelGroup, parent)
     group.clickthrough = true
@@ -70,6 +86,8 @@ function HeadView.place(slot, x, y, width, height, lift)
     slot.group:SetPos(x, y)
     slot.group:SetSize(width, height)
     slot.model:SetSize(width, height)
+    -- How many times taller than wide the box is, or 1 for a square or wide box. placeCamera moves the camera back by
+    -- it, so a head in a tall box isn't drawn bigger for the box's height.
     local fit = height / math.max(1, math.min(width, height))
     if fit == slot.fit and height == slot.boxHeight and lift == slot.lift then return false end
     slot.fit, slot.boxHeight, slot.lift = fit, height, lift
@@ -80,10 +98,10 @@ end
 function HeadView.show(slot, head, side)
     local model = slot.model
     local newType = head.modelType ~= slot.modelType
-    if newType or head.modelID ~= slot.id then
+    if newType or head.modelID ~= slot.modelID then
         -- The secondary id only matters for PLAYER_HEAD_NOWORN, so it is left out.
         model:SetModel(head.modelType, head.modelID)
-        slot.modelType, slot.id, slot.animationID = head.modelType, head.modelID, nil
+        slot.modelType, slot.modelID, slot.animationID = head.modelType, head.modelID, nil
     end
     if head.animationID ~= slot.animationID then
         model.animID = head.animationID

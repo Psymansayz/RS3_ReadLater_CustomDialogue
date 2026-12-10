@@ -34,7 +34,8 @@ end
 function ui.Interfaces:GetComponent(i, s) return interfaces[i] and interfaces[i][s] or nil end
 -- (the windows listed in src/data/document_windows.lua found by name; the ability book isn't one)
 id = { Interface = setmetatable({}, { __index = function(_, k)
-    return ({ MESSAGESCROLL = 220, BOOK_BIG = 960, PARCHMENT_SCROLL = 637, PENG_CLOCKWORK_BOOK_INTERFACE = 503 })[k] end,
+    return ({ MESSAGESCROLL = 220, BOOK_BIG = 960, PARCHMENT_SCROLL = 637, PENG_CLOCKWORK_BOOK_INTERFACE = 503,
+      BOOK_INDEXED = 958 })[k] end,
   __pairs = function() local t = { [220] = "MESSAGESCROLL", [960] = "BOOK_BIG", [1884] = "TOPLEVEL_V2_WINDOW_ABILITY_BOOK_MAGIC_ABILITY", [637] = "PARCHMENT_SCROLL",
     [503] = "PENG_CLOCKWORK_BOOK_INTERFACE" }
   return next, t, nil end }) }
@@ -45,7 +46,10 @@ id.VarPlayer = { CHAT_V3_UPDATE_INTERFACE = 8180, OPTION_TOGGLE3 = 1000 }
 require("tests/interface_names") -- (the game's interface ids by name)
 -- (the windows here watched all the time, but FT3_DOSSIER only found by a scan; the real layouts)
 local windows = require("src/data/document_windows")
-windows.common = { "BOOK_BIG", "MESSAGESCROLL", "PARCHMENT_SCROLL", "PENG_CLOCKWORK_BOOK_INTERFACE" }
+windows.common = { "BOOK_BIG", "MESSAGESCROLL", "PARCHMENT_SCROLL", "PENG_CLOCKWORK_BOOK_INTERFACE", "BOOK_INDEXED" }
+-- (an indexed book's button back to its index, and one of its chapter buttons)
+id.Component.BOOK_INDEXED__JUMPINDEX = (958 << 16) | 117
+id.Component.BOOK_INDEXED__BUTTON7 = (958 << 16) | 62
 windows.scanned = { "FT3_DOSSIER" }
 -- An older book window's next page arrow, as found in development.
 windows.layouts.PARCHMENT_SCROLL = { nextPage = "NEXT_PAGE" }
@@ -54,7 +58,7 @@ local C = require("src/game/capture")
 local Chatbox = require("src/game/chatbox")
 local Documents = require("src/game/documents")
 local function none() end
-Documents.onRead, Documents.onRetitle, Documents.onScanEnded = none, none, none
+Documents.onRead, Documents.onPageWithdrawn, Documents.onScanEnded = none, none, none
 -- (as main.lua's server tick; documents twice, as a window's first view after it opens is skipped)
 local function pollOnce() C.readBox(C.boxOnScreen()) C.onServerTick() Chatbox.onServerTick() Documents.onServerTick() end
 local function poll() pollOnce() Documents.onServerTick() end
@@ -335,30 +339,33 @@ assert(#got == 1 and got[1].number == nil and got[1].paragraphs[1].text == "Snot
   "one page, the right side first: " .. tostring(got[1] and got[1].paragraphs[1].text))
 assert(got[1].paragraphs[2].text:find("^Body text"), "then the left")
 Documents.onBookPage = reportPage
--- A window's own title showing a tick after its text (seen in game): the pages saved under the item's name meanwhile
--- moved under its title (Documents.onRetitle), once.
+-- A window's own title showing after its text (seen in game before an update): the pages saved under the item's name
+-- meanwhile taken back out (Documents.onPageWithdrawn) and reported again under its title, once.
 interfaces[972] = nil
 poll()
 readItem("Captain Dulcin's journal", 28918)
-local retitled = {}
-Documents.onRetitle = function(old, new, source) retitled[#retitled + 1] = old .. ">" .. new .. ">" .. source end
+local withdrawn = {}
+Documents.onPageWithdrawn = function(title, source, paragraphs)
+  withdrawn[#withdrawn + 1] = { title = title, source = source, paragraphs = paragraphs }
+end
 local titleChild = scroll[20].children
 scroll[20].children = {}
 interfaces[220] = scroll
 got = {}
 poll()
-assert(got[1] and got[1].title == "Captain Dulcin's journal" and #retitled == 0, "the item's name meanwhile")
+assert(got[1] and got[1].title == "Captain Dulcin's journal" and #withdrawn == 0, "the item's name meanwhile")
+local standIn = got[1].paragraphs
 scroll[20].children = { label("Captain Dulcin's Journal", 120, 10, 0, 14) }
 got = {}
 poll()
 assert(got[1] and got[1].title == "Captain Dulcin's Journal", "then its own title: " .. tostring(got[1] and got[1].title))
-assert(#retitled == 1 and retitled[1] == "Captain Dulcin's journal>Captain Dulcin's Journal>obj:28918",
-  "the book saved meanwhile moved: " .. table.concat(retitled, ", "))
+assert(#withdrawn == 1 and withdrawn[1].title == "Captain Dulcin's journal" and withdrawn[1].source == "obj:28918"
+  and withdrawn[1].paragraphs == standIn, "the page saved meanwhile taken back out")
 scroll[3].content = "Another page of the journal."
 poll()
-assert(#retitled == 1, "only once")
+assert(#withdrawn == 1, "only once")
 scroll[20].children, scroll[3].content = titleChild, scrollLines[3]
-Documents.onRetitle = none
+Documents.onPageWithdrawn = none
 interfaces[220] = nil
 poll()
 -- A sheet written on both halves, with no page numbers and no pages to turn (the clockwork book, its layout as seen
@@ -496,4 +503,27 @@ assert(p[2].text == "Tick! This device can count whatever you want; just tick it
 local q = paragraphsOf({ "-- Voting Hat and Counting", "Orb --", "You can change the hat", "colour of a well-", "known hat." })
 assert(q[1].text == "Voting Hat and Counting Orb", "wrapped heading")
 assert(q[2].text == "You can change the hat colour of a well-known hat.", "hyphen join")
+
+-- An indexed book: its "Index" button is left out of the text except on the index page, where the chapter buttons show.
+local function readIndexed(chapter)
+  local window = {}
+  window[0] = label("", 0, 0); window[0].type = 99; window[0].children = { label("Captain's Journal", 120, 10, 0, 14) }
+  window[1] = label("The prison is all but empty. All have died", 100, 66)
+  window[2] = label("screaming as they made the sacrifice.", 100, 82)
+  if chapter then window[62] = label(chapter, 100, 300) end
+  window[117] = label("Index", 100, 360)
+  interfaces[958] = window
+  got = {}
+  poll()
+  interfaces[958] = nil
+  poll()
+  local texts = {}
+  for _, g in ipairs(got) do for _, paragraph in ipairs(g.paragraphs) do texts[#texts + 1] = paragraph.text end end
+  return table.concat(texts, " / ")
+end
+local indexedText = readIndexed(nil)
+assert(indexedText:find("sacrifice", 1, true) and not indexedText:find("Index", 1, true), "a page: no Index: " .. indexedText)
+indexedText = readIndexed("Willing Sacrifice")
+assert(indexedText:find("Willing Sacrifice", 1, true) and indexedText:find("Index", 1, true),
+  "the index page keeps it: " .. indexedText)
 print("ok")

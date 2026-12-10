@@ -155,15 +155,15 @@ assert(v.conversationsKept == 150, "conversations kept: as saved")
 -- missing here: the nearest size the game has is used instead.
 store["settings:x"] = { textFamily = 1, textSize = 20 }
 Settings.load("x")
-local font = Settings.font(false)
+local font = Settings.textFont(false)
 assert(font.id == 119 and font.size == 19, ("the nearest size the game has: %d at %d"):format(font.id, font.size))
 local fontAt = require("tests/locals")(require("src/data/fonts"), "fontAt")
 assert(fontAt("NO_SUCH_FONT", 16) == nil, "an unknown name: no font")
-assert(Settings.font(false) == font, "looked up once (the same font)")
+assert(Settings.textFont(false) == font, "looked up once (the same font)")
 -- A family the game has none of is replaced by the first family it has.
 store["settings:x"] = { textFamily = 6 }
 Settings.load("x")
-assert(Settings.values.textFamily == 1 and Settings.font(false).id == 119, "Palatino missing: Noto Sans")
+assert(Settings.values.textFamily == 1 and Settings.textFont(false).id == 119, "Palatino missing: Noto Sans")
 -- Each character's settings their own.
 for k in pairs(store) do store[k] = nil end
 Settings.load("Alice")

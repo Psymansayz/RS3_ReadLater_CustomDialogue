@@ -3,7 +3,7 @@ ui = { AlignMode = {} }
 id = { Font = setmetatable({}, { __index = function() return -1 end }) } config = { Font = {} }
 PersistentDB = { GetStructuredData = function() return nil end, SetStructuredData = function() end }
 local font = { size = 10, config = { GetStringWidth = function(_, text) return #text * 10 end } }
-package.loaded["src/data/settings"] = { values = {}, font = function() return font end }
+package.loaded["src/data/settings"] = { values = {}, textFont = function() return font end }
 local src = io.open("src/ui/flow.lua"):read("a")
 local a = src:find("local Flow = {}", 1, true)
 local b = src:find("function Flow:add", 1, true)

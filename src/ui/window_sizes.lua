@@ -16,14 +16,24 @@ WindowSizes.READER_MIN_HEIGHT = WindowStyle.TITLE_BAR + TABS_TOP + TAB_ROW + WIN
 -- The smallest height that still lets the game's squeezed dialogue box keep its option buttons apart.
 local DIALOGUE_BOX_HEIGHT = 113
 
+-- The settings the smallest sizes depend on.
+WindowSizes.DEPENDS_ON_SETTINGS = { textSize = true, dialogueMode = true,
+    fullScreenDialogue = true, separateDialogue = true, captureDialogueBoxes = true }
+
+-- The reader and the separate Dialogue window, with each one's own smallest height. The custom dialogue box sets
+-- its own in custom_box.lua, since they follow its title's height.
+local OWN_MIN_HEIGHT = {
+    reader = WindowSizes.READER_MIN_HEIGHT, [State.separateKey("dialogue")] = WindowStyle.MIN_HEIGHT,
+}
+
 -- The smallest height for the window with this key, which is taller for the one the game's box sits under.
-function WindowSizes.minHeightFor(key, default)
-    if key == State.replaceTarget() then
+function WindowSizes.minHeightFor(key, ownMinimum)
+    if key == State.replaceTargetKey() then
         -- The reader needs that room below its tab row.
         local tabs = key == "reader" and TABS_TOP + TAB_ROW or 0
-        return math.max(default, DIALOGUE_BOX_HEIGHT + WINDOW_BORDER + tabs)
+        return math.max(ownMinimum, DIALOGUE_BOX_HEIGHT + WINDOW_BORDER + tabs)
     end
-    return default
+    return ownMinimum
 end
 
 -- The narrowest a window showing the dialogue in progress can be while still fitting a character of its text.
@@ -48,22 +58,14 @@ function WindowSizes.setMinimumSize(window, minimumWidth, minimumHeight)
     end
 end
 
--- The settings the smallest sizes depend on.
-WindowSizes.DEPENDS_ON_SETTINGS = { textSize = true, dialogueMode = true,
-    fullScreenDialogue = true, separateDialogue = true, captureDialogueBoxes = true }
-
--- The reader and the separate Dialogue panel, with each one's own smallest height.
-local OWN_MIN_HEIGHT = {
-    reader = WindowSizes.READER_MIN_HEIGHT, [State.separateKey("dialogue")] = WindowStyle.MIN_HEIGHT,
-}
-
--- Applies the smallest sizes for the current settings to every window they concern.
+-- Applies the smallest sizes for the current settings to the reader and the separate Dialogue window. The custom
+-- dialogue box sets its own minimums in custom_box.lua (setTitle), on every render.
 function WindowSizes.applyMinimums()
     for key, ownHeight in pairs(OWN_MIN_HEIGHT) do
         local window = State.windowOf(key)
         if window ~= nil then
             -- The narrowest it can be is wider for the window the game's box sits under.
-            local minWidth = key == State.replaceTarget() and WindowSizes.dialogueMinWidth() or WindowStyle.MIN_WIDTH
+            local minWidth = key == State.replaceTargetKey() and WindowSizes.dialogueMinWidth() or WindowStyle.MIN_WIDTH
             WindowSizes.setMinimumSize(window, minWidth, WindowSizes.minHeightFor(key, ownHeight))
         end
     end

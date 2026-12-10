@@ -5,7 +5,9 @@
 local State = require("src/ui/reader_state")
 local PAD = State.PAD
 local SCROLLBAR_RESERVE = State.SCROLLBAR_RESERVE
-local SCROLLBAR_WIDTH = 18 -- The width of PrettyUI's scrollbar and the gap before it.
+-- The width of PrettyUI's scrollbar and the gap before it, which is all a flow beside the scrollbar keeps free on
+-- the right. Other flows keep SCROLLBAR_RESERVE and a margin free there instead.
+local SCROLLBAR_WIDTH = 18
 local TOOLTIP_WIDTH = State.TOOLTIP_WIDTH
 
 local Flow = {}
@@ -14,10 +16,18 @@ Flow.__index = Flow
 -- The most lines a title or name may take before it is cut short.
 Flow.TITLE_LINES = 2
 
--- Creates a flow that lays out components down a page, starting at the given top margin.
-function Flow.new(page, top, besideScrollbar, bottom)
-    return setmetatable({ page = page, top = top, bottom = bottom or PAD, components = {}, panels = {}, y = 0,
-        besideScrollbar = besideScrollbar == true, narrow = 0,
+-- Creates a flow that lays out components down a page. options holds top (the top margin), bottom (the bottom
+-- margin, PAD when left out) and besideScrollbar.
+-- A flow's fields: page, top and bottom (the margins), y (how far down the next component goes, below top),
+-- components (all it made), narrow (width taken off, while a panel sits beside the search), background (what the
+-- labels are drawn on, for their shadow), tooltips and keptRight. The tabs add their own: pendingScroll (see
+-- scrollNextFrame), panels, currentPanel, pickableOptions, readingPlace, placeSearch and searchCorner (Dialogue tab)
+-- and shownBookKey (Books tab). The page can be a tab's page, a separate window or the custom dialogue box.
+-- With besideScrollbar the text runs right up to the scrollbar with no margin before it, as the Dialogue tab's
+-- panels and the Books tab do; without it a margin is kept as well.
+function Flow.new(page, options)
+    return setmetatable({ page = page, top = options.top, bottom = options.bottom or PAD, components = {},
+        panels = {}, y = 0, besideScrollbar = options.besideScrollbar == true, narrow = 0,
         tooltips = setmetatable({}, { __mode = "k" }), keptRight = {} }, Flow)
 end
 
@@ -75,6 +85,7 @@ function Flow:width()
     -- If the page hasn't been sized yet, assume it is 400 wide.
     if width <= 0 then width = 400 end
     local right = self.besideScrollbar and SCROLLBAR_WIDTH or SCROLLBAR_RESERVE + PAD
+    -- The width never goes below 60, however narrow the page or the panel beside the search.
     return math.max(60, width - PAD - right - self.narrow)
 end
 
@@ -83,7 +94,7 @@ function Flow.measure(text, font, width, maxLines)
     local config = font.config
     local height, lines = config:GetStringHeightAndLineCount(text, width, config.baseline, false, false, false)
     if maxLines and lines > maxLines then height = math.ceil(height * maxLines / lines) end
-    return height + 2
+    return height + 2 -- Every label is made 2 taller than the game's measure of its text.
 end
 
 function Flow.textWidth(text, font)
@@ -108,7 +119,9 @@ function Flow.wrappedWidth(text, font, width)
     return math.min(math.max(longest, lineWidth), width)
 end
 
--- Adds a label of text below the last one, styled by the given font, colour, spacing and alignment.
+-- Adds a label of text below the last one and returns it with its top on the page. The style here is the label's
+-- own spec, not the fonts the tab modules call a style: font, colour, gap (the space above it), indent and right
+-- (its margins inside the flow's width), align and maxLines.
 function Flow:add(text, style)
     local font = style.font
     local indent = style.indent or 0
@@ -169,16 +182,22 @@ function Flow:finish()
 end
 
 -- Asks for a page to be scrolled to a position on the next frame, once its size and content are settled.
+-- flow.pendingScroll is { position, frame }: no position means the bottom, and a frame means wait for the frame
+-- after it. A render sets it and calls scrollNow at once, and applyPendingScroll carries it out again on a later
+-- frame, once PrettyUI knows the new height, and clears it.
+-- This is a dot function because it is also given the Settings page's scroll record ({ page, pendingScroll }),
+-- which isn't a flow and has no methods.
 function Flow.scrollNextFrame(flow, y)
     flow.pendingScroll = { position = y, frame = State.frame }
 end
 
 -- Carries out a requested scroll on the frame after it was asked for, once the scroll area knows the new height.
+-- Callers use the dot form, Flow.applyPendingScroll(flow), because it too is given the Settings page's scroll record.
 function Flow:applyPendingScroll()
     local pending = self.pendingScroll
     if pending == nil or pending.frame == State.frame then return end
     State.refreshScroll(self.page)
-    Flow.scrollNow(self) -- self may be the Settings page's scroll, which isn't a flow.
+    Flow.scrollNow(self) -- The dot form again, as the Settings page's scroll record has no methods.
     self.pendingScroll = nil
 end
 

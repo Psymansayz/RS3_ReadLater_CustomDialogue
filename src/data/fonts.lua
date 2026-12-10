@@ -67,10 +67,15 @@ for _, family in ipairs(Fonts.FAMILIES) do Fonts.familyByID[family.id] = family 
 -- The game's fonts by name, each fetched from the game only once.
 local fontsByName = {}
 
--- The game's font for a size, named by either a table of names or a name pattern.
+-- The game's font for a size, or nil when there is none. spec is a family's regular or bold entry, which is a table
+-- of names by size, a name pattern that takes the size, or nil when the family has no such weight.
 local function fontAt(spec, size)
     local name = spec
-    if type(spec) == "table" then name = spec[size] elseif spec ~= nil then name = spec:format(size) end
+    if type(spec) == "table" then
+        name = spec[size]
+    elseif spec ~= nil then
+        name = spec:format(size)
+    end
     if not name then return nil end
     local font = fontsByName[name]
     if font == nil then
@@ -97,6 +102,7 @@ function Fonts.inFamily(family, bold, wantedSize)
     if found ~= nil then return found end
     local preferredNames, fallbackNames = family.regular, family.bold
     if bold then preferredNames, fallbackNames = family.bold, family.regular end
+    -- The family's sizes, nearest the wanted size first, with the smaller first of two equally near.
     local sizes = { table.unpack(family.sizes) }
     table.sort(sizes, function(a, b)
         local distanceA, distanceB = math.abs(a - wantedSize), math.abs(b - wantedSize)
@@ -127,10 +133,13 @@ function Fonts.sizeRange(family)
     return sizes[1], sizes[#sizes]
 end
 
--- Moves a size slider's value onto a size the family actually has.
+-- Moves a size slider's value onto a size the family actually has. value is where the slider is now, previousSize
+-- is the size it was at before, and dragging is whether the slider is being dragged rather than stepped.
 function Fonts.snapSize(family, value, previousSize, dragging)
     local sizes = family.sizes
     local up = value > previousSize
+    -- A step of one that isn't a drag goes to the family's next size in that direction, so a step always changes
+    -- the size even where the family's sizes are far apart. Past the last size it stays on it.
     if not dragging and math.abs(value - previousSize) == 1 then
         if up then
             for _, size in ipairs(sizes) do if size > previousSize then return size end end
@@ -139,6 +148,7 @@ function Fonts.snapSize(family, value, previousSize, dragging)
         for index = #sizes, 1, -1 do if sizes[index] < previousSize then return sizes[index] end end
         return sizes[1]
     end
+    -- Anything else goes to the nearest size, and a tie goes the way the slider moved, or down if it didn't move.
     local best = sizes[1]
     for _, size in ipairs(sizes) do
         local distance, bestDistance = math.abs(size - value), math.abs(best - value)
